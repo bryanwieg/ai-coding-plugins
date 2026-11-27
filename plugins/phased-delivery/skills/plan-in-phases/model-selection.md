@@ -16,7 +16,7 @@ without guessing, you have not read enough: read the code, then score.
 | Measure | 0 | 1 | 2 |
 | --- | --- | --- | --- |
 | **J: Judgment left** | The brief names a near-identical example and every change follows it; the agent only writes it out | The agent chooses local details no other code sees: private helper names, loop structure | The agent chooses an approach, algorithm or data structure, or anything other code will see |
-| **F: Files changed** (tests included) | 1–2 | 3–5 | 6 or more (also consider splitting the stage) |
+| **F: Files changed** (tests included; documentation files such as READMEs, changelogs and docs pages are not counted, but prompt and skill files that are the product are) | 1–2 | 3–5 | 6 or more (also consider splitting the stage) |
 | **R: Files to read** to change it safely (callers, callees, contracts, tests) | 3 or fewer | 4–10 | More than 10, spread across more than one component, or a data set too large to read whole |
 | **C: Contracts** | Uses only settled contracts, unchanged | Implements a signature or format the plan already defines | Defines or changes a contract another stage or component uses |
 | **K: Risk items** (count from the list below) | None | One | Two or more |
