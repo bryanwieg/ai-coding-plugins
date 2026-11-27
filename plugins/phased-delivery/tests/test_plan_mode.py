@@ -102,10 +102,11 @@ def test_existing_data_forces_full(tmp_path):
     assert call(tmp_path, "score", form(kind="data", existing_data=True))[2]["mode"] == "full"
 
 
-def plan(tmp_path, stages, existing, phases=1):
+def plan(tmp_path, stages, existing, phases=1, docs=False):
     d = repo(tmp_path) / "docs" / "plan"
     shutil.rmtree(d, ignore_errors=True)  # each call writes a fresh plan
     ph = [{"phase": f"{i + 1:02}", "dir": f"{i + 1:02}-p", "name": "p", "kind": "skeleton"} for i in range(phases)]
+    ph += [{"phase": f"{phases + 1:02}", "dir": f"{phases + 1:02}-d", "name": "d", "kind": "docs"}] if docs else []
     for i, p in enumerate(ph):
         (d / p["dir"]).mkdir(parents=True, exist_ok=True)
         for s in (stages if i == 0 else stages[:1]):
@@ -134,6 +135,30 @@ def test_rescore_kinds_and_reach(tmp_path):
     assert s["parts"][1]["reach_files"] == ["app/views.py", "docs.md"]
     assert s["parts"][2]["reach_files"] == ["user"]
     assert s["mode"] == "quick" and s["total"] == 1 + 6 + 3
+
+
+def test_rescore_ignores_docs_phase(tmp_path):
+    code, s = plan(tmp_path, [
+        st(1, [("app/new.py", "create")]),
+        st(2, [("app/ratelimit.py", "edit")]),
+        st(3, [("app/views.py", "edit")],
+           [{"kind": "route", "name": "login_page", "shape": "GET /login", "used_by": ["user"]}], "under 30")],
+        [{"kind": "function", "name": "check_rate", "shape": "check_rate(addr)", "path": "app/ratelimit.py"}],
+        docs=True)
+    assert code == 0 and s["mode"] == "quick"
+    assert [p["title"][:3] for p in s["parts"]] == ["01."] * 3
+    assert plan(tmp_path, [st(1, [("README.md", "edit")])], [], phases=0, docs=True) == (
+        0, {"mode": "direct", "total": 0, "parts": [], "reasons": []})
+
+
+def test_reach_skips_doc_files(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "README.md").write_text("rate_window\n")
+    (tmp_path / "docs" / "guide.md").write_text("rate_window\n")
+    assert call(tmp_path, "score", form(changes=["rate_window"]))[2]["parts"][0]["reach_files"] == []
+    (tmp_path / "skills" / "x").mkdir(parents=True)
+    (tmp_path / "skills" / "x" / "SKILL.md").write_text("rate_window\n")
+    assert call(tmp_path, "score", form(changes=["rate_window"]))[2]["parts"][0]["reach_files"] == ["skills/x/SKILL.md"]
 
 
 def test_rescore_skips_other_new_layout_plans(tmp_path):
