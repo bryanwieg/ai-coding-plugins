@@ -108,15 +108,18 @@ cutoffs are not yet calibrated.
 
 plan-in-phases starts with a quick estimate that decides how much planning a
 change gets: **direct** (no plan; the change is made in context), **quick**
-(one phase file checked by the script, no review subagent) or **full**. The
+(one work phase plus the final docs phase, checked by the script, no review
+subagent) or **full**. The
 agent first sketches the parts from the request alone; `plugins/phased-delivery/scripts/plan-mode.py`
 searches for the users of what changes and prints the lowest and highest
 score the sketch allows, and when both give the same mode the estimate
 stops there, before any file is read. Otherwise the agent lists up to 5
 terms, the script finds the files that mention them, the agent reads at most 5 and fills a
 form, and the script searches for the users of what changes and scores
-kind × size × reach per part. A quick plan is re-scored from its `plan.json`
-and can move up to full or down to direct.
+kind × size × reach per part. Documentation files (READMEs, changelogs,
+anything under `docs/`) never count as reach. A quick plan is re-scored from
+its `plan.json`, leaving out the docs phase, and can move up to full or down
+to direct.
 
 ### Plan checks
 
@@ -127,7 +130,8 @@ outcome tests, phases) and, per phase, a folder `NN-name` holding
 `brief`, written by planning and revising, and a `record`, written only by
 the build scripts. Field guides in the skill say what goes in each field,
 down to the interface level and no further. `plugins/phased-delivery/scripts/plan-check.py` checks what needs no
-judgment (each contract listed by its provider and users, build order, files,
+judgment (each contract listed by its provider and users, build order, one
+final docs phase that updates the documentation the change made stale, files,
 outcome coverage, tiers, spec and design quotes, code citations, no code in
 briefs) and renders `plan.md` and each phase folder's `phase.md` for
 reading; the rendered files are never edited. The plan reviewer reports only a closed list of finding types.

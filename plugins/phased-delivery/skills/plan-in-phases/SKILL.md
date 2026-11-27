@@ -34,10 +34,11 @@ prints, unless the user asked for a particular one:
 - **direct:** do not plan. Leave this skill and make the change in context:
   read the code it touches, make it, run the tests. When the work turns
   out bigger, re-score as mode-guide.md says.
-- **quick:** grill, then write `plan.json` and one phase folder,
-  `01-short-name/`, checked and rendered by `plan-check.py` as below, with
-  `size` set to `quick` and the score in its evidence. It need not follow the
-  skeleton-to-cutover progression. No review subagent: the script's checks
+- **quick:** grill, then write `plan.json` and two phase folders, one work
+  phase `01-short-name/` and the final docs phase `02-docs/`, checked and
+  rendered by `plan-check.py` as below, with `size` set to `quick` and the
+  score in its evidence. The work phase need not follow the
+  skeleton-to-cutover progression. Rescore ignores the docs phase. No review subagent: the script's checks
   stand in for it. When `plan.json` and the stage files pass `--outline`, run
   `scripts/plan-mode.py rescore` on the plan (mode-guide.md,
   "Re-scoring"): on full, continue as a full plan; on direct, stop
@@ -85,9 +86,11 @@ Work starts broad and narrows. A useful progression for one system:
    mock bodies, so the whole flow can be traced end to end.
 3. **Internals:** the real logic, one behavior or component at a time.
 4. **Integration and cutover:** switch the new work on, retire what it
-   replaces, update documentation.
+   replaces.
+5. **Docs:** update or remove the documentation the change made stale.
 
-This is guidance, not a rule. When several systems must be built, give each its
+This is guidance, not a rule, except the docs phase: every plan ends with
+exactly one, and `plan-check.py` rejects a plan without it. When several systems must be built, give each its
 progression and order or interleave them by dependency. A phase may instead be
 one behavior target when that is the clearer unit. Choose phases by
 responsibility and dependency, never to reach a count. Each phase leaves the

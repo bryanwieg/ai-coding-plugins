@@ -51,15 +51,29 @@ Assumptions and Notes in [phase-file-template.md](phase-file-template.md)).
 **Integration and cutover.**
 - Settle: how the new work is switched on, what old code, configuration and
   data it replaces and how those are retired or migrated, the order of
-  switching so nothing is left half-working, how to undo it if required, and
-  which documentation changes.
+  switching so nothing is left half-working, and how to undo it if required.
+  Documentation is the docs phase's.
 - Read: every caller of what is being replaced, configuration and deployment
-  files, existing migrations, and the documentation that describes the old
-  behavior.
+  files, and existing migrations.
 - Assumptions to check: that every user of the old path is found, that data
   written by older versions is handled, that nothing outside the repository
   depends on what is removed.
 - Done when: the new path is the only path, the old one is gone or
   deliberately kept with a reason, every outcome test passes with no
   expected-fail mark left, the full test suite passes within its time
-  budget, and the documentation matches.
+  budget.
+
+**Docs.** Every plan ends with exactly one docs phase, kind `docs`, after
+all the work is built.
+- Settle: which documentation files describe the changed behavior, and per
+  file what is updated or removed as stale. Documentation files are READMEs,
+  changelogs and docs pages (the F rule in
+  [model-selection.md](model-selection.md)); prompt and skill files that are
+  the product are work, not docs.
+- Read: the built code as it now is, and every documentation file that
+  names what changed.
+- Assumptions to check: that the code is final, so the text describes what
+  was built rather than what was planned; that no other documentation file
+  names what changed.
+- Done when: those documentation files match the built code, with no stale
+  text left.

@@ -83,5 +83,6 @@ they exist. The script checks every quote against them.
 In build order: `phase` the number, 01.. ; `dir` the phase's folder,
 `NN-short-name` in lower case, digits and hyphens, starting with that
 number; `name` the phase's title; `kind` per phase-kinds.md (`behaviour`
-for a phase that is one behavior target). Each folder holds the phase's
+for a phase that is one behavior target). The last phase, and only the
+last, has kind `docs`; `plan-check.py` reports any other order. Each folder holds the phase's
 `phase.json` and one stage file per stage.
