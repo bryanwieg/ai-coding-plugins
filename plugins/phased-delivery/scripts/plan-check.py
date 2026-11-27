@@ -228,6 +228,8 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
     nums = [ph["phase"] for ph in plan["phases"]]
     if nums != [f"{i:02d}" for i in range(1, len(nums) + 1)]:
         r.add(F, "phases", "id", f"phases must be numbered 01..{len(nums):02d} in build order, got {nums}")
+    if [ph["kind"] == "docs" for ph in plan["phases"]] != [False] * (len(nums) - 1) + [True]:
+        r.add(F, "phases", "phase", "the last phase, and no other, must have kind docs")
     for ph in plan["phases"]:
         if not ph["dir"].startswith(ph["phase"] + "-"):
             r.add(F, ph["phase"], "id", f"dir {ph['dir']} does not start with {ph['phase']}-")

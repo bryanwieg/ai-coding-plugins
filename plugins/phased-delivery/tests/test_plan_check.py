@@ -25,7 +25,7 @@ PLAN = {
                   "sources": [{"doc": "spec", "section": "Goals", "quote": "Five failed logins from one address"}]}],
     "decisions": [{"id": "D1", "text": "Counts live in memory.", "reason": "single process", "phases": ["all"]}],
     "existing": [{"kind": "function", "name": "login", "shape": "login() -> Response", "path": "app/views.py"}],
-    "phases": [{"phase": "01", "dir": "01-rate-limit", "name": "rate limit", "kind": "behaviour"}],
+    "phases": [{"phase": "01", "dir": "01-rate-limit", "name": "rate limit", "kind": "docs"}],
 }
 
 PHASE = {"brief": {"role": "r", "why": "w", "how": "h", "before": "No limit.", "after": "Logins are limited.",
@@ -192,6 +192,25 @@ def test_brief_change_needs_revision(tmp_path):
 STALE = {"where": "app/views.py:1", "shows": "def logout", "fact": "f"}
 
 
+def test_plan_needs_one_final_docs_phase(tmp_path):
+    def docs_first(f):
+        f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "behaviour"})
+        f["02-more/phase.json"] = PHASE
+        f["02-more/02.1.json"] = stage("more", "after 01.2", "under 30",
+                                       [{"path": "app/views.py", "action": "edit", "role": "r"}], [], ["login"])
+
+    def phase_error(rows):
+        return [x for x in rows if (x["file"], x["where"], x["kind"]) == ("plan.json", "phases", "phase")]
+
+    assert run(tmp_path)[0] == 0
+    no_docs = changed(lambda f: f["plan.json"]["phases"][0].update(kind="behaviour"))
+    for flags in ([], ["--outline"], ["--phase", "01"]):
+        code, rows, _ = run(tmp_path, no_docs, *flags)
+        assert code == 1 and phase_error(rows), (flags, rows)
+    code, rows, _ = run(tmp_path, changed(docs_first))
+    assert code == 1 and phase_error(rows), rows
+
+
 def test_repository_checks_skip_done_stages(tmp_path):
     def change(f):
         f[P1 + "01.1.json"]["record"]["commit"] = "abc1234"
@@ -211,7 +230,8 @@ def test_phase_scopes_repository_checks(tmp_path):
     P2 = "02-more/"
 
     def change(f):
-        f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "behaviour"})
+        f["plan.json"]["phases"][0]["kind"] = "behaviour"
+        f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "docs"})
         for sid in ("01.1", "01.2"):
             f[f"{P1}{sid}.json"]["record"]["commit"] = "abc1234"
         f[P1 + "phase.json"]["record"]["built"] = "abc1234"

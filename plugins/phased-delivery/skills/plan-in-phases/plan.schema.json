@@ -34,6 +34,6 @@
       "properties": {"phase": {"type": "string", "pattern": "^\\d\\d$"},
         "dir": {"type": "string", "pattern": "^\\d\\d-[a-z0-9-]+$"},
         "name": {"type": "string"},
-        "kind": {"enum": ["skeleton", "interfaces", "internals", "integration", "behaviour"]}}}}
+        "kind": {"enum": ["skeleton", "interfaces", "internals", "integration", "behaviour", "docs"]}}}}
   }
 }
