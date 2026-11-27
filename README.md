@@ -153,7 +153,7 @@ phase folder with a closed list of finding types.
 
 implement-in-phases does not run the phase loop itself: for every phase it
 runs `plugins/phased-delivery/scripts/run-phase.py <phase dir>`, which
-revises the phase, routes, builds, gates and commits each stage, runs the
+prepares the phase, routes, builds, gates and commits each stage, runs the
 review and its fixes and finishes the phase. Every step is a headless
 `claude` at the model, thinking level and cost cap the routing gives, and a
 builder sees only its own stage's packet. When a step cannot go on (a brief

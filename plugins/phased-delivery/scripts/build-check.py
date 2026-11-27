@@ -4,7 +4,7 @@
 Usage:
   build-check.py start PHASE_DIR [--repo DIR]
   build-check.py can-try PHASE_DIR STAGE MODEL EFFORT
-  build-check.py record PHASE_DIR STAGE|review|revise --tool T --model M
+  build-check.py record PHASE_DIR STAGE|review|prepare|revise --tool T --model M
                  --effort E --exit N --tokens X --cost Y [--cap USD]
                  [--tool-calls N] [--premium] [--fix] [--repo DIR]
   build-check.py reject PHASE_DIR STAGE WHY
@@ -18,7 +18,7 @@ PHASE_DIR is a plan's phase folder NN-name: phase.json, one stage file
 NN.n.json per stage (phase.schema.json and stage.schema.json in
 skills/plan-in-phases) and review.json (written by the phase reviewer,
 review.schema.json in skills/implement-in-phases). The script reads the
-briefs and writes only the records: the start state, review and revise runs
+briefs and writes only the records: the start state, prepare, review and revise runs
 and the built commit in phase.json, and each stage's revisions, attempts and
 commit in its stage file. Status is never edited: phase.md and plan.md are
 re-rendered from the records. --repo defaults to the current directory.
@@ -38,7 +38,7 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           accepted; 1 failed; 3 budget stop (build exit 8); 4 error (any
           other build exit: not a try of the pair). Exit 2, nothing logged,
           for --model orchestrator on a stage that is not session_only.
-          Stages "review" and "revise" are logged for spend only. --live
+          Stages "review", "prepare" and "revise" are logged for spend only. --live
           streams each check to stderr as it runs: "[check-<stage>] $ <cmd>",
           each output line (stdout and stderr merged) and "[check-<stage>]
           exit N".
@@ -294,7 +294,7 @@ def cmd_record(a):
     base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort,
             "exit": a.exit_code, "tokens": a.tokens, "cost": a.cost, "cap": a.cap,
             "tool_calls": a.tool_calls, "premium": a.premium, "why": "", "commit": ""}
-    if a.stage in ("review", "revise"):
+    if a.stage in ("review", "prepare", "revise"):
         run = {"stage": a.stage, **base, "result": a.stage}
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
         print(json.dumps({"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": []}))

@@ -139,7 +139,7 @@ def test_builds_phase(repo):
     assert git(repo, "status", "--porcelain") == ""
     assert "Codex: off (driver version 1)" in result.stdout
     # the live feed of each call, on stderr
-    for line in ("[revise] thinking: fake thinking", "[build-01.1] Bash: true", "result: success, $0.01"):
+    for line in ("[prepare] thinking: fake thinking", "[build-01.1] Bash: true", "result: success, $0.01"):
         assert line in result.stderr, result.stderr
     # the driver's steps and each check's command and exit, in the order they happen
     lines = result.stderr.splitlines()
@@ -260,7 +260,7 @@ def test_resume_after_halt(repo):
     (repo / "notes/mine.txt").parent.mkdir()
     (repo / "notes/mine.txt").write_text("mine\n")
     (repo / "src/base.txt").write_text("edited\n")
-    # the rerun does not revise again, builds 01.1 and halts at 01.2, before any review
+    # the rerun does not prepare again, builds 01.1 and halts at 01.2, before any review
     second = drive(repo, [BUILD_ONE, {**BUILD_TWO, "exit": 3}])
     assert second.returncode == 10, second.stdout + second.stderr
     assert calls(repo) == 2
@@ -316,11 +316,11 @@ def test_second_stall_halts(repo):
     assert [x["exit"] for x in read(repo, "01.1.json")["record"]["attempts"]] == [7, 7]
 
 
-def test_stalled_revise_runs_again(repo):
+def test_stalled_prepare_runs_again(repo):
     stalled = {**REVISED_NOTHING, "sleep": 6}
     assert drive(repo, [stalled, stalled], stall=2).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
-    assert [(x["stage"], x["exit"]) for x in runs] == [("revise", 7), ("revise", 7)]
+    assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 7), ("prepare", 7)]
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls(repo) == 4  # the revise ran again
+    assert calls(repo) == 4  # the prepare ran again

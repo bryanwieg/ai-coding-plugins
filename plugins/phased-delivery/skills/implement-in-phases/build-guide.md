@@ -20,7 +20,7 @@ outcome, the halt, that Codex is off and, for a built phase,
 call runs, the driver prints its feed to stderr, each line tagged with the
 call (`[build-01.2]`): its thinking summaries, messages, tool calls, failed
 tool results and result. It also prints a `[driver]` line for each step it
-takes (stage build, checks, result, commit, reject, revise, review, fixes,
+takes (stage build, checks, result, commit, reject, prepare, revise, review, fixes,
 finish, halt) and passes through `[check-01.2]` lines for each check's
 command, output and exit code, which it gets from `build-check.py record
 --live`.
@@ -47,7 +47,7 @@ and commands the project's allow rules permit. A session already in a
 sandbox container may set it to `bypassPermissions` (the ai-coding sandbox
 sets it already).
 
-## Revise and start
+## Start and prepare
 
 Every run starts with `build-check.py start`, which validates the phase.
 The first time it writes `start_commit` and the paths already modified
@@ -56,13 +56,13 @@ stage files and the plan's, so files the user added or edited between runs
 are never restored. A brief changed without a higher revision halts
 `brief-changed`; any other refusal halts `revise-failed`.
 
-On a phase with no revise run recorded, the driver then:
+On a phase with no prepare run recorded, the driver then prepares it:
 
 1. runs `select-models.py check <plan>/models.md`; a stale table halts
    `models-stale`;
 2. gives [revise-guide.md](revise-guide.md) to a headless reviser at the
    review pair (`route --review`), with "none" as the problem, and records
-   the run. A report without `Result: revised` or `Result: unchanged` halts
+   the run as `prepare` (records from before the rename say `revise`). A report without `Result: revised` or `Result: unchanged` halts
    `escalated`; a revised plan that fails `plan-check.py` halts
    `revise-failed`.
 
@@ -97,8 +97,8 @@ parallel is not built in parallel. For each:
      seconds): the call's edits are undone and it runs once more, not as a
      try of the pair; a second stall halts `stalled`. Each stalled call is
      recorded with exit 7 (for a stage, as an error attempt), so its cap
-     counts in the premium spend; a stalled revise does not count as the
-     phase's revise. This holds for every model call, not only builds;
+     counts in the premium spend; a stalled prepare does not count as the
+     phase's prepare. This holds for every model call, not only builds;
    - error (a build exit other than 0, 7 and 8; not a try of the pair): halt
      `build-error`;
    - the builder's report ends `Result: stopped`: the attempt is rejected
@@ -162,7 +162,7 @@ kept out of the repository) is left uncommitted. Its refusal halts
 `build-check.py spend <phase dir>` prints the phase's premium spend: the
 cost of every attempt recorded with `--premium`, its cap when the cost is
 unknown. The driver passes `--premium` for every run of a pair route marks
-premium, the revise and review runs included.
+premium, the prepare, revise and review runs included.
 
 ## Session-only stages
 

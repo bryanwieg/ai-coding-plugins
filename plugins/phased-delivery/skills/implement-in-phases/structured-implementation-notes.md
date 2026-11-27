@@ -53,7 +53,7 @@ and `build-check.py` takes a phase folder and reads each stage file directly:
   schema had nothing left to say. The reviser edits briefs, raises their
   `revision` and reruns `plan-check.py`.
 - **Records beside the briefs.** Each stage file is `{brief, record}`;
-  attempts go into the stage's `record`, review and revise runs into
+  attempts go into the stage's `record`, prepare, review and revise runs into
   `phase.json`'s. Only the scripts write a `record`, so two writers never
   share a part of a file, and status in `phase.md` is rendered from the
   records, never edited.

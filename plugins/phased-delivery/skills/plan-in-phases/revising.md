@@ -11,7 +11,7 @@ stage files. Every revision edits the `brief` parts of the JSON and reruns
 now is and renders `plan.md` and each `phase.md`. Never edit the rendered
 files, and never write a `record`; the build scripts own those.
 
-The implementer revises the next phase before building it (see
+The implementer prepares the next phase before building it (see
 implement-in-phases), rechecking that phase's open assumptions against the
 code as it now is. When a review or implementation finds work the plan does
 not cover or a decision that does not hold:
