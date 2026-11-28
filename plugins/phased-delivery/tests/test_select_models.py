@@ -172,15 +172,22 @@ def test_route_fable_limits(tmp_path):
 
 def test_route_pick_ceilings(tmp_path):
     # Fable above medium sets the best score the floors measure from but is never
-    # picked: middle and top stay on Opus high, and only top+ and its reviews get
+    # picked: middle+ and top stay on Opus high, and only top+ and its reviews get
     # Fable, at low (within 3 points of medium), medium on a --up retry.
     available = tmp_path / "available.json"
     available.write_text(json.dumps({**json.loads(AVAILABLE.read_text()), "models": [
         {"id": m, "efforts": ["low", "medium", "high", "xhigh", "max"]}
         for m in ("fable", "opus", "sonnet", "haiku")]}))
     profiles = build_profiles(tmp_path, REPORT)
-    for scores in ("J1F1R0C0K0P0V0S0", "J1F1R1C1K2P0V0S0", "J2F1R1C2K0P2V1S0"):
+    for scores in ("J1F1R1C1K2P0V0S0", "J2F1R1C2K0P2V1S0"):
         assert pair(route(available, scores, profiles=profiles)) == ("opus", "high"), scores
+    # A middle stage without risk starts at medium thinking, with or without Fable;
+    # risk K1 and a --up retry go to Opus high, a --down retry below Opus medium.
+    for offer in (available, AVAILABLE):
+        assert pair(route(offer, "J1F1R0C0K0P1V0S0", profiles=profiles)) == ("opus", "medium"), offer
+        assert pair(route(offer, "J1F1R0C0K0P1V0S0", "--up", "1", profiles=profiles)) == ("opus", "high"), offer
+        assert pair(route(offer, "J1F1R0C0K1P1V0S0", profiles=profiles)) == ("opus", "high"), offer
+        assert pair(route(offer, "J1F1R0C0K0P1V0S0", "--down", "1", profiles=profiles)) == ("sonnet", "high"), offer
     assert pair(route(available, "J0F0R0C0K0P0V0S0", "--review", profiles=profiles)) == ("opus", "high")
     hardest = "J1F2R2C2K2P2V1S1"
     assert pair(route(available, hardest, profiles=profiles)) == ("fable", "low")
