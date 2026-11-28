@@ -507,22 +507,32 @@ def commit(c, sid):
 
 
 def fix(c, sid, s, f):
-    """One fix build of the stage for the finding, committed; any failure halts fix-failed."""
-    pair = stage_pair(c, s["brief"])
+    """A fix build of the stage for the finding, committed; a local finding is tried on the small pick first,
+    then on the stage's pick; a failure on the stage's pick halts fix-failed."""
+    pairs = [stage_pair(c, s["brief"])]
+    if f.get("size") == "local":
+        small = stage_pair(c, {"model_basis": dict.fromkeys("JFRCKPVS", 0)})
+        if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
+            pairs.insert(0, small)
     inputs = [c.instructions, f"- Finding: `{f['type']}` at `{f['file']}:{f['line']}`",
               f"  - Evidence: {f['evidence']}", f"  - Action: {f['action']}", "- Stage packet:", "",
               plan_check.packet(c.plan_dir, sid)]
-    res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
-    logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
-    stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
-    why = ((stopped.group(1) or "the builder stopped") if stopped else "edited the plan" if res["edited"]
-           else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
-    if not why and commit(c, sid).returncode:
-        why = "the fix changed none of the stage's files"
-    if why:
+    for pair in pairs:
+        res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
+        logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
+        stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
+        why = ((stopped.group(1) or "the builder stopped") if stopped else "edited the plan" if res["edited"]
+               else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
+        if not why and commit(c, sid).returncode:
+            why = "the fix changed none of the stage's files"
+        if not why:
+            return
         if logged.returncode == 0:
             reject(c, sid, why)
-        raise Halt("fix-failed", why)
+        if pair is not pairs[-1]:
+            restore(c)
+            say(f"fix {sid}: {why}; again on the stage's pair")
+    raise Halt("fix-failed", why)
 
 
 def describe(f, status):

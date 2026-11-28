@@ -92,8 +92,11 @@ def test_route_stage_signals(offered, tmp_path):
     claude = route(AVAILABLE, "J0F1R1C0K0P0V0S0", profiles=build_profiles(tmp_path, REPORT))
     assert pair(claude) == ("haiku", "high")
     assert claude["cap_usd"] == 0.25  # MIN_CAP_USD: at Haiku's input price it would be $0.01
-    # F2 caps at high: small would be luna xhigh.
-    assert pair(route(offered, "J0F2R0C0K0P0V0S0")) == ("terra", "low")
+    # F2 does not cap or speed up a small stage: it keeps luna xhigh.
+    assert pair(route(offered, "J0F2R0C0K0P0V0S0")) == ("luna", "xhigh")
+    # C1 (a signature the plan defines) stays small: luna xhigh, not the mechanical middle cap.
+    assert route(offered, "J0F1R1C1K0P0V0S0")["tier"] == "small"
+    assert route(offered, "J0F1R0C0K0P0V0S1")["tier"] == "middle"  # ordered steps are never small
     # A top stage that is not among the hardest gets the pair one below top+ (astra high).
     assert pair(route(offered, "J1F2R1C1K0P2V2S0")) == ("sol", "medium")
     # F2 prefers the faster close pair: top+ (total 13) is astra high, sol high is faster.

@@ -561,7 +561,8 @@ def pick_pair(allowed, tier, best, scores, signals, up, down):
     """Route one stage within the allowed pairs: (choice, reasons), or (None, error)."""
     why = []
     mechanical = signals and tier != "small" and all(scores[m] == 0 for m in "JPV")
-    long_wide = signals and any(scores[m] == 2 for m in "SRF")
+    # small keeps its model's higher levels and speed even when long or wide
+    long_wide = signals and tier != "small" and any(scores[m] == 2 for m in "SRF")
     cap = "medium" if mechanical else "high" if long_wide else None
     capped = [c for c in allowed if not effort_denial(c["effort"], cap)]
     if not capped:
