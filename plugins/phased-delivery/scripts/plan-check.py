@@ -117,7 +117,7 @@ def quote_found(q, text):
 def tier(mb):
     total = sum(mb[m] for m in MEASURES)
     t, why = ("small" if total <= 3 else "middle" if total <= 8 else "top"), ""
-    if t == "small" and not (all(mb[m] == 0 for m in "JCKS") and mb["P"] == 0 and mb["V"] == 0):
+    if t == "small" and not (all(mb[m] == 0 for m in "JKSPV") and mb["C"] <= 1):
         t, why = "middle", "small only for mechanical stages"
     if t == "middle" and 2 in mb.values():
         t, why = "middle+", "middle with a measure at 2"

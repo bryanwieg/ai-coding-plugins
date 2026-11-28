@@ -561,13 +561,22 @@ def pick_pair(allowed, tier, best, scores, signals, up, down):
     """Route one stage within the allowed pairs: (choice, reasons), or (None, error)."""
     why = []
     mechanical = signals and tier != "small" and all(scores[m] == 0 for m in "JPV")
-    long_wide = signals and any(scores[m] == 2 for m in "SRF")
+    # small keeps its model's higher levels and speed even when long or wide
+    long_wide = signals and tier != "small" and any(scores[m] == 2 for m in "SRF")
     cap = "medium" if mechanical else "high" if long_wide else None
     capped = [c for c in allowed if not effort_denial(c["effort"], cap)]
     if not capped:
         return None, f"no selectable pair at {cap} thinking or below", False, []
     front = frontier(capped)
     pick = frontier_pick(front, tier, best)
+    if signals and tier == "middle" and scores["K"] == 0 and not cap:
+        # A middle stage without risk starts at medium thinking; --up and --down step from there.
+        medium = [c for c in allowed if not c["row"]["premium"] and not effort_denial(c["effort"], "medium")]
+        start = frontier_pick(frontier(medium), tier, best)["score"] if medium else pick["score"]
+        lower = min([pick] + [c for c in front if c["score"] >= start], key=lambda c: c["cost"])
+        if lower is not pick:
+            why.append(f"middle stage: starts at medium thinking, {lower['label']}")
+        pick = lower
     last = len(front) - 1
     # A step up asked for (middle+, risk or --up) that the frontier's end cut short.
     short = tier == "middle+" and front.index(frontier_pick(front, "middle", best)) == last

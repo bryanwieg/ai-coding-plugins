@@ -191,6 +191,35 @@ def test_review_routed_by_hardest_stage(repo, basis, pair):
     assert [review[review.index("--model") + 1], review[review.index("--effort") + 1]] == pair
 
 
+def test_local_fix_tries_small_pick_first(repo):
+    plan = repo / PLAN_DIR
+    (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
+        {"id": f"gpt-9-{name}", "efforts": ["low", "medium", "high", "xhigh", "max"]}
+        for name in ("luna", "terra", "sol", "astra", "nova")]}))
+    one = json.loads((plan / "01-demo/01.1.json").read_text())
+    one["brief"]["model_basis"]["J"] = 1  # middle: its pick is not the small one
+    (plan / "01-demo/01.1.json").write_text(json.dumps(one))
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
+        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "more pairs")
+    finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
+               "line": 1, "evidence": "e", "action": "remove", "size": "local"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+              "report": "Reviewed."}
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
+    # the small pick changes nothing and is undone; the stage's pick makes the fix
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, {"report": "Result: done"}, fixed])
+    assert result.returncode == 0, result.stdout + result.stderr
+    made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    pairs = [[x[x.index("--model") + 1], x[x.index("--effort") + 1]] for x in (made[1], made[4], made[5])]
+    assert pairs[1] == ["gpt-9-luna", "xhigh"] and pairs[2] == pairs[0] != pairs[1], pairs
+    assert (repo / "src/one.txt").read_text() == "one, fixed\n"
+    assert "again on the stage's pair" in result.stderr
+    assert "Earlier-Attempt: gpt-9-luna xhigh" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
+
+
 def test_rerun_of_built_phase(repo):
     drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     head = git(repo, "rev-parse", "HEAD")

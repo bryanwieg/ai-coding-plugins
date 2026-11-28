@@ -78,6 +78,10 @@ Write the review file named in the inputs as JSON in
     goes back through plan-in-phases' revision rules,
     [revising.md](../plan-in-phases/revising.md)) or `question` (anything
     you would add, for the user).
+  - `size`, for `remove` and `fix`: `local` when the change is in one
+    place and leaves nothing to decide (delete the cited code, a one-line
+    fix the evidence spells out, a rename), otherwise `stage`. A `local`
+    fix is built on the small model first.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
 Then end your reply with one line: `Verdict: ready` or `Verdict: not
