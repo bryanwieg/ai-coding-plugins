@@ -538,7 +538,7 @@ def call(out, argv):
         of_log = {n: k for k in tasks for n, x in logs.items() if x.tool and x.tool == links.get(k)}
         open_logs = [(of_log.get(n), short((calls[logs[n].tool].description if logs[n].tool else "") or logs[n].command, 160),
                       folder / f"{n}.log", logs[n].tool is not None, logs[n].tail) for n in open_now]
-        last_progress = written[third] - started_at if why == "hung" else heard
+        last_progress = written[third] - started_at if why == "hung" else (max(heard, grown) if WATCHDOG[why].where else heard)
         text = stall_text(why, limits[why], tasks, changes, last_progress, stopped, said, open_logs, stops)
         (out / "stalled").touch()
         (out / "stall.md").write_text(text)
