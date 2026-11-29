@@ -92,8 +92,13 @@ parallel. For each:
 5. **Gate.** `build-check.py record` with the call's exit, tokens and cost:
    - accepted (no changed file outside the brief's `files`, every command
      in its `checks` passed): `build-check.py commit`;
-   - failed or budget stop: the paths outside the stage are restored and
-     the stage is routed again;
+   - failed: the paths outside the stage are restored and the stage is
+     routed again;
+   - budget stop: the first of a stage at its revision runs the reviser,
+     which may split an `internals` stage (revise-guide.md); if it leaves
+     the brief unchanged the stage is routed again one step down, and if it
+     revises it the new revision is built. A later budget stop at the same
+     revision is restored and routed again;
    - stalled (`claude-build.sh` exit 7: no output for `CLAUDE_BUILD_STALL`
      seconds): the call's edits are undone and it runs once more, not as a
      try of the pair; a second stall halts `stalled`. Each stalled call is

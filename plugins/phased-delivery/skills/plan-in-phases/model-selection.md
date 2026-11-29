@@ -240,8 +240,12 @@ at the top of the script.
   (`MIN_CAP_USD`): at the input price alone a `small` stage on Haiku would
   get $0.01, below one headless run. `claude-build.sh` stops the build
   there. A paid calibration run is still to set the caps.
-- **Budget stop:** a build that `claude-build.sh` stops at its cap (exit 8)
-  is retried one step down the frontier (see "Adjust while working").
+- **Budget stop:** the first build of a stage's revision that
+  `claude-build.sh` stops at its cap (exit 8) runs the reviser, which may
+  split an `internals` stage. Unchanged, the stage is retried one step down
+  the frontier; revised, the new revision is built. Later budget stops of
+  that revision step down without the reviser (see "Adjust while
+  working").
 - **Premium budget, $10 per phase:** the driver records each
   `claude-build.sh` run of a pair `route` printed with `"premium": true`,
   and every phase review, with `build-check.py record ...
@@ -449,9 +453,11 @@ dispatch.
 - The driver routes each stage from its brief's `Model basis`. A score
   changes only when the brief is revised: the reviser updates `Model basis`
   and records why in the Notes, and `route` reads the new scores.
-- The driver counts a stage's attempts per revision of its brief. After
-  builds that `claude-build.sh` stopped at their cap (exit 8), it routes
-  the next with `route --down N`, N the stopped attempts. After builds that
+- The driver counts a stage's attempts per revision of its brief. The
+  first build of a revision that `claude-build.sh` stops at its cap (exit
+  8) goes to the reviser first; when the reviser leaves the brief
+  unchanged, and after later stopped builds, it routes the next with
+  `route --down N`, N the stopped attempts. After builds that
   failed their checks or that the driver rejected (the build edited the
   plan, or its commit failed), it routes with `route --up N`, N those
   failures. A review finding does not step the ladder: its fix is built at

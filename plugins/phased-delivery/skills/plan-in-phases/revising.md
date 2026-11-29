@@ -27,7 +27,12 @@ not cover or a decision that does not hold:
    a built stage whose brief has a higher `revision` than the one it was
    built at is reopened, and is rebuilt against the new brief as a fix. Add
    a stage file, numbered after the phase's existing ones, only for work
-   that belongs to no existing stage.
+   that belongs to no existing stage. The exception is splitting an
+   `internals` stage that reached its budget or holds two behaviours into
+   `internals` stages numbered after the phase's last, the stage ordered
+   after it re-pointed to the last new one; the split keeps the stage's
+   contracts, divided among the new stages (revise-guide.md, "Split an
+   internals stage"). Never split a stage of another kind.
 5. Raise `revision` by one in the brief of every stage whose brief you
    changed, whatever the change, prose included: `plan-check.py` reports a
    brief that changed since it was built without a higher `revision`.
@@ -37,7 +42,8 @@ not cover or a decision that does not hold:
 7. When the change touches architecture or a contract other phases use,
    review the affected phases again before building on them.
 8. Never widen a stage to absorb the fix, or rewrite the plan to excuse
-   unplanned edits.
+   unplanned edits. A split (step 4) narrows stages; it does not widen
+   one.
 9. If the change contradicts the approved spec or design, ask the user.
 
 Replace text that is no longer true; record why in the phase's `notes`
