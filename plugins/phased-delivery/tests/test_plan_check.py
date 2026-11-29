@@ -355,7 +355,6 @@ def test_phase_dependencies_declared(tmp_path):
         assert code == 1 and kinds(rows), (depends, uses, rows)
 
 
-@pytest.mark.xfail(strict=True, reason="02.3 lists the independent phases in plan.md")
 def test_independent_phases_listed(tmp_path):
     def pairs(depends, stages):
         files = phased({"01": [], **depends, "04": ["01", "02", "03"]}, {**stages, "04.1": docs("04.1")})

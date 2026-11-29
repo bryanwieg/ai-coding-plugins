@@ -575,6 +575,15 @@ def render_overview(plan, phases, stages):
     L += ["", "## Phases", "", "| Phase | Kind | Status |", "| --- | --- | --- |"]
     L += [f"| [{ph['phase']} {ph['name']}]({ph['dir']}/phase.md) | {ph['kind']} | "
           f"{phase_status((pj or {}).get('record', {}), found)} |" for ph, pj, found in phases]
+    # a pair is independent with no depends_on path either way and no file in common
+    reach = {}
+    for ph, _, _ in phases:
+        reach[ph["phase"]] = set(ph["depends_on"]).union(*(reach[d] for d in ph["depends_on"]))
+    files = {ph["phase"]: {f["path"] for s in found.values() for f in s["brief"]["files"]} for ph, _, found in phases}
+    nums = [ph["phase"] for ph, _, _ in phases]
+    L += ["", "## Independent phases"] + bullets(
+        [f"{a} and {b}" for i, a in enumerate(nums) for b in nums[i + 1:]
+         if a not in reach[b] and not files[a] & files[b]], str)
     return "\n".join(L) + "\n"
 
 
