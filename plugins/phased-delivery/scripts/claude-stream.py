@@ -27,6 +27,12 @@ command running, 600 s more; a background task listed,
 CLAUDE_BUILD_TASK_STALL (both whole seconds, both required). It leaves
 OUTDIR/stalled and OUTDIR/stall.md, which says what was stopped and what to
 check.
+Each Bash-tool command writes OUTDIR/commands/NN.log through shell-log.sh, the
+shell prefix claude is given (a CLAUDE_CODE_SHELL_PREFIX already set is kept,
+and then nothing is logged): its lines appear in live.log, its start and end in
+progress.log, a "waiting:" line every CLAUDE_BUILD_HEARTBEAT s (default 30)
+while a command or background task runs, and its last lines in stall.md. When
+the call ends, every process group a command left running is stopped.
 Exits 0 built; 7 stalled while the model worked or a command ran; 10 stalled
 waiting on a background task; 8 the budget was reached; with no result or an
 error result, claude's status, or 1 if that was 0.
@@ -34,10 +40,12 @@ error result, claude's status, or 1 if that was 0.
 Any other arguments exit 2.
 """
 
+from datetime import datetime
 import json
 import os
 from pathlib import Path
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -46,6 +54,7 @@ from typing import NamedTuple
 
 
 OWN = "phased-delivery@ai-coding-plugins"
+HERE = Path(__file__).resolve().parent
 
 
 def read_json(path):
@@ -189,17 +198,23 @@ def watch(tasks, event, now):
     return tasks
 
 
-def stall_text(limit, tasks, changes, heard, now, said):
-    """stall.md for a call stopped NOW; its first line is the verdict."""
+def stall_text(limit, tasks, changes, heard, now, said, logs):
+    """stall.md for a call stopped NOW; its first line is the verdict.
+    LOGS: the open command logs, (task_id or None, name, path, whether a tool call took it, last lines)."""
     row = WATCHDOG[state(tasks)]
     names = ", ".join(f"`{t.description}`" for t in tasks.values() if t.where == row.where)
     verdict = f"Stopped: no progress for {limit} s while {row.doing} {names}".rstrip() + f" ({row.limit[-1]})"
     timeline = [f"- {at:.0f} s: {'entered' if n else 'the call started in'} state `{name}`"
                 for n, (at, name) in enumerate(changes)]
-    opened = [f"- {t.where} {t.kind} `{t.description}`, running for {now - t.since:.0f} s" for t in tasks.values()]
+    paths = {key: path for key, _, path, _, _ in logs if key}
+    opened = [f"- {t.where} {t.kind} `{t.description}`, running for {now - t.since:.0f} s"
+              + (f", log `{paths[key]}`" if key in paths else "") for key, t in tasks.items()]
+    loose = [f"- command `{name}`, log `{path}`" + ("" if taken else ", matched to no tool call")
+             for key, name, path, taken, _ in logs if key not in tasks]
+    tails = [x for _, _, path, _, tail in logs for x in (f"`{path}`, last {len(tail)} lines:", "", "```", *tail, "```", "")]
     return "\n".join([verdict, "", "## Timeline", "", *timeline, f"- {heard:.0f} s: last {row.progress}",
-                      f"- {now:.0f} s: stopped", "", "## Open tasks", "", *(opened or ["None."]), "",
-                      "## Last output", "", said.strip() or "None.", "", "## What to check", "", row.check, ""])
+                      f"- {now:.0f} s: stopped", "", "## Open tasks", "", *(opened + loose or ["None."]), "",
+                      "## Last output", "", *tails, said.strip() or "None.", "", "## What to check", "", row.check, ""])
 
 
 def lines_of(proc):
@@ -232,10 +247,146 @@ def last_line(path):
     return kept[-1:]
 
 
+def opened(folder, logs, mark):
+    """The logs whose command still runs: no end line, and its group not yet recorded or still live."""
+    return [n for n, x in logs.items() if not x.ended
+            and ((g := recorded(folder, n)) is None or live_group(g, mark))]
+
+
+def last(logs, number):
+    return (logs[number].tail or ("(no output)",))[-1] if number else "(no log)"
+
+
+def heartbeat():
+    value = os.environ.get("CLAUDE_BUILD_HEARTBEAT", "30")
+    if value.isascii() and value.isdigit() and int(value) > 0:
+        return int(value)
+    print(f"claude-stream.py: CLAUDE_BUILD_HEARTBEAT must be whole seconds above 0, not {value!r}; using 30",
+          file=sys.stderr)
+    return 30
+
+
+def clock(seconds):
+    return f"{int(seconds) // 60}m{int(seconds) % 60}s"
+
+
+class Call(NamedTuple):  # a Bash tool call
+    command: str      # as a command log's start line holds it
+    description: str
+    background: bool
+    read: int         # the whole second (epoch) it was read
+
+
+class Log(NamedTuple):  # a command log, CLAUDE_BUILD_COMMANDS/NN.log
+    command: str
+    began: float      # epoch seconds, from its start line
+    read: int         # bytes read so far
+    tool: str | None  # the id of the tool call that took it
+    ended: str | None # "<exit> (<duration>)" once its end line is written
+    tail: tuple       # its last 20 output lines
+
+
+def bash_calls(event, wall):
+    found = [b for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"
+             and b.get("name") == "Bash"]
+    return {b.get("id"): Call(str((b.get("input") or {}).get("command", "")).replace("\n", "\\n")[:500],
+                              str((b.get("input") or {}).get("description") or ""),
+                              (b.get("input") or {}).get("run_in_background") is True, int(wall))
+            for b in found}
+
+
+def follow(folder, logs):
+    """LOGS after reading what each unfinished log in FOLDER gained, and the whole lines read: (logs, [(NN, line)])."""
+    found, shown = dict(logs), []
+    for path in sorted(folder.glob("*.log")):
+        old = logs.get(path.stem)
+        if old and old.ended:
+            continue
+        with open(path, "rb") as f:
+            f.seek(old.read if old else 0)
+            data = f.read()
+        cut = data.rfind(b"\n") + 1
+        whole = data[:cut].decode(errors="replace").splitlines()
+        if not old and not whole:
+            continue  # its start line is not written yet
+        stamp, _, command = ("", "", "") if old else whole[0].removeprefix("-- start ").partition(" ")
+        base = old or Log(command, datetime.fromisoformat(stamp).timestamp(), 0, None, None, ())
+        body = whole if old else whole[1:]
+        end = body[-1] if body and body[-1].startswith("-- end ") else None
+        ended = end and "{} ({})".format(end.partition(" exit ")[2], clock(
+            datetime.fromisoformat(end.split()[2]).timestamp() - base.began))
+        output = [x for x in body if x != end and x != "-- truncated at the cap"]
+        found[path.stem] = base._replace(read=base.read + cut, ended=ended, tail=(base.tail + tuple(output))[-20:])
+        shown += [(path.stem, x) for x in whole]
+    return found, shown
+
+
+def match(logs, calls):
+    """Give each of CALLS, in stream order, the first free log that started after it was read with its command."""
+    for key, c in calls.items():
+        free = [n for n, log in sorted(logs.items()) if log.tool is None and log.command == c.command and log.began >= c.read]
+        logs = {**logs, free[0]: logs[free[0]]._replace(tool=key)} if free else logs
+    return logs
+
+
+def live_group(group, mark):
+    """Whether a member of process group GROUP carries MARK, this call's CLAUDE_BUILD_COMMANDS, so it is this call's."""
+    if Path("/proc/self/environ").exists():
+        for d in Path("/proc").glob("[0-9]*"):
+            try:
+                if (int((d / "stat").read_text().rpartition(")")[2].split()[2]) == group
+                        and mark.encode() in (d / "environ").read_bytes().split(b"\0")):
+                    return True
+            except (OSError, ValueError, IndexError):
+                pass  # gone, or another user's
+        return False
+    listing = subprocess.run(["ps", "-AEww", "-o", "pgid=,command="], capture_output=True, text=True, check=True).stdout
+    return any(x.split()[0] == str(group) and f" {mark} " in x + " " for x in listing.splitlines() if x.strip())
+
+
+def recorded(folder, number):
+    """The process group NN.pid names, or None while it is not written yet."""
+    text = (folder / f"{number}.pid").read_text().strip() if (folder / f"{number}.pid").exists() else ""
+    return int(text) if text.isdigit() else None
+
+
+def stop_commands(folder, mark):
+    """TERM every live group a command of this call recorded, after leaving its NN.stop; KILL it 10 s later."""
+    groups = [(n, g) for n in sorted(p.stem for p in folder.glob("*.pid"))
+              if (g := recorded(folder, n)) is not None and live_group(g, mark)]
+    for n, g in groups:
+        (folder / f"{n}.stop").write_text("claude-stream.py: the call ended, so the command was stopped\n")
+        try:
+            os.killpg(g, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + 10
+    while any(live_group(g, mark) for _, g in groups) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    for _, g in groups:
+        try:
+            if live_group(g, mark):
+                os.killpg(g, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def call(out, argv):
     # CLAUDE_BUILD_BASH_MAX is a test hook: tests cannot wait 600 s
     env = {"CLAUDE_BUILD_BASH_MAX": "600", **os.environ}
     limits = {name: sum(int(env[v]) for v in row.limit) for name, row in WATCHDOG.items()}
+    every = heartbeat()
+    if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
+        print("claude-stream.py: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written",
+              file=sys.stderr)
+        folder = None
+        child = {k: v for k, v in os.environ.items() if k != "CLAUDE_BUILD_COMMANDS"}
+    else:
+        folder = (out / "commands").absolute()
+        shutil.rmtree(folder, ignore_errors=True)  # a previous call's logs
+        folder.mkdir()
+        child = {**os.environ, "CLAUDE_CODE_SHELL_PREFIX": str(HERE / "shell-log.sh"), "CLAUDE_BUILD_COMMANDS": str(folder)}
+    mark = f"CLAUDE_BUILD_COMMANDS={folder}"
     (out / "stalled").unlink(missing_ok=True)
     (out / "stall.md").unlink(missing_ok=True)
     tasks = {}
@@ -246,55 +397,97 @@ def call(out, argv):
     agents = {}   # tool_use id -> description, for the prefix of a subagent's events
     results = []
     midline = False  # live.log ends inside a line
+    calls = {}      # tool_use id -> Call, Bash tool calls in stream order
+    dropped = set() # tool_use ids whose result came without a log
+    links = {}      # task_id -> its tool_use id
+    logs = {}       # NN -> Log
+    beat = 0        # seconds from the start to the last waiting lines
     with open(out / "stream.jsonl", "wb") as stream, open(out / "stderr.txt", "wb") as errors, \
             open(out / "live.log", "w", encoding="utf-8") as live_log, \
             open(out / "progress.log", "w", encoding="utf-8") as progress_log:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
-                                start_new_session=True)
+                                start_new_session=True, env=child)
         began = time.monotonic()
         try:
             for line in lines_of(proc):
                 now = time.monotonic() - began
+                event = {}
                 if line is None:
                     if now - heard >= limits[state(tasks)]:
                         stopped = now
+                        open_now = opened(folder, logs, mark) if folder else []  # before the stop ends them
                         break
+                else:
+                    heard = now
+                    try:
+                        parsed = json.loads(line)
+                    except ValueError:
+                        parsed = None
+                    event = parsed if isinstance(parsed, dict) else {}  # anything else is kept and not interpreted
+                    if event.get("type") != "stream_event" and (event.get("type"), event.get("subtype")) != ("system", "thinking_tokens"):
+                        stream.write(line)
+                        stream.flush()
+                    parent = event.get("parent_tool_use_id")
+                    prefix = f"[{agents.get(parent, 'subagent')}] " if parent else ""
+                    for text, whole in live(event, prefix):
+                        piece = ("\n" if midline else "") + (text + "\n" if text else "") if whole else text
+                        live_log.write(piece)
+                        midline = not piece.endswith("\n") if piece else midline
+                    live_log.flush()
+                    progress_log.writelines(f"{prefix}{x}\n" for x in progress(event))
+                    progress_log.flush()
+                    agents.update({b.get("id"): (b.get("input") or {}).get("description", "subagent")
+                                   for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"})
+                    if event.get("type") == "result":
+                        results.append(event)
+                    tasks = watch(tasks, event, now)
+                    changes = changes if state(tasks) == changes[-1][1] else changes + [(now, state(tasks))]
+                    texts = [b["text"] for b in blocks(event) if event.get("type") == "assistant" and not parent
+                             and b.get("type") == "text" and str(b.get("text", "")).strip()]
+                    said = str(texts[-1]) if texts else said
+                    calls = {**calls, **bash_calls(event, time.time())}
+                    started = event.get("type") == "system" and event.get("subtype") == "task_started"
+                    links = {**links, event.get("task_id"): event.get("tool_use_id")} if started else links
+                if folder is None:
                     continue
-                heard = now
-                try:
-                    parsed = json.loads(line)
-                except ValueError:
-                    parsed = None
-                event = parsed if isinstance(parsed, dict) else {}  # anything else is kept and not interpreted
-                if event.get("type") != "stream_event" and (event.get("type"), event.get("subtype")) != ("system", "thinking_tokens"):
-                    stream.write(line)
-                    stream.flush()
-                parent = event.get("parent_tool_use_id")
-                prefix = f"[{agents.get(parent, 'subagent')}] " if parent else ""
-                for text, whole in live(event, prefix):
-                    piece = ("\n" if midline else "") + (text + "\n" if text else "") if whole else text
-                    live_log.write(piece)
-                    midline = not piece.endswith("\n") if piece else midline
+                read, shown = follow(folder, logs)
+                found = match(read, {k: c for k, c in calls.items()
+                                     if k not in dropped and all(x.tool != k for x in read.values())})
+                names = {n: short((calls[x.tool].description if x.tool else "") or x.command, 160) for n, x in found.items()}
+                live_log.write(("\n" if midline and shown else "") + "".join(f"| {n} {x}\n" for n, x in shown))
+                midline = midline and not shown
                 live_log.flush()
-                progress_log.writelines(f"{prefix}{x}\n" for x in progress(event))
+                progress_log.writelines([*(f"command: {names[n]} started\n" for n in found if n not in logs),
+                                         *(f"command: {names[n]} exit {x.ended}\n" for n, x in found.items()
+                                           if x.ended and not (logs.get(n) and logs[n].ended))])
+                logs = found
+                # a background call's result comes before its log may exist
+                taken = {x.tool for x in logs.values()}
+                dropped = dropped | {b.get("tool_use_id") for b in blocks(event) if event.get("type") == "user"
+                                     and b.get("type") == "tool_result" and b.get("tool_use_id") in calls
+                                     and b.get("tool_use_id") not in taken and not calls[b.get("tool_use_id")].background}
+                if now - beat >= every:
+                    beat = now
+                    of_task = {k: next((n for n, x in logs.items() if x.tool and x.tool == links.get(k)), None) for k in tasks}
+                    loose = [n for n in opened(folder, logs, mark) if n not in of_task.values()]
+                    progress_log.writelines(
+                        [*(f"waiting: {t.description} {clock(now - t.since)}: {last(logs, of_task[k])}\n"
+                           for k, t in tasks.items()),
+                         *(f"waiting: {names[n]} {clock(time.time() - logs[n].began)}: {last(logs, n)}\n" for n in loose)])
                 progress_log.flush()
-                agents.update({b.get("id"): (b.get("input") or {}).get("description", "subagent")
-                               for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"})
-                if event.get("type") == "result":
-                    results.append(event)
-                tasks = watch(tasks, event, now)
-                changes = changes if state(tasks) == changes[-1][1] else changes + [(now, state(tasks))]
-                texts = [b["text"] for b in blocks(event) if event.get("type") == "assistant" and not parent
-                         and b.get("type") == "text" and str(b.get("text", "")).strip()]
-                said = str(texts[-1]) if texts else said
         finally:
             try:  # what the call left running
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
+            if folder is not None:
+                stop_commands(folder, mark)
         status = proc.wait()
     if stopped is not None:
-        text = stall_text(limits[state(tasks)], tasks, changes, heard, stopped, said)
+        of_log = {n: k for k in tasks for n, x in logs.items() if x.tool and x.tool == links.get(k)}
+        open_logs = [(of_log.get(n), short((calls[logs[n].tool].description if logs[n].tool else "") or logs[n].command, 160),
+                      folder / f"{n}.log", logs[n].tool is not None, logs[n].tail) for n in open_now]
+        text = stall_text(limits[state(tasks)], tasks, changes, heard, stopped, said, open_logs)
         (out / "stalled").touch()
         (out / "stall.md").write_text(text)
         (out / "report.md").write_text("")
