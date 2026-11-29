@@ -281,7 +281,6 @@ def test_kind_rendered(tmp_path):
     assert "integration" in plan_check.packet(str(tmp_path / "plan"), "01.2")
 
 
-@pytest.mark.xfail(strict=True, reason="plan-check.py orders stages by the order chain from 01.3")
 def test_split_stage_order(tmp_path):
     def change(f):
         brief(f, "01.1")["kind"] = "skeleton+interfaces"

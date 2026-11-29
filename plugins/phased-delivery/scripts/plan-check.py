@@ -156,10 +156,28 @@ def flatten(phases):
             for ph, _, found in phases for sid, s in found.items()}
 
 
+def build_order(stages):
+    # the stage ids of one phase in the order their `order` fields give, ties by stage number;
+    # a predecessor outside the phase counts as built, and a cycle's stages come last for the order check
+    def pred(sid):
+        m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", stages[sid]["brief"]["order"])
+        return m.group(1) if m and m.group(1) in stages else None
+    order, rest = [], sorted(stages, key=lambda sid: [int(x) for x in sid.split(".")])
+    while rest:
+        nxt = next((sid for sid in rest if pred(sid) is None or pred(sid) in order), None)
+        if nxt is None:
+            return order + rest
+        order, rest = order + [nxt], [sid for sid in rest if sid != nxt]
+    return order
+
+
 def build_positions(stages):
-    # global build position per stage; a parallel stage shares its partner's position
+    # global build position per stage, in build order; a parallel stage shares its partner's position
+    ordered = [sid for ph in dict.fromkeys(s["phase"] for s in stages.values())
+               for sid in build_order({k: s for k, s in stages.items() if s["phase"] == ph})]
     pos, n = {}, 0
-    for sid, s in stages.items():
+    for sid in ordered:
+        s = stages[sid]
         m = re.match(r"parallel with (\d\d\.\d+)", s["brief"]["order"])
         if m and m.group(1) in pos:
             pos[sid] = pos[m.group(1)]
@@ -271,7 +289,7 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
             r.add(G, w, "shape", f"{c['name']}: shape is {len(c['shape'])} chars > {SHAPE_MAX[c['kind']]} for {c['kind']}")
         if c["kind"] == "other":
             r.add(G, w, "other", f"{c['name']}: kind other" + ("" if c.get("other_reason") else " without other_reason"))
-    listed = list(stages)
+    listed = list(pos)  # build order
     written = {t["test"].strip("`") for s in stages.values() for t in s["brief"].get("tests", [])
                if t["kind"] == "outcome" and t["action"] == "writes"}
     for sid, s in stages.items():
@@ -291,7 +309,7 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
         m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", b["order"])
         if m and m.group(1) not in stages:
             r.add(G, sid, "order", f"order names {m.group(1)}, which is not a stage")
-        elif m and listed.index(m.group(1)) > listed.index(sid):
+        elif m and listed.index(m.group(1)) >= listed.index(sid):
             r.add(G, sid, "order", f"order names {m.group(1)}, which is built after {sid}")
         elif m:
             dep = stages[m.group(1)]["brief"]
