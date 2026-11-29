@@ -33,8 +33,8 @@ share no file, every outcome has a test written before it must pass, tiers
 follow the scores, spec and design quotes appear in the documents, cited
 code lines exist and show what they claim, and no brief holds code. Do not
 re-check those. Implementation revises each phase against the code before
-building it and reviews every diff, so a slip inside one stage is caught
-there.
+building it, gates each stage by its files and checks, and reviews the
+phase's diff once, so a slip inside one stage is caught there.
 
 ## How to review
 

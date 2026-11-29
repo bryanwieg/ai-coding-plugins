@@ -1,8 +1,6 @@
 import re
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "skills" / "plan-in-phases" / "model-selection.md"
 DRIVER = ROOT / "scripts" / "run-phase.py"
@@ -19,7 +17,6 @@ def test_model_selection_leaves_the_loop_to_the_driver():
     assert named == {"models-stale", "revise-capped", "builder-stopped"} <= halts
 
 
-@pytest.mark.xfail(strict=True, reason="guides still describe levels as phase kinds")
 def test_levels_are_stage_kinds():
     history = {"structured-planning-notes.md", "structured-implementation-notes.md"}
     guides = [p for d in ("plan-in-phases", "implement-in-phases")

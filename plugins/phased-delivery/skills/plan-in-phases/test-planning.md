@@ -31,8 +31,8 @@ grill (see [grill.md](grill.md)), and plan fewer, larger tests.
   directories, expensive setup done once and shared, tests independent so
   they can run in parallel. A test that is slow by nature (real network,
   large data) is marked as such and runs at phase end and cutover only.
-- **Write outcome tests early.** The interfaces phase writes them against
-  the contracts, marked expected-fail with the framework's strict marker
+- **Write outcome tests early.** A phase's interfaces stage writes them
+  against the contracts, marked expected-fail with the framework's strict marker
   (one that fails when the test unexpectedly passes, such as pytest's
   `xfail(strict=True)`). Each internals stage removes the marks of the
   tests it makes pass. Without such a marker, write each outcome test in

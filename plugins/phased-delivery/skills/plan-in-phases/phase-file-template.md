@@ -33,7 +33,10 @@ Why: what the goal is for
 
 | Phase | Kind | Status |
 | --- | --- | --- |
-| [01 <name>](01-<name>/phase.md) | skeleton | planned |
+| [01 <name>](01-<name>/phase.md) | work | planned |
+
+## Independent phases
+- 01 and 02
 ```
 
 ## phase.md
@@ -70,10 +73,10 @@ Budget: <the project's, or ~1 min per stage, a few minutes for the suite>
 
 ## Stages
 
-| Stage | Goal | Tier | Order | Status |
-| --- | --- | --- | --- | --- |
-| NN.1 | … | middle | first | planned |
-| NN.2 | … | small | parallel with NN.3 | planned |
+| Stage | Goal | Tier | Order | Status | Kind |
+| --- | --- | --- | --- | --- | --- |
+| NN.1 | … | middle | first | planned | skeleton+interfaces |
+| NN.2 | … | small | parallel with NN.3 | planned | internals |
 
 ## NN.1 <title>
 <stage brief>
@@ -92,6 +95,9 @@ choice at dispatch. `Order` says what must come first and what may run in
 parallel. The `Status` column and line come from each file's `record`,
 which the build scripts write: a stage is `planned`, `in progress`, `done`
 or `reopened` (its brief's `revision` was raised after it was built).
+`Kind` is the stage's level, `-` when it has none. `Independent phases`
+lists each pair of phases with no `depends_on` path between them and no
+file in common.
 
 ## Stage brief
 
@@ -102,6 +108,7 @@ holds independent responsibilities.
 
 ```
 Goal:            one sentence: what is true when done
+Kind:            the stage's level (stage-kinds.md), or - when it has none
 Context:         what earlier phases and stages built that this uses, the
                  existing code it relies on (files and lines read while
                  planning), and the spec and design words that apply, quoted

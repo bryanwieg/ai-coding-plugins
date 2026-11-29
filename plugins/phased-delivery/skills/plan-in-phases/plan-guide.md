@@ -82,7 +82,12 @@ they exist. The script checks every quote against them.
 ## phases
 In build order: `phase` the number, 01.. ; `dir` the phase's folder,
 `NN-short-name` in lower case, digits and hyphens, starting with that
-number; `name` the phase's title; `kind` per phase-kinds.md (`behaviour`
-for a phase that is one behavior target). The last phase, and only the
-last, has kind `docs`; `plan-check.py` reports any other order. Each folder holds the phase's
+number; `name` the phase's title; `kind` `work` for a self-contained piece
+of the goal, or `docs`. The last phase, and only the last, has kind `docs`;
+`plan-check.py` reports any other order. A work phase's stages are built in
+levels, set per stage (see [stage-kinds.md](stage-kinds.md)). `depends_on`
+lists the earlier phases whose contracts the phase's stages use (`["01"]`),
+and is empty when it uses none; the docs phase lists every work phase.
+`plan-check.py` reports a phase that uses an unlisted phase's contract, or
+lists a phase it uses nothing from. Each folder holds the phase's
 `phase.json` and one stage file per stage.
