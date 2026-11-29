@@ -81,7 +81,7 @@ def test_command_output_logged_and_unchanged(tmp_path):
     assert [p.communicate(timeout=20)[0] for p in together] == [f"{i}\n" for i in range(4)]
     outputs = sorted((commands / f"{n:02d}.log").read_text().splitlines()[1] for n in range(5, 9))
     assert outputs == ["0", "1", "2", "3"]
-    assert len(list(commands.iterdir())) == 8
+    assert len(list(commands.glob("*.log"))) == 8
 
 
 def test_other_commands_pass_through(tmp_path):
@@ -115,4 +115,37 @@ def test_log_cap(tmp_path):
     assert out.read_text() == "0123456789\n" * 18618 + "01more\n"
     text = log.read_text()
     assert len(text) < 400 and text.endswith("\n-- truncated at the cap\n")
-    assert list(commands.iterdir()) == [log]
+    assert list(commands.glob("*.log")) == [log]
+
+
+def test_stop_marker(tmp_path):
+    commands = tmp_path / "commands"
+    commands.mkdir()
+    server = tmp_path / "server.pid"
+
+    # A server the command leaves running stays in the group NN.pid names.
+    assert run(bash_tool(f"sleep 30 > /dev/null 2>&1 & echo $! > {server}; echo up"), commands)[:2] == (0, "up\n")
+    group = int((commands / "01.pid").read_text())
+    assert os.getpgid(int(server.read_text())) == group != os.getpgid(0)
+    os.killpg(group, 9)
+
+    # A TERM to the wrapper goes to the group and, with no NN.stop, the status is the command's.
+    hang = f"sleep 30 > /dev/null 2>&1 & echo $! > {server}; echo waiting; sleep 30"
+    proc = start(bash_tool(hang), commands)
+    wait_for(lambda: (commands / "02.log").exists() and "waiting" in (commands / "02.log").read_text())
+    child = int(server.read_text())
+    assert os.getpgid(child) == int((commands / "02.pid").read_text())
+    proc.terminate()
+    assert proc.communicate(timeout=20) == ("waiting\n", "") and proc.returncode == 143
+    wait_for(lambda: not Path(f"/proc/{child}").exists() or "Z" in Path(f"/proc/{child}/stat").read_text().split()[2])
+    assert (commands / "02.log").read_text().splitlines()[-1].endswith(" exit 143")
+
+    # The stop marker's line ends stderr and the wrapper exits 124.
+    proc = start(bash_tool("echo err >&2; sleep 30"), commands)
+    wait_for(lambda: (commands / "03.log").exists() and "! err" in (commands / "03.log").read_text())
+    line = "[build watchdog] stopped: no output for 2 s (CLAUDE_BUILD_TASK_STALL)"
+    (commands / "03.stop").write_text(line + "\n")
+    os.killpg(int((commands / "03.pid").read_text()), 15)
+    assert proc.communicate(timeout=20) == ("", f"err\n{line}\n") and proc.returncode == 124
+    last = (commands / "03.log").read_text().splitlines()[-1]
+    assert last.startswith("-- end 20") and last.endswith(" exit 124 (stopped)")

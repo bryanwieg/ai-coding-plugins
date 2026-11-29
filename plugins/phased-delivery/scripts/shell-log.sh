@@ -4,7 +4,9 @@
 # CLAUDE_BUILD_COMMANDS/NN.log:
 #   -- start <ISO time> <command, newlines as \n, cut to 500 chars>
 #   stdout lines as written; stderr lines prefixed "! "
-#   -- end <ISO time> exit <N>
+#   -- end <ISO time> exit <N>, or exit 124 (stopped) when the stream module left NN.stop
+# The command runs in a process group of its own, its id in NN.pid; TERM, INT and HUP the
+# wrapper gets go to that group.
 # Past CLAUDE_BUILD_LOG_CAP bytes the log ends with "-- truncated at the cap" instead and only
 # its mtime advances while the command prints. What Claude sees is unchanged.
 
@@ -69,10 +71,25 @@ writer=$!
 # Opened apart from the command: a process substitution in its own redirections stays open
 # in it, so a background child would hold the log and the wrapper open.
 exec 6> >(tee >(prefix '' >&5)) 7> >(tee >(prefix '! ' >&5) >&2)
-bash -c "$1" >&6 2>&7 5>&- 6>&- 7>&-
-status=$?
+# Job control gives the command a process group of its own, which the stream module can stop
+# with everything the command left running, without touching claude or the other commands.
+set -m
+bash -c "$1" >&6 2>&7 5>&- 6>&- 7>&- &
+group=$!
+set +m
+printf '%d\n' "$group" > "${log%.log}.pid"
+forward() { signalled=1; kill -s "$1" -- "-$group" 2> /dev/null; }
+trap 'forward TERM' TERM
+trap 'forward INT' INT
+trap 'forward HUP' HUP
+# A trapped signal ends the wait early; bash keeps the job's status for the next wait.
+until signalled=; wait "$group"; status=$?; [[ -z $signalled ]]; do :; done
 exec 5>&- 6>&- 7>&-
 wait "$writer"
+stop=${log%.log}.stop
+# After the writer, so the stop line is the last on stderr.
+[[ -e $stop ]] && cat "$stop" >&2
+ended=$( [[ -e $stop ]] && echo '124 (stopped)' || echo "$status" )
 [[ $(tail -n 1 "$log") == '-- truncated at the cap' ]] ||
-  printf -- '-- end %s exit %d\n' "$(date -Iseconds)" "$status" >> "$log"
-exit "$status"
+  printf -- '-- end %s exit %s\n' "$(date -Iseconds)" "$ended" >> "$log"
+exit "${ended%% *}"
