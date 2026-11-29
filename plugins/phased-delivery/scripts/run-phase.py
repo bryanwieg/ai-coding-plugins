@@ -448,11 +448,11 @@ def shelve_review(c):
 
 
 def stage_loop(c):
-    """Build the stages not done, in id order."""
+    """Build the stages not done, in build order."""
     revisions = {}
     while True:
         stages = read_stages(c.pdir)
-        todo = [sid for sid, s in stages.items() if plan_check.stage_status(s) != "done"]
+        todo = [sid for sid in plan_check.build_order(stages) if plan_check.stage_status(stages[sid]) != "done"]
         if not todo:
             return
         sid = todo[0]

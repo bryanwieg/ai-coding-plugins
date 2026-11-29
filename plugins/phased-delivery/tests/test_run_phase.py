@@ -70,17 +70,17 @@ def git(repo, *args):
                           capture_output=True, text=True, check=True).stdout
 
 
-@pytest.fixture
-def repo(tmp_path):
-    """A git repository with one commit: a plan with one phase of two stages, each creating a file."""
+def make_repo(tmp_path, plan, stages):
+    """A git repository with one commit: PLAN with its phase 01 of STAGES and any other phase files."""
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True)
     (r / PHASE).mkdir(parents=True)
     (r / "src/base.txt").write_text("base\n")
     (r / "spec.md").write_text("Goals: one and two exist.\n")
-    files = {"plan.json": {**PLAN, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE,
-             "01-demo/phase.json": PHASE_JSON, **{f"01-demo/{sid}.json": s for sid, s in STAGES.items()}}
+    files = {"plan.json": {**plan, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE,
+             "01-demo/phase.json": PHASE_JSON, **stages}
     for name, data in files.items():
+        (r / PLAN_DIR / name).parent.mkdir(exist_ok=True)
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     subprocess.run([sys.executable, SCRIPTS / "select-models.py", r / PLAN_DIR / "models-available.json",
                     "--profiles", PROFILES, "--out", r / PLAN_DIR / "models.md"], check=True, capture_output=True)
@@ -90,6 +90,12 @@ def repo(tmp_path):
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "base")
     return r
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A plan with one phase of two stages, each creating a file."""
+    return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
 
 
 def drive(repo, steps, stall=None):
@@ -151,6 +157,24 @@ def test_builds_phase(repo):
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
     assert any(x.startswith("[driver] stage 01.1: committed ") for x in lines), result.stderr
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
+
+
+def test_builds_in_order(tmp_path):
+    # 01.3 is numbered after the integration stage 01.2 but ordered before it; make_repo runs plan-check.py
+    def kinded(s, kind, **brief):
+        return {**s, "brief": {**s["brief"], "kind": kind, **brief}}
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "behaviour"},
+                               {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs"}]}
+    r = make_repo(tmp_path, plan, {
+        "01-demo/01.1.json": kinded(STAGES["01.1"], "internals"),
+        "01-demo/01.2.json": kinded(STAGES["01.2"], "integration", order="after 01.3"),
+        "01-demo/01.3.json": kinded(stage("Write three", "after 01.1", "src/three.txt"), "internals"),
+        "02-docs/phase.json": PHASE_JSON,
+        "02-docs/02.1.json": stage("Write docs", "after 01.2", "docs.md")})
+    build_three = {"files": {"src/three.txt": "three\n"}, "report": "Wrote three.\nResult: done"}
+    result = drive(r, [REVISED_NOTHING, BUILD_ONE, build_three, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [s[:4] for s in subjects(r) if s.startswith("01.")] == ["01.2", "01.3", "01.1"]  # newest first
 
 
 def test_plan_ignored_by_git(repo):

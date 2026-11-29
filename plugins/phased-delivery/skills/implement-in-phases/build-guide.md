@@ -70,8 +70,9 @@ On a rerun before any stage has an attempt it then only runs `plan-check.py`.
 
 ## Build each stage
 
-The stages not done are built one at a time in id order; a stage marked
-parallel is not built in parallel. For each:
+The stages not done are built one at a time in build order (the `order`
+chain, ties by id), not id order; a stage marked parallel is not built in
+parallel. For each:
 
 1. A `session_only` stage halts `session-only`: the session builds it
    (SKILL.md, "A session-only stage").
