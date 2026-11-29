@@ -78,7 +78,7 @@ def test_outcomes(tmp_path, events, status, code, message):
                         ("--settings", '{"enabledPlugins": {"phased-delivery@ai-coding-plugins": false}}'),
                         ("--thinking-display", "summarized")]:
         assert args[args.index(flag) + 1] == value
-    assert "--no-session-persistence" in args
+    assert {"--no-session-persistence", "--include-partial-messages", "--forward-subagent-text"} <= set(args)
     if events and events[-1] is BUILT:
         assert (tmp_path / "out" / "report.md").read_text() == "Built it."
 
