@@ -54,6 +54,8 @@ prefix() {
 # shortcut: bash reads a pipe a byte at a time (about 1 MB/s), so a command printing faster
 # waits on its log; upgrade to a compiled copier if builders print that much.
 write_log() {
+  # The cap is in bytes, but ${#...} counts characters under a UTF-8 locale.
+  local LC_ALL=C
   local size=${#header} line
   while IFS= read -r line; do
     size=$(( size + ${#line} + 1 ))
