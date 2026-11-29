@@ -47,6 +47,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shutil
 import signal
@@ -307,6 +308,20 @@ def bash_calls(event, wall):
             for b in found}
 
 
+FOOTER = re.compile(r"-- end (\S+) exit (\d+(?: \(stopped\))?)")
+
+
+def footer(line):
+    """The match when LINE is a log's last line; a command's own line that only looks like one is output."""
+    found = FOOTER.fullmatch(line)
+    if found:
+        try:
+            datetime.fromisoformat(found[1])
+        except ValueError:
+            return None
+    return found
+
+
 def follow(folder, logs):
     """LOGS after reading what each unfinished log in FOLDER gained, and the whole lines read: (logs, [(NN, line)])."""
     found, shown = dict(logs), []
@@ -324,10 +339,9 @@ def follow(folder, logs):
         stamp, _, command = ("", "", "") if old else whole[0].removeprefix("-- start ").partition(" ")
         base = old or Log(command, datetime.fromisoformat(stamp).timestamp(), 0, None, None, ())
         body = whole if old else whole[1:]
-        end = body[-1] if body and body[-1].startswith("-- end ") else None
-        ended = end and "{} ({})".format(end.partition(" exit ")[2], clock(
-            datetime.fromisoformat(end.split()[2]).timestamp() - base.began))
-        output = [x for x in body if x != end and x != "-- truncated at the cap"]
+        end = footer(body[-1]) if body else None
+        ended = end and "{} ({})".format(end[2], clock(datetime.fromisoformat(end[1]).timestamp() - base.began))
+        output = [x for x in (body[:-1] if end else body) if x != "-- truncated at the cap"]
         found[path.stem] = base._replace(read=base.read + cut, ended=ended, tail=(base.tail + tuple(output))[-20:])
         shown += [(path.stem, x) for x in whole]
     return found, shown
