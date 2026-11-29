@@ -243,3 +243,52 @@ def test_phase_scopes_repository_checks(tmp_path):
     assert run(tmp_path, files, "--phase", "01")[0] == 0
     code, rows, _ = run(tmp_path, files, "--phase", "02")
     assert code == 1 and kinds(rows) == {"cite"}, rows
+
+
+def with_kinds(*kinds_by_stage):
+    def change(f):
+        for sid, kind in zip(("01.1", "01.2"), kinds_by_stage):
+            if kind:
+                brief(f, sid)["kind"] = kind
+    return changed(change)
+
+
+@pytest.mark.xfail(strict=True, reason="plan-check.py checks kinds from 01.3")
+def test_stage_kinds_in_order(tmp_path):
+    def errors_at(rows, sid):
+        return [x for x in rows if x["level"] == "error" and x["where"].startswith(sid)]
+
+    code, rows, _ = run(tmp_path, with_kinds("skeleton+interfaces", None))
+    assert code == 1 and errors_at(rows, "01.2"), rows
+    for bad in ("backend", "skeleton+internals"):
+        code, rows, _ = run(tmp_path, with_kinds(bad, "integration"))
+        assert code == 1 and "schema" in kinds(rows), (bad, rows)
+    code, rows, _ = run(tmp_path, with_kinds("integration", "internals"))
+    assert code == 1 and kinds(rows), rows
+    for good in (("skeleton+interfaces+internals", "integration"), ("internals", "internals")):
+        code, rows, _ = run(tmp_path, with_kinds(*good))
+        assert code == 0, (good, rows)
+
+
+@pytest.mark.xfail(strict=True, reason="phase.md and the packet show kinds from 01.4")
+def test_kind_rendered(tmp_path):
+    code, rows, _ = run(tmp_path, with_kinds("skeleton+interfaces", "integration"))
+    assert code == 0, rows
+    table = {line.split("|")[1].strip(): line
+             for line in (tmp_path / "plan" / P1 / "phase.md").read_text().splitlines() if line.startswith("| 01.")}
+    assert "| skeleton+interfaces |" in table["01.1"] and "| integration |" in table["01.2"]
+    assert "skeleton+interfaces" in plan_check.packet(str(tmp_path / "plan"), "01.1")
+    assert "integration" in plan_check.packet(str(tmp_path / "plan"), "01.2")
+
+
+@pytest.mark.xfail(strict=True, reason="plan-check.py orders stages by the order chain from 01.3")
+def test_split_stage_order(tmp_path):
+    def change(f):
+        brief(f, "01.1")["kind"] = "skeleton+interfaces"
+        brief(f, "01.2").update(kind="integration", order="after 01.3")
+        f[P1 + "01.3.json"] = stage("fill the limiter", "after 01.1", "30-150",
+                                    [{"path": "app/ratelimit.py", "action": "edit", "role": "check_rate counts"}],
+                                    [], ["check_rate"])
+        brief(f, "01.3")["kind"] = "internals"
+    code, rows, _ = run(tmp_path, changed(change))
+    assert code == 0, rows
