@@ -78,7 +78,11 @@ the code works inside the brief is yours.
 - the brief seems wrong, contradicts the code, or needs a design choice it
   does not make;
 - a project limit would be exceeded (simplify, do not compress);
-- something new is needed: a dependency, tool, component or custom helper.
+- something new is needed: a dependency, tool, component or custom helper;
+- a command was stopped with a `[build watchdog] stopped` line on its
+  stderr and you cannot find the cause: the line means the command printed
+  nothing for the limit. Do not rerun it unchanged; find why it hung or
+  make it print progress, or stop with the cause.
 
 Describe the problem, give options and a recommendation. Do not work around
 it.

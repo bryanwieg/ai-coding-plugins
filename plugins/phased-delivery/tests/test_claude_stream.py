@@ -78,9 +78,8 @@ def test_background_wait_survives(tmp_path):
             " (CLAUDE_BUILD_TASK_STALL)"),
 ])
 def test_hangs_stopped_and_explained(tmp_path, line, code, verdict):
-    # line 1 is the task's tool call: the stub runs its command
-    count = "for i in $(seq 1 20); do echo bg $i; sleep 1; done"
-    call = start(tmp_path, "background-wait.jsonl", {line: 30}, stall="1", task_stall="2", runs={1: [bash_tool(count)]})
+    # the task's command is not run: a task with no command log is judged by the stream
+    call = start(tmp_path, "background-wait.jsonl", {line: 30}, stall="1", task_stall="2")
     stdout, stderr = call.communicate()
     assert call.returncode == code
     assert stdout == "Tokens: unknown\nCost: unknown\n" and verdict + "\n" in stderr
@@ -91,12 +90,6 @@ def test_hangs_stopped_and_explained(tmp_path, line, code, verdict):
         "## Timeline", "## Open tasks", "## Last output", "## What to check"]
     with pytest.raises(ProcessLookupError):
         os.killpg(int((tmp_path / "claude.pid").read_text()), 0)
-    if code == 10:  # the task still counts: its log and last lines are shown
-        log = tmp_path / "out" / "commands" / "01.log"
-        opened = explained[explained.index("## Open tasks") + 2]
-        assert opened.startswith("- background local_bash `Count to 20 in background`") and opened.endswith(f", log `{log}`")
-        shown = explained[explained.index("## Last output"):explained.index("## What to check")]
-        assert any(x.startswith(f"`{log}`, last ") for x in shown) and "bg 1" in shown
 
 
 # copied from a recorded stream: a foreground command, then one Claude Code moved to the background at its timeout
@@ -230,3 +223,53 @@ def test_reused_group_id_not_signalled(tmp_path):
     finally:
         other.kill()
         other.wait()
+
+
+def background(key, command, description, task):
+    """A run_in_background Bash call and the task events Claude Code sends for it."""
+    return [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": key, "name": "Bash", "input": {
+                "command": command, "description": description, "run_in_background": True}}]}},
+            {"type": "system", "subtype": "task_started", "task_id": task, "tool_use_id": key, "description": description,
+             "is_backgrounded": True, "task_type": "local_bash"},
+            {"type": "system", "subtype": "background_tasks_changed",
+             "tasks": [{"task_id": task, "task_type": "local_bash", "description": description}]}]
+
+
+def test_hung_command_stopped_call_goes_on(tmp_path):
+    stop = "[build watchdog] stopped: no output for 2 s (CLAUDE_BUILD_TASK_STALL)\n"
+    # a listed background command printing past the cap, then a silent one; the stream is silent 6 s from line 4
+    printer = "for i in $(seq 1 40); do echo line $i; sleep 0.2; done"
+    events = [*background("toolu_1", printer, "Print past the cap", "b1"), bash_use("toolu_2", "sleep 30", "Hang once"), RESULT]
+    call = start(tmp_path, fixture_of(tmp_path, events), {4: 6}, stall="1", task_stall="2",
+                 runs={1: [bash_tool(printer)], 4: [bash_tool("sleep 30")]}, CLAUDE_BUILD_LOG_CAP="100")
+    _, stderr = call.communicate()
+    assert call.returncode == 0, stderr
+    printed = "".join(f"line {i}\n" for i in range(1, 41))
+    assert json.loads((tmp_path / "results.json").read_text()) == [[printed, "", 0], ["", stop, 124]]
+    commands = tmp_path / "out" / "commands"
+    assert "-- truncated at the cap" in (commands / "01.log").read_text()
+    assert (commands / "02.log").read_text().endswith(" exit 124 (stopped)\n")
+    progress = (tmp_path / "out" / "progress.log").read_text().splitlines()
+    assert [x for x in progress if " stopped: " in x] == ["command: Hang once stopped: no output for 2 s"]
+
+    # two silent commands stopped, then a third, a listed background task, ends the call
+    other = tmp_path / "third"
+    other.mkdir()
+    events = [bash_use("toolu_1", "sleep 30", "Hang one"), bash_use("toolu_2", "sleep 31", "Hang two"),
+              *background("toolu_3", "echo third; sleep 30", "Hang third", "b3"), RESULT]
+    call = start(other, fixture_of(other, events), {2: 5, 5: 30}, stall="30", task_stall="2",
+                 runs={1: [bash_tool("sleep 30")], 2: [bash_tool("sleep 31")], 3: [bash_tool("echo third; sleep 30")]})
+    stdout, stderr = call.communicate()
+    verdict = "Stopped: no progress for 2 s while running the third hung command `Hang third` (CLAUDE_BUILD_TASK_STALL)"
+    assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\n" and verdict + "\n" in stderr
+    explained = (other / "out" / "stall.md").read_text().splitlines()
+    assert explained[0] == verdict
+    timeline = explained[explained.index("## Timeline"):explained.index("## Open tasks")]
+    assert [x.split(": ", 1)[1] for x in timeline if "stopped command" in x] == [
+        "stopped command `Hang one`: no output for CLAUDE_BUILD_TASK_STALL",
+        "stopped command `Hang two`: no output for CLAUDE_BUILD_TASK_STALL"]
+    log = other / "out" / "commands" / "03.log"
+    opened = explained[explained.index("## Open tasks") + 2:explained.index("## Last output") - 1]
+    assert len(opened) == 1 and opened[0].startswith("- background local_bash `Hang third`") and opened[0].endswith(f", log `{log}`")
+    shown = explained[explained.index("## Last output"):explained.index("## What to check")]
+    assert f"`{log}`, last 1 lines:" in shown and "third" in shown

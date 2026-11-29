@@ -24,7 +24,10 @@ last result's text). Prints "Tokens: N" and "Cost: X.XX", or unknown.
 A watchdog (the WATCHDOG table below) stops a call that makes no progress
 for its state's limit: the model working, CLAUDE_BUILD_STALL; a foreground
 command running, 600 s more; a background task listed,
-CLAUDE_BUILD_TASK_STALL (both whole seconds, both required). It leaves
+CLAUDE_BUILD_TASK_STALL (both whole seconds, both required), unless every
+listed task is a logged command. A logged command whose log is not written
+for CLAUDE_BUILD_TASK_STALL is stopped alone (exit 124, the reason on its
+stderr) and the call goes on; the third such stop ends the call. It leaves
 OUTDIR/stalled and OUTDIR/stall.md, which says what was stopped and what to
 check.
 Each Bash-tool command writes OUTDIR/commands/NN.log through shell-log.sh, the
@@ -34,7 +37,7 @@ progress.log, a "waiting:" line every CLAUDE_BUILD_HEARTBEAT s (default 30)
 while a command or background task runs, and its last lines in stall.md. When
 the call ends, every process group a command left running is stopped.
 Exits 0 built; 7 stalled while the model worked or a command ran; 10 stalled
-waiting on a background task; 8 the budget was reached; with no result or an
+waiting on a background task or on the third hung command; 8 the budget was reached; with no result or an
 error result, claude's status, or 1 if that was 0.
 
 Any other arguments exit 2.
@@ -160,14 +163,19 @@ class Row(NamedTuple):
 
 
 # The watchdog. A call is in the first state whose row applies (state()), so background wins.
+# A command's log growing is progress in the command and background states.
 WATCHDOG = {
-    "background": Row("background", "stream line", ("CLAUDE_BUILD_TASK_STALL",), 10, "waiting on background task",
+    "background": Row("background", "stream line or command output", ("CLAUDE_BUILD_TASK_STALL",), 10, "waiting on background task",
                       "The task itself hung. Run its command by hand and see where it stops."),
     # Claude Code moves a foreground command to the background at its Bash timeout, 600 s at most
-    "command": Row("foreground", "stream line", ("CLAUDE_BUILD_BASH_MAX", "CLAUDE_BUILD_STALL"), 7, "running the command",
+    "command": Row("foreground", "stream line or command output", ("CLAUDE_BUILD_BASH_MAX", "CLAUDE_BUILD_STALL"), 7, "running the command",
                    "Claude Code itself hung: its own command timeout did not fire. Run the build again."),
     "model": Row(None, "stream line", ("CLAUDE_BUILD_STALL",), 7, "the model was working",
                  "Check the claude sign-in and the service status."),
+    # Not a state (model always applies before it): the per-command rule. A logged command whose log is not
+    # written for its limit is stopped alone and the call goes on; the third such stop ends the call.
+    "hung": Row("log", "output of the command", ("CLAUDE_BUILD_TASK_STALL",), 10, "running the third hung command",
+                "Commands keep hanging. Run the last one by hand and see where it stops."),
 }
 
 
@@ -198,14 +206,18 @@ def watch(tasks, event, now):
     return tasks
 
 
-def stall_text(limit, tasks, changes, heard, now, said, logs):
-    """stall.md for a call stopped NOW; its first line is the verdict.
-    LOGS: the open command logs, (task_id or None, name, path, whether a tool call took it, last lines)."""
-    row = WATCHDOG[state(tasks)]
-    names = ", ".join(f"`{t.description}`" for t in tasks.values() if t.where == row.where)
+def stall_text(why, limit, tasks, changes, heard, now, said, logs, stops):
+    """stall.md for a call stopped NOW by WATCHDOG[WHY]; its first line is the verdict.
+    LOGS: the open command logs, (task_id or None, name, path, whether a tool call took it, last lines).
+    STOPS: the hung commands stopped, (seconds from the start, name); after a "hung" stop, its last is the call's."""
+    row = WATCHDOG[why]
+    names = (f"`{stops[-1][1]}`" if why == "hung" else
+             ", ".join(f"`{t.description}`" for t in tasks.values() if t.where == row.where))
     verdict = f"Stopped: no progress for {limit} s while {row.doing} {names}".rstrip() + f" ({row.limit[-1]})"
-    timeline = [f"- {at:.0f} s: {'entered' if n else 'the call started in'} state `{name}`"
-                for n, (at, name) in enumerate(changes)]
+    earlier = stops[:-1] if why == "hung" else stops
+    timeline = [f"- {at:.0f} s: {text}" for at, text in sorted(
+        [(at, f"{'entered' if n else 'the call started in'} state `{name}`") for n, (at, name) in enumerate(changes)]
+        + [(at, f"stopped command `{name}`: no output for {WATCHDOG['hung'].limit[-1]}") for at, name in earlier])]
     paths = {key: path for key, _, path, _, _ in logs if key}
     opened = [f"- {t.where} {t.kind} `{t.description}`, running for {now - t.since:.0f} s"
               + (f", log `{paths[key]}`" if key in paths else "") for key, t in tasks.items()]
@@ -402,19 +414,29 @@ def call(out, argv):
     links = {}      # task_id -> its tool_use id
     logs = {}       # NN -> Log
     beat = 0        # seconds from the start to the last waiting lines
+    grown = 0       # seconds from the start to the last write to a command log
+    stops = []      # (seconds from the start, name) of each hung command stopped
+    killing = {}    # NN -> (process group, epoch second to KILL it if still live), for hung commands stopped
+    why = None      # the WATCHDOG row that stopped the call
     with open(out / "stream.jsonl", "wb") as stream, open(out / "stderr.txt", "wb") as errors, \
             open(out / "live.log", "w", encoding="utf-8") as live_log, \
             open(out / "progress.log", "w", encoding="utf-8") as progress_log:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
                                 start_new_session=True, env=child)
         began = time.monotonic()
+        started_at = time.time()
         try:
             for line in lines_of(proc):
                 now = time.monotonic() - began
                 event = {}
                 if line is None:
-                    if now - heard >= limits[state(tasks)]:
-                        stopped = now
+                    row = WATCHDOG[state(tasks)]
+                    since = max(heard, grown) if row.where else heard
+                    # a background command is judged by its own log
+                    mine = all(any(x.tool and x.tool == links.get(k) for x in logs.values())
+                               for k, t in tasks.items() if t.where == "background")
+                    if now - since >= limits[state(tasks)] and not (row.where == "background" and mine):
+                        why, stopped = state(tasks), now
                         open_now = opened(folder, logs, mark) if folder else []  # before the stop ends them
                         break
                 else:
@@ -461,6 +483,34 @@ def call(out, argv):
                                          *(f"command: {names[n]} exit {x.ended}\n" for n, x in found.items()
                                            if x.ended and not (logs.get(n) and logs[n].ended))])
                 logs = found
+                wall = time.time()
+                written = {n: (folder / f"{n}.log").stat().st_mtime for n, x in logs.items() if not x.ended}
+                grown = max([grown, *(at - started_at for at in written.values())])
+                # a log without its footer whose group is gone ended without one: never stopped, never counted
+                quiet = [(n, g) for n, at in written.items() if n not in killing and wall - at >= limits["hung"]
+                         and (g := recorded(folder, n)) is not None and live_group(g, mark)]
+                room = 2 - len(stops)  # the third stop ends the call
+                for n, g in quiet[:room]:
+                    (folder / f"{n}.stop").write_text(
+                        f"[build watchdog] stopped: no output for {limits['hung']} s (CLAUDE_BUILD_TASK_STALL)\n")
+                    try:
+                        os.killpg(g, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    progress_log.write(f"command: {names[n]} stopped: no output for {limits['hung']} s\n")
+                killing = {**killing, **{n: (g, wall + 10) for n, g in quiet[:room]}}
+                stops = stops + [(now, names[n]) for n, _ in quiet[:room + 1]]
+                for n, (g, at) in killing.items():
+                    try:
+                        if wall >= at and live_group(g, mark):
+                            os.killpg(g, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                killing = {n: (g, float("inf") if wall >= at else at) for n, (g, at) in killing.items()}
+                if len(quiet) > room:
+                    why, stopped, third = "hung", now, quiet[room][0]
+                    open_now = opened(folder, logs, mark)
+                    break
                 # a background call's result comes before its log may exist
                 taken = {x.tool for x in logs.values()}
                 dropped = dropped | {b.get("tool_use_id") for b in blocks(event) if event.get("type") == "user"
@@ -487,13 +537,14 @@ def call(out, argv):
         of_log = {n: k for k in tasks for n, x in logs.items() if x.tool and x.tool == links.get(k)}
         open_logs = [(of_log.get(n), short((calls[logs[n].tool].description if logs[n].tool else "") or logs[n].command, 160),
                       folder / f"{n}.log", logs[n].tool is not None, logs[n].tail) for n in open_now]
-        text = stall_text(limits[state(tasks)], tasks, changes, heard, stopped, said, open_logs)
+        last_progress = written[third] - started_at if why == "hung" else heard
+        text = stall_text(why, limits[why], tasks, changes, last_progress, stopped, said, open_logs, stops)
         (out / "stalled").touch()
         (out / "stall.md").write_text(text)
         (out / "report.md").write_text("")
         print("Tokens: unknown\nCost: unknown")
         print(f"{text.splitlines()[0]}\nThe call was stopped as stalled; see {out / 'stall.md'}", file=sys.stderr)
-        return WATCHDOG[state(tasks)].exit
+        return WATCHDOG[why].exit
     result = results[-1] if results else None
     found = result or {}
     # modelUsage covers every model the run used and is filled even when a budget
