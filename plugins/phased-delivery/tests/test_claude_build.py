@@ -149,3 +149,14 @@ def test_builders_get_plugin_allowlist(tmp_path):
                             env=env, capture_output=True, text=True, check=True)
     plugins = json.loads(listed.stdout)["enabledPlugins"]
     assert plugins["ponytail@ponytail"] is True and plugins["phased-delivery@ai-coding-plugins"] is False
+
+    # no installed_plugins.json under HOME: phased-delivery off only, and one warning on stderr
+    missing = tmp_path / "missing"
+    missing.mkdir()
+    fallback = run(missing, [BUILT])
+    assert fallback.returncode == 0
+    fallback_args = (missing / "args.txt").read_text().splitlines()
+    assert json.loads(fallback_args[fallback_args.index("--settings") + 1]) == {
+        "enabledPlugins": {"phased-delivery@ai-coding-plugins": False}}
+    warnings = [line for line in fallback.stderr.splitlines() if line.startswith("claude-stream.py:")]
+    assert len(warnings) == 1 and "only phased-delivery is off" in warnings[0]
