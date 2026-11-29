@@ -71,15 +71,20 @@ def test_background_wait_survives(tmp_path):
     assert stdout == "Tokens: 90314\nCost: 0.13\n"
 
 
+COUNT = "for i in $(seq 1 20); do echo bg $i; sleep 1; done"  # the fixture's background command
+
+
 # line 6 of the fixture: the task is listed; line 9: the list is empty again
-@pytest.mark.parametrize("line, code, verdict", [
-    (9, 7, "Stopped: no progress for 1 s while the model was working (CLAUDE_BUILD_STALL)"),
-    (6, 10, "Stopped: no progress for 2 s while waiting on background task `Count to 20 in background`"
-            " (CLAUDE_BUILD_TASK_STALL)"),
+@pytest.mark.parametrize("pauses, runs, code, verdict", [
+    # its command runs on after the list empties: a second's pause at line 6 lets its first lines be read
+    ({6: 1.5, 9: 30}, {1: [bash_tool(COUNT)]}, 7,
+     "Stopped: no progress for 1 s while the model was working (CLAUDE_BUILD_STALL)"),
+    # not run: a printing log is progress, and a silent one is stopped alone at the same limit
+    ({6: 30}, {}, 10, "Stopped: no progress for 2 s while waiting on background task `Count to 20 in background`"
+                      " (CLAUDE_BUILD_TASK_STALL)"),
 ])
-def test_hangs_stopped_and_explained(tmp_path, line, code, verdict):
-    # the task's command is not run: a task with no command log is judged by the stream
-    call = start(tmp_path, "background-wait.jsonl", {line: 30}, stall="1", task_stall="2")
+def test_hangs_stopped_and_explained(tmp_path, pauses, runs, code, verdict):
+    call = start(tmp_path, "background-wait.jsonl", pauses, stall="1", task_stall="2", runs=runs)
     stdout, stderr = call.communicate()
     assert call.returncode == code
     assert stdout == "Tokens: unknown\nCost: unknown\n" and verdict + "\n" in stderr
@@ -88,6 +93,13 @@ def test_hangs_stopped_and_explained(tmp_path, line, code, verdict):
     assert explained[0] == verdict
     assert [x for x in explained if x.startswith("## ")] == [
         "## Timeline", "## Open tasks", "## Last output", "## What to check"]
+    if runs:
+        log = tmp_path / "out" / "commands" / "01.log"
+        assert f"- command `Count to 20 in background`, log `{log}`" in explained
+        shown = explained[explained.index("## Last output"):explained.index("## What to check")]
+        tail = shown[shown.index("```") + 1:shown.index("```", shown.index("```") + 1)]
+        assert any(x.startswith(f"`{log}`, last ") for x in shown) and tail[0] == "bg 1"
+        assert "The background job is running. I'll wait for it to finish." in shown[shown.index("```", shown.index("```") + 1):]
     with pytest.raises(ProcessLookupError):
         os.killpg(int((tmp_path / "claude.pid").read_text()), 0)
 
