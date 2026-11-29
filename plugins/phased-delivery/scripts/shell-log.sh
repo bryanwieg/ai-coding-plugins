@@ -1,0 +1,78 @@
+#!/bin/bash
+# CLAUDE_CODE_SHELL_PREFIX wrapper: runs the string Claude Code passes with bash -c and, for a
+# Bash-tool command while CLAUDE_BUILD_COMMANDS names a directory, copies its output to
+# CLAUDE_BUILD_COMMANDS/NN.log:
+#   -- start <ISO time> <command, newlines as \n, cut to 500 chars>
+#   stdout lines as written; stderr lines prefixed "! "
+#   -- end <ISO time> exit <N>
+# Past CLAUDE_BUILD_LOG_CAP bytes the log ends with "-- truncated at the cap" instead and only
+# its mtime advances while the command prints. What Claude sees is unchanged.
+
+dir=${CLAUDE_BUILD_COMMANDS:-}
+# Only a Bash-tool command sources Claude Code's shell snapshot; hooks and MCP servers do not.
+case $1 in
+  *shell-snapshots/snapshot-*) [[ -d $dir ]] || exec bash -c "$1" ;;
+  *) exec bash -c "$1" ;;
+esac
+
+# noclobber opens with O_EXCL, so commands starting together never claim the same number.
+set -o noclobber
+shopt -s nullglob
+logs=("$dir"/*.log)
+n=$(( ${#logs[@]} + 1 ))
+until log=$(printf '%s/%02d.log' "$dir" "$n"); { : > "$log"; } 2> /dev/null; do
+  [[ -e $log ]] || exec bash -c "$1"
+  n=$(( n + 1 ))
+done
+
+# Claude Code runs the command as `... && eval '<command>' && pwd -P ...`, a quote inside
+# written '"'"'; undo that so the header holds the command as the tool_use input does.
+rest=${1#*" && eval '"}
+command=
+while (( ${#command} <= 500 )); do
+  part=${rest%%"'"*}
+  command+=$part
+  rest=${rest:${#part}}
+  [[ $rest == "'\"'\"'"* ]] || break
+  command+="'"
+  rest=${rest:5}
+done
+shown=${command//$'\n'/\\n}
+header="-- start $(date -Iseconds) ${shown:0:500}"
+printf '%s\n' "$header" >> "$log"
+cap=${CLAUDE_BUILD_LOG_CAP:-52428800}
+
+# Whole lines, so stdout and stderr lines never mix inside one line of the log.
+prefix() {
+  local line
+  while IFS= read -r line || [[ -n $line ]]; do printf '%s%s\n' "$1" "$line"; done
+}
+
+# The log's only writer, so the cap counts both streams.
+# shortcut: bash reads a pipe a byte at a time (about 1 MB/s), so a command printing faster
+# waits on its log; upgrade to a compiled copier if builders print that much.
+write_log() {
+  local size=${#header} line
+  while IFS= read -r line; do
+    size=$(( size + ${#line} + 1 ))
+    (( size > cap )) && break
+    printf '%s\n' "$line" >> "$log"
+  done
+  (( size > cap )) || return 0
+  printf -- '-- truncated at the cap\n' >> "$log"
+  # dd returns after one read, so a slow printer still moves the mtime, the sign of progress.
+  while (( $(dd bs=65536 count=1 2> /dev/null | wc -c) )); do touch "$log"; done
+}
+
+exec 5> >(write_log)
+writer=$!
+# Opened apart from the command: a process substitution in its own redirections stays open
+# in it, so a background child would hold the log and the wrapper open.
+exec 6> >(tee >(prefix '' >&5)) 7> >(tee >(prefix '! ' >&5) >&2)
+bash -c "$1" >&6 2>&7 5>&- 6>&- 7>&-
+status=$?
+exec 5>&- 6>&- 7>&-
+wait "$writer"
+[[ $(tail -n 1 "$log") == '-- truncated at the cap' ]] ||
+  printf -- '-- end %s exit %d\n' "$(date -Iseconds)" "$status" >> "$log"
+exit "$status"
