@@ -349,3 +349,35 @@ def test_stalled_prepare_runs_again(repo):
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == 4  # the prepare ran again
+
+
+def test_budget_stop_goes_to_reviser(repo):
+    plan = repo / PLAN_DIR
+    # several pairs, so a middle stage has a step down its ladder
+    efforts = ["low", "medium", "high", "xhigh", "max"]
+    (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
+        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+    for sid in ("01.1", "01.2"):
+        s = json.loads((plan / f"01-demo/{sid}.json").read_text())
+        s["brief"]["model_basis"]["J"] = 1  # middle
+        (plan / f"01-demo/{sid}.json").write_text(json.dumps(s))
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
+        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "more pairs")
+    stop = {"report": "", "exit": 8}
+    # 01.1 stops, the reviser leaves it unchanged, its next build is one step down; 01.2 stops and is revised
+    steps = [REVISED_NOTHING, stop, REVISED_NOTHING, BUILD_ONE, stop, raise_two(2), BUILD_TWO, REVIEW]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    lines = result.stderr.splitlines()
+    assert "[driver] stage 01.1: revising: its build reached its budget" in lines, result.stderr
+    one = read(repo, "01.1.json")["record"]["attempts"]
+    assert [x["result"] for x in one] == ["stopped", "accepted"]
+    # one step down on this frontier keeps the model and lowers the thinking
+    assert one[1]["model"] == one[0]["model"] and efforts.index(one[1]["effort"]) < efforts.index(one[0]["effort"])
+    two = read(repo, "01.2.json")
+    assert two["brief"]["revision"] == 2
+    assert [(x["revision"], x["result"]) for x in two["record"]["attempts"]] == [(1, "stopped"), (2, "accepted")]

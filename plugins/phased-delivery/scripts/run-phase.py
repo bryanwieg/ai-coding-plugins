@@ -386,12 +386,16 @@ def read_stages(pdir):
 
 
 def failed(c, sid, times, unchanged, why):
-    """A stage that cannot be built on its revision: clean the tree and revise the phase for it."""
+    """A stage that cannot be built on its revision: clean the tree and revise the phase for it.
+
+    An unchanged answer halts with the reason UNCHANGED, or with None is a 'retry' down the ladder."""
     restore(c)
     if times >= MAX_REVISIONS:
         raise Halt("revise-capped", f"stage {sid} was revised {times} times for failures in this run; then: {why}")
     say(f"stage {sid}: revising: {why}")
     if revise(c, f"stage {sid}: {why}") == "unchanged":
+        if unchanged is None:
+            return "retry"
         raise Halt(unchanged, why)
     return "revised"
 
@@ -434,6 +438,8 @@ def build(c, sid, s, times):
             reject(c, sid, f"commit: {last(done.stderr) or last(done.stdout)}")
         must(done, "commit")
         return "built"
+    if logged.returncode == 3 and not down:  # the revision's first budget stop: the reviser may split the stage
+        return failed(c, sid, times, None, "its build reached its budget")
     restore(c, json.loads(last(logged.stdout))["outside"])
     return "retry"
 
