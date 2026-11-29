@@ -114,7 +114,9 @@ def test_log_cap(tmp_path):
         assert proc.wait(timeout=20) == 7
     assert out.read_text() == "0123456789\n" * 18618 + "01more\n"
     text = log.read_text()
-    assert len(text) < 400 and text.endswith("\n-- truncated at the cap\n")
+    *_, truncated, end = text.splitlines()
+    assert len(text) < 400 and truncated == "-- truncated at the cap"
+    assert end.startswith("-- end 20") and end.endswith(" exit 7")
     assert list(commands.glob("*.log")) == [log]
 
 

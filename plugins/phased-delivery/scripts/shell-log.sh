@@ -7,8 +7,9 @@
 #   -- end <ISO time> exit <N>, or exit 124 (stopped) when the stream module left NN.stop
 # The command runs in a process group of its own, its id in NN.pid; TERM, INT and HUP the
 # wrapper gets go to that group.
-# Past CLAUDE_BUILD_LOG_CAP bytes the log ends with "-- truncated at the cap" instead and only
-# its mtime advances while the command prints. What Claude sees is unchanged.
+# Past CLAUDE_BUILD_LOG_CAP bytes the output stops with "-- truncated at the cap", only the
+# log's mtime advances while the command prints, and the end line still follows. What Claude
+# sees is unchanged.
 
 dir=${CLAUDE_BUILD_COMMANDS:-}
 # Only a Bash-tool command sources Claude Code's shell snapshot; hooks and MCP servers do not.
@@ -92,6 +93,5 @@ stop=${log%.log}.stop
 # After the writer, so the stop line is the last on stderr.
 [[ -e $stop ]] && cat "$stop" >&2
 ended=$( [[ -e $stop ]] && echo '124 (stopped)' || echo "$status" )
-[[ $(tail -n 1 "$log") == '-- truncated at the cap' ]] ||
-  printf -- '-- end %s exit %s\n' "$(date -Iseconds)" "$ended" >> "$log"
+printf -- '-- end %s exit %s\n' "$(date -Iseconds)" "$ended" >> "$log"
 exit "${ended%% *}"
