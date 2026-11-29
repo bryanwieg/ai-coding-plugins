@@ -21,9 +21,14 @@ except stream_event deltas and thinking_tokens), live.log (thinking and text
 as they stream, for tail -f), progress.log (one condensed line per thought,
 message, tool call, tool error and result), stderr.txt and report.md (the
 last result's text). Prints "Tokens: N" and "Cost: X.XX", or unknown.
-CLAUDE_BUILD_STALL (whole seconds) stops the call when claude prints
-nothing for that long, leaving OUTDIR/stalled.
-Exits 0 built; 7 stalled; 8 the budget was reached; with no result or an
+A watchdog (the WATCHDOG table below) stops a call that makes no progress
+for its state's limit: the model working, CLAUDE_BUILD_STALL; a foreground
+command running, 600 s more; a background task listed,
+CLAUDE_BUILD_TASK_STALL (both whole seconds, both required). It leaves
+OUTDIR/stalled and OUTDIR/stall.md, which says what was stopped and what to
+check.
+Exits 0 built; 7 stalled while the model worked or a command ran; 10 stalled
+waiting on a background task; 8 the budget was reached; with no result or an
 error result, claude's status, or 1 if that was 0.
 
 Any other arguments exit 2.
@@ -37,6 +42,7 @@ import signal
 import subprocess
 import sys
 import time
+from typing import NamedTuple
 
 
 OWN = "phased-delivery@ai-coding-plugins"
@@ -128,10 +134,78 @@ def live(event, prefix):
     return said + calls
 
 
-def lines_of(proc, stall):
-    """Yield each line PROC prints, then whether it stalled: nothing printed for STALL seconds while it ran."""
+class Task(NamedTuple):
+    where: str  # "foreground": the model waits for it; "background": it runs while the model goes on or the call waits
+    kind: str
+    description: str
+    since: float  # seconds from the call's start
+
+
+class Row(NamedTuple):
+    where: str | None  # the state holds while a task is open there; None: always
+    progress: str      # what restarts the state's clock
+    limit: tuple       # variables whose seconds add up to the time allowed without progress; the last is the user's
+    exit: int
+    doing: str         # the verdict's "while ..."
+    check: str
+
+
+# The watchdog. A call is in the first state whose row applies (state()), so background wins.
+WATCHDOG = {
+    "background": Row("background", "stream line", ("CLAUDE_BUILD_TASK_STALL",), 10, "waiting on background task",
+                      "The task itself hung. Run its command by hand and see where it stops."),
+    # Claude Code moves a foreground command to the background at its Bash timeout, 600 s at most
+    "command": Row("foreground", "stream line", ("CLAUDE_BUILD_BASH_MAX", "CLAUDE_BUILD_STALL"), 7, "running the command",
+                   "Claude Code itself hung: its own command timeout did not fire. Run the build again."),
+    "model": Row(None, "stream line", ("CLAUDE_BUILD_STALL",), 7, "the model was working",
+                 "Check the claude sign-in and the service status."),
+}
+
+
+def state(tasks):
+    return next(name for name, row in WATCHDOG.items()
+                if row.where is None or any(t.where == row.where for t in tasks.values()))
+
+
+def watch(tasks, event, now):
+    """The open tasks, {task_id: Task}, after one stream event that arrived NOW seconds into the call."""
+    if event.get("type") != "system":
+        return tasks
+    subtype, key = event.get("subtype"), event.get("task_id")
+    if subtype == "task_started" and event.get("is_backgrounded") is False:
+        return {**tasks, key: Task("foreground", str(event.get("task_type")), str(event.get("description")), now)}
+    if subtype == "task_notification":  # a background task stays until the list drops it
+        return {k: t for k, t in tasks.items() if k != key or t.where != "foreground"}
+    if subtype == "task_updated" and key in tasks:
+        patch = event.get("patch")
+        moved = isinstance(patch, dict) and patch.get("is_backgrounded") is True
+        return {**tasks, key: tasks[key]._replace(where="background")} if moved else tasks
+    if subtype == "background_tasks_changed":  # the whole current list
+        listed = [t for t in event.get("tasks") or [] if isinstance(t, dict)]
+        return {**{k: t for k, t in tasks.items() if t.where == "foreground"},
+                **{t.get("task_id"): Task("background", str(t.get("task_type")), str(t.get("description")),
+                                          tasks[t.get("task_id")].since if t.get("task_id") in tasks else now)
+                   for t in listed}}
+    return tasks
+
+
+def stall_text(limit, tasks, changes, heard, now, said):
+    """stall.md for a call stopped NOW; its first line is the verdict."""
+    row = WATCHDOG[state(tasks)]
+    names = ", ".join(f"`{t.description}`" for t in tasks.values() if t.where == row.where)
+    verdict = f"Stopped: no progress for {limit} s while {row.doing} {names}".rstrip() + f" ({row.limit[-1]})"
+    timeline = [f"- {at:.0f} s: {'entered' if n else 'the call started in'} state `{name}`"
+                for n, (at, name) in enumerate(changes)]
+    opened = [f"- {t.where} {t.kind} `{t.description}`, running for {now - t.since:.0f} s" for t in tasks.values()]
+    return "\n".join([verdict, "", "## Timeline", "", *timeline, f"- {heard:.0f} s: last {row.progress}",
+                      f"- {now:.0f} s: stopped", "", "## Open tasks", "", *(opened or ["None."]), "",
+                      "## Last output", "", said.strip() or "None.", "", "## What to check", "", row.check, ""])
+
+
+def lines_of(proc):
+    """Yield each line PROC prints, and None after each second it prints nothing, until it ends."""
     fd = proc.stdout.fileno()
-    rest, heard = b"", time.monotonic()
+    rest = b""
     while True:
         if select.select([fd], [], [], 1)[0]:
             chunk = os.read(fd, 65536)
@@ -139,20 +213,18 @@ def lines_of(proc, stall):
                 break
             *whole, rest = (rest + chunk).split(b"\n")
             yield from (line + b"\n" for line in whole)
-            heard = time.monotonic()
         elif proc.poll() is not None:
             break
-        elif time.monotonic() - heard >= stall:
-            yield True
-            return
+        else:
+            yield None
     if rest:
         yield rest
-    try:  # stdout closed: claude ends now, or hangs
-        proc.wait(timeout=stall)
-    except subprocess.TimeoutExpired:
-        yield True
-        return
-    yield False
+    while True:  # stdout closed: claude ends now, or hangs
+        try:
+            proc.wait(timeout=1)
+            return
+        except subprocess.TimeoutExpired:
+            yield None
 
 
 def last_line(path):
@@ -161,8 +233,16 @@ def last_line(path):
 
 
 def call(out, argv):
-    stall = int(os.environ["CLAUDE_BUILD_STALL"])
+    # CLAUDE_BUILD_BASH_MAX is a test hook: tests cannot wait 600 s
+    env = {"CLAUDE_BUILD_BASH_MAX": "600", **os.environ}
+    limits = {name: sum(int(env[v]) for v in row.limit) for name, row in WATCHDOG.items()}
     (out / "stalled").unlink(missing_ok=True)
+    (out / "stall.md").unlink(missing_ok=True)
+    tasks = {}
+    changes = [(0, state(tasks))]  # (seconds from the start, the state entered)
+    heard = 0       # seconds from the start to the last line
+    said = ""       # the builder's last text
+    stopped = None  # seconds from the start to the stall
     agents = {}   # tool_use id -> description, for the prefix of a subagent's events
     results = []
     midline = False  # live.log ends inside a line
@@ -171,11 +251,16 @@ def call(out, argv):
             open(out / "progress.log", "w", encoding="utf-8") as progress_log:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
                                 start_new_session=True)
+        began = time.monotonic()
         try:
-            for line in lines_of(proc, stall):
-                if isinstance(line, bool):
-                    stalled = line
-                    break
+            for line in lines_of(proc):
+                now = time.monotonic() - began
+                if line is None:
+                    if now - heard >= limits[state(tasks)]:
+                        stopped = now
+                        break
+                    continue
+                heard = now
                 try:
                     parsed = json.loads(line)
                 except ValueError:
@@ -197,18 +282,25 @@ def call(out, argv):
                                for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"})
                 if event.get("type") == "result":
                     results.append(event)
+                tasks = watch(tasks, event, now)
+                changes = changes if state(tasks) == changes[-1][1] else changes + [(now, state(tasks))]
+                texts = [b["text"] for b in blocks(event) if event.get("type") == "assistant" and not parent
+                         and b.get("type") == "text" and str(b.get("text", "")).strip()]
+                said = str(texts[-1]) if texts else said
         finally:
             try:  # what the call left running
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
         status = proc.wait()
-    if stalled:
+    if stopped is not None:
+        text = stall_text(limits[state(tasks)], tasks, changes, heard, stopped, said)
         (out / "stalled").touch()
+        (out / "stall.md").write_text(text)
         (out / "report.md").write_text("")
         print("Tokens: unknown\nCost: unknown")
-        print(f"No output for {stall} s; the call was stopped as stalled", file=sys.stderr)
-        return 7
+        print(f"{text.splitlines()[0]}\nThe call was stopped as stalled; see {out / 'stall.md'}", file=sys.stderr)
+        return WATCHDOG[state(tasks)].exit
     result = results[-1] if results else None
     found = result or {}
     # modelUsage covers every model the run used and is filled even when a budget

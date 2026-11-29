@@ -16,28 +16,36 @@
 # file edits work and commands follow the project's allow rules). A session
 # already in a sandbox container sets it to bypassPermissions (the ai-coding
 # sandbox image does).
-# CLAUDE_BUILD_STALL (seconds, default 900) stops the call when stream.jsonl
-# gains no line for that long: a hung call, not a slow one (the longest
-# silence in 39 recorded runs was 130 s). Claude runs in its own process
-# group (with setsid), so whatever it started is stopped with it, stalled or not.
+# CLAUDE_BUILD_STALL (seconds, default 300) stops the call when claude prints
+# nothing for that long while the model works (600 s longer while a
+# foreground command runs): a hung call, not a slow one (the longest
+# silence in 39 recorded runs was 130 s). CLAUDE_BUILD_TASK_STALL (seconds,
+# default 1800) is that limit while a background task runs. A stopped call
+# leaves OUTDIR/stall.md, which says what hung and what to check. Claude
+# runs in its own process group (with setsid), so whatever it started is
+# stopped with it, stalled or not.
 # Prints "Tokens: N" (input, output, cache read and cache creation, from
 # modelUsage, else usage) and
 # "Cost: X.XX" (USD), or unknown, for the stage commit.
 #
-# Exit: 0 built; 2 usage; 7 stalled (stopped after CLAUDE_BUILD_STALL
-# seconds without output); 8 the budget was reached; other non-zero: the
-# claude exit status. Never commits; the orchestrator does.
+# Exit: 0 built; 2 usage; 7 stalled while the model worked or a command ran;
+# 10 stalled waiting on a background task; 8 the budget was reached; other
+# non-zero: the claude exit status. Never commits; the orchestrator does.
 set -u
-[ $# -eq 6 ] || { sed -n '2,29p' "$0" >&2; exit 2; }
+[ $# -eq 6 ] || { sed -n '2,33p' "$0" >&2; exit 2; }
 REPO=$1; PROMPT=$2; MODEL=$3; EFFORT=$4; BUDGET=$5; OUT=$6
 MODE=${CLAUDE_BUILD_PERMISSIONS:-acceptEdits}
 case "$MODE" in
   acceptEdits|bypassPermissions) ;;
   *) echo "CLAUDE_BUILD_PERMISSIONS must be unset or bypassPermissions, not '$MODE'" >&2; exit 2 ;;
 esac
-STALL=${CLAUDE_BUILD_STALL:-900}
+STALL=${CLAUDE_BUILD_STALL:-300}
 case "$STALL" in
   ''|*[!0-9]*|0) echo "CLAUDE_BUILD_STALL must be a whole number of seconds, not '$STALL'" >&2; exit 2 ;;
+esac
+TASK_STALL=${CLAUDE_BUILD_TASK_STALL-1800}
+case "$TASK_STALL" in
+  ''|*[!0-9]*|0) echo "CLAUDE_BUILD_TASK_STALL must be a whole number of seconds, not '$TASK_STALL'" >&2; exit 2 ;;
 esac
 mkdir -p "$OUT"
 HERE=$(cd "$(dirname "$0")" && pwd) && OUT=$(cd "$OUT" && pwd) || exit 1
@@ -48,7 +56,7 @@ TEXT=$(cat "$PROMPT") || exit 2
 THINK=
 claude --thinking-display check --version < /dev/null 2>&1 | grep -q -- --thinking-display && THINK=summarized
 cd "$REPO" || { printf 'Tokens: unknown\nCost: unknown\n'; exit 1; }
-export CLAUDE_BUILD_STALL="$STALL"
+export CLAUDE_BUILD_STALL="$STALL" CLAUDE_BUILD_TASK_STALL="$TASK_STALL"
 exec python3 "$HERE/claude-stream.py" "$OUT" -- claude -p "$TEXT" --model "$MODEL" --effort "$EFFORT" \
   --max-budget-usd "$BUDGET" \
   --settings "$SETTINGS" \
