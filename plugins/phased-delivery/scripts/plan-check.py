@@ -480,7 +480,7 @@ def render_stage(sid, s, plan, stages, proves):
     # the stage's section of phase.md, also the body of its packet
     b = s["brief"]
     c = b["context"]
-    L = ["", f"## {sid} {b['title']}".rstrip(), "", f"Goal: {b['goal']}", "", "Context:"]
+    L = ["", f"## {sid} {b['title']}".rstrip(), "", f"Goal: {b['goal']}", f"Kind: {b.get('kind', '-')}", "", "Context:"]
     ctx = [f"- Builds on {x['source']}: {x['what']}" for x in c["builds_on"]]
     ctx += [f"- `{x['where']}`: {x['fact']}" for x in c["code_read"]]
     ctx += [f"- {x['doc'].capitalize()}, {x['section']}: \"{x['quote']}\"" for x in c["design"]]
@@ -520,9 +520,9 @@ def render_phase(ph, pj, found, plan, stages):
     L += ["", "## Outcome tests", f"Budget: {d['test_budget']}", "",
           "| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"]
     L += [f"| {proves[t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
-    L += ["", "## Stages", "", "| Stage | Goal | Tier | Order | Status |", "| --- | --- | --- | --- | --- |"]
+    L += ["", "## Stages", "", "| Stage | Goal | Tier | Order | Status | Kind |", "| --- | --- | --- | --- | --- | --- |"]
     L += [f"| {sid} | {s['brief']['goal']} | {tier(s['brief']['model_basis'])[1]} | {s['brief']['order']} | "
-          f"{stage_status(s)} |" for sid, s in found.items()]
+          f"{stage_status(s)} | {s['brief'].get('kind', '-')} |" for sid, s in found.items()]
     for sid, s in found.items():
         L += render_stage(sid, s, plan, stages, proves)
     notes = list(d["notes"])

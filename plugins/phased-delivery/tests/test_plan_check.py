@@ -291,7 +291,6 @@ def test_quick_plan_kinds_free(tmp_path):
         assert code == 0, (quick_kinds, rows)
 
 
-@pytest.mark.xfail(strict=True, reason="phase.md and the packet show kinds from 01.4")
 def test_kind_rendered(tmp_path):
     code, rows, _ = run(tmp_path, with_kinds("skeleton+interfaces", "integration"))
     assert code == 0, rows
