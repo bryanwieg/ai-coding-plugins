@@ -9,8 +9,8 @@ their plugin.json or marketplace entry) and those named in
 CLAUDE_BUILD_PLUGINS (comma- or space-separated name@marketplace), which
 keep the value the user's settings.json gives them (left out when it gives
 none). phased-delivery is always off. Reads installed_plugins.json and
-settings.json under $CLAUDE_CONFIG_DIR or ~/.claude; when the plugin list
-cannot be read, turns off phased-delivery only and warns on stderr.
+settings.json under $CLAUDE_CONFIG_DIR or ~/.claude; when either cannot be read
+or used, turns off phased-delivery only and warns on stderr.
 Exits 0, or 2 for any other arguments.
 """
 
@@ -45,13 +45,13 @@ def settings():
     listed = os.environ.get("CLAUDE_BUILD_PLUGINS", "").replace(",", " ").split()
     try:
         installed = dict(json.loads((config / "plugins" / "installed_plugins.json").read_text())["plugins"])
+        user = read_json(config / "settings.json").get("enabledPlugins") or {}
+        kept = {k for k in installed if k in listed or is_lsp(config, k, installed[k] or [])} - {OWN}
+        plugins = {k: (user[k] if k in kept else False) for k in installed if k not in kept or k in user}
     except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"claude-stream.py: cannot read the installed plugins ({error}); only phased-delivery is off",
+        print(f"claude-stream.py: cannot read the plugin list or settings ({error}); only phased-delivery is off",
               file=sys.stderr)
         return {"enabledPlugins": {OWN: False}}
-    user = read_json(config / "settings.json").get("enabledPlugins") or {}
-    kept = {k for k in installed if k in listed or is_lsp(config, k, installed[k] or [])} - {OWN}
-    plugins = {k: (user[k] if k in kept else False) for k in installed if k not in kept or k in user}
     return {"enabledPlugins": {**plugins, OWN: False}}
 
 
