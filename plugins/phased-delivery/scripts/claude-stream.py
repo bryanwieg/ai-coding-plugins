@@ -25,7 +25,7 @@ A watchdog (the WATCHDOG table below) stops a call that makes no progress
 for its state's limit: the model working, CLAUDE_BUILD_STALL; a foreground
 command running, 600 s more; a background task listed,
 CLAUDE_BUILD_TASK_STALL (both whole seconds, both required), unless every
-listed task is a logged command. A logged command whose log is not written
+listed task is a logged command still running. A logged command whose log is not written
 for CLAUDE_BUILD_TASK_STALL is stopped alone (exit 124, the reason on its
 stderr) and the call goes on; the third such stop ends the call. It leaves
 OUTDIR/stalled and OUTDIR/stall.md, which says what was stopped and what to
@@ -432,8 +432,9 @@ def call(out, argv):
                 if line is None:
                     row = WATCHDOG[state(tasks)]
                     since = max(heard, grown) if row.where else heard
-                    # a background command is judged by its own log
-                    mine = all(any(x.tool and x.tool == links.get(k) for x in logs.values())
+                    # an ended log no longer judges its task: the background limit applies to it
+                    running = opened(folder, logs, mark) if folder else []
+                    mine = all(any(n in running and x.tool and x.tool == links.get(k) for n, x in logs.items())
                                for k, t in tasks.items() if t.where == "background")
                     if now - since >= limits[state(tasks)] and not (row.where == "background" and mine):
                         why, stopped = state(tasks), now

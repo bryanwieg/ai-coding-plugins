@@ -273,3 +273,12 @@ def test_hung_command_stopped_call_goes_on(tmp_path):
     assert len(opened) == 1 and opened[0].startswith("- background local_bash `Hang third`") and opened[0].endswith(f", log `{log}`")
     shown = explained[explained.index("## Last output"):explained.index("## What to check")]
     assert f"`{log}`, last 1 lines:" in shown and "third" in shown
+
+    # a listed background command that already ended is no longer judged by its log: the task's limit stops the call
+    ended = tmp_path / "ended"
+    ended.mkdir()
+    events = [*background("toolu_1", "echo hi", "Say hi", "b1"), RESULT]
+    call = start(ended, fixture_of(ended, events), {3: 12}, stall="30", task_stall="2", runs={1: [bash_tool("echo hi")]})
+    stdout, stderr = call.communicate()
+    verdict = "Stopped: no progress for 2 s while waiting on background task `Say hi` (CLAUDE_BUILD_TASK_STALL)"
+    assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\n" and verdict + "\n" in stderr
