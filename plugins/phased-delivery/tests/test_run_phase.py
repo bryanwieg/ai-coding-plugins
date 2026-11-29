@@ -98,7 +98,7 @@ def repo(tmp_path):
     return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
 
 
-def drive(repo, steps, stall=None):
+def drive(repo, steps, stall=None, phase=PHASE):
     """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run)."""
     tmp = repo.parent
     bin_dir = tmp / "bin"
@@ -112,7 +112,7 @@ def drive(repo, steps, stall=None):
     env = {**os.environ, **GIT_ENV, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CLAUDE_PLAN": str(plan)}
     if stall:
         env["CLAUDE_BUILD_STALL"] = str(stall)
-    return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", PHASE, "--profiles", PROFILES,
+    return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
                            "--work", tmp / "work"], cwd=repo, env=env, capture_output=True, text=True)
 
 
@@ -189,6 +189,19 @@ def test_plan_ignored_by_git(repo):
     assert "Status: built" in (repo / PHASE / "phase.md").read_text()
     assert [s[:4] for s in subjects(repo)[:2]] == ["01.2", "01.1"]
     assert git(repo, "ls-files", PLAN_DIR) == ""
+    assert git(repo, "status", "--porcelain") == ""
+
+
+def test_plan_outside_repo(repo):
+    # a plan folder outside --repo: stages are committed, the plan folder is left alone
+    outside = repo.parent / "plan"
+    (repo / PLAN_DIR).rename(outside)
+    git(repo, "commit", "-q", "-am", "move the plan out")
+    review = {**REVIEW, "files": {str(outside / "01-demo/review.json"): REVIEW["files"][PHASE + "/review.json"]}}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review], phase=outside / "01-demo")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Status: built" in (outside / "01-demo/phase.md").read_text()
+    assert [s[:4] for s in subjects(repo)[:2]] == ["01.2", "01.1"]
     assert git(repo, "status", "--porcelain") == ""
 
 
