@@ -275,7 +275,7 @@ def test_stage_kinds_in_order(tmp_path):
 
     code, rows, _ = run(tmp_path, with_kinds("skeleton+interfaces", None))
     assert code == 1 and errors_at(rows, "01.2"), rows
-    for bad in ("backend", "skeleton+internals"):
+    for bad in ("backend", "skeleton+internals", "integration+docs"):
         code, rows, _ = run(tmp_path, with_kinds(bad, "integration"))
         assert code == 1 and "schema" in kinds(rows), (bad, rows)
     code, rows, _ = run(tmp_path, with_kinds("integration", "internals"))
