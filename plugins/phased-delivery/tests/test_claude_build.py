@@ -7,7 +7,9 @@ import time
 import pytest
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "claude-build.sh"
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+SCRIPT = SCRIPTS / "claude-build.sh"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 USAGE = {"input_tokens": 100, "output_tokens": 5, "cache_read_input_tokens": 1000,
          "cache_creation_input_tokens": 20}
@@ -39,7 +41,10 @@ def run(tmp_path, events, code=0, permissions=None, pause=0, stall=None, thinkin
                     + f'echo "claude failed" >&2\ncat "{tmp_path / "events.jsonl"}"\nsleep {pause}\nexit {code}\n')
     stub.chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
-    env.pop("CLAUDE_BUILD_PERMISSIONS", None)
+    # a test HOME, so --settings does not depend on this machine's plugins
+    env["HOME"] = str(tmp_path / "home")
+    for name in ("CLAUDE_BUILD_PERMISSIONS", "CLAUDE_CONFIG_DIR", "CLAUDE_BUILD_PLUGINS"):
+        env.pop(name, None)
     if permissions:
         env["CLAUDE_BUILD_PERMISSIONS"] = permissions
     if stall:
@@ -69,7 +74,8 @@ def test_outcomes(tmp_path, events, status, code, message):
     assert args[:2] == ["-p", "Build stage 03.1."]
     for flag, value in [("--model", "opus"), ("--effort", "high"), ("--max-budget-usd", "2.5"),
                         ("--permission-mode", "acceptEdits"), ("--output-format", "stream-json"),
-                        ("--settings", '{"enabledPlugins":{"phased-delivery@ai-coding-plugins":false}}'),
+                        # no installed_plugins.json under the test HOME: phased-delivery off only
+                        ("--settings", '{"enabledPlugins": {"phased-delivery@ai-coding-plugins": false}}'),
                         ("--thinking-display", "summarized")]:
         assert args[args.index(flag) + 1] == value
     assert "--no-session-persistence" in args
@@ -110,3 +116,36 @@ def test_thinking_display_left_out_when_unknown(tmp_path):
     # a claude without the undocumented option would fail the call on it
     assert run(tmp_path, [BUILT], thinking=False).returncode == 0
     assert "--thinking-display" not in (tmp_path / "args.txt").read_text().splitlines()
+
+
+def test_builders_get_plugin_allowlist(tmp_path):
+    home = tmp_path / "home"
+    config = home / ".claude" / "plugins"
+    config.mkdir(parents=True)
+    (config / "installed_plugins.json").write_text(
+        (FIXTURES / "installed_plugins.json").read_text().replace("{home}", str(home)))
+    installs = json.loads((config / "installed_plugins.json").read_text())["plugins"]
+    for key, [install] in installs.items():
+        manifest = Path(install["installPath"]) / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir(parents=True)
+        lsp = {"lspServers": {"pyright": {"command": "pyright-langserver"}}} if key.startswith("pyright") else {}
+        manifest.write_text(json.dumps({"name": key.split("@")[0], **lsp}))
+    # gopls-lsp declares its server only in the marketplace entry
+    listing = config / "marketplaces" / "claude-plugins-official" / ".claude-plugin" / "marketplace.json"
+    listing.parent.mkdir(parents=True)
+    listing.write_text(json.dumps({"plugins": [{"name": "gopls-lsp", "lspServers": {"gopls": {"command": "gopls"}}}]}))
+    (home / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {k: True for k in installs}}))
+
+    assert run(tmp_path, [BUILT]).returncode == 0
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert json.loads(args[args.index("--settings") + 1]) == {"enabledPlugins": {
+        "ponytail@ponytail": False, "phased-delivery@ai-coding-plugins": False,
+        "pyright-lsp@claude-plugins-official": True, "gopls-lsp@claude-plugins-official": True}}
+
+    # CLAUDE_BUILD_PLUGINS keeps a plugin on, never phased-delivery; CLAUDE_CONFIG_DIR replaces ~/.claude
+    env = {**os.environ, "HOME": str(tmp_path / "elsewhere"), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+           "CLAUDE_BUILD_PLUGINS": "ponytail@ponytail, phased-delivery@ai-coding-plugins"}
+    listed = subprocess.run(["python3", SCRIPTS / "claude-stream.py", "settings"],
+                            env=env, capture_output=True, text=True, check=True)
+    plugins = json.loads(listed.stdout)["enabledPlugins"]
+    assert plugins["ponytail@ponytail"] is True and plugins["phased-delivery@ai-coding-plugins"] is False

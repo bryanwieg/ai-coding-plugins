@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "plugins": {
+    "ponytail@ponytail": [{"scope": "user", "installPath": "{home}/.claude/plugins/cache/ponytail/ponytail/1.0.0", "version": "1.0.0"}],
+    "phased-delivery@ai-coding-plugins": [{"scope": "user", "installPath": "{home}/.claude/plugins/cache/ai-coding-plugins/phased-delivery/1.0.0", "version": "1.0.0"}],
+    "pyright-lsp@claude-plugins-official": [{"scope": "user", "installPath": "{home}/.claude/plugins/cache/claude-plugins-official/pyright-lsp/1.0.0", "version": "1.0.0"}],
+    "gopls-lsp@claude-plugins-official": [{"scope": "user", "installPath": "{home}/.claude/plugins/cache/claude-plugins-official/gopls-lsp/1.0.0", "version": "1.0.0"}]
+  }
+}

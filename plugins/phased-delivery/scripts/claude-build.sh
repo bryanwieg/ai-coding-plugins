@@ -3,10 +3,12 @@
 # headless with claude -p, stopped at a dollar cap.
 #
 # PROMPT is a file holding stage-builder.md and its inputs, kept outside
-# REPO; its text is passed as the prompt. Claude works in REPO with the
-# phased-delivery plugin off and thinking summarized in the stream (the
-# hidden --thinking-display flag, when this claude has it; headless runs
-# otherwise leave it empty).
+# REPO; its text is passed as the prompt. Claude works in REPO with
+# thinking summarized in the stream (the hidden --thinking-display flag, when
+# this claude has it; headless runs otherwise leave it empty) and every
+# installed plugin off except language-server plugins and those named in
+# CLAUDE_BUILD_PLUGINS (comma- or space-separated name@marketplace);
+# phased-delivery is always off (claude-stream.py settings).
 # OUTDIR receives report.md (the final message), stream.jsonl (written as
 # the call runs) and stderr.txt.
 #
@@ -26,7 +28,7 @@
 # seconds without output); 8 the budget was reached; other non-zero: the
 # claude exit status. Never commits; the orchestrator does.
 set -u
-[ $# -eq 6 ] || { sed -n '2,27p' "$0" >&2; exit 2; }
+[ $# -eq 6 ] || { sed -n '2,29p' "$0" >&2; exit 2; }
 REPO=$1; PROMPT=$2; MODEL=$3; EFFORT=$4; BUDGET=$5; OUT=$6
 MODE=${CLAUDE_BUILD_PERMISSIONS:-acceptEdits}
 case "$MODE" in
@@ -38,6 +40,7 @@ case "$STALL" in
   ''|*[!0-9]*|0) echo "CLAUDE_BUILD_STALL must be a whole number of seconds, not '$STALL'" >&2; exit 2 ;;
 esac
 mkdir -p "$OUT"
+SETTINGS=$(python3 "$(dirname "$0")/claude-stream.py" settings) || exit 1
 TEXT=$(cat "$PROMPT") || exit 2
 # --thinking-display is undocumented, and claude -p fails on an unknown option: pass it only while
 # this claude knows it (it then rejects the invalid value here, naming the option; otherwise --version runs)
@@ -48,7 +51,7 @@ GROUP=
 command -v setsid > /dev/null && GROUP="setsid -w"
 (cd "$REPO" && exec $GROUP claude -p "$TEXT" --model "$MODEL" --effort "$EFFORT" \
   --max-budget-usd "$BUDGET" \
-  --settings '{"enabledPlugins":{"phased-delivery@ai-coding-plugins":false}}' \
+  --settings "$SETTINGS" \
   ${THINK:+--thinking-display "$THINK"} \
   --permission-mode "$MODE" --no-session-persistence \
   --output-format stream-json --verbose) \
