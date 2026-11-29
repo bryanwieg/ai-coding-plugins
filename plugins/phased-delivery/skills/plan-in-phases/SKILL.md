@@ -34,10 +34,11 @@ prints, unless the user asked for a particular one:
 - **direct:** do not plan. Leave this skill and make the change in context:
   read the code it touches, make it, run the tests. When the work turns
   out bigger, re-score as mode-guide.md says.
-- **quick:** grill, then write `plan.json` and one phase folder,
-  `01-short-name/`, checked and rendered by `plan-check.py` as below, with
-  `size` set to `quick` and the score in its evidence. It need not follow the
-  skeleton-to-cutover progression. No review subagent: the script's checks
+- **quick:** grill, then write `plan.json` and two phase folders, one work
+  phase `01-short-name/` and the final docs phase `02-docs/`, checked and
+  rendered by `plan-check.py` as below, with `size` set to `quick` and the
+  score in its evidence. The work phase is free-form: its stages need not
+  follow the levels, and their `kind` is optional. Rescore ignores the docs phase. No review subagent: the script's checks
   stand in for it. When `plan.json` and the stage files pass `--outline`, run
   `scripts/plan-mode.py rescore` on the plan (mode-guide.md,
   "Re-scoring"): on full, continue as a full plan; on direct, stop
@@ -76,27 +77,46 @@ for a decision.
   rests on real code. Cite the lines with words they show (see
   [phase-guide.md](phase-guide.md)); the script checks them.
 
-## Compose the phases from high level to narrow
+## Compose the phases: pieces of the goal, levels inside
 
-Work starts broad and narrows. A useful progression for one system:
+A phase is a logical, self-contained piece of the overall goal: one
+responsibility, such as a component, a data format or a user-facing
+behavior. Split the goal by responsibility, never to reach a count, and aim
+for phases that are independent of each other. Each work phase has kind
+`work` and declares in `depends_on` every earlier phase whose contracts its
+stages use, and only those; a phase that uses no other phase's contracts
+leaves it empty. `plan-check.py` checks the list against the contracts the
+stages use. Order the phases so each comes after what it depends on. Each
+phase leaves the repository in a coherent state that the user can inspect
+at its end.
 
-1. **Skeleton:** the files, entry points and wiring exist, inactive or stubbed.
-2. **Roles and interfaces:** signatures, inputs and outputs, data formats and
-   mock bodies, so the whole flow can be traced end to end.
-3. **Internals:** the real logic, one behavior or component at a time.
-4. **Integration and cutover:** switch the new work on, retire what it
-   replaces, update documentation.
+Every plan ends with exactly one docs phase, kind `docs`, which updates or
+removes the documentation the change made stale and depends on every work
+phase; `plan-check.py` rejects a plan without it.
 
-This is guidance, not a rule. When several systems must be built, give each its
-progression and order or interleave them by dependency. A phase may instead be
-one behavior target when that is the clearer unit. Choose phases by
-responsibility and dependency, never to reach a count. Each phase leaves the
-repository in a coherent state that the user can inspect at its end.
+Inside a work phase, work starts broad and narrows. Each stage's `kind`
+names its level:
 
-### Planning each kind of phase
+1. **skeleton:** the files, entry points and wiring exist, inactive or stubbed.
+2. **interfaces:** signatures, inputs and outputs, data formats and mock
+   bodies, so the phase's flow can be traced end to end.
+3. **internals:** the real logic, one behavior per stage, so a phase may
+   have several.
+4. **integration:** switch the new work on, retire what it replaces.
 
-Before planning each phase, read [phase-kinds.md](phase-kinds.md) and follow
-its part for that kind of phase: what to settle, what to read, the
+Skip the levels a phase does not need, and merge adjacent levels into one
+stage when that is the clearer unit, joined by `+` in order
+(`skeleton+interfaces`, `skeleton+interfaces+internals`). Stages of the docs
+phase have kind `docs`, never joined with another level. In a full plan,
+`plan-check.py` checks the levels along the phase's build order: a stage's
+first level may not be earlier than the last level of any stage built
+before it in the phase. Stages built in parallel share a position, so
+parallel partners may be of any level.
+
+### Planning each stage kind
+
+Before planning each stage, read [stage-kinds.md](stage-kinds.md) and follow
+its part for that stage's kind: what to settle, what to read, the
 assumptions to check, and when it is done.
 
 ## Plan the tests
@@ -152,9 +172,9 @@ plugin, two directories above this skill's directory) checks it and renders
    following it: the outcomes from the grill, the decisions that span
    phases, the existing interfaces the stages rely on, and the phase list.
    Read [phase-guide.md](phase-guide.md) and write one stage file,
-   `NN-name/NN.n.json`, for every stage, with its seven outline fields:
-   revision, title, order, lines, files, and the contracts it provides
-   and uses. Run
+   `NN-name/NN.n.json`, for every stage, with its eight outline fields:
+   revision, title, kind, order, lines, files, and the contracts it
+   provides and uses; kind is required in full plans only. Run
    `python3 scripts/plan-check.py <plan dir> --outline --repo <repo>
    --spec <spec> --design <design>` and fix every error it reports before
    going on; judge each warning.

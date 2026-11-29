@@ -68,7 +68,7 @@ added to every phase they name when rendered.
 
 One file per stage, named by the stage's id: `NN.n.json` in the folder of
 phase NN, numbered from 1 in build order. `--outline` checks the first
-seven fields below (`revision` to `uses`) before the rest is written.
+eight fields below (`revision` to `uses`) before the rest is written.
 
 ## revision
 A number. Planning starts every stage at 1. Every later change to a
@@ -78,6 +78,19 @@ higher `revision`.
 
 ## title
 A few words; it heads the stage's brief in `phase.md`.
+
+## kind
+The stage's level, per [stage-kinds.md](stage-kinds.md): `skeleton`,
+`interfaces`, `internals`, `integration` or `docs`, or a run of two or more
+adjacent levels in that order joined by `+` when one stage covers them
+(`skeleton+interfaces`, `skeleton+interfaces+internals`). `docs` stands
+alone and belongs to the docs phase only. Optional in the schema; required
+in full plans, not in quick ones. The check runs along the phase's build
+order: a stage's first level may not be earlier than the last level of any
+stage built before it in the phase, and parallel partners share a position.
+- Good: `"kind": "internals"` for one stage replacing a mock; two such
+  stages in a row are fine.
+- Bad: `"kind": "interfaces"` after a stage of kind `skeleton+internals`.
 
 ## order
 `first`, `after NN.n` or `parallel with NN.n`, naming a stage that comes
@@ -222,7 +235,7 @@ reader of a built plan knows them.
 
 - `phase.json`: `start_commit`, the commit the build started from;
   `preexisting`, the paths with edits present before the build or added
-  between runs; `runs`, the revise and review attempts; `findings`, the
+  between runs; `runs`, the prepare, revise and review attempts; `findings`, the
   review's findings by `index` with a `status` (`open`, `fixed`, `asked`, `answered`); `halt`,
   why the build stopped, or null; `built`, the commit that finished the
   phase, or null.

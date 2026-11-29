@@ -15,3 +15,15 @@ def test_model_selection_leaves_the_loop_to_the_driver():
     named = set(re.findall(r"`([a-z]+-[a-z-]+)`", text)) & {"models-stale", "revise-capped", "builder-stopped"}
     halts = set(re.findall(r'"([a-z]+-[a-z-]+)"', DRIVER.read_text()))
     assert named == {"models-stale", "revise-capped", "builder-stopped"} <= halts
+
+
+def test_levels_are_stage_kinds():
+    history = {"structured-planning-notes.md", "structured-implementation-notes.md"}
+    guides = [p for d in ("plan-in-phases", "implement-in-phases")
+              for p in (ROOT / "skills" / d).glob("*.md") if p.name not in history]
+    phrases = ["interfaces phase", "kind of phase", "skeleton-to-cutover"]
+    hits = [(p.name, ph) for p in guides for ph in phrases
+            if ph in " ".join(p.read_text().lower().split())]
+    assert hits == []
+    plan_dir = ROOT / "skills" / "plan-in-phases"
+    assert (plan_dir / "stage-kinds.md").exists() and not (plan_dir / "phase-kinds.md").exists()

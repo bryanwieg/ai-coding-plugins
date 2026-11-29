@@ -8,6 +8,7 @@
       "properties": {
         "revision": {"type": "integer", "minimum": 1},
         "title": {"type": "string"},
+        "kind": {"type": "string", "pattern": "^(skeleton(\\+interfaces(\\+internals(\\+integration)?)?)?|interfaces(\\+internals(\\+integration)?)?|internals(\\+integration)?|integration|docs)$"},
         "order": {"type": "string", "pattern": "^(first|after \\d\\d\\.\\d+|parallel with \\d\\d\\.\\d+)$"},
         "lines": {"enum": ["under 30", "30-150", "over 150"]},
         "files": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,

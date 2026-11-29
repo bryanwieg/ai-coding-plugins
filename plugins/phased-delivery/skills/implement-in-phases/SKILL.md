@@ -1,6 +1,6 @@
 ---
 name: implement-in-phases
-description: "Build a written phased plan one phase at a time: run the phase driver (run-phase.py), which revises the next phase's stage files against the repository, hands its stage briefs to headless builders, reviews the actual diff and makes one local commit per stage (with model, effort and token trailers); answer each halt it reports, then stop and report. Use whenever the user asks to implement, build, execute, start, continue or resume a phased plan or a numbered phase (\"implement phase 2\", \"build the next phase\", \"continue the plan\", \"start on the plan\"), or when a plan directory of NN-name phase folders (phase.json and stage files) exists and the user wants it built. Requires a complete plan; if phase folders or stage briefs are missing, use plan-in-phases first. Use proactively, without being asked, whenever the work at hand is described by a plan's phase.md files (their header says \"Implement with the implement-in-phases skill\"); never build them without this skill. Never pushes unless asked."
+description: "Build a written phased plan one phase at a time: run the phase driver (run-phase.py), which prepares the next phase's stage files against the repository, hands its stage briefs to headless builders, gates and commits each stage, then reviews the phase's diff (with model, effort and token trailers); answer each halt it reports, then stop and report. Use whenever the user asks to implement, build, execute, start, continue or resume a phased plan or a numbered phase (\"implement phase 2\", \"build the next phase\", \"continue the plan\", \"start on the plan\"), or when a plan directory of NN-name phase folders (phase.json and stage files) exists and the user wants it built. Requires a complete plan; if phase folders or stage briefs are missing, use plan-in-phases first. Use proactively, without being asked, whenever the work at hand is described by a plan's phase.md files (their header says \"Implement with the implement-in-phases skill\"); never build them without this skill. Never pushes unless asked."
 ---
 
 # Implement in phases
@@ -15,7 +15,7 @@ owns how each stage's code works inside its brief. The planner's simplicity
 rules apply unchanged.
 
 `scripts/run-phase.py` (the driver, in this plugin, two directories above
-this skill's directory) builds a phase: it revises the phase, routes,
+this skill's directory) builds a phase: it prepares the phase, routes,
 dispatches, gates and commits every stage, runs the review and its fixes
 and finishes the phase, each model call a headless `claude`. The session
 runs the driver and answers its halts; it does not dispatch, gate or commit

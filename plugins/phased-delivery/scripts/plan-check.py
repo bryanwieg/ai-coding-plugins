@@ -52,6 +52,7 @@ CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
 WARNINGS = {"code", "length", "other", "order-hint"}
+LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 
 
 # ---- a small JSON Schema subset (the plugin's scripts use the standard library only)
@@ -156,10 +157,28 @@ def flatten(phases):
             for ph, _, found in phases for sid, s in found.items()}
 
 
+def build_order(stages):
+    # the stage ids of one phase in the order their `order` fields give, ties by stage number;
+    # a predecessor outside the phase counts as built, and a cycle's stages come last for the order check
+    def pred(sid):
+        m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", stages[sid]["brief"]["order"])
+        return m.group(1) if m and m.group(1) in stages else None
+    order, rest = [], sorted(stages, key=lambda sid: [int(x) for x in sid.split(".")])
+    while rest:
+        nxt = next((sid for sid in rest if pred(sid) is None or pred(sid) in order), None)
+        if nxt is None:
+            return order + rest
+        order, rest = order + [nxt], [sid for sid in rest if sid != nxt]
+    return order
+
+
 def build_positions(stages):
-    # global build position per stage; a parallel stage shares its partner's position
+    # global build position per stage, in build order; a parallel stage shares its partner's position
+    ordered = [sid for ph in dict.fromkeys(s["phase"] for s in stages.values())
+               for sid in build_order({k: s for k, s in stages.items() if s["phase"] == ph})]
     pos, n = {}, 0
-    for sid, s in stages.items():
+    for sid in ordered:
+        s = stages[sid]
         m = re.match(r"parallel with (\d\d\.\d+)", s["brief"]["order"])
         if m and m.group(1) in pos:
             pos[sid] = pos[m.group(1)]
@@ -167,6 +186,17 @@ def build_positions(stages):
             n += 1
             pos[sid] = n
     return pos
+
+
+def levels(kind):
+    # (first, last) index in LEVELS of a stage kind such as skeleton+interfaces
+    parts = kind.split("+")
+    return LEVELS.index(parts[0]), LEVELS.index(parts[-1])
+
+
+def earlier_kind(dep, b):
+    # dep's kind starts at an earlier level than b's; False when either has no kind
+    return bool(dep.get("kind") and b.get("kind")) and levels(dep["kind"])[0] < levels(b["kind"])[0]
 
 
 def registry(stages):
@@ -228,6 +258,8 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
     nums = [ph["phase"] for ph in plan["phases"]]
     if nums != [f"{i:02d}" for i in range(1, len(nums) + 1)]:
         r.add(F, "phases", "id", f"phases must be numbered 01..{len(nums):02d} in build order, got {nums}")
+    if [ph["kind"] == "docs" for ph in plan["phases"]] != [False] * (len(nums) - 1) + [True]:
+        r.add(F, "phases", "phase", "the last phase, and no other, must have kind docs")
     for ph in plan["phases"]:
         if not ph["dir"].startswith(ph["phase"] + "-"):
             r.add(F, ph["phase"], "id", f"dir {ph['dir']} does not start with {ph['phase']}-")
@@ -269,7 +301,7 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
             r.add(G, w, "shape", f"{c['name']}: shape is {len(c['shape'])} chars > {SHAPE_MAX[c['kind']]} for {c['kind']}")
         if c["kind"] == "other":
             r.add(G, w, "other", f"{c['name']}: kind other" + ("" if c.get("other_reason") else " without other_reason"))
-    listed = list(stages)
+    listed = list(pos)  # build order
     written = {t["test"].strip("`") for s in stages.values() for t in s["brief"].get("tests", [])
                if t["kind"] == "outcome" and t["action"] == "writes"}
     for sid, s in stages.items():
@@ -289,14 +321,15 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
         m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", b["order"])
         if m and m.group(1) not in stages:
             r.add(G, sid, "order", f"order names {m.group(1)}, which is not a stage")
-        elif m and listed.index(m.group(1)) > listed.index(sid):
+        elif m and listed.index(m.group(1)) >= listed.index(sid):
             r.add(G, sid, "order", f"order names {m.group(1)}, which is built after {sid}")
         elif m:
             dep = stages[m.group(1)]["brief"]
             shared = paths & {f["path"] for f in dep["files"]}
             if b["order"].startswith("parallel") and shared:
                 r.add(G, sid, "parallel", f"shares {sorted(shared)} with parallel stage {m.group(1)}")
-            if b["order"].startswith("after") and not shared and not {c["name"] for c in dep["provides"]} & set(b["uses"]):
+            if (b["order"].startswith("after") and not shared and not earlier_kind(dep, b)
+                    and not {c["name"] for c in dep["provides"]} & set(b["uses"])):
                 r.add(G, sid, "order-hint", f"ordered after {m.group(1)} but uses none of its contracts and shares "
                       "no file; if nothing else needs it first, order it after the stage it does depend on or in parallel")
         for t in b.get("tests", []):
@@ -304,6 +337,29 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
                 r.add(G, sid, "tests", f"outcome test {t['test']} needs the id of its outcome in `outcome`")
             if t["kind"] == "outcome" and t["action"] == "turns on" and t["test"].strip("`") not in written:
                 r.add(G, sid, "ref", f"turns on {t['test']}, which no stage writes")
+    # depends_on must equal the earlier phases whose contracts the phase's stages use; docs lists every work phase
+    provider = {c["name"]: stages[c["provided_by"]]["phase"] for c in contracts}
+    uses = [(sid, s["phase"], name, provider[name]) for sid, s in stages.items()
+            for name in s["brief"]["uses"] if name in provider]
+    works = [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
+    declared = {ph["phase"]: ph["depends_on"] for ph in plan["phases"]}
+    for sid, n, name, p in uses:
+        if p < n and p not in declared.get(n, []):
+            r.add(stages[sid]["file"], sid, "depends",
+                  f"uses {name} from phase {p}, which phase {n}'s depends_on does not list")
+    for ph in plan["phases"]:
+        n, deps = ph["phase"], ph["depends_on"]
+        if ph["kind"] == "docs":
+            if sorted(deps) != sorted(works):
+                r.add(F, n, "depends", f"docs phase depends_on must list every work phase {works}, got {deps}")
+            continue
+        for d in deps:
+            if d >= n:
+                r.add(F, n, "depends", f"depends_on names phase {d}, which is not earlier than {n}")
+            elif d not in {p for _, m, _, p in uses if m == n}:
+                r.add(F, n, "depends", f"depends_on names phase {d}, but no stage of phase {n} uses its contracts")
+    if plan["size"]["verdict"] != "quick":
+        check_kinds(plan, stages, pos, r)
     rows = outcome_rows(stages)
     known = {x["id"] for x in plan["outcomes"]}
     if not outline:  # tests are not an outline field
@@ -319,6 +375,24 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
         if CODEY.search(text):
             r.add(F, path, "code", CODEY.search(text).group(0)[:80])
 
+
+
+def check_kinds(plan, stages, pos, r):
+    # full plans only: every stage has a kind, docs exactly in the docs phase, and within a phase
+    # no stage starts at a level earlier than the last level of a stage built before it
+    phase_kind = {ph["phase"]: ph["kind"] for ph in plan["phases"]}
+    for sid, s in stages.items():
+        kind, G, pk = s["brief"].get("kind"), s["file"], phase_kind[s["phase"]]
+        if kind is None:
+            r.add(G, sid, "kind", "a stage of a full plan needs a kind")
+        elif (pk == "docs") != (kind == "docs"):
+            r.add(G, sid, "kind", f"kind {kind} in a {pk} phase: kind docs belongs to the docs phase, and only it")
+        else:
+            later = [p for p, x in stages.items() if x["phase"] == s["phase"] and pos[p] < pos[sid]
+                     and x["brief"].get("kind") and levels(x["brief"]["kind"])[1] > levels(kind)[0]]
+            if later:
+                r.add(G, sid, "order", f"kind {kind} is built after {', '.join(later)}, of a later level; "
+                      f"within a phase stage kinds follow the order {', '.join(LEVELS[:4])}")
 
 def check_quote(file, where, src, docs, r):
     if src["doc"] not in docs:
@@ -427,7 +501,7 @@ def render_stage(sid, s, plan, stages, proves):
     # the stage's section of phase.md, also the body of its packet
     b = s["brief"]
     c = b["context"]
-    L = ["", f"## {sid} {b['title']}".rstrip(), "", f"Goal: {b['goal']}", "", "Context:"]
+    L = ["", f"## {sid} {b['title']}".rstrip(), "", f"Goal: {b['goal']}", f"Kind: {b.get('kind', '-')}", "", "Context:"]
     ctx = [f"- Builds on {x['source']}: {x['what']}" for x in c["builds_on"]]
     ctx += [f"- `{x['where']}`: {x['fact']}" for x in c["code_read"]]
     ctx += [f"- {x['doc'].capitalize()}, {x['section']}: \"{x['quote']}\"" for x in c["design"]]
@@ -467,9 +541,9 @@ def render_phase(ph, pj, found, plan, stages):
     L += ["", "## Outcome tests", f"Budget: {d['test_budget']}", "",
           "| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"]
     L += [f"| {proves[t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
-    L += ["", "## Stages", "", "| Stage | Goal | Tier | Order | Status |", "| --- | --- | --- | --- | --- |"]
+    L += ["", "## Stages", "", "| Stage | Goal | Tier | Order | Status | Kind |", "| --- | --- | --- | --- | --- | --- |"]
     L += [f"| {sid} | {s['brief']['goal']} | {tier(s['brief']['model_basis'])[1]} | {s['brief']['order']} | "
-          f"{stage_status(s)} |" for sid, s in found.items()]
+          f"{stage_status(s)} | {s['brief'].get('kind', '-')} |" for sid, s in found.items()]
     for sid, s in found.items():
         L += render_stage(sid, s, plan, stages, proves)
     notes = list(d["notes"])
@@ -501,6 +575,15 @@ def render_overview(plan, phases, stages):
     L += ["", "## Phases", "", "| Phase | Kind | Status |", "| --- | --- | --- |"]
     L += [f"| [{ph['phase']} {ph['name']}]({ph['dir']}/phase.md) | {ph['kind']} | "
           f"{phase_status((pj or {}).get('record', {}), found)} |" for ph, pj, found in phases]
+    # a pair is independent with no depends_on path either way and no file in common
+    reach = {}
+    for ph, _, _ in phases:
+        reach[ph["phase"]] = set(ph["depends_on"]).union(*(reach[d] for d in ph["depends_on"]))
+    files = {ph["phase"]: {f["path"] for s in found.values() for f in s["brief"]["files"]} for ph, _, found in phases}
+    nums = [ph["phase"] for ph, _, _ in phases]
+    L += ["", "## Independent phases"] + bullets(
+        [f"{a} and {b}" for i, a in enumerate(nums) for b in nums[i + 1:]
+         if a not in reach[b] and not files[a] & files[b]], str)
     return "\n".join(L) + "\n"
 
 

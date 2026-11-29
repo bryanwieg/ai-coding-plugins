@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one phase of a plan end to end: revise, build each stage, review, finish.
+"""Run one phase of a plan end to end: prepare, build each stage, review, finish.
 
 Usage:
   run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
@@ -93,7 +93,7 @@ MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the u
 class Halt(Exception):
     """A step cannot go on: the reason (a key of NEXT), the detail, and where it happened."""
 
-    def __init__(self, reason, detail, step="revise", stage=None):
+    def __init__(self, reason, detail, step="prepare", stage=None):
         super().__init__(reason, detail)
         self.reason, self.detail, self.step, self.stage = reason, detail, step, stage
 
@@ -276,7 +276,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
 
 def record(c, what, pair, res, *flags):
     """build-check.py record --live: its [check-] lines go to stderr as it writes them; the result keeps the rest."""
-    stage = what not in ("review", "revise")
+    stage = what not in ("review", "prepare", "revise")
     cmd = [sys.executable, os.path.join(HERE, "build-check.py"), "record", c.pdir, what, "--tool", "claude-code",
            "--model", pair["model"], "--effort", pair["effort"], "--exit", res["exit"], "--tokens", res["tokens"],
            "--cost", res["cost"], "--cap", pair["cap_usd"], *(["--premium"] if pair["premium"] else []), *flags,
@@ -343,17 +343,19 @@ def check_plan(c):
         raise Halt("revise-failed", (r.stdout + r.stderr).strip())
 
 
-def revise(c, problem):
-    """Run the reviser on the phase and check its plan: 'revised' or 'unchanged'."""
+def revise(c, problem, what="revise"):
+    """Run the reviser on the phase and check its plan: 'revised' or 'unchanged'.
+
+    WHAT is 'prepare' for the run before any stage, 'revise' for one after a stage failed."""
     pair = route(c, "--scores", "J0F0R0C0K0P0V0S0", "--review")
     inputs = [f"- Phase folder: `{c.pdir}`", f"- Problem: {problem}", c.instructions,
               f"- The plugin's guides (absolute paths): `{os.path.join(SKILLS, 'plan-in-phases')}` holds "
               f"revising.md and the field guides; plan-check.py is `{os.path.join(HERE, 'plan-check.py')}`; "
               f"the repository is `{c.top}`"]
-    res = call(c, "revise", REVISE_GUIDE, inputs, pair, False, "revise")
+    res = call(c, what, REVISE_GUIDE, inputs, pair, False, what)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    must(record(c, "revise", pair, res), "record")
+    must(record(c, what, pair, res), "record")
     word = re.fullmatch(r"Result: (revised|unchanged)", res["line"])
     if not word:  # an escalate line, or none
         raise Halt("escalated", res["line"] or "the reviser's report has no result line")
@@ -362,18 +364,19 @@ def revise(c, problem):
 
 
 def pre_phase(c, stages):
-    """Revise and start a phase not yet revised; check the plan while no stage has an attempt."""
+    """Start a phase and prepare it if not yet prepared; check the plan while no stage has an attempt."""
     started = py("build-check.py", "start", c.pdir, "--repo", c.top)  # every run: a resume adds new user edits
     if started.returncode == 5:
         raise Halt("brief-changed", started.stdout.strip())
     if started.returncode:
         raise Halt("revise-failed", (started.stdout + started.stderr).strip())
     runs = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("runs", [])
-    if not any(x["stage"] == "revise" and x["exit"] != 7 for x in runs):  # a stalled revise is not one
+    # a stalled prepare is not one; older records name it "revise"
+    if not any(x["stage"] in ("prepare", "revise") and x["exit"] != 7 for x in runs):
         current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.profiles)
         if current.returncode:
             raise Halt("models-stale", last(current.stdout + current.stderr))
-        revise(c, "none")
+        revise(c, "none", "prepare")
     elif not any(s["record"].get("attempts") for s in stages.values()):
         check_plan(c)
 
@@ -383,12 +386,16 @@ def read_stages(pdir):
 
 
 def failed(c, sid, times, unchanged, why):
-    """A stage that cannot be built on its revision: clean the tree and revise the phase for it."""
+    """A stage that cannot be built on its revision: clean the tree and revise the phase for it.
+
+    An unchanged answer halts with the reason UNCHANGED, or with None is a 'retry' down the ladder."""
     restore(c)
     if times >= MAX_REVISIONS:
         raise Halt("revise-capped", f"stage {sid} was revised {times} times for failures in this run; then: {why}")
     say(f"stage {sid}: revising: {why}")
     if revise(c, f"stage {sid}: {why}") == "unchanged":
+        if unchanged is None:
+            return "retry"
         raise Halt(unchanged, why)
     return "revised"
 
@@ -431,6 +438,8 @@ def build(c, sid, s, times):
             reject(c, sid, f"commit: {last(done.stderr) or last(done.stdout)}")
         must(done, "commit")
         return "built"
+    if logged.returncode == 3 and not down:  # the revision's first budget stop: the reviser may split the stage
+        return failed(c, sid, times, None, "its build reached its budget")
     restore(c, json.loads(last(logged.stdout))["outside"])
     return "retry"
 
@@ -445,11 +454,11 @@ def shelve_review(c):
 
 
 def stage_loop(c):
-    """Build the stages not done, in id order."""
+    """Build the stages not done, in build order."""
     revisions = {}
     while True:
         stages = read_stages(c.pdir)
-        todo = [sid for sid, s in stages.items() if plan_check.stage_status(s) != "done"]
+        todo = [sid for sid in plan_check.build_order(stages) if plan_check.stage_status(stages[sid]) != "done"]
         if not todo:
             return
         sid = todo[0]

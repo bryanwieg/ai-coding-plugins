@@ -113,7 +113,8 @@ writes it out", and S was "Sequencing of the Work steps".
 And the sentence before it in SKILL.md: "The reviewer reports gaps,
 omissions, bugs, contradictions and bad assumptions, and may recommend
 going back to change earlier phases, even their architecture." Bugs inside
-one stage are now left to implementation, which reviews every diff.
+one stage are now left to implementation, which reviews each phase's diff
+once and gates each stage on its checks.
 
 The skill's description said each phase is "split into stage briefs a fresh
 agent can build without further decisions"; it now says "without deciding
@@ -208,3 +209,36 @@ edited by hand, and nothing deletes the JSON. Why:
 
 Plans in the old layout are not converted; the built ones keep their md
 files as history.
+
+## Phases are pieces, stages are levels (2026-11-27)
+
+Until now a plan ran from skeleton to cutover: each phase was one level of
+the whole goal (skeleton, interfaces, internals, integration), and
+phase-kinds.md guided each kind of phase. So every phase touched every part
+of the goal, and none could be built, reviewed or reasoned about alone. The
+model now splits the other way. Decisions from the design grill:
+
+- **Phases are pieces of the goal.** Each phase is a self-contained piece,
+  such as the front end and the auth for a web server. This limits the
+  surface area of each phase, and so of its review. Independence is a goal,
+  not a rule: a phase that needs another declares it in `depends_on` in the
+  JSON, and the checker enforces the declaration instead of warning about
+  what looks shared.
+- **The docs phase is never independent.** It lists every work phase in
+  `depends_on`, so it waits for all the work it describes (the user's
+  answer).
+- **Stages are levels.** Inside a phase the levels are required in order,
+  and adjacent levels may merge into one stage. A merged stage writes them
+  as one `kind` string joined by `+` (such as `interfaces+internals`) to
+  keep the schema flat. The order check runs along the build order, because
+  `order` is a dependency graph, not a chain.
+- **The guide's name teaches the model.** phase-kinds.md became
+  stage-kinds.md, so its name says that levels are kinds of stage, not of
+  phase.
+- **One build order.** Stages are built in `order` by one plan-check.py
+  function that the driver also calls, so the two always agree.
+- **A budget stop is revised first.** A stage's first budget stop goes to
+  the reviser, which may split an internals stage; a stage it leaves
+  unchanged continues down the model ladder.
+- **Review per phase.** Implementation reviews the phase's diff once and
+  gates each stage on its checks, rather than reviewing every stage's diff.

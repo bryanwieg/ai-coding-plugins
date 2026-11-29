@@ -10,7 +10,7 @@ unrelated web app to show form, not content.
 | Mode | What happens |
 | --- | --- |
 | direct | No plan file. Make the change in context: read the code first, run the tests after. |
-| quick | `plan.json` and one phase folder, checked and rendered by `plan-check.py`; no review subagent. Re-score when it is written (below). |
+| quick | `plan.json`, one work phase folder and the final docs phase folder, checked and rendered by `plan-check.py`; no review subagent. Re-score when it is written (below). |
 | full | The full process in SKILL.md. |
 
 ## The steps
@@ -48,7 +48,10 @@ summed, plus one per open question. The sketch takes the lowest and
 highest of each: `unsure` lines span 1 to 5, and a part without paths
 spans reach 1 to what the search found, since its own files may be among
 them. Reach counts the files outside the
-part that contain the part's `changes` names; the script finds them. Direct
+part that contain the part's `changes` names; the script finds them.
+Documentation files (README, CHANGELOG, CONTRIBUTING, HISTORY and NEWS
+files, and anything under a `docs` or `doc` folder) describe names rather
+than use them, so they never count. Direct
 up to 4, quick up to 15, full above. A data part that changes existing
 data is always full; anything unresolved makes it at least quick.
 
@@ -142,12 +145,14 @@ break it?
 
 The mode holds only while the estimate is true.
 - **Quick plan:** when its `plan.json` and stage files
-  (`<plan dir>/01-name/01.n.json`) pass `plan-check.py --outline`,
+  (`<plan dir>/01-name/01.n.json` and the docs phase's) pass `plan-check.py --outline`,
   run `plan-mode.py rescore <plan dir> --repo .`. It scores the plan
   itself, not your form: one part per stage from its stage file's `files`
   and `lines`, the kind and reach from the contracts the stage provides and
-  `plan.json`'s `existing`, and full whenever the plan
-  needs more than one phase or more than 3 stages. If it says full,
+  `plan.json`'s `existing`, without documentation files, and full whenever
+  the plan needs more than one work phase or more than 3 stages. The final
+  docs phase is left out: its stages are not parts and it does not count
+  as a phase. If it says full,
   continue as a full plan. If it says direct, stop planning and make the
   change directly.
 - **Direct work:** when the work finds a user of something it changes that

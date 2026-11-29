@@ -16,7 +16,7 @@ without guessing, you have not read enough: read the code, then score.
 | Measure | 0 | 1 | 2 |
 | --- | --- | --- | --- |
 | **J: Judgment left** | The brief names a near-identical example and every change follows it; the agent only writes it out | The agent chooses local details no other code sees: private helper names, loop structure | The agent chooses an approach, algorithm or data structure, or anything other code will see |
-| **F: Files changed** (tests included) | 1–2 | 3–5 | 6 or more (also consider splitting the stage) |
+| **F: Files changed** (tests included; documentation files such as READMEs, changelogs and docs pages are not counted, but prompt and skill files that are the product are) | 1–2 | 3–5 | 6 or more (also consider splitting the stage) |
 | **R: Files to read** to change it safely (callers, callees, contracts, tests) | 3 or fewer | 4–10 | More than 10, spread across more than one component, or a data set too large to read whole |
 | **C: Contracts** | Uses only settled contracts, unchanged | Implements a signature or format the plan already defines | Defines or changes a contract another stage or component uses |
 | **K: Risk items** (count from the list below) | None | One | Two or more |
@@ -240,8 +240,12 @@ at the top of the script.
   (`MIN_CAP_USD`): at the input price alone a `small` stage on Haiku would
   get $0.01, below one headless run. `claude-build.sh` stops the build
   there. A paid calibration run is still to set the caps.
-- **Budget stop:** a build that `claude-build.sh` stops at its cap (exit 8)
-  is retried one step down the frontier (see "Adjust while working").
+- **Budget stop:** the first build of a stage's revision that
+  `claude-build.sh` stops at its cap (exit 8) runs the reviser, which may
+  split an `internals` stage. Unchanged, the stage is retried one step down
+  the frontier; revised, the new revision is built. Later budget stops of
+  that revision step down without the reviser (see "Adjust while
+  working").
 - **Premium budget, $10 per phase:** the driver records each
   `claude-build.sh` run of a pair `route` printed with `"premium": true`,
   and every phase review, with `build-check.py record ...
@@ -449,9 +453,11 @@ dispatch.
 - The driver routes each stage from its brief's `Model basis`. A score
   changes only when the brief is revised: the reviser updates `Model basis`
   and records why in the Notes, and `route` reads the new scores.
-- The driver counts a stage's attempts per revision of its brief. After
-  builds that `claude-build.sh` stopped at their cap (exit 8), it routes
-  the next with `route --down N`, N the stopped attempts. After builds that
+- The driver counts a stage's attempts per revision of its brief. The
+  first build of a revision that `claude-build.sh` stops at its cap (exit
+  8) goes to the reviser first; when the reviser leaves the brief
+  unchanged, and after later stopped builds, it routes the next with
+  `route --down N`, N the stopped attempts. After builds that
   failed their checks or that the driver rejected (the build edited the
   plan, or its commit failed), it routes with `route --up N`, N those
   failures. A review finding does not step the ladder: its fix is built at

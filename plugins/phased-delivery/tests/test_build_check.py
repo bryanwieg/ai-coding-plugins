@@ -20,7 +20,7 @@ PLAN = {"description": "Demo", "goal": "a and b exist.", "why": "w",
         "outcomes": [{"id": "O1", "title": "a", "observable": "a exists", "how_to_check": "read it",
                       "sources": [{"doc": "spec", "section": "Goals", "quote": "a and b exist"}]}],
         "decisions": [], "existing": [],
-        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "behaviour"}]}
+        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.", "after": "a and b exist.",
                         "assumptions": [], "test_budget": "1 s", "notes": []},
@@ -28,8 +28,8 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
 
 
 def stage(title, order, files, checks, basis, tests=()):
-    return {"brief": {"revision": 1, "title": title, "order": order, "lines": "under 30", "files": files,
-                      "provides": [], "uses": [], "goal": title,
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": "under 30",
+                      "files": files, "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["it exists"],
                       "checks": checks, "out_of_scope": [],

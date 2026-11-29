@@ -65,6 +65,21 @@ after bringing its brief in line with the change. Add a stage file only for
 work that belongs to no existing stage, numbered after the phase's existing
 ones.
 
+## Split an internals stage
+
+A stage that reached its budget, or whose brief holds two behaviours, may
+be split when its `kind` is `internals`; never split a stage of another
+kind. Replace it with two or more `internals` stages, numbered after the
+phase's last stage and ordered one `after` the other, the first taking the
+original's `order`. The split keeps the stage's contracts, divided among
+the new stages: each provides part of the original's `provides`, uses what
+that part needs, and has its own `files`, `checks` and `model_basis`.
+Re-point the `order` of the stage that was ordered after the original to
+the last new stage, so the split is built before the integration that
+follows it, and delete the original's stage file; a built stage is not
+split but reopened as above. This is the one exception to adding a stage
+only for new work.
+
 ## Raise revisions and check
 
 1. Raise `revision` by one in the brief of every stage whose brief you

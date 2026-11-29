@@ -27,7 +27,9 @@ searching itself:
    (mode.schema.json "form"): the parts of the change, and for each part
    that others see, the names that change. `score` checks the form, searches
    for the users of every changed name outside the part's files (the
-   reach), and scores:
+   reach; documentation files never count: README, CHANGELOG, CONTRIBUTING,
+   HISTORY and NEWS files anywhere and every file under a docs or doc
+   folder), and scores:
 
      part score = weight(kind) x size(lines) x reach(files using its names)
      total      = sum of part scores + 1 per open question
@@ -42,8 +44,10 @@ part per stage, with its files and `lines`; a stage providing a contract
 that existing code, the user or disk uses, or editing the file of an
 existing contract, is an interface part; a stage that only creates files
 is new; others are internal. Reach is the contracts' outside users plus a
-search for their names. More than one phase, or more than 3 stages, is
-full whatever the score.
+search for their names, again without documentation files. The final docs
+phase is left out: none of its stages is a part, and it does not count
+towards the phases and stages. More than one phase, or more than 3 stages,
+is full whatever the score.
 
 Output: one JSON line per problem, {"where", "kind", "msg", "level"}, then a
 summary line. level "error" must be fixed; "warning" is for the agent to
@@ -72,6 +76,8 @@ MAX_TERMS, MAX_FILES_PER_TERM, MAX_OPENED = 5, 10, 5
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".plan"}
 MAX_BYTES = 1_000_000
 PHASE_MARK = "Implement with the implement-in-phases skill"
+DOC_NAMES = {"README", "CHANGELOG", "CONTRIBUTING", "HISTORY", "NEWS"}
+DOC_DIRS = {"docs", "doc"}
 
 
 def reach(n):
@@ -140,6 +146,12 @@ def texts(repo, skip=None):
             if os.path.dirname(f) not in plan_dirs and not any(f.startswith(d) for d in plan_trees)]
 
 
+def is_doc(path):
+    """Documentation describes names; it does not use them, so it is never reach."""
+    *dirs, name = path.split("/")
+    return name.split(".")[0].upper() in DOC_NAMES or bool(set(dirs) & DOC_DIRS)
+
+
 def mentions(corpus, needle, ignore_case):
     n = needle.lower() if ignore_case else needle
     return [f for f, t in corpus if n in (t.lower() if ignore_case else t)]
@@ -206,7 +218,7 @@ def with_reach(form, repo, skip=None):
         p = dict(p)
         users = set()
         if p["kind"] in REACHES and p["changes"]:
-            corpus = corpus if corpus is not None else texts(repo, skip)
+            corpus = corpus if corpus is not None else [(f, t) for f, t in texts(repo, skip) if not is_doc(f)]
             own = {f["path"] for f in p["files"]}
             for name in p["changes"]:
                 users |= set(mentions(corpus, name, False)) - own
@@ -266,10 +278,10 @@ def plan_parts(plan, phases):
 
 def rescore(plan_dir, repo):
     plan = plan_check.read_json(os.path.join(plan_dir, "plan.json"))
-    dirs = [os.path.join(plan_dir, ph["dir"]) for ph in plan["phases"]]
+    dirs = [os.path.join(plan_dir, ph["dir"]) for ph in plan["phases"] if ph["kind"] != "docs"]
     phases = [{n[:-5]: plan_check.read_json(os.path.join(d, n)) for n in plan_check.stage_files(d)} for d in dirs]
     parts = plan_parts(plan, phases)
-    corpus = texts(repo)
+    corpus = [(f, t) for f, t in texts(repo) if not is_doc(f)]
     plan_abs = os.path.abspath(plan_dir)
     for p in parts:
         own = {f["path"] for f in p["files"]}
@@ -280,7 +292,7 @@ def rescore(plan_dir, repo):
         users = found | p.pop("listed")
         p["reach"], p["reach_files"] = sorted(users), len(users)
     mode, total, rows, reasons = score(parts, [], [])
-    stages = max(len(ph) for ph in phases)
+    stages = max((len(ph) for ph in phases), default=0)
     if len(phases) > 1 or stages > 3:
         reasons.append(f"{len(phases)} phases, up to {stages} stages: more than one phase of 3 stages -> full")
         mode = "full"

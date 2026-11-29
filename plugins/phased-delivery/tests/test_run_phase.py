@@ -25,7 +25,7 @@ PLAN = {"description": "Demo", "goal": "one and two exist.", "why": "w",
         "outcomes": [{"id": "O1", "title": "one", "observable": "one exists", "how_to_check": "read it",
                       "sources": [{"doc": "spec", "section": "Goals", "quote": "one and two exist"}]}],
         "decisions": [], "existing": [],
-        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "behaviour"}]}
+        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.",
                         "after": "one and two exist.", "assumptions": [], "test_budget": "1 s", "notes": []},
@@ -33,7 +33,7 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
 
 
 def stage(title, order, path, tests=(), check=None):
-    return {"brief": {"revision": 1, "title": title, "order": order, "lines": "under 30",
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": "under 30",
                       "files": [{"path": path, "action": "create", "role": "the file"}],
                       "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
@@ -70,17 +70,17 @@ def git(repo, *args):
                           capture_output=True, text=True, check=True).stdout
 
 
-@pytest.fixture
-def repo(tmp_path):
-    """A git repository with one commit: a plan with one phase of two stages, each creating a file."""
+def make_repo(tmp_path, plan, stages):
+    """A git repository with one commit: PLAN with its phase 01 of STAGES and any other phase files."""
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True)
     (r / PHASE).mkdir(parents=True)
     (r / "src/base.txt").write_text("base\n")
     (r / "spec.md").write_text("Goals: one and two exist.\n")
-    files = {"plan.json": {**PLAN, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE,
-             "01-demo/phase.json": PHASE_JSON, **{f"01-demo/{sid}.json": s for sid, s in STAGES.items()}}
+    files = {"plan.json": {**plan, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE,
+             "01-demo/phase.json": PHASE_JSON, **stages}
     for name, data in files.items():
+        (r / PLAN_DIR / name).parent.mkdir(exist_ok=True)
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     subprocess.run([sys.executable, SCRIPTS / "select-models.py", r / PLAN_DIR / "models-available.json",
                     "--profiles", PROFILES, "--out", r / PLAN_DIR / "models.md"], check=True, capture_output=True)
@@ -90,6 +90,12 @@ def repo(tmp_path):
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "base")
     return r
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A plan with one phase of two stages, each creating a file."""
+    return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
 
 
 def drive(repo, steps, stall=None):
@@ -139,7 +145,7 @@ def test_builds_phase(repo):
     assert git(repo, "status", "--porcelain") == ""
     assert "Codex: off (driver version 1)" in result.stdout
     # the live feed of each call, on stderr
-    for line in ("[revise] thinking: fake thinking", "[build-01.1] Bash: true", "result: success, $0.01"):
+    for line in ("[prepare] thinking: fake thinking", "[build-01.1] Bash: true", "result: success, $0.01"):
         assert line in result.stderr, result.stderr
     # the driver's steps and each check's command and exit, in the order they happen
     lines = result.stderr.splitlines()
@@ -151,6 +157,25 @@ def test_builds_phase(repo):
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
     assert any(x.startswith("[driver] stage 01.1: committed ") for x in lines), result.stderr
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
+
+
+def test_builds_in_order(tmp_path):
+    # 01.3 is numbered after the integration stage 01.2 but ordered before it; make_repo runs plan-check.py
+    def kinded(s, kind, **brief):
+        return {**s, "brief": {**s["brief"], "kind": kind, **brief}}
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
+                               {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs",
+                                "depends_on": ["01"]}]}
+    r = make_repo(tmp_path, plan, {
+        "01-demo/01.1.json": kinded(STAGES["01.1"], "internals"),
+        "01-demo/01.2.json": kinded(STAGES["01.2"], "integration", order="after 01.3"),
+        "01-demo/01.3.json": kinded(stage("Write three", "after 01.1", "src/three.txt"), "internals"),
+        "02-docs/phase.json": PHASE_JSON,
+        "02-docs/02.1.json": stage("Write docs", "after 01.2", "docs.md")})
+    build_three = {"files": {"src/three.txt": "three\n"}, "report": "Wrote three.\nResult: done"}
+    result = drive(r, [REVISED_NOTHING, BUILD_ONE, build_three, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [s[:4] for s in subjects(r) if s.startswith("01.")] == ["01.2", "01.3", "01.1"]  # newest first
 
 
 def test_plan_ignored_by_git(repo):
@@ -260,7 +285,7 @@ def test_resume_after_halt(repo):
     (repo / "notes/mine.txt").parent.mkdir()
     (repo / "notes/mine.txt").write_text("mine\n")
     (repo / "src/base.txt").write_text("edited\n")
-    # the rerun does not revise again, builds 01.1 and halts at 01.2, before any review
+    # the rerun does not prepare again, builds 01.1 and halts at 01.2, before any review
     second = drive(repo, [BUILD_ONE, {**BUILD_TWO, "exit": 3}])
     assert second.returncode == 10, second.stdout + second.stderr
     assert calls(repo) == 2
@@ -316,11 +341,43 @@ def test_second_stall_halts(repo):
     assert [x["exit"] for x in read(repo, "01.1.json")["record"]["attempts"]] == [7, 7]
 
 
-def test_stalled_revise_runs_again(repo):
+def test_stalled_prepare_runs_again(repo):
     stalled = {**REVISED_NOTHING, "sleep": 6}
     assert drive(repo, [stalled, stalled], stall=2).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
-    assert [(x["stage"], x["exit"]) for x in runs] == [("revise", 7), ("revise", 7)]
+    assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 7), ("prepare", 7)]
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls(repo) == 4  # the revise ran again
+    assert calls(repo) == 4  # the prepare ran again
+
+
+def test_budget_stop_goes_to_reviser(repo):
+    plan = repo / PLAN_DIR
+    # several pairs, so a middle stage has a step down its ladder
+    efforts = ["low", "medium", "high", "xhigh", "max"]
+    (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
+        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+    for sid in ("01.1", "01.2"):
+        s = json.loads((plan / f"01-demo/{sid}.json").read_text())
+        s["brief"]["model_basis"]["J"] = 1  # middle
+        (plan / f"01-demo/{sid}.json").write_text(json.dumps(s))
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
+        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "more pairs")
+    stop = {"report": "", "exit": 8}
+    # 01.1 stops, the reviser leaves it unchanged, its next build is one step down; 01.2 stops and is revised
+    steps = [REVISED_NOTHING, stop, REVISED_NOTHING, BUILD_ONE, stop, raise_two(2), BUILD_TWO, REVIEW]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    lines = result.stderr.splitlines()
+    assert "[driver] stage 01.1: revising: its build reached its budget" in lines, result.stderr
+    one = read(repo, "01.1.json")["record"]["attempts"]
+    assert [x["result"] for x in one] == ["stopped", "accepted"]
+    # one step down on this frontier keeps the model and lowers the thinking
+    assert one[1]["model"] == one[0]["model"] and efforts.index(one[1]["effort"]) < efforts.index(one[0]["effort"])
+    two = read(repo, "01.2.json")
+    assert two["brief"]["revision"] == 2
+    assert [(x["revision"], x["result"]) for x in two["record"]["attempts"]] == [(1, "stopped"), (2, "accepted")]
