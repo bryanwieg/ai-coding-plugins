@@ -51,6 +51,26 @@ the code works inside the brief is yours.
   Writing code gives no permission to run it.
 - Do not commit; the orchestrator commits each stage.
 
+## Build the smallest complete change
+
+- Scope is everything the change must reach: every caller, case and file
+  of the brief the goal touches. Smallest means nothing beyond that, not
+  less than that.
+- Reuse in this order: the codebase, the standard library or platform, an
+  installed dependency; then write the minimum new code for what is left.
+- Add no abstraction, wrapper, option or config nobody asked for. Keep the
+  codebase's structure, names and patterns.
+- Of the complete diffs, take the shortest.
+- Fix a bug once, at its root, after checking every caller of the code you
+  change, not at each place it shows.
+- Moved code keeps its error handling.
+- Mark a deliberate limit with a comment `shortcut: <the limit>, <when to
+  upgrade>`. Never cut validation, data-loss handling, security or
+  accessibility.
+- Comment only the why, never what the code does.
+- End with the report: no closing lines after its result line, no choices
+  for the user outside a stop, and no tests beyond the brief's.
+
 ## Stop and report instead of proceeding when
 
 - a contract, another stage's work or anything outside the brief must

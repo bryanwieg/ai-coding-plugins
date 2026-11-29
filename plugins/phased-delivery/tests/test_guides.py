@@ -27,3 +27,21 @@ def test_levels_are_stage_kinds():
     assert hits == []
     plan_dir = ROOT / "skills" / "plan-in-phases"
     assert (plan_dir / "stage-kinds.md").exists() and not (plan_dir / "phase-kinds.md").exists()
+
+
+def test_coding_direction_only_for_builders():
+    skills = ROOT / "skills"
+    builder = " ".join((skills / "implement-in-phases" / "stage-builder.md").read_text().split())
+    section = builder.split("## Build the smallest complete change", 1)[1].split("## ", 1)[0]
+    rules = ["standard library", "installed dependency", "abstraction, wrapper, option or config",
+             "shortest", "at its root", "error handling", "`shortcut: <the limit>, <when to upgrade>`",
+             "validation, data-loss handling, security or accessibility", "Comment only the why",
+             "no closing lines", "no choices for the user", "no tests beyond the brief's"]
+    assert [r for r in rules if r not in section] == []
+    others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md")] + \
+             [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
+                                                      "stage-kinds.md", "plan-reviewer.md")]
+    coding = ["smallest complete change", "shortcut:", "standard library", "abstraction",
+              "comment only", "minimum readable code", "immutable", "error handling"]
+    hits = [(p.name, c) for p in others for c in coding if c in " ".join(p.read_text().lower().split())]
+    assert hits == []
