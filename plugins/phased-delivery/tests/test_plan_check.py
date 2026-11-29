@@ -34,8 +34,8 @@ PHASE = {"brief": {"role": "r", "why": "w", "how": "h", "before": "No limit.", "
 
 
 def stage(title, order, lines, files, provides, uses, tests=()):
-    return {"brief": {"revision": 1, "title": title, "order": order, "lines": lines, "files": files,
-                      "provides": provides, "uses": uses, "goal": "g",
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": lines,
+                      "files": files, "provides": provides, "uses": uses, "goal": "g",
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["pytest passes"],
                       "checks": [], "out_of_scope": [], "model_basis": dict(BASIS)},
@@ -234,6 +234,7 @@ def test_phase_scopes_repository_checks(tmp_path):
         f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "docs"})
         for sid in ("01.1", "01.2"):
             f[f"{P1}{sid}.json"]["record"]["commit"] = "abc1234"
+            brief(f, sid)["kind"] = "internals"
         f[P1 + "phase.json"]["record"]["built"] = "abc1234"
         f[P2 + "phase.json"] = PHASE
         f[P2 + "02.1.json"] = stage("more", "after 01.2", "under 30",
@@ -245,15 +246,29 @@ def test_phase_scopes_repository_checks(tmp_path):
     assert code == 1 and kinds(rows) == {"cite"}, rows
 
 
-def with_kinds(*kinds_by_stage):
+def work_phase(f):
+    # phase 01 builds code, so a docs phase 02 follows it
+    f["plan.json"]["phases"] = [{**f["plan.json"]["phases"][0], "kind": "behaviour"},
+                                {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs"}]
+    f["02-docs/phase.json"] = PHASE
+    f["02-docs/02.1.json"] = stage("docs", "after 01.2", "under 30",
+                                   [{"path": "app/views.py", "action": "edit", "role": "r"}], [], ["login"])
+
+
+def with_kinds(*kinds_by_stage, quick=False):
     def change(f):
+        if quick:
+            f["plan.json"]["size"]["verdict"] = "quick"
+        else:
+            work_phase(f)
         for sid, kind in zip(("01.1", "01.2"), kinds_by_stage):
             if kind:
                 brief(f, sid)["kind"] = kind
+            else:
+                brief(f, sid).pop("kind")
     return changed(change)
 
 
-@pytest.mark.xfail(strict=True, reason="plan-check.py checks kinds from 01.3")
 def test_stage_kinds_in_order(tmp_path):
     def errors_at(rows, sid):
         return [x for x in rows if x["level"] == "error" and x["where"].startswith(sid)]
@@ -270,6 +285,12 @@ def test_stage_kinds_in_order(tmp_path):
         assert code == 0, (good, rows)
 
 
+def test_quick_plan_kinds_free(tmp_path):
+    for quick_kinds in ((None, None), ("integration", "skeleton")):
+        code, rows, _ = run(tmp_path, with_kinds(*quick_kinds, quick=True))
+        assert code == 0, (quick_kinds, rows)
+
+
 @pytest.mark.xfail(strict=True, reason="phase.md and the packet show kinds from 01.4")
 def test_kind_rendered(tmp_path):
     code, rows, _ = run(tmp_path, with_kinds("skeleton+interfaces", "integration"))
@@ -283,6 +304,7 @@ def test_kind_rendered(tmp_path):
 
 def test_split_stage_order(tmp_path):
     def change(f):
+        work_phase(f)
         brief(f, "01.1")["kind"] = "skeleton+interfaces"
         brief(f, "01.2").update(kind="integration", order="after 01.3")
         f[P1 + "01.3.json"] = stage("fill the limiter", "after 01.1", "30-150",

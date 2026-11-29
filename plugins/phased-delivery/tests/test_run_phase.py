@@ -33,7 +33,7 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
 
 
 def stage(title, order, path, tests=(), check=None):
-    return {"brief": {"revision": 1, "title": title, "order": order, "lines": "under 30",
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": "under 30",
                       "files": [{"path": path, "action": "create", "role": "the file"}],
                       "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},

@@ -52,6 +52,7 @@ CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
 WARNINGS = {"code", "length", "other", "order-hint"}
+LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 
 
 # ---- a small JSON Schema subset (the plugin's scripts use the standard library only)
@@ -187,6 +188,17 @@ def build_positions(stages):
     return pos
 
 
+def levels(kind):
+    # (first, last) index in LEVELS of a stage kind such as skeleton+interfaces
+    parts = kind.split("+")
+    return LEVELS.index(parts[0]), LEVELS.index(parts[-1])
+
+
+def earlier_kind(dep, b):
+    # dep's kind starts at an earlier level than b's; False when either has no kind
+    return bool(dep.get("kind") and b.get("kind")) and levels(dep["kind"])[0] < levels(b["kind"])[0]
+
+
 def registry(stages):
     # the contracts the stages provide, each with its provider and the stages whose `uses` name it
     return [{**c, "provided_by": sid, "users": [u for u, x in stages.items() if c["name"] in x["brief"]["uses"]]}
@@ -316,7 +328,8 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
             shared = paths & {f["path"] for f in dep["files"]}
             if b["order"].startswith("parallel") and shared:
                 r.add(G, sid, "parallel", f"shares {sorted(shared)} with parallel stage {m.group(1)}")
-            if b["order"].startswith("after") and not shared and not {c["name"] for c in dep["provides"]} & set(b["uses"]):
+            if (b["order"].startswith("after") and not shared and not earlier_kind(dep, b)
+                    and not {c["name"] for c in dep["provides"]} & set(b["uses"])):
                 r.add(G, sid, "order-hint", f"ordered after {m.group(1)} but uses none of its contracts and shares "
                       "no file; if nothing else needs it first, order it after the stage it does depend on or in parallel")
         for t in b.get("tests", []):
@@ -324,6 +337,8 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
                 r.add(G, sid, "tests", f"outcome test {t['test']} needs the id of its outcome in `outcome`")
             if t["kind"] == "outcome" and t["action"] == "turns on" and t["test"].strip("`") not in written:
                 r.add(G, sid, "ref", f"turns on {t['test']}, which no stage writes")
+    if plan["size"]["verdict"] != "quick":
+        check_kinds(plan, stages, pos, r)
     rows = outcome_rows(stages)
     known = {x["id"] for x in plan["outcomes"]}
     if not outline:  # tests are not an outline field
@@ -339,6 +354,24 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
         if CODEY.search(text):
             r.add(F, path, "code", CODEY.search(text).group(0)[:80])
 
+
+
+def check_kinds(plan, stages, pos, r):
+    # full plans only: every stage has a kind, docs exactly in the docs phase, and within a phase
+    # no stage starts at a level earlier than the last level of a stage built before it
+    phase_kind = {ph["phase"]: ph["kind"] for ph in plan["phases"]}
+    for sid, s in stages.items():
+        kind, G, pk = s["brief"].get("kind"), s["file"], phase_kind[s["phase"]]
+        if kind is None:
+            r.add(G, sid, "kind", "a stage of a full plan needs a kind")
+        elif (pk == "docs") != (kind == "docs"):
+            r.add(G, sid, "kind", f"kind {kind} in a {pk} phase: kind docs belongs to the docs phase, and only it")
+        else:
+            later = [p for p, x in stages.items() if x["phase"] == s["phase"] and pos[p] < pos[sid]
+                     and x["brief"].get("kind") and levels(x["brief"]["kind"])[1] > levels(kind)[0]]
+            if later:
+                r.add(G, sid, "order", f"kind {kind} is built after {', '.join(later)}, of a later level; "
+                      f"within a phase stage kinds follow the order {', '.join(LEVELS[:4])}")
 
 def check_quote(file, where, src, docs, r):
     if src["doc"] not in docs:
