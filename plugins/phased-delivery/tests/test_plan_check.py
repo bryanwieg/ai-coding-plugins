@@ -344,7 +344,6 @@ def phased(depends, stages):
     return changed(change)
 
 
-@pytest.mark.xfail(strict=True, reason="02.2 adds the dependency check")
 def test_phase_dependencies_declared(tmp_path):
     def plan(depends, uses):
         return phased({"01": [], "02": depends, "03": ["01", "02"]},

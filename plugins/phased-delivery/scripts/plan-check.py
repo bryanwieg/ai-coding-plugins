@@ -337,6 +337,27 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
                 r.add(G, sid, "tests", f"outcome test {t['test']} needs the id of its outcome in `outcome`")
             if t["kind"] == "outcome" and t["action"] == "turns on" and t["test"].strip("`") not in written:
                 r.add(G, sid, "ref", f"turns on {t['test']}, which no stage writes")
+    # depends_on must equal the earlier phases whose contracts the phase's stages use; docs lists every work phase
+    provider = {c["name"]: stages[c["provided_by"]]["phase"] for c in contracts}
+    uses = [(sid, s["phase"], name, provider[name]) for sid, s in stages.items()
+            for name in s["brief"]["uses"] if name in provider]
+    works = [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
+    declared = {ph["phase"]: ph["depends_on"] for ph in plan["phases"]}
+    for sid, n, name, p in uses:
+        if p < n and p not in declared.get(n, []):
+            r.add(stages[sid]["file"], sid, "depends",
+                  f"uses {name} from phase {p}, which phase {n}'s depends_on does not list")
+    for ph in plan["phases"]:
+        n, deps = ph["phase"], ph["depends_on"]
+        if ph["kind"] == "docs":
+            if sorted(deps) != sorted(works):
+                r.add(F, n, "depends", f"docs phase depends_on must list every work phase {works}, got {deps}")
+            continue
+        for d in deps:
+            if d >= n:
+                r.add(F, n, "depends", f"depends_on names phase {d}, which is not earlier than {n}")
+            elif d not in {p for _, m, _, p in uses if m == n}:
+                r.add(F, n, "depends", f"depends_on names phase {d}, but no stage of phase {n} uses its contracts")
     if plan["size"]["verdict"] != "quick":
         check_kinds(plan, stages, pos, r)
     rows = outcome_rows(stages)
