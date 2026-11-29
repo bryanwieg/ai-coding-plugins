@@ -25,7 +25,7 @@ PLAN = {"description": "Demo", "goal": "one and two exist.", "why": "w",
         "outcomes": [{"id": "O1", "title": "one", "observable": "one exists", "how_to_check": "read it",
                       "sources": [{"doc": "spec", "section": "Goals", "quote": "one and two exist"}]}],
         "decisions": [], "existing": [],
-        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs"}]}
+        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.",
                         "after": "one and two exist.", "assumptions": [], "test_budget": "1 s", "notes": []},
@@ -163,8 +163,9 @@ def test_builds_in_order(tmp_path):
     # 01.3 is numbered after the integration stage 01.2 but ordered before it; make_repo runs plan-check.py
     def kinded(s, kind, **brief):
         return {**s, "brief": {**s["brief"], "kind": kind, **brief}}
-    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "behaviour"},
-                               {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs"}]}
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
+                               {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs",
+                                "depends_on": ["01"]}]}
     r = make_repo(tmp_path, plan, {
         "01-demo/01.1.json": kinded(STAGES["01.1"], "internals"),
         "01-demo/01.2.json": kinded(STAGES["01.2"], "integration", order="after 01.3"),

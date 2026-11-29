@@ -20,7 +20,7 @@ PLAN = {"description": "Demo", "goal": "a and b exist.", "why": "w",
         "outcomes": [{"id": "O1", "title": "a", "observable": "a exists", "how_to_check": "read it",
                       "sources": [{"doc": "spec", "section": "Goals", "quote": "a and b exist"}]}],
         "decisions": [], "existing": [],
-        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs"}]}
+        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.", "after": "a and b exist.",
                         "assumptions": [], "test_budget": "1 s", "notes": []},

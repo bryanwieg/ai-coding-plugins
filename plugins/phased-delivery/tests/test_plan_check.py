@@ -2,6 +2,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -25,7 +26,8 @@ PLAN = {
                   "sources": [{"doc": "spec", "section": "Goals", "quote": "Five failed logins from one address"}]}],
     "decisions": [{"id": "D1", "text": "Counts live in memory.", "reason": "single process", "phases": ["all"]}],
     "existing": [{"kind": "function", "name": "login", "shape": "login() -> Response", "path": "app/views.py"}],
-    "phases": [{"phase": "01", "dir": "01-rate-limit", "name": "rate limit", "kind": "docs"}],
+    "phases": [{"phase": "01", "dir": "01-rate-limit", "name": "rate limit", "kind": "docs",
+                "depends_on": []}],
 }
 
 PHASE = {"brief": {"role": "r", "why": "w", "how": "h", "before": "No limit.", "after": "Logins are limited.",
@@ -194,7 +196,8 @@ STALE = {"where": "app/views.py:1", "shows": "def logout", "fact": "f"}
 
 def test_plan_needs_one_final_docs_phase(tmp_path):
     def docs_first(f):
-        f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "behaviour"})
+        f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "work",
+                                          "depends_on": []})
         f["02-more/phase.json"] = PHASE
         f["02-more/02.1.json"] = stage("more", "after 01.2", "under 30",
                                        [{"path": "app/views.py", "action": "edit", "role": "r"}], [], ["login"])
@@ -203,7 +206,7 @@ def test_plan_needs_one_final_docs_phase(tmp_path):
         return [x for x in rows if (x["file"], x["where"], x["kind"]) == ("plan.json", "phases", "phase")]
 
     assert run(tmp_path)[0] == 0
-    no_docs = changed(lambda f: f["plan.json"]["phases"][0].update(kind="behaviour"))
+    no_docs = changed(lambda f: f["plan.json"]["phases"][0].update(kind="work"))
     for flags in ([], ["--outline"], ["--phase", "01"]):
         code, rows, _ = run(tmp_path, no_docs, *flags)
         assert code == 1 and phase_error(rows), (flags, rows)
@@ -230,8 +233,9 @@ def test_phase_scopes_repository_checks(tmp_path):
     P2 = "02-more/"
 
     def change(f):
-        f["plan.json"]["phases"][0]["kind"] = "behaviour"
-        f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "docs"})
+        f["plan.json"]["phases"][0]["kind"] = "work"
+        f["plan.json"]["phases"].append({"phase": "02", "dir": "02-more", "name": "more", "kind": "docs",
+                                         "depends_on": ["01"]})
         for sid in ("01.1", "01.2"):
             f[f"{P1}{sid}.json"]["record"]["commit"] = "abc1234"
             brief(f, sid)["kind"] = "internals"
@@ -248,8 +252,9 @@ def test_phase_scopes_repository_checks(tmp_path):
 
 def work_phase(f):
     # phase 01 builds code, so a docs phase 02 follows it
-    f["plan.json"]["phases"] = [{**f["plan.json"]["phases"][0], "kind": "behaviour"},
-                                {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs"}]
+    f["plan.json"]["phases"] = [{**f["plan.json"]["phases"][0], "kind": "work"},
+                                {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs",
+                                 "depends_on": ["01"]}]
     f["02-docs/phase.json"] = PHASE
     f["02-docs/02.1.json"] = stage("docs", "after 01.2", "under 30",
                                    [{"path": "app/views.py", "action": "edit", "role": "r"}], [], ["login"])
@@ -312,3 +317,60 @@ def test_split_stage_order(tmp_path):
         brief(f, "01.3")["kind"] = "internals"
     code, rows, _ = run(tmp_path, changed(change))
     assert code == 0, rows
+
+
+def work(title, path, uses=(), provides=(), action="create"):
+    s = stage(title, "first", "under 30", [{"path": path, "action": action, "role": "r"}], list(provides), list(uses))
+    s["brief"]["kind"] = "internals"
+    return s
+
+
+def docs(sid):
+    return stage("docs", "first", "under 30", [{"path": f"docs/{sid}.md", "action": "create", "role": "r"}], [], [])
+
+
+def phased(depends, stages):
+    # phase 01 is the example's, later phases are NN-p; the last phase is docs; depends: phase -> depends_on
+    def change(f):
+        last = max(depends)
+        f["plan.json"]["phases"] = [{"phase": n, "dir": P1[:-1] if n == "01" else f"{n}-p", "name": n,
+                                     "kind": "docs" if n == last else "work", "depends_on": d}
+                                    for n, d in sorted(depends.items())]
+        for sid in ("01.1", "01.2"):
+            brief(f, sid)["kind"] = "internals"
+        for sid, s in stages.items():
+            f[f"{sid[:2]}-p/phase.json"] = PHASE
+            f[f"{sid[:2]}-p/{sid}.json"] = s
+    return changed(change)
+
+
+@pytest.mark.xfail(strict=True, reason="02.2 adds the dependency check")
+def test_phase_dependencies_declared(tmp_path):
+    def plan(depends, uses):
+        return phased({"01": [], "02": depends, "03": ["01", "02"]},
+                      {"02.1": work("two", "app/two.py", uses), "03.1": docs("03.1")})
+    code, rows, _ = run(tmp_path, plan(["01"], ["check_rate"]))
+    assert code == 0, rows
+    for depends, uses in (([], ["check_rate"]), (["01"], ["login"])):
+        code, rows, _ = run(tmp_path, plan(depends, uses))
+        assert code == 1 and kinds(rows), (depends, uses, rows)
+
+
+@pytest.mark.xfail(strict=True, reason="02.3 lists the independent phases in plan.md")
+def test_independent_phases_listed(tmp_path):
+    def pairs(depends, stages):
+        files = phased({"01": [], **depends, "04": ["01", "02", "03"]}, {**stages, "04.1": docs("04.1")})
+        code, rows, _ = run(tmp_path, files)
+        assert code == 0, rows
+        md = (tmp_path / "plan" / "plan.md").read_text()
+        section = md.split("## Independent phases")[1].split("\n## ")[0] if "## Independent phases" in md else ""
+        return {tuple(re.findall(r"\b\d\d\b", x)) for x in section.splitlines() if x.startswith("- ")}
+
+    two = {"kind": "function", "name": "two", "shape": "two()", "used_by": []}
+    assert pairs({"02": [], "03": ["01"]}, {"02.1": work("two", "app/two.py"),
+                                            "03.1": work("three", "app/three.py", ["check_rate"])}) == {
+        ("01", "02"), ("02", "03")}
+    assert pairs({"02": ["01"], "03": ["02"]}, {"02.1": work("two", "app/two.py", ["check_rate"], [two]),
+                                                "03.1": work("three", "app/three.py", ["two"])}) == set()
+    assert pairs({"02": [], "03": []}, {"02.1": work("two", "app/views.py", action="edit"),
+                                        "03.1": work("three", "app/three.py")}) == {("01", "03"), ("02", "03")}
