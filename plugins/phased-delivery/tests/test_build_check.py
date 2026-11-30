@@ -187,7 +187,7 @@ def test_stats_measures_and_plans(repo):
     report = stats(repo)
     assert "| opus | high | - | 1 | 1/1 | 1/1 | 0 | 0 | 100 | 0.0 (+1 unknown) | 10 | 2 | 0 | 100 |" in report
     assert "| sonnet | high | - | 1 | 1/1 | 0/1 | 0 | 1 | 150 | 0.0 (+2 unknown) | 5 (+1 unknown) | 4 | 0 | 100 |" in report
-    assert "| **All** | | | 2 | 2/2 | 1/2 | 0 | 1 | 250 | 0.0 (+3 unknown) | 15 (+1 unknown) | 6 | 0 | |" in report
+    assert "| **All** | | | 2 | 2/2 | 1/2 | 0 | 1 | 250 | 0.0 (+3 unknown) | 15 (+1 unknown) | 6 | 0 | |" in report, report
     # a fix without a Plan trailer matches by stage id alone
     commit("Stage: 02.1", "Model: opus", "Effort: high", "Tokens: 1")
     commit("Fixes-Stage: 02.1", "Model: opus", "Effort: high", "Tokens: 1")
