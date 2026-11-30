@@ -8,6 +8,7 @@
 #    "brief":  {STAGE_FILE: {FIELD: VALUE}},  fields to set in that stage
 #                                       file's brief; its record is kept
 #    "report": TEXT,                    the final message (report.md)
+#    "events": [EVENT],                 JSON events printed after the edits, before the sleep
 #    "sleep":  SECONDS,                 silence after the edits, before the result
 #    "exit":   N,                       the exit status (default 0)
 #    "cost":   USD}                     total_cost_usd (default 0.01)
@@ -38,6 +39,8 @@ for path, fields in step.get("brief", {}).items():
     with open(path, "w") as f:
         json.dump({**stage, "brief": {**stage["brief"], **fields}}, f, indent=1)
         f.write("\n")
+for event in step.get("events", []):
+    print(json.dumps(event), flush=True)
 time.sleep(step.get("sleep", 0))
 usage = {"input_tokens": 100, "output_tokens": 5, "cache_read_input_tokens": 1000,
          "cache_creation_input_tokens": 20}

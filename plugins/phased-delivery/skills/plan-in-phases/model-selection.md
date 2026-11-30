@@ -277,10 +277,18 @@ phase-reviewer.md) and its inputs; its text is passed to `claude -p`, which
 works in REPO with the phased-delivery plugin off and
 `--max-budget-usd BUDGET_USD`. MODEL, EFFORT and BUDGET_USD are route's
 `model`, `effort` and `cap_usd`. OUTDIR receives `report.md` (the final
-message), `stream.jsonl` and `stderr.txt`. It prints `Tokens: N` and
-`Cost: X.XX` (each `unknown` when claude reports none). Exit: 0 built; 2
-usage; 8 the budget was reached; other non-zero: claude's exit status.
-Never commits.
+message), `stream.jsonl`, `stderr.txt`, `live.log` (`tail -f` it to watch
+the call), `progress.log` (one line per event), `commands/NN.log` (each
+command's output, capped by `CLAUDE_BUILD_LOG_CAP`, default 50 MB) and,
+when the call stalls, `stall.md`; every file is kept. It prints
+`Tokens: N` and `Cost: X.XX` (each `unknown` when claude reports none).
+Exit: 0 built; 2 usage; 7 stalled while the model worked or a command ran
+(`CLAUDE_BUILD_STALL`, default 300 s); 10 stalled while a background task
+was listed (`CLAUDE_BUILD_TASK_STALL`, default 1800 s) or on the call's
+third hung command (a hung command alone is stopped with exit 124); 8 the
+budget was reached; other non-zero: claude's exit status. Never commits.
+See build-guide.md's "When a call stalls"
+([build-guide.md](../implement-in-phases/build-guide.md)).
 
 `CLAUDE_BUILD_PERMISSIONS` sets the permission mode. Unset:
 `acceptEdits`, so file edits work and commands follow the project's own

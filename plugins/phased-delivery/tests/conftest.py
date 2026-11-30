@@ -10,6 +10,10 @@ def noexec(path):
 
 
 def pytest_configure(config):
+    # Inside a build call claude-stream.py sets these for the builder; a stub call would see the prefix
+    # as the user's and log nothing, so the suite runs as it does outside one.
+    for name in ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS"):
+        os.environ.pop(name, None)
     # The tests put stub claude and codex scripts on PATH. On a noexec temp directory
     # (the ai-coding sandbox's /tmp) a stub cannot run and the real CLI answers instead,
     # so keep the temp files in the repository's ignored .pytest-tmp.
