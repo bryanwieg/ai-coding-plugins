@@ -229,7 +229,7 @@ at the top of the script.
   pass no `--premium-spent`: Codex runs on its own quota.
 - **Codex builds** have no cap: `codex exec` has no budget option, and
   Codex runs on its own quota (see "Builders in another tool" in
-  [model-selection.md](../plan-in-phases/model-selection.md)).
+  [codex.md](../plan-in-phases/codex.md)).
 
 ### claude-build.sh
 

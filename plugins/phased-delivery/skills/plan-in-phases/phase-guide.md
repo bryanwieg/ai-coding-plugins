@@ -240,7 +240,7 @@ sees open: settle it in `provides` and `behaviour` instead.
 
 ## session_only
 Optional. `true` for a stage that must be built in the session (see
-"Session-only stages" in model-selection.md), such as one that must write
+"Session-only stages" in [build-guide.md](../implement-in-phases/build-guide.md)), such as one that must write
 outside the repository. Leave it out otherwise.
 
 # record

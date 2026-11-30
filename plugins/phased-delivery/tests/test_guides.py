@@ -53,3 +53,28 @@ def test_driver_command_not_redirected():
     commands = [b.strip() for b in blocks if "run-phase.py" in b]
     assert commands == ["python3 <plugin>/scripts/run-phase.py <phase dir>"]
     assert not re.search(r"[|]|>|\btee\b|2>&1", commands[0].replace("<plugin>", "").replace("<phase dir>", ""))
+
+
+def headings(path):
+    return {re.sub(r"^#+\s*(\d+\.\s*)?", "", line).strip() for line in path.read_text().splitlines() if line.startswith("#")}
+
+
+def test_model_guide_split():
+    skills = ROOT / "skills"
+    routing, codex = {"Route each stage", "Limits", "claude-build.sh"}, {"Builders in another tool", "Codex availability", "The routing rule"}
+    assert not (routing | codex) & headings(GUIDE)
+    assert routing <= headings(skills / "implement-in-phases" / "build-guide.md")
+    assert codex <= headings(skills / "plan-in-phases" / "codex.md")
+    link = r"\[[^\]]*\]\(((?!https?:)[^)#\s]+\.md)(?:#[^)\s]*)?\)"
+    placeholders = {"01-<name>/phase.md", "../models.md"}
+    missing, unknown = [], []
+    for page in skills.rglob("*.md"):
+        text = " ".join(page.read_text().split())
+        targets = [t for t in re.findall(link, text) if page.name != "phase-file-template.md" or t not in placeholders]
+        missing += [(page.name, t) for t in targets if not (page.parent / t).exists()]
+        quoted = re.findall(r'"([^"]+)" in ' + link, text) + \
+            [(s, t) for t, s in re.findall(link + r' (?:says \()?"([^"]+)"', text)] + \
+            [(s, t) for t, s in re.findall(link + r'[^"\[]*?\(see "([^"]+)" there\)', text)]
+        unknown += [(page.name, s, t) for s, t in quoted
+                    if (page.parent / t).exists() and s not in headings(page.parent / t)]
+    assert missing == [] and unknown == []

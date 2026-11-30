@@ -152,7 +152,7 @@ hand. The shared files are `models.md`, the plan's model table, and the
    (see [model-selection.md](model-selection.md)). Never write either from
    memory. When the session can also build with Codex, do the same for
    Codex in `models-available-codex.json` and `models-codex.md` (see
-   "Builders in another tool" there). Write `build.json` from the
+   "Builders in another tool" in [codex.md](codex.md)). Write `build.json` from the
    project's instructions (CLAUDE.md, AGENTS.md and what they require of
    commits): `{"instructions": [repo-relative paths of the instruction
    files], "subject_suffix": "the required commit subject annotation, or
