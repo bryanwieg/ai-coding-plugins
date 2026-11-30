@@ -359,7 +359,63 @@ def test_pack_finds_moved_citations(tmp_path):
     assert "Not found:\n- `app/limit.py:1` (shows `LIMIT = 5`)\n" in p.stdout
     assert "### app/limit.py:9-14\n9: def other():\n" in p.stdout
     assert "13: def check_rate(addr):\n14:     return counts[addr] < 5\n" in p.stdout
-    assert f"Changes since {base}:\nnone\n" in p.stdout
+    changes = p.stdout.split(f"Changes since {base}:\n")[1]
+    assert changes.startswith("diff --git a/app/limit.py") and "+def other():\n" in changes
+
+
+def commit_base(tmp_path):
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
+        subprocess.run(git + cmd, check=True)
+    return git, subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_pack_diff_since_base(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("def check_rate(addr):\n    return True\n")
+    (tmp_path / "app" / "other.py").write_text("X = 1\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].append(
+        {"where": "app/limit.py:1-2", "shows": "def check_rate", "fact": "the limiter"}))
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+    git, base = commit_base(tmp_path)
+    pack = lambda: plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
+    assert f"Changes since {base}:\nnone\n" in pack()
+    # the stage's file changes in a commit, the cited file in the work tree, an unrelated file in both
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return check_rate() and render()\n")
+    (tmp_path / "app" / "other.py").write_text("X = 2\n")
+    subprocess.run(git + ["commit", "-qam", "later"], check=True)
+    (tmp_path / "app" / "limit.py").write_text("def check_rate(addr):\n    return False\n")
+    (tmp_path / "app" / "other.py").write_text("X = 3\n")
+    changes = pack().split(f"Changes since {base}:\n")[1].split("\nLeft out")[0]
+    assert "+    return check_rate() and render()\n" in changes and "+    return False\n" in changes
+    assert "other.py" not in changes
+    with pytest.raises(ValueError, match="nosuchcommit"):
+        plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), "nosuchcommit")
+
+
+def test_pack_over_cap_lists_left_out(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "big.py").write_text("".join(f"def f{i}():\n    return {i}\n" for i in range(20)))
+    (tmp_path / "app" / "small.py").write_text("S = 1\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend([
+        {"where": "app/big.py:1-40", "shows": "def f0", "fact": "big"},
+        {"where": "app/small.py:1", "shows": "S = 1", "fact": "small"}]))
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+    git, base = commit_base(tmp_path)
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return 1\n")
+    plan, repo = str(tmp_path / "plan"), str(tmp_path)
+    full = plan_check.pack(plan, ["01.2"], repo, base)
+    assert "Left out (over the cap):\nnone\n" in full
+    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - 100)
+    assert len(cut) <= len(full) - 100
+    assert "### app/big.py" not in cut and "### app/small.py:1-1\n1: S = 1\n" in cut
+    assert "Left out (over the cap):\n- `app/big.py:1-40`\n" in cut and "+    return 1\n" in cut
+    tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50)
+    assert f"over the cap; run: git diff {base} -- " in tiny and "diff --git" not in tiny
+    assert "- `app/big.py:1-40`\n- `app/small.py:1`\n" in tiny
+    assert plan_check.PACK_CAP == 80000
 
 
 def test_split_stage_order(tmp_path):

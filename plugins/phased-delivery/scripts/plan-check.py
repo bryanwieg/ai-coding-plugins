@@ -64,7 +64,7 @@ WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
 WARNINGS = {"code", "length", "other", "order-hint"}
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
-PACK_CAP = 40000  # characters of a context pack
+PACK_CAP = 80000  # characters of a context pack
 
 
 # ---- a small JSON Schema subset (the plugin's scripts use the standard library only)
@@ -694,13 +694,36 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
     cites = {(x["where"], x["shows"]): None for sid in sids for x in stages[sid]["brief"]["context"]["code_read"]}
     found = {c: excerpt(repo, base, *c) for c in cites}
     files = {e[0]: e[3] for e in found.values() if e}
-    shown = [f"### {path}:{a}-{b}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1))
-             for path, lines in files.items()
+    spans = [(path, a, b, lines) for path, lines in files.items()
              for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
-    return "\n".join(["Context pack:", "", "Not found:"]
-                     + bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
-                     + ["", "Excerpts:"] + (shown or ["none"])
-                     + ["", f"Changes since {base}:", "none", "", "Left out (over the cap):", "none"]) + "\n"
+    shown = [(f"### {path}:{a}-{b}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
+              [c[0] for c, e in found.items() if e and e[0] == path and a <= e[1] and e[2] <= b])
+             for path, a, b, lines in spans]
+    paths = sorted({f["path"] for sid in sids for f in stages[sid]["brief"]["files"]}
+                   | {m.group(1) for w, _ in cites if (m := WHERE.fullmatch(w.strip().strip("`")))})
+    command = ["git", "-C", repo, "diff", base, "--", *paths]
+    d = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    if d.returncode:
+        raise ValueError(f"git diff {base}: {(d.stderr + d.stdout).strip()}")
+    changes = d.stdout.rstrip("\n") if len(d.stdout) <= cap else \
+        "over the cap; run: " + " ".join(["git", "diff", base, "--", *paths])
+    not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
+
+    def render(kept, left):
+        return "\n".join(["Context pack:", "", "Not found:"] + not_found
+                         + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
+                         + ["", f"Changes since {base}:", changes or "none", "", "Left out (over the cap):"]
+                         + bullets([w for _, ws in left for w in ws], lambda w: f"`{w}`")) + "\n"
+
+    def fit(kept, left):
+        # leaves the largest excerpt out until the pack fits or no excerpt is left
+        text = render(kept, left)
+        if len(text) <= cap or not kept:
+            return text
+        largest = max(kept, key=lambda k: len(k[0]))
+        return fit([k for k in kept if k is not largest], left + [largest])
+
+    return fit(shown, [])
 
 
 def render_plan(plan_dir):
