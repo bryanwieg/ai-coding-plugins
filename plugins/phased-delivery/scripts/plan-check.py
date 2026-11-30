@@ -349,7 +349,7 @@ def check_plan(plan, stages, repo, docs, scope, outline, suite, r):
             weight = sum(WEIGHTS[f["lines"]] / (1 if f["action"] == "edit" else 2) for f in b["files"])
             if weight > STAGE_BUDGET:
                 r.add(G, sid, "size", f"stage {sid} weighs {weight:g} > the budget {STAGE_BUDGET}; split it")
-            if suite and suite in b["checks"]:
+            if suite and suite in b.get("checks", []):
                 r.add(G, sid, "checks", f"stage {sid} checks run build.json's suite, which runs once per phase; "
                       "run only the stage's tests")
         m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", b["order"])
