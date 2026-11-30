@@ -83,6 +83,13 @@ def test_outcomes(tmp_path, events, status, code, message):
         assert (tmp_path / "out" / "report.md").read_text() == "Built it."
 
 
+def test_usage_lists_exit_codes():
+    result = subprocess.run(["sh", SCRIPT], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "# Exit: 0 built" in result.stderr and "# 10 stalled" in result.stderr
+    assert result.stderr.rstrip().endswith("the orchestrator does.")
+
+
 def test_permissions_setting(tmp_path):
     result = run(tmp_path, [BUILT], permissions="bypassPermissions")
     args = (tmp_path / "args.txt").read_text().splitlines()

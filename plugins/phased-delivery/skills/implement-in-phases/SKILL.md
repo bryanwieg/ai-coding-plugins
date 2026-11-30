@@ -84,7 +84,7 @@ specification or the design) is settled with the user first.
 | `models-stale` | `models.md` no longer matches the model profiles. | Refresh as [model-selection.md](../plan-in-phases/model-selection.md) says ("Handle what the script reports"). |
 | `session-only` | The stage's brief sets `session_only`. | Build, record and commit it yourself ("A session-only stage", below). |
 | `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Clear the cause in the detail yourself; ask the user only when you cannot. |
-| `stalled` | A model call gave no output for `CLAUDE_BUILD_STALL` seconds (default 900), twice; the driver undid its edits each time. | Check that `claude` works (sign-in, service), then rerun. |
+| `stalled` | A model call made no progress for `CLAUDE_BUILD_STALL` seconds (default 300) while the model worked or a command ran, twice, or for `CLAUDE_BUILD_TASK_STALL` seconds (default 1800) while a background task was listed (`claude-build.sh` exit 10), which halts at once; the driver undid its edits and kept each stalled try's folder. | Read the try's `stall.md` and follow [build-guide.md](build-guide.md) "When a call stalls"; check that `claude` works (sign-in, service), then rerun. |
 | `review-capped` | The review stopped at its cost cap; there is no review. | Tell the user; rerun when they agree. |
 | `review-invalid` | `review.json` is missing or does not match `review.schema.json`. | Delete `review.json`. |
 | `plan-gap` | A review finding is a gap in the plan. | Revise the stage files to cover it; a built stage whose revision is raised is rebuilt by the driver. |

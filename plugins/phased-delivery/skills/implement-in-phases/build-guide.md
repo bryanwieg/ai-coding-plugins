@@ -99,14 +99,21 @@ parallel. For each:
      the brief unchanged the stage is routed again one step down, and if it
      revises it the new revision is built. A later budget stop at the same
      revision is restored and routed again;
-   - stalled (`claude-build.sh` exit 7: no output for `CLAUDE_BUILD_STALL`
-     seconds): the call's edits are undone and it runs once more, not as a
-     try of the pair; a second stall halts `stalled`. Each stalled call is
-     recorded with exit 7 (for a stage, as an error attempt), so its cap
-     counts in the premium spend; a stalled prepare does not count as the
-     phase's prepare. This holds for every model call, not only builds;
-   - error (a build exit other than 0, 7 and 8; not a try of the pair): halt
-     `build-error`;
+   - stalled (`claude-build.sh` exit 7: no progress for
+     `CLAUDE_BUILD_STALL` seconds while the model worked or a command ran):
+     the call's folder is kept as `NN-label.stalled-K`, its edits are
+     undone and it runs once more in a new folder, not as a try of the
+     pair; a second stall halts `stalled`. `claude-build.sh` exit 10 (no
+     progress for `CLAUDE_BUILD_TASK_STALL` seconds while a background task
+     was listed, or the call's third hung command) halts `stalled` at once,
+     with the verdict and the `stall.md` path. This exit 10 is
+     `claude-build.sh`'s, kept apart from `run-phase.py`'s own exit 10
+     (halted). Each stalled call is recorded with its exit (for a stage, as
+     an error attempt), so its cap counts in the premium spend; a stalled
+     prepare, exit 7 or 10, does not count as the phase's prepare. This
+     holds for every model call, not only builds;
+   - error (a build exit other than 0, 7, 8 and 10; not a try of the
+     pair): halt `build-error`;
    - the builder's report ends `Result: stopped`: the attempt is rejected
      and the stage revised. A builder that edited the plan is rejected and
      the stage routed again.
@@ -132,6 +139,29 @@ A halt during a build restores every uncommitted path but the plan's and
 the preexisting ones, so a rerun starts from a clean tree. Any build puts
 an earlier `review.json` aside as `review-N.json`, so the phase is reviewed
 again.
+
+## When a call stalls
+
+`claude-build.sh` watches each call in one of three states and stops it
+after too long without progress. The stopped try's folder (kept as
+`NN-label.stalled-K`) holds `stall.md`: line 1 says how long there was no
+progress, in which state and under which variable; then the timeline
+(start, state changes, last progress per kind), the open tasks, the
+builder's last output and what to check.
+
+| State | Exit | Means | Check first |
+|---|---|---|---|
+| The model works | 7 | No output for `CLAUDE_BUILD_STALL` seconds (default 300): the model or the service hung. | That `claude` works (sign-in, service status). |
+| A foreground command runs | 7 | No output for `CLAUDE_BUILD_STALL` + 600 seconds while a command ran. | The command's log under `commands/`: what it last printed. |
+| A background task is listed | 10 | No progress for `CLAUDE_BUILD_TASK_STALL` seconds (default 1800) while a task was open. | The open task in `stall.md` and its log under `commands/`. |
+
+A hung command (no output for `CLAUDE_BUILD_TASK_STALL` seconds) is
+stopped on its own: it exits 124 with a `[build watchdog] stopped` line on
+its stderr and the call goes on. The call's third hung command stops the
+call with exit 10.
+
+To watch a call as it runs, `tail -f OUTDIR/live.log`; `progress.log` has
+one line per event.
 
 ## Review and fix
 
