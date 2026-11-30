@@ -6,7 +6,7 @@ Usage:
                    [--out models.md] [--json models.json] [--today ignored]
   select-models.py check MODELS_MD [--profiles model-profiles.json]
   select-models.py profiles REPORT OUT_DIR
-  select-models.py route AVAILABLE.json --scores J1F1R0C0K0P0V0S0
+  select-models.py route AVAILABLE.json --scores J1R1C0K0P0V0S0
                    [--down N | --up N] [--premium-spent USD] [--review]
                    [--profiles model-profiles.json]
 
@@ -98,13 +98,13 @@ MIN_CAP_USD = 0.25
 # Once a phase's premium spend reaches this many dollars, builds leave
 # premium pairs out.
 PREMIUM_BUDGET_USD = 10
-# Design (J2, C2) and long or wide (S2, R2, F2) stages may take another
+# Design (J2, C2) and long or wide (S2, R2) stages may take another
 # frontier pair costing at most this multiple of the pick.
 PREFER_COST_RATIO = 1.5
 # A long or wide stage takes a faster pair only at this multiple of the pick's
 # speed: thinking levels of one model differ by a few percent, which is noise.
 SPEED_GAIN = 1.2
-SCORES_FORM = "J F R C K P V S in that order, each followed by 0, 1 or 2, such as J1F1R0C0K0P0V0S0"
+SCORES_FORM = "J R C K P V S in that order, each followed by 0, 1 or 2, such as J1R1C0K0P0V0S0"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PROFILES = os.path.join(HERE, "..", PROFILES_FILE)
@@ -493,9 +493,9 @@ def check_main(args):
 
 
 def parse_scores(text):
-    if not re.fullmatch(r"J[012]F[012]R[012]C[012]K[012]P[012]V[012]S[012]", text):
+    if not re.fullmatch(r"J[012]R[012]C[012]K[012]P[012]V[012]S[012]", text):
         raise argparse.ArgumentTypeError(f"expected {SCORES_FORM}, got {text!r}")
-    return {text[i]: int(text[i + 1]) for i in range(0, 16, 2)}
+    return {text[i]: int(text[i + 1]) for i in range(0, 14, 2)}
 
 
 def plan_check():
@@ -562,7 +562,7 @@ def pick_pair(allowed, tier, best, scores, signals, up, down):
     why = []
     mechanical = signals and tier != "small" and all(scores[m] == 0 for m in "JPV")
     # small keeps its model's higher levels and speed even when long or wide
-    long_wide = signals and tier != "small" and any(scores[m] == 2 for m in "SRF")
+    long_wide = signals and tier != "small" and any(scores[m] == 2 for m in "SR")
     cap = "medium" if mechanical else "high" if long_wide else None
     capped = [c for c in allowed if not effort_denial(c["effort"], cap)]
     if not capped:
@@ -607,7 +607,7 @@ def pick_pair(allowed, tier, best, scores, signals, up, down):
                                and c["speed"] >= SPEED_GAIN * pick["speed"]],
                      key=lambda c: c["speed"])
         if faster is not pick:
-            why.append(f"S2, R2 or F2: faster close pair than {pick['label']}")
+            why.append(f"S2 or R2: faster close pair than {pick['label']}")
         pick = faster
     index = front.index(pick)
     moved = max(0, min(len(front) - 1, index + up - down))

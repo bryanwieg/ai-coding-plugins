@@ -51,7 +51,7 @@ import subprocess
 import sys
 
 SKILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "plan-in-phases")
-MEASURES = "JFRCKPVS"
+MEASURES = "JRCKPVS"
 SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "config": 300,
              "event": 300, "cli": 300, "format": 400, "route": 500, "other": 200}
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}

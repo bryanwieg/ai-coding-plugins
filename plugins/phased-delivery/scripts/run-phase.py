@@ -311,8 +311,7 @@ def stage_pair(c, brief, *steps):
 
 
 def scores_of(brief):
-    # a format 2 brief has no F; route takes all eight measures until F leaves it
-    return "".join(f"{k}{brief['model_basis'].get(k, 0)}" for k in "JFRCKPVS")
+    return "".join(f"{k}{brief['model_basis'][k]}" for k in plan_check.MEASURES)
 
 
 def set_findings(c, findings):
@@ -354,7 +353,7 @@ def revise(c, problem, what="revise", sid=None):
     """Run the reviser on the phase and check its plan: 'revised' or 'unchanged'.
 
     WHAT is 'prepare' for the run before any stage, 'revise' for one after the stage SID failed."""
-    pair = route(c, "--scores", "J0F0R0C0K0P0V0S0", "--review")
+    pair = route(c, "--scores", "J0R0C0K0P0V0S0", "--review")
     scoped = ["- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])] if sid else \
         ["", context_pack(c, sorted(read_stages(c.pdir)))]
     inputs = [f"- Phase folder: `{c.pdir}`", f"- Problem: {problem}", c.instructions,
@@ -532,7 +531,7 @@ def fix(c, sid, s, f):
     then on the stage's pick; a failure on the stage's pick halts fix-failed."""
     pairs = [stage_pair(c, s["brief"])]
     if f.get("size") == "local":
-        small = stage_pair(c, {"model_basis": dict.fromkeys("JFRCKPVS", 0)})
+        small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
         if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
             pairs.insert(0, small)
     inputs = [c.instructions, f"- Finding: `{f['type']}` at `{f['file']}:{f['line']}`",

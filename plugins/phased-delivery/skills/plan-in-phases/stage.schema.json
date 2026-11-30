@@ -50,7 +50,7 @@
         "out_of_scope": {"type": "array", "items": {"type": "string"}},
         "model_basis": {"type": "object", "additionalProperties": false,
           "required": ["J", "R", "C", "K", "P", "V", "S"],
-          "properties": {"J": {"type": "integer", "minimum": 0, "maximum": 2}, "F": {"type": "integer", "minimum": 0, "maximum": 2},
+          "properties": {"J": {"type": "integer", "minimum": 0, "maximum": 2},
             "R": {"type": "integer", "minimum": 0, "maximum": 2}, "C": {"type": "integer", "minimum": 0, "maximum": 2},
             "K": {"type": "integer", "minimum": 0, "maximum": 2}, "P": {"type": "integer", "minimum": 0, "maximum": 2},
             "V": {"type": "integer", "minimum": 0, "maximum": 2}, "S": {"type": "integer", "minimum": 0, "maximum": 2}}},
