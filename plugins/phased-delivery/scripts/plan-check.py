@@ -705,7 +705,16 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
     d = subprocess.run(command, capture_output=True, text=True, errors="replace")
     if d.returncode:
         raise ValueError(f"git diff {base}: {(d.stderr + d.stdout).strip()}")
-    changes = d.stdout.rstrip("\n") if len(d.stdout) <= cap else \
+    # git diff base leaves out files not yet added, such as a stage's new file before its commit
+    new = subprocess.run(["git", "-C", repo, "ls-files", "--others", "--exclude-standard", "-z", "--", *paths],
+                         capture_output=True, text=True, errors="replace", check=True).stdout.split("\0")
+    added = [subprocess.run(["git", "-C", repo, "diff", "--no-index", "--", os.devnull, f],
+                            capture_output=True, text=True, errors="replace") for f in new if f]
+    failed = [a for a in added if a.returncode > 1]
+    if failed:
+        raise ValueError(f"git diff {base}: {failed[0].stderr.strip()}")
+    diff = d.stdout + "".join(a.stdout for a in added)
+    changes = diff.rstrip("\n") if len(diff) <= cap else \
         "over the cap; run: " + " ".join(["git", "diff", base, "--", *paths])
     not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
 
