@@ -741,13 +741,26 @@ def unit(path, lines, line):
     return found if found and found[1] - found[0] < UNIT_MAX else None
 
 
+def helpers(repo, path):
+    """Excerpts, keyed like pack's citations, of a Python test file's module-level functions not named test_*."""
+    try:
+        lines = open(os.path.join(repo, path), errors="replace").read().splitlines()
+        tree = ast.parse("\n".join(lines))
+    except (OSError, SyntaxError, ValueError):
+        return {}
+    # a fixture's decorator is part of it
+    spans = [(min([n.lineno] + [d.lineno for d in n.decorator_list]), n.end_lineno) for n in tree.body
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("test_")]
+    return {(f"{path}:{a}-{b}", None): (path, a, b, lines) for a, b in spans if b - a < UNIT_MAX}
+
+
 def merged(spans):
     # overlapping or touching (first, last) spans as one
     return functools.reduce(lambda runs, s: runs[:-1] + [(runs[-1][0], max(runs[-1][1], s[1]))]
                             if runs and s[0] <= runs[-1][1] + 1 else runs + [s], sorted(spans), [])
 
 
-def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
+def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     """The context pack of those stages; ValueError for a stage not in the plan."""
     _, phases = read_plan(plan_dir)
     stages = {sid: s for _, _, found in phases for sid, s in found.items()}
@@ -755,7 +768,10 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
     if unknown:
         raise ValueError(f"{', '.join(unknown)}: not a stage of the plan")
     cites = {(x["where"], x["shows"]): None for sid in sids for x in stages[sid]["brief"]["context"]["code_read"]}
-    found = {c: excerpt(repo, base, *c) for c in cites}
+    tests = {f["path"] for sid in sids for f in stages[sid]["brief"]["files"]
+             if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
+    found = {**{c: excerpt(repo, base, *c) for c in cites},
+             **{k: e for path in sorted(tests) for k, e in helpers(repo, path).items()}}
     files = {e[0]: e[3] for e in found.values() if e}
     spans = [(path, a, b, lines) for path, lines in files.items()
              for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
@@ -764,7 +780,8 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
              for path, a, b, lines in spans]
     paths = sorted({f["path"] for sid in sids for f in stages[sid]["brief"]["files"]}
                    | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites})
-    command = ["git", "-C", repo, "diff", base, "--", *paths]
+    option = ["--function-context"] if function_context else []
+    command = ["git", "-C", repo, "diff", *option, base, "--", *paths]
     d = subprocess.run(command, capture_output=True, text=True, errors="replace")
     if d.returncode:
         raise ValueError(f"git diff {base}: {(d.stderr + d.stdout).strip()}")
@@ -778,7 +795,7 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
         raise ValueError(f"git diff {base}: {failed[0].stderr.strip()}")
     diff = d.stdout + "".join(a.stdout for a in added)
     changes = diff.rstrip("\n") if len(diff) <= cap else \
-        "over the cap; run: " + " ".join(["git", "diff", base, "--", *paths])
+        "over the cap; run: " + " ".join(["git", "diff", *option, base, "--", *paths])
     not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
 
     def render(kept, left):

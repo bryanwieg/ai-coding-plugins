@@ -355,10 +355,10 @@ def check_plan(c):
         raise Halt("revise-failed", (r.stdout + r.stderr).strip())
 
 
-def context_pack(c, sids):
+def context_pack(c, sids, function_context=False):
     """The context pack of those stages, its diff since the phase's start commit."""
     base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
-    return plan_check.pack(c.plan_dir, sids, c.top, base)
+    return plan_check.pack(c.plan_dir, sids, c.top, base, function_context=function_context)
 
 
 def revise(c, problem, what="revise", sid=None):
@@ -531,13 +531,14 @@ def review(c, stages):
     hardest = max((s["brief"]["model_basis"] for s in stages.values()),
                   key=lambda mb: (plan_check.hardest(mb), plan_check.tier(mb)[0]))
     pair = route(c, "--scores", scores_of({"model_basis": hardest}), "--review")
-    inputs = [f"- Phase folder: `{c.pdir}`", f"- Diff of the phase: `git diff {rec['start_commit']}`",
+    inputs = [f"- Phase folder: `{c.pdir}`",
+              f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`",
               "- Edits that were present before the phase and are not part of it: "
               + (", ".join(f"`{p}`" for p in rec["preexisting"]) or "none"),
               c.instructions, f"- Review file to write: `{path}`",
               "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
               "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), f"- {suite}", "",
-              context_pack(c, sorted(stages))]
+              context_pack(c, sorted(stages), function_context=True)]
     res = call(c, "review", PHASE_REVIEWER, inputs, pair, False, "review")
     if res["exit"] and os.path.isfile(path):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again

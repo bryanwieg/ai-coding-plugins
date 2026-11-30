@@ -640,6 +640,28 @@ def test_build_gets_current_excerpts(tmp_path):
     assert "### src/code.py:1-4\n1: def gone():\n2:     pass\n3: def target():\n4:     return 1\n" in prepare_pack
 
 
+def test_review_diff_has_function_context(tmp_path):
+    # 01.1 changes one line deep in long(); 01.2 cites long(), so its build's pack diffs the file too
+    one = stage("Edit code", "first", "src/code.py", STAGES["01.1"]["brief"]["tests"])
+    one["brief"]["files"][0]["action"] = "edit"
+    two = stage("Write two", "after 01.1", "src/two.txt")
+    two["brief"]["context"]["code_read"] = [{"where": "src/code.py:1", "shows": "def long", "fact": "long"}]
+    body = "".join(f"    x{i} = {i}\n" for i in range(10))
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/code.py").write_text(f"def long():\n{body}")
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": two})
+    edit = {"files": {"src/code.py": "def long():\n" + body.replace("x8 = 8", "x8 = 80")},
+            "report": "Edited.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, edit, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    pack = {step: next((repo.parent / "work").glob(f"*-{step}")).joinpath("prompt.md").read_text()
+            .split("\nContext pack:\n")[1].split("\nChanges since ")[1] for step in ("build-01.2", "review")}
+    assert "+    x8 = 80\n" in pack["build-01.2"] and "\n def long():\n" not in pack["build-01.2"]
+    assert "\n def long():\n     x0 = 0\n" in pack["review"] and "+    x8 = 80\n" in pack["review"]
+    start = read(repo, "phase.json")["record"]["start_commit"]
+    assert f"\n- Diff of the phase: `git diff --function-context {start}`\n" in review_inputs(repo)
+
+
 def test_review_inputs_scoped(tmp_path):
     # both stages cite the same lines; 01.1 is of a joined kind, and the phase has no integration or docs stage
     cite = {"where": "src/code.py:1-2", "shows": "def shared", "fact": "the shared one"}

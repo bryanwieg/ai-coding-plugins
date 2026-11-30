@@ -513,6 +513,42 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     assert plan_check.PACK_CAP == 80000
 
 
+def test_pack_holds_test_helpers(tmp_path):
+    (tmp_path / "tests").mkdir()
+    long = "def long():\n" + "".join(f"    x{i} = {i}\n" for i in range(150))
+    (tmp_path / "tests" / "test_x.py").write_text(
+        "import pytest\n\n\n@pytest.fixture\ndef repo():\n    return 1\n\n\ndef make(x):\n    return x\n\n\n"
+        f"def test_one(repo):\n    assert make(repo)\n\n\n{long}")
+    (tmp_path / "tests" / "test_bad.py").write_text("def broken(:\n    pass\n")
+    files = changed(lambda f: brief(f, "01.2")["files"].extend(
+        {"path": f"tests/{name}", "action": "edit", "role": "r", "lines": "under 30"}
+        for name in ("test_x.py", "test_bad.py")))
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+    _, base = commit_base(tmp_path)
+    excerpts = plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base).split("\nExcerpts:\n")[1]
+    assert excerpts.startswith("### tests/test_x.py:4-6\n4: @pytest.fixture\n5: def repo():\n6:     return 1\n"
+                               "### tests/test_x.py:9-10\n9: def make(x):\n10:     return x\n\nChanges since")
+    assert "test_one" not in excerpts and "def long" not in excerpts and "test_bad" not in excerpts
+
+
+def test_pack_function_context_over_cap(tmp_path):
+    code, rows, _ = run(tmp_path)
+    assert code == 0, rows
+    body = "".join(f"    x{i} = {i}\n" for i in range(10))
+    (tmp_path / "app" / "views.py").write_text(f"def login():\n{body}    return render()\n")
+    _, base = commit_base(tmp_path)
+    changed_body = body.replace("x8 = 8", "x8 = 80")
+    (tmp_path / "app" / "views.py").write_text(f"def login():\n{changed_body}    return render()\n")
+    plan, repo = str(tmp_path / "plan"), str(tmp_path)
+    plain = plan_check.pack(plan, ["01.2"], repo, base)
+    whole = plan_check.pack(plan, ["01.2"], repo, base, function_context=True)
+    assert "+    x8 = 80\n" in plain and "\n def login():\n" not in plain
+    assert "\n def login():\n     x0 = 0\n" in whole and "+    x8 = 80\n" in whole
+    tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50, function_context=True)
+    assert f"over the cap; run: git diff --function-context {base} -- " in tiny and "diff --git" not in tiny
+
+
 def test_split_stage_order(tmp_path):
     def change(f):
         work_phase(f)
