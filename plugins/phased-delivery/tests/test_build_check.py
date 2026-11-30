@@ -171,8 +171,27 @@ def test_stats_time_column(repo):
     assert bc(repo, "commit", PHASE, "01.1").returncode == 0
     assert "Seconds: 90" in message(repo)
     report = stats(repo)
-    assert "| Tokens spent | Time | Wasted |" in report
-    assert "| opus | high | claude-code | 1 | 1/1 | 1/1 | 0 | 0 | 1200 | 1.5 | 0 | 1200 |" in report
+    assert "| Tokens spent | Time | Beyond pack | Test runs | Wasted |" in report
+    assert "| opus | high | claude-code | 1 | 1/1 | 1/1 | 0 | 0 | 1200 | 1.5 | 0 (+1 unknown) | 0 (+1 unknown) | 0 | 1200 |" in report
+
+
+def test_stats_measures_and_plans(repo):
+    def commit(*trailers):
+        git(repo, "commit", "-q", "--allow-empty", "-m", "s", "-m", "\n".join(trailers))
+    commit("Stage: 01.1", "Plan: a/01-x", "Model: opus", "Effort: high", "Tokens: 100",
+           "Beyond-Pack: 10", "Test-Runs: 2")
+    commit("Stage: 01.1", "Plan: b/01-x", "Model: sonnet", "Effort: high", "Tokens: 100",
+           "Beyond-Pack: 5", "Test-Runs: 1")
+    commit("Fixes-Stage: 01.1", "Plan: b/01-x", "Model: sonnet", "Effort: high", "Tokens: 50",
+           "Beyond-Pack: unknown", "Test-Runs: 3")
+    report = stats(repo)
+    assert "| opus | high | - | 1 | 1/1 | 1/1 | 0 | 0 | 100 | 0.0 (+1 unknown) | 10 | 2 | 0 | 100 |" in report
+    assert "| sonnet | high | - | 1 | 1/1 | 0/1 | 0 | 1 | 150 | 0.0 (+2 unknown) | 5 (+1 unknown) | 4 | 0 | 100 |" in report
+    assert "| **All** | | | 2 | 2/2 | 1/2 | 0 | 1 | 250 | 0.0 (+3 unknown) | 15 (+1 unknown) | 6 | 0 | |" in report
+    # a fix without a Plan trailer matches by stage id alone
+    commit("Stage: 02.1", "Model: opus", "Effort: high", "Tokens: 1")
+    commit("Fixes-Stage: 02.1", "Model: opus", "Effort: high", "Tokens: 1")
+    assert "- 02.1 (built by opus high)" in stats(repo)
 
 
 def test_record_measures(repo):
