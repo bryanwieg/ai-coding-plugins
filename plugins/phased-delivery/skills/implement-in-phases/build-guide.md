@@ -19,10 +19,15 @@ step.
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run
 prints a report: every stage and its status, the review findings and their
-outcome, the halt, that Codex is off and, for a built phase,
-`stage-stats.sh`'s table. `--work` keeps each call's prompt, output and
-`report.md` in a numbered folder (a temporary directory otherwise); the
-first stderr line names it, and its `feed.log` keeps all of stderr. While a
+outcome, the halt, that Codex is off, a `Time:` line and, for a built
+phase, `stage-stats.sh`'s table. The `Time:` line sums the phase's records
+by step: builds, fixes, checks, prepare, revise and review, each in minutes
+and seconds, leaving out steps with no record and adding `(N unknown)` for
+entries recorded without times. The work folder keeps each call's prompt,
+output and `report.md` in a numbered folder: it is
+`<plan dir>/runs/<phase dir>/<UTC start>/`, which git ignores through
+`runs/.gitignore`, unless `--work` names another; the first stderr line
+names it, and its `feed.log` keeps all of stderr. While a
 call runs, the driver prints its feed to stderr, each line tagged with the
 call (`[build-01.2]`): its thinking summaries, messages, tool calls, failed
 tool results and result. It also prints a `[driver]` line for each step it

@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -100,7 +101,7 @@ def repo(tmp_path):
     return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
 
 
-def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=()):
+def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), work=True):
     """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run)."""
     tmp = repo.parent
     bin_dir = tmp / "bin"
@@ -117,7 +118,8 @@ def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=()):
     if task_stall:
         env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
     return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
-                           "--work", tmp / "work", *options], cwd=repo, env=env, capture_output=True, text=True)
+                           *(["--work", tmp / "work"] if work else []), *options], cwd=repo, env=env,
+                          capture_output=True, text=True)
 
 
 def calls(repo):
@@ -162,6 +164,31 @@ def test_builds_phase(repo):
     assert any(x.startswith("[driver] stage 01.1: committed ") for x in lines), result.stderr
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
 
+
+
+def test_logs_kept_in_plan(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW], work=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    [folder] = (repo / PLAN_DIR / "runs" / "01-demo").iterdir()
+    assert folder.name in result.stderr.splitlines()[0]
+    assert (folder / "feed.log").is_file()
+    assert {"build-01.1", "build-01.2", "review"} <= {p.name[3:] for p in folder.iterdir() if p.is_dir()}
+    assert git(repo, "status", "--porcelain", "--untracked-files=all") == ""
+    assert "Status: built" in (repo / PHASE / "phase.md").read_text()
+
+
+def test_report_time_by_step(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.splitlines()
+    time_line = lines[lines.index("Codex: off (driver version 1)") + 1]
+    assert time_line.startswith("Time: "), result.stdout
+    for step in ("builds", "checks", "prepare", "review"):
+        assert re.search(rf"\b{step} \d+m \d+s", time_line), time_line
+    assert "unknown" not in time_line
+    entries = [x for sid in ("01.1", "01.2") for x in read(repo, f"{sid}.json")["record"]["attempts"]]
+    entries += read(repo, "phase.json")["record"]["runs"]
+    assert all(isinstance(x["seconds"], int) and x["started"].endswith("Z") for x in entries), entries
 
 
 def test_driver_passes_guide_separately(repo):

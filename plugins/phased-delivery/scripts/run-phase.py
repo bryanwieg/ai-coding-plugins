@@ -10,9 +10,14 @@ commit subject suffix and the trailers:
   {"instructions": [repo-relative paths], "subject_suffix": str, "trailers": [str]}
 
 The driver's feed goes to stderr and to feed.log in its work folder, whose
-path is the first stderr line. The driver prints a report: each stage and its result, the
-review findings and their outcome, the halt if any, that Codex is off and,
-for a finished phase, stage-stats.sh's table.
+path is the first stderr line. The work folder, holding feed.log and a folder
+per model call, is <plan dir>/runs/<phase dir>/<UTC start>/ (runs/ is ignored
+by git through its own .gitignore) unless --work names another. The driver
+prints a report: each stage and its result, the review findings and their
+outcome, the halt if any, that Codex is off, the phase's time by step (builds,
+fixes, checks, prepare, revise, review, from the records; entries recorded
+without times are counted as unknown) and, for a finished phase,
+stage-stats.sh's table.
 
 When a step cannot go on, the driver writes a halt into phase.json's record,
 {step, stage, reason, detail, next}, re-renders the plan and stops. `next`
@@ -29,7 +34,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from types import SimpleNamespace
@@ -190,8 +194,10 @@ def plan_docs(plan_dir):
 
 
 def plan_files(plan_dir):
-    """Every file under the plan folder."""
-    return {os.path.join(d, n) for d, _, names in os.walk(plan_dir) for n in names}
+    """Every file under the plan folder but the driver's logs under runs/."""
+    runs = os.path.join(plan_dir, "runs")
+    return {os.path.join(d, n) for d, _, names in os.walk(plan_dir) for n in names
+            if not build_check.in_dir(d, runs)}
 
 
 def guard(before, keep_briefs):
@@ -241,8 +247,10 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         done = threading.Event()
         watcher = threading.Thread(target=follow, args=(label, os.path.join(out, "progress.log"), done), daemon=True)
         watcher.start()
+        started, begun = build_check.utc_now(), time.monotonic()
         r = sh("sh", os.path.join(HERE, "claude-build.sh"), c.top, inputs_path, pair["model"], pair["effort"],
                pair["cap_usd"], out, guide)
+        timed = {"started": started, "seconds": round(time.monotonic() - begun)}
         done.set()
         watcher.join()
         if r.returncode not in (7, 10):
@@ -252,7 +260,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         restore(c, [build_check.rel(c.top, p) for p in sorted(plan_files(c.plan_dir) - present)])
         restore(c)
         # recorded after the undo, which puts the plan's files back as they were
-        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown"}, *flags),
+        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed}, *flags),
              "record", (0, 4))
         before = plan_docs(c.plan_dir)  # the guard's baseline now holds that record
         stall = os.path.join(out, "stall.md")
@@ -271,7 +279,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     report_path = os.path.join(out, "report.md")
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
-            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added)}
+            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), **timed}
 
 
 def record(c, what, pair, res, *flags):
@@ -280,6 +288,7 @@ def record(c, what, pair, res, *flags):
     cmd = [sys.executable, os.path.join(HERE, "build-check.py"), "record", c.pdir, what, "--tool", "claude-code",
            "--model", pair["model"], "--effort", pair["effort"], "--exit", res["exit"], "--tokens", res["tokens"],
            "--cost", res["cost"], "--cap", pair["cap_usd"], *(["--premium"] if pair["premium"] else []), *flags,
+           "--started", res["started"], "--seconds", res["seconds"],
            "--repo", c.top, "--live"]
     # bytes, not text=True: universal newlines would split a check's '\r' progress into lines without [check-
     with subprocess.Popen([str(x) for x in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
@@ -611,14 +620,36 @@ def report(c, halt):
         lines += ["Halt: none"]
     stats = [] if halt else ["", subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{rec['start_commit']}..HEAD"],
                                                 cwd=c.top, capture_output=True, text=True).stdout]
-    return lines + ["Codex: off (driver version 1)"] + stats
+    return lines + ["Codex: off (driver version 1)", time_line(rec, read_stages(c.pdir))] + stats
+
+
+def time_line(rec, stages):
+    """'Time: builds 3m 2s, ...' summed from the records; an entry recorded without times counts as unknown."""
+    attempts = [x for s in stages.values() for x in build_check.attempts_of(s)]
+    runs = rec.get("runs", [])
+    # (step, entries, seconds key); an attempt timed by its call without check_seconds ran no checks
+    steps = [("builds", [x for x in attempts if not x["fix"]], "seconds"),
+             ("fixes", [x for x in attempts if x["fix"]], "seconds"),
+             ("checks", [x for x in attempts if "check_seconds" in x or "seconds" not in x], "check_seconds"),
+             *((w, [x for x in runs if x["stage"] == w], "seconds") for w in ("prepare", "revise", "review"))]
+    parts = []
+    for name, entries, key in steps:
+        if entries:
+            total = sum(x.get(key, 0) for x in entries)
+            unknown = sum(key not in x for x in entries)
+            parts.append(f"{name} {total // 60}m {total % 60}s" + (f" ({unknown} unknown)" if unknown else ""))
+    return "Time: " + (", ".join(parts) or "none")
 
 
 def run(a):
     pdir = os.path.realpath(a.phase_dir)
     plan_dir = os.path.dirname(pdir)
-    work = a.work or tempfile.mkdtemp(prefix="run-phase-")
+    runs = os.path.join(plan_dir, "runs")
+    work = a.work or os.path.join(runs, os.path.basename(pdir), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     os.makedirs(work, exist_ok=True)
+    if not a.work and not os.path.exists(os.path.join(runs, ".gitignore")):
+        with open(os.path.join(runs, ".gitignore"), "w") as f:
+            f.write("*\n")
     sys.stderr = Tee(sys.stderr, open(os.path.join(work, "feed.log"), "a"))
     say(f"work: {work}")
     rec = plan_check.read_json(os.path.join(pdir, "phase.json"))["record"]
