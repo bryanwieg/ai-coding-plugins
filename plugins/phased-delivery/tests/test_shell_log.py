@@ -151,3 +151,19 @@ def test_stop_marker(tmp_path):
     assert proc.communicate(timeout=20) == ("", f"err\n{line}\n") and proc.returncode == 124
     last = (commands / "03.log").read_text().splitlines()[-1]
     assert last.startswith("-- end 20") and last.endswith(" exit 124 (stopped)")
+
+
+def test_child_holding_output_does_not_delay(tmp_path):
+    commands = tmp_path / "commands"
+    commands.mkdir()
+    pid = tmp_path / "child.pid"
+    out = tmp_path / "out"
+    with out.open("w") as sink:
+        began = time.monotonic()
+        proc = subprocess.Popen([str(SCRIPT), bash_tool(f"sleep 30 & echo $! > {pid}; echo bg; exit 5")],
+                                stdout=sink, env={**os.environ, "CLAUDE_BUILD_COMMANDS": str(commands)})
+        assert proc.wait(timeout=20) == 5
+    assert time.monotonic() - began < 5
+    os.kill(int(pid.read_text()), 9)
+    lines = (commands / "01.log").read_text().splitlines()
+    assert lines[1] == "bg" and lines[-1].startswith("-- end 20") and lines[-1].endswith(" exit 5")

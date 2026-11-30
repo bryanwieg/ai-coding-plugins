@@ -5,6 +5,7 @@
 #   -- start <ISO time> <command, newlines as \n, cut to 500 chars>
 #   stdout lines as written; stderr lines prefixed "! "
 #   -- end <ISO time> exit <N>, or exit 124 (stopped) when the stream module left NN.stop
+#   output a background child prints later may follow the end line
 # The command runs in a process group of its own, its id in NN.pid; TERM, INT and HUP the
 # wrapper gets go to that group.
 # Past CLAUDE_BUILD_LOG_CAP bytes the output stops with "-- truncated at the cap", only the
@@ -88,7 +89,11 @@ trap 'forward HUP' HUP
 # A trapped signal ends the wait early; bash keeps the job's status for the next wait.
 until signalled=; wait "$group"; status=$?; [[ -z $signalled ]]; do :; done
 exec 5>&- 6>&- 7>&-
-wait "$writer"
+# A background child keeps the command's output open; like plain Claude Code, do not wait for
+# it, only give the writer a moment to log what the command printed.
+# shortcut: output the writer has not logged 1 s after the command's exit lands after the end
+# line; upgrade if builders print more than about 1 MB in a command's last second.
+for _ in {1..20}; do kill -0 "$writer" 2> /dev/null || break; sleep 0.05; done
 stop=${log%.log}.stop
 # After the writer, so the stop line is the last on stderr.
 [[ -e $stop ]] && cat "$stop" >&2
