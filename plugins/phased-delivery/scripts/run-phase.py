@@ -287,7 +287,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     report_path = os.path.join(out, "report.md")
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
-            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), **timed, **measures(c, out), **speed}
+            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), "folder": out, **timed, **measures(c, out), **speed}
 
 
 OPS = set(";&|<>()\n")
@@ -412,6 +412,7 @@ def record(c, what, pair, res, *flags):
            "--cost", res["cost"], "--cap", pair["cap_usd"], *(["--premium"] if pair["premium"] else []), *flags,
            *(x for k in ("beyond_pack", "test_runs", "output_tokens", "model_seconds") if k in res for x in (f"--{k.replace('_', '-')}", res[k])),
            "--started", res["started"], "--seconds", res["seconds"],
+           *(["--reuse", os.path.join(res["folder"], "checks.json")] if "folder" in res else []),
            "--repo", c.top, "--live"]
     # bytes, not text=True: universal newlines would split a check's '\r' progress into lines without [check-
     with subprocess.Popen([str(x) for x in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
@@ -579,6 +580,11 @@ def failed(c, sid, times, unchanged, why):
     return "revised"
 
 
+def check_command(c, sid):
+    """The inputs' line naming the command that runs the stage's checks, which record reuses when it passed."""
+    return f"- Check command: `python3 {os.path.join(HERE, 'build-check.py')} checks {c.pdir} {sid}`"
+
+
 def build(c, sid, s, times):
     """One step on a stage, read from its record: a build ('built' or 'retry'), or a revision ('revised')."""
     brief, rec = s["brief"], s["record"]
@@ -597,7 +603,7 @@ def build(c, sid, s, times):
     fix = bool(rec.get("commit"))  # reopened: rebuilt against the new brief as a fix
     earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
                "against the brief in the packet"] if fix else []
-    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, "- Stage packet:", "",
+    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, check_command(c, sid), "- Stage packet:", "",
               plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
@@ -738,7 +744,7 @@ def fix(c, sid, s, found):
     listed = [line for f in found for line in (
         f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
         f"    - Action: {f['action']}")]
-    inputs = [c.instructions, "- Findings:", *listed, "- Stage packet:", "",
+    inputs = [c.instructions, "- Findings:", *listed, check_command(c, sid), "- Stage packet:", "",
               plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     for pair in pairs:
         res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")

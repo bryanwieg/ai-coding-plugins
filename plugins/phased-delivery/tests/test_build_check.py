@@ -162,6 +162,48 @@ def test_record_times(repo):
     assert bc(repo, "spend", PHASE).returncode == 0
 
 
+def counting_call(repo, tmp_path, monkeypatch, check):
+    """Start the phase with 01.1's check CHECK, inside a call whose commands folder is set; the call's checks.json."""
+    edit_brief(repo, "01.1", checks=[check])
+    git(repo, "commit", "-qam", "count check runs")
+    assert bc(repo, "start", PHASE).returncode == 0
+    (tmp_path / "call/commands").mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_BUILD_COMMANDS", str(tmp_path / "call/commands"))
+    return tmp_path / "call/checks.json"
+
+
+def test_record_reuses_checks(repo, tmp_path, monkeypatch):
+    ran = tmp_path / "ran"
+    result = counting_call(repo, tmp_path, monkeypatch, f"echo run >> {ran} && test -f src/done.txt")
+    build_a(repo)
+    checked = bc(repo, "checks", PHASE, "01.1")
+    assert checked.returncode == 0 and "exit 0" in checked.stderr, checked.stderr
+    assert json.loads(result.read_text())["stage"] == "01.1"
+    built = record(repo, "01.1", "opus", "high", 0, "1200", "0.40", "--reuse", str(result), "--live")
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert ran.read_text() == "run\n"
+    assert "[check-01.1] reused" in built.stderr
+    attempt = stage_file(repo, "01.1")["record"]["attempts"][0]
+    assert (attempt["result"], attempt["checks_reused"], attempt["check_seconds"]) == ("accepted", True, 0)
+
+
+def test_record_reruns_stale_checks(repo, tmp_path, monkeypatch):
+    ran, fail = tmp_path / "ran", tmp_path / "fail"
+    result = counting_call(repo, tmp_path, monkeypatch, f"echo run >> {ran} && test ! -f {fail}")
+    build_a(repo)
+    fail.write_text("")  # outside the tree: the failed run has the tree's fingerprint
+    failed = bc(repo, "checks", PHASE, "01.1")
+    assert failed.returncode == 1 and "exit 1" in failed.stderr, failed.stderr
+    fail.unlink()
+    assert record(repo, "01.1", "opus", "high", 0, "1200", "0.40", "--reuse", str(result)).returncode == 0
+    assert ran.read_text() == "run\n" * 2
+    assert bc(repo, "checks", PHASE, "01.1").returncode == 0
+    (repo / "src/a.txt").write_text("a3\n")
+    assert record(repo, "01.1", "opus", "high", 0, "1200", "0.40", "--reuse", str(result)).returncode == 0
+    assert ran.read_text() == "run\n" * 4
+    assert not any(x.get("checks_reused") for x in stage_file(repo, "01.1")["record"]["attempts"])
+
+
 def test_output_speed(repo):
     bc(repo, "start", PHASE)
     build_a(repo)

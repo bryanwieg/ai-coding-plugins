@@ -8,6 +8,7 @@
 #    "brief":  {STAGE_FILE: {FIELD: VALUE}},  fields to set in that stage
 #                                       file's brief; its record is kept
 #    "report": TEXT,                    the final message (report.md)
+#    "run":    [COMMAND],               commands run with sh after the edits; their output goes to stderr
 #    "events": [EVENT],                 JSON events printed after the edits, before the sleep
 #    "sleep":  SECONDS,                 silence after the edits, before the result
 #    "exit":   N,                       the exit status (default 0)
@@ -19,7 +20,7 @@
 # claude-build.sh's probe for --thinking-display: answer as a claude that knows it, without taking a step
 case " $* " in *" --version "*) echo "error: option '--thinking-display <display>' argument is invalid" >&2; exit 1;; esac
 exec python3 - "$@" <<'PY'
-import json, os, sys, time
+import json, os, subprocess, sys, time
 
 plan = os.environ["FAKE_CLAUDE_PLAN"]
 steps = json.load(open(plan))
@@ -39,6 +40,8 @@ for path, fields in step.get("brief", {}).items():
     with open(path, "w") as f:
         json.dump({**stage, "brief": {**stage["brief"], **fields}}, f, indent=1)
         f.write("\n")
+for command in step.get("run", []):
+    subprocess.run(["sh", "-c", command], stdout=sys.stderr, check=True)
 for event in step.get("events", []):
     print(json.dumps(event), flush=True)
 time.sleep(step.get("sleep", 0))
