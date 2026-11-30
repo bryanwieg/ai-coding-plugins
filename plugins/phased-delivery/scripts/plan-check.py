@@ -661,20 +661,21 @@ def excerpt(repo, base, where, shows):
         lines = open(os.path.join(repo, path), errors="replace").read().splitlines()
     except OSError:
         return None
-    if norm(shows) in norm(" ".join(lines[max(0, lo - 3):hi + 2])):
-        first = lo
+    width = hi - lo + 5
+    now = match_starts(lines, shows, width)
+    if not now:
+        return None
+    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
+                         capture_output=True, text=True, errors="replace")
+    start = max(0, lo - 3)
+    then = [start + j for j in match_starts(old.stdout.splitlines()[start:hi + 2], shows, width)] \
+        if old.returncode == 0 else []
+    if then:
+        # the range shifts by as far as the shows line moved, so the line keeps its offset in it
+        was = min(then, key=lambda j: abs(j - lo + 1))
+        first = lo + min(now, key=lambda i: abs(i - was)) - was
     else:
-        width = hi - lo + 5
-        now = match_starts(lines, shows, width)
-        if not now:
-            return None
-        old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
-                             capture_output=True, text=True, errors="replace")
-        start = max(0, lo - 3)
-        then = [start + j for j in match_starts(old.stdout.splitlines()[start:hi + 2], shows, width)] \
-            if old.returncode == 0 else []
-        offset = min(max(min(then, key=lambda j: abs(j - lo + 1)) - lo + 1, 0), hi - lo) if then else 0
-        first = min(now, key=lambda i: abs(i - lo + 1)) + 1 - offset
+        first = min(now, key=lambda i: abs(i - lo + 1)) + 1
     return path, max(1, first - 3), min(len(lines), first + hi - lo + 3), lines
 
 

@@ -340,9 +340,11 @@ def test_packet_carries_plan_text(tmp_path):
 def test_pack_finds_moved_citations(tmp_path):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\n\n\ndef check_rate(addr):\n    return counts[addr] < LIMIT\n")
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return check_rate()\n")
     files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend([
         {"where": "app/limit.py:3-5", "shows": "def check_rate", "fact": "the limiter"},
-        {"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "the limit"}]))
+        {"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "the limit"},
+        {"where": "app/views.py:1-2", "shows": "def login", "fact": "the view"}]))
     code, rows, _ = run(tmp_path, files)
     assert code == 0, rows
     _, base = commit_base(tmp_path)
@@ -350,12 +352,15 @@ def test_pack_finds_moved_citations(tmp_path):
     (tmp_path / "app" / "limit.py").write_text("import os\nimport sys\nimport time\n\n\nWINDOW = 60\n\n\n"
                                                "def other():\n    pass\n\n\ndef check_rate(addr):\n"
                                                "    return counts[addr] < 5\n")
+    # and moved login down one line, still inside its cited window
+    (tmp_path / "app" / "views.py").write_text("import os\ndef login():\n    return check_rate()\n\n\n\n\nEND = 1\n")
     p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--pack", "01.2", "--base", base,
                         "--repo", str(tmp_path)], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     assert "Not found:\n- `app/limit.py:1` (shows `LIMIT = 5`)\n" in p.stdout
     assert "### app/limit.py:9-14\n9: def other():\n" in p.stdout
     assert "13: def check_rate(addr):\n14:     return counts[addr] < 5\n" in p.stdout
+    assert "### app/views.py:1-6\n1: import os\n2: def login():\n" in p.stdout
     changes = p.stdout.split(f"Changes since {base}:\n")[1]
     assert changes.startswith("diff --git a/app/limit.py") and "+def other():\n" in changes
 
