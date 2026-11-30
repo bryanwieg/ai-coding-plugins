@@ -367,13 +367,13 @@ dependent phases get. The section ends before the report's last line
 (`Result:` or `Verdict:`) or at the end; a report without one keeps none.
 
 The driver writes it as `handoff.md` in the call's folder, under the phase's
-work folder, headed `Handoff from <call>:` (with `(failed try)` for a rejected
-try), and cuts it to 50 lines, noting `(N more lines cut)`. Sessions never
-write it.
+work folder, headed `Handoff from <call>:` (with `(failed try)` for a try that
+was not committed), and cuts it to 50 lines, noting `(N more lines cut)`.
+Sessions never write it.
 
-A call's context pack ends with the handoffs it is given: the phase's own, in
-call order, then each dependency's from its last review on (all of them when
-it has no review). Past 300 lines in all, the earliest are dropped first, so
+A call's context pack ends with the handoffs it is given: each dependency's
+from its last review on (all of them when it has no review), in call order,
+then the phase's own. Past 300 lines in all, the earliest are dropped first, so
 dependencies' go before the phase's own, and the pack says how many were
 dropped.
 
