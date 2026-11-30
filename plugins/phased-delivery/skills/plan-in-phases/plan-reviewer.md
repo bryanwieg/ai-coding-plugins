@@ -45,9 +45,10 @@ phase's diff once, so a slip inside one stage is caught there.
 2. Read the code. For every name, signature, path, format and behavior a
    brief takes from existing code, open that code and check it. Do not trust
    the plan's claims, its cited files or your own memory of the codebase.
-3. For later rounds, first confirm each earlier finding is actually fixed,
-   then review the phases that changed and what depends on them; fixes
-   often break something nearby.
+3. For later rounds, first confirm each earlier `now` finding is actually
+   fixed and each `build` finding is in its phase's `notes`, then review
+   the phases that changed and what depends on them; fixes often break
+   something nearby.
 
 ## Where to look
 
@@ -117,11 +118,30 @@ Examples (from an unrelated feature, login rate limiting):
 - Not a finding: "02.1 should say which data structure holds the counts"
   (internal; the builder's choice).
 
+## Now or at build time
+
+Mark each finding with when it must be dealt with:
+
+- `now`: the plan's shape is wrong, or later work would be built on the
+  mistake: the approach, the phase split or order, a contract or decision
+  other stages or phases use, a spec goal or requirement lost, a departure
+  unrecorded, a trust boundary, the model table. The planner fixes it and
+  a new round follows.
+- `build`: the mistake stays inside one stage and the build settles it
+  anyway: the phase's prepare run, which checks every brief against the
+  code before building and re-scores `Model basis`, or the stage's
+  builder. For example a detail of one brief that the code contradicts, a
+  score one step too low, an over-specified brief. The planner records it
+  in that phase's `notes` and does not start a new round for it.
+
+When unsure, mark it `now`.
+
 ## Report
 
 List findings, most serious first. For each:
 
 - **Type:** one of the types above.
+- **When:** `now` or `build`.
 - **Where:** phase folder and stage, or `plan.json`.
 - **Problem:** what is wrong or missing.
 - **Evidence:** the spec or design section with the words quoted, or
@@ -132,8 +152,8 @@ List findings, most serious first. For each:
 Then, briefly, anything you noticed that is not a finding type, such as a
 recorded departure you disagree with.
 
-End with one line: `Verdict: ready` if there are no findings, or
-`Verdict: not ready` with the count of findings. If the same area keeps
+End with one line: `Verdict: ready` if there are no `now` findings, or
+`Verdict: not ready` with the count of `now` findings. If the same area keeps
 failing across rounds, say so: the design there may be unsettled and need
 the user.
 

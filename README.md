@@ -158,7 +158,7 @@ documentation the change made stale, files, outcome coverage, tiers, spec
 and design quotes, code citations, no code in briefs) and renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
-in common. The rendered files are never edited. The plan reviewer reports only a closed list of finding types.
+in common. The rendered files are never edited. The plan reviewer reports only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run).
 It uses only the Python standard library; without Python, the planner
 checks by reading.
 

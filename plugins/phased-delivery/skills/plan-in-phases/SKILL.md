@@ -245,14 +245,17 @@ level it lives (see [revising.md](revising.md)), not with a patch in a later
 phase. Before fixing any finding, read [revising.md](revising.md) now and
 follow it for every fix.
 
-Fix findings in the JSON and rerun the script. Repeat with a new reviewer
-after each round of fixes until a round reports no findings; a later round
-checks the previous findings and reviews only the phases that changed and
-what depends on them. The plan does not have to be perfect; that is
-impossible. It has to be enough that a competent agent can take over each
-stage, know what to do and why, and not lose the spec's goals. If rounds
-keep finding new problems in the same area, the design there is likely
-unsettled: stop and ask the user. Why the review works this way is in
+Fix the `now` findings in the JSON and rerun the script. Do not fix a
+`build` finding: add it as one line to the `notes` of the phase it names
+(`Review round <n>, at build: <stage>: <problem>; <recommended change>`),
+where the phase's prepare run and the stage's builder see it. Repeat with
+a new reviewer after each round of fixes until a round reports no `now`
+findings; a later round checks the previous findings and reviews only the
+phases that changed and what depends on them. The plan does not have to
+be perfect; that is impossible. It has to be enough that a competent
+agent can take over each stage, know what to do and why, and not lose the
+spec's goals. If rounds keep finding new problems in the same area, the
+design there is likely unsettled: stop and ask the user. Why the review works this way is in
 [structured-planning-notes.md](structured-planning-notes.md).
 
 Then report the plan to the user, including any open assumptions.
