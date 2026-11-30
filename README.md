@@ -154,8 +154,9 @@ plan's stages may come in any order. `plugins/phased-delivery/scripts/plan-check
 judgment (each contract listed by its provider and users, each phase's
 `depends_on` against the contracts its stages use, build order, the stage
 kind order in a full plan, one final docs phase that updates the
-documentation the change made stale, files, outcome coverage, tiers, spec
-and design quotes, code citations, no code in briefs) and renders `plan.md`
+documentation the change made stale, files, outcome coverage, tiers,
+score minimums for stages not yet built, spec and design quotes, code
+citations, no code in briefs) and renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
 in common. The rendered files are never edited. The plan reviewer reports only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run).
@@ -187,7 +188,8 @@ implement-in-phases does not run the phase loop itself: for every phase it
 runs `plugins/phased-delivery/scripts/run-phase.py <phase dir>`, which
 prepares the phase, routes, builds, gates and commits each stage, runs the
 review and its fixes and finishes the phase. Every step is a headless
-`claude` at the model, thinking level and cost cap the routing gives. The
+`claude` at the model, thinking level and cost cap the routing gives (the rules are in
+[build-guide.md "Route each stage"](plugins/phased-delivery/skills/implement-in-phases/build-guide.md#route-each-stage)). The
 plan's `build.json` names the command that runs the project's whole test
 suite from the repository root in its required `suite` key (`''` for none).
 The driver runs it once per phase, before the review, which sees its result,
@@ -244,7 +246,8 @@ account problem, or a lapsed sign-in) lasts the rest of the day, with no
 prompt. After fixing it (for example `codex login --device-auth`), run
 `scripts/codex-usage.py --recheck` to use Codex again the same day.
 Codex also loads your installed Codex plugins, which can change how it
-builds.
+builds. [codex.md](plugins/phased-delivery/skills/plan-in-phases/codex.md)
+holds Codex availability and the Codex routing rule.
 
 While Codex is on, how much goes there depends on both tools' usage, checked
 before every stage and before the phase review:
