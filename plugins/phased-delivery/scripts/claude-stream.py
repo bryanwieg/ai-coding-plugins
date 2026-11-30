@@ -312,7 +312,7 @@ FOOTER = re.compile(r"-- end (\S+) exit (\d+(?: \(stopped\))?)")
 
 
 def footer(line):
-    """The match when LINE is a log's last line; a command's own line that only looks like one is output."""
+    """The match when LINE is a log's footer line."""
     found = FOOTER.fullmatch(line)
     if found:
         try:
@@ -339,9 +339,11 @@ def follow(folder, logs):
         stamp, _, command = ("", "", "") if old else whole[0].removeprefix("-- start ").partition(" ")
         base = old or Log(command, datetime.fromisoformat(stamp).timestamp(), 0, None, None, ())
         body = whole if old else whole[1:]
-        end = footer(body[-1]) if body else None
+        # a background child's output may follow the footer, so the first footer ends the command
+        ends = [(i, m) for i, m in enumerate(map(footer, body)) if m]
+        at, end = ends[0] if ends else (len(body), None)
         ended = end and "{} ({})".format(end[2], clock(datetime.fromisoformat(end[1]).timestamp() - base.began))
-        output = [x for x in (body[:-1] if end else body) if x != "-- truncated at the cap"]
+        output = [x for x in body[:at] if x != "-- truncated at the cap"]
         found[path.stem] = base._replace(read=base.read + cut, ended=ended, tail=(base.tail + tuple(output))[-20:])
         shown += [(path.stem, x) for x in whole]
     return found, shown
