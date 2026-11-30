@@ -119,6 +119,8 @@ When the driver exits 0, stop and report to the user:
 - the driver's report: each stage and where to see it, the review findings
   and their outcome, and the models' work in this phase (the table from
   `scripts/stage-stats.sh`);
+- the review's notes (findings marked `noted`): each with why the code is
+  kept as it is;
 - every halt of the phase and how it was answered;
 - what was verified by running something versus only by reading code, and
   what could not be verified;

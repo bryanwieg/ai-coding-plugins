@@ -16,7 +16,7 @@
           "file": {"type": "string"},
           "line": {"type": "integer", "minimum": 0},
           "evidence": {"type": "string"},
-          "action": {"enum": ["remove", "fix", "plan-gap", "question"]},
+          "action": {"enum": ["remove", "fix", "plan-gap", "question", "note"]},
           "size": {"enum": ["local", "stage"]}
         }
       }

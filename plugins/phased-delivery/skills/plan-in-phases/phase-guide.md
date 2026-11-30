@@ -252,9 +252,9 @@ reader of a built plan knows them.
 - `phase.json`: `start_commit`, the commit the build started from;
   `preexisting`, the paths with edits present before the build or added
   between runs; `runs`, the prepare, revise and review attempts; `findings`, the
-  review's findings by `index` with a `status` (`open`, `fixed`, `asked`, `answered`); `halt`,
-  why the build stopped, or null; `built`, the commit that finished the
-  phase, or null.
+  review's findings by `index` with a `status` (`open`, `fixed`, `asked`, `answered`,
+  `noted`); `halt`, why the build stopped, or null; `built`, the commit
+  that finished the phase, or null.
 - Stage file: `revisions`, the hash of the brief at each revision that was
   built; `attempts`, one entry per build attempt with its `revision`, its
   number `n`, whether it was a `fix`, the `tool`, `model` and `effort`,

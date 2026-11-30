@@ -612,8 +612,9 @@ def review_and_fix(c):
     say(f"review: {len(findings)} findings")
     known = {x["index"]: x["status"]
              for x in plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])}
-    # asked on an earlier run: the session has handled them since
-    states = [known.get(i, "open").replace("asked", "answered") for i in range(len(findings))]
+    # asked on an earlier run: the session has handled them since; a note needs no change and is only reported
+    states = [known.get(i, "noted" if f["action"] == "note" else "open").replace("asked", "answered")
+              for i, f in enumerate(findings)]
     set_findings(c, [{"index": i, "status": x} for i, x in enumerate(states)])
     is_fix = lambda f: f["action"] in ("remove", "fix") and f["stage"] in stages
     to_fix = [i for i, f in enumerate(findings) if states[i] == "open" and is_fix(f)]

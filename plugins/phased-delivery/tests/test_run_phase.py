@@ -417,6 +417,18 @@ def test_one_fix_call_per_stage(repo):
     assert [x["status"] for x in record["findings"]] == ["fixed", "fixed"]
 
 
+def test_notes_do_not_halt(repo):
+    finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
+               "line": 1, "evidence": "kept on purpose", "action": "note"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+              "report": "Reviewed."}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review])
+    assert result.returncode == 0, result.stdout + result.stderr
+    record = json.loads((repo / PHASE / "phase.json").read_text())["record"]
+    assert [x["status"] for x in record["findings"]] == ["noted"]
+    assert "noted: note `unneeded-code` in 01.1 at src/one.txt:1: kept on purpose" in result.stdout
+
+
 def test_rerun_of_built_phase(repo):
     drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     head = git(repo, "rev-parse", "HEAD")

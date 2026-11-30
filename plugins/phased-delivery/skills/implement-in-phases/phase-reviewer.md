@@ -98,8 +98,10 @@ Write the review file named in the inputs as JSON in
   - `action`: `remove` (delete or simplify, nothing added), `fix` (a bug
     inside the brief's scope), `plan-gap` (the plan does not cover it; it
     goes back through plan-in-phases' revision rules,
-    [revising.md](../plan-in-phases/revising.md)) or `question` (anything
-    you would add, for the user).
+    [revising.md](../plan-in-phases/revising.md)), `question` (anything
+    you would add, or a finding you cannot settle that may need a change,
+    for the user) or `note` (you recommend keeping the code as it is and
+    the user only needs to know why; it does not halt the phase).
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`

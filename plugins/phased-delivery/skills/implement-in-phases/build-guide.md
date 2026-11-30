@@ -211,6 +211,8 @@ Each finding's status is kept in `record.findings` of `phase.json`:
   routed pair; otherwise only the stage's. A fix that fails its gate,
   stops, edits the plan or changes none of the stage's files halts
   `fix-failed`, naming the stage and its findings.
+- `note`: marked `noted`, listed in the reports, and the phase goes on;
+  nothing is changed.
 - every other finding is marked `asked` and halts `plan-gap` (when one of
   them is a plan gap) or `question`; on the rerun they count as answered.
   A stage the session reopened to answer one is rebuilt first, and the
