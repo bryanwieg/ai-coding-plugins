@@ -7,6 +7,7 @@
         "quote": {"type": "string"}}}
   },
   "properties": {
+    "format": {"type": "integer"},
     "description": {"type": "string"}, "goal": {"type": "string"}, "why": {"type": "string"},
     "size": {"type": "object", "additionalProperties": false, "required": ["verdict", "evidence"],
       "properties": {"verdict": {"enum": ["full", "quick"]}, "evidence": {"type": "array", "items": {"type": "string"}}}},

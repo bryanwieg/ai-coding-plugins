@@ -57,7 +57,7 @@ SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "c
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
-OUTLINE = ["revision", "title", "order", "lines", "files", "provides", "uses"]
+OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
@@ -127,8 +127,17 @@ def quote_found(q, text):
     return any(parts) and all(x in text for x in parts if x)
 
 
+def stage_lines(brief):
+    """The stage's lines bucket: its own, else the bucket of its non-test files' summed midpoints."""
+    if "lines" in brief:
+        return brief["lines"]
+    total = sum({"under 30": 15, "30-150": 90, "over 150": 200}[f["lines"]]
+                for f in brief["files"] if not TESTY.search(f["path"]))
+    return "under 30" if total < 30 else "30-150" if total <= 150 else "over 150"
+
+
 def tier(mb):
-    total = sum(mb[m] for m in MEASURES)
+    total = sum(mb[m] for m in MEASURES if m in mb)
     t, why = ("small" if total <= 3 else "middle" if total <= 8 else "top"), ""
     if t == "small" and not (all(mb[m] == 0 for m in "JKSPV") and mb["C"] <= 1):
         t, why = "middle", "small only for mechanical stages"
@@ -519,7 +528,8 @@ def render_stage(sid, s, plan, stages, proves):
     ctx += [f"- {x['doc'].capitalize()}, {x['section']}: \"{x['quote']}\"" for x in c["design"]]
     L += ctx or ["none"]
     L += ["", "Contracts:"] + contract_lines(sid, b, registry(stages), plan["existing"])
-    L += ["", "Files:"] + bullets(b["files"], lambda x: f"`{x['path']}` ({x['action']}): {x['role']}")
+    L += ["", "Files:"] + bullets(b["files"], lambda x: f"`{x['path']}` ({x['action']}"
+                                     + (f", {x['lines']}" if "lines" in x else "") + f"): {x['role']}")
     L += ["", "Behaviour:"] + bullets(b["behaviour"], lambda x:
           f"Given {x['given']}, when {x['when']}, then {x['then'].rstrip('.')}.")
     L += ["", "External inputs:"] + bullets(b["external_inputs"], lambda x:
@@ -532,7 +542,7 @@ def render_stage(sid, s, plan, stages, proves):
     L += ["", "Checks:"] + bullets(b["checks"], lambda x: f"`{x}`")
     L += ["", "Out of scope:"] + bullets(b["out_of_scope"], str)
     total, t, why = tier(b["model_basis"])
-    L += ["", "Model basis: " + " ".join(f"{m}{b['model_basis'][m]}" for m in MEASURES)
+    L += ["", "Model basis: " + " ".join(f"{m}{b['model_basis'][m]}" for m in MEASURES if m in b["model_basis"])
           + f" = {total} -> {t}" + (f" (override: {why})" if why else "")]
     return L
 

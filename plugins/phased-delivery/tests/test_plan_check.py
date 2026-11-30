@@ -107,6 +107,23 @@ def test_renders_layout(tmp_path):
     assert [p.name for p in decoy.parent.iterdir()] == ["plan.json"] and decoy.read_text() == "not json"
 
 
+def test_format_two_renders(tmp_path):
+    def to_format_two(f):
+        f["plan.json"]["format"] = 2
+        for sid, lines in (("01.1", "30-150"), ("01.2", "under 30")):
+            b = brief(f, sid)
+            b.pop("lines")
+            b["model_basis"].pop("F")
+            for x in b["files"]:
+                x["lines"] = lines
+    code, rows, _ = run(tmp_path, changed(to_format_two))
+    assert code == 0, rows
+    md = (tmp_path / "plan" / P1 / "phase.md").read_text()
+    assert "- `app/ratelimit.py` (create, 30-150): holds check_rate" in md
+    assert "- `app/views.py` (edit, under 30): login calls check_rate" in md
+    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
+
+
 def test_outline_only_skips_phase_json(tmp_path):
     files = changed(lambda f: f.pop(P1 + "phase.json"))
     code, rows, summary = run(tmp_path, files, "--outline")

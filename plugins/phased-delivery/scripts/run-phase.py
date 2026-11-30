@@ -311,7 +311,8 @@ def stage_pair(c, brief, *steps):
 
 
 def scores_of(brief):
-    return "".join(f"{k}{brief['model_basis'][k]}" for k in "JFRCKPVS")
+    # a format 2 brief has no F; route takes all eight measures until F leaves it
+    return "".join(f"{k}{brief['model_basis'].get(k, 0)}" for k in "JFRCKPVS")
 
 
 def set_findings(c, findings):

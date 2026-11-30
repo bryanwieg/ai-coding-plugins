@@ -272,7 +272,7 @@ def plan_parts(plan, phases):
             else:
                 kind = "internal"
             parts.append({"title": f"{sid} {b['title']}", "kind": kind, "files": b["files"],
-                          "lines": b["lines"], "changes": names, "listed": listed - paths})
+                          "lines": plan_check.stage_lines(b), "changes": names, "listed": listed - paths})
     return parts
 
 
