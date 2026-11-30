@@ -372,7 +372,7 @@ def cmd_record(a):
     same = [x for x in attempts_of(s) if x["fix"] == a.fix and x["result"] != "error" and not x["commit"]]
     outside = outside_paths(top, plan_dir, pj, stages, a.stage)
     gated = not a.exit_code and not outside
-    reused = gated and reused_checks(a.reuse, a.stage, s["brief"]["checks"], top, plan_dir)
+    reused = reused_checks(a.reuse, a.stage, s["brief"]["checks"], top, plan_dir) if gated else []
     for c in (reused if a.live else []):
         print(f"[check-{a.stage}] reused $ {c['cmd']}", file=sys.stderr, flush=True)
     check_started, check_begun = utc_now(), time.monotonic()
