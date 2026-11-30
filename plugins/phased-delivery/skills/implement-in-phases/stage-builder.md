@@ -59,8 +59,10 @@ beyond it only where the work needs code it does not hold.
   another test, stop and report. Keep tests deterministic, fast and
   within the test budget the stage packet gives.
 - The gate runs only the stage's checks, which run the stage's own tests;
-  run those, not the whole suite. The driver runs the whole suite once at
-  the phase end, before the review.
+  run those, not the whole suite. As your last step, after your last edit,
+  run the check command from your inputs (`build-check.py checks`); the gate
+  reuses that run when nothing changed after it. The driver runs the whole
+  suite once at the phase end, before the review.
 - Check an edit with `git diff` of the file you changed, not by reading
   the range again.
 - Follow the project's rules for testing, size limits and what may be run.
