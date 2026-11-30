@@ -65,8 +65,9 @@ A merged stage follows the part for each of its levels.
   depends on what is removed.
 - Done when: the new path is the only path, the old one is gone or
   deliberately kept with a reason, every outcome test of the phase passes
-  with no expected-fail mark left, the full test suite passes within its
-  time budget.
+  with no expected-fail mark left, the phase suite (`build.json`'s
+  `suite`, run by the driver at the phase end, not a stage check) passes
+  within its time budget.
 
 **Docs.** Every plan ends with exactly one docs phase, phase kind `docs`,
 after all the work is built; it depends on every work phase, and its stages

@@ -26,18 +26,24 @@
             "tokens": {"type": ["number", "null"]}, "cost": {"type": ["number", "null"]},
             "cap": {"type": ["number", "null"]}, "tool_calls": {"type": ["number", "null"]},
             "premium": {"type": "boolean"}, "result": {"enum": ["review", "prepare", "revise"]},
-            "why": {"type": "string"}, "commit": {"type": "string"}}}},
+            "why": {"type": "string"}, "commit": {"type": "string"},
+            "started": {"type": "string"}, "seconds": {"type": "integer", "minimum": 0}}}},
+        "suite": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["started", "seconds", "exit", "head", "when"],
+          "properties": {
+            "started": {"type": "string"}, "seconds": {"type": "integer", "minimum": 0},
+            "exit": {"type": "integer"}, "head": {"type": "string"}, "when": {"enum": ["review", "fixes"]}}}},
         "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["index", "status"],
           "properties": {"index": {"type": "integer", "minimum": 0},
-            "status": {"enum": ["open", "fixed", "asked", "answered"]}}}},
+            "status": {"enum": ["open", "fixed", "asked", "answered", "noted"]}}}},
         "halt": {"type": ["object", "null"], "additionalProperties": false,
           "required": ["step", "stage", "reason", "detail", "next"],
           "properties": {
             "step": {"type": "string"}, "stage": {"type": ["string", "null"]},
             "reason": {"enum": ["revise-failed", "escalated", "revise-capped", "builder-stopped", "brief-changed",
                                 "record-changed", "models-stale", "session-only", "build-error", "stalled", "review-capped",
-                                "review-invalid", "plan-gap", "question", "fix-failed"]},
+                                "review-invalid", "plan-gap", "question", "fix-failed", "suite-failed"]},
             "detail": {"type": "string"}, "next": {"type": "string"}}},
         "built": {"type": ["string", "null"]}}}
   }

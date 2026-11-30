@@ -15,6 +15,7 @@ Inputs the orchestrator fills in:
 - Review file to write: `<plan>/NN-name/review.json`
 - Stages with no check commands, which only this review checks: `<stage ids or "none">`
 - Stage kinds in this phase: `<levels, such as interfaces, internals, or "none">`
+- Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (build.json's suite, which the driver ran once on the built phase)
 - The context pack of every stage of the phase, each excerpt once, with the changes since the phase began
 
 ---
@@ -30,7 +31,11 @@ wording, style, or a structure you would have chosen differently.
 `scripts/build-check.py` has already checked, for every stage, that no file
 outside the stage's files changed and that the stage's check commands
 passed. Do not re-run those to confirm them; spend the reading on what needs
-judgment.
+judgment. The Suite input is the project's whole test suite, run on the
+built phase; do not re-run it either. When it failed, report each failure
+its output shows as a `bug` or `test` finding in the stage at fault, with the
+failing lines as evidence, so the fix repairs it; the driver runs the suite
+again after the fixes and halts while it still fails.
 
 ## Where to look
 
@@ -93,8 +98,10 @@ Write the review file named in the inputs as JSON in
   - `action`: `remove` (delete or simplify, nothing added), `fix` (a bug
     inside the brief's scope), `plan-gap` (the plan does not cover it; it
     goes back through plan-in-phases' revision rules,
-    [revising.md](../plan-in-phases/revising.md)) or `question` (anything
-    you would add, for the user).
+    [revising.md](../plan-in-phases/revising.md)), `question` (anything
+    you would add, or a finding you cannot settle that may need a change,
+    for the user) or `note` (you recommend keeping the code as it is and
+    the user only needs to know why; it does not halt the phase).
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`

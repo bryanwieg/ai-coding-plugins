@@ -221,6 +221,12 @@ are run from the repository root. A command must exist in the project (a
 make target, a script in the package file); cite where it is defined in
 `code_read`. An empty list means nothing is run.
 
+Checks run the stage's own tests, within the stage's test budget (see
+[test-planning.md](test-planning.md)), not the whole suite: the whole suite
+is `build.json`'s `suite`, which the driver runs once per phase, and
+plan-check rejects a stage check equal to it. A check on guide or document
+text tests that key terms are present or absent, never exact wording.
+
 ## out_of_scope
 Nearby things the stage must not change. At most 5.
 
@@ -246,9 +252,9 @@ reader of a built plan knows them.
 - `phase.json`: `start_commit`, the commit the build started from;
   `preexisting`, the paths with edits present before the build or added
   between runs; `runs`, the prepare, revise and review attempts; `findings`, the
-  review's findings by `index` with a `status` (`open`, `fixed`, `asked`, `answered`); `halt`,
-  why the build stopped, or null; `built`, the commit that finished the
-  phase, or null.
+  review's findings by `index` with a `status` (`open`, `fixed`, `asked`, `answered`,
+  `noted`); `halt`, why the build stopped, or null; `built`, the commit
+  that finished the phase, or null.
 - Stage file: `revisions`, the hash of the brief at each revision that was
   built; `attempts`, one entry per build attempt with its `revision`, its
   number `n`, whether it was a `fix`, the `tool`, `model` and `effort`,

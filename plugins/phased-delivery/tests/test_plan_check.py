@@ -248,6 +248,19 @@ def test_repository_checks_skip_done_stages(tmp_path):
         ("01.2", "files"), ("01.2", "cite")}, rows
 
 
+def test_stage_checks_exclude_suite(tmp_path):
+    suite = "python -m pytest -q"
+    def change(f):
+        f["build.json"] = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": suite}
+        brief(f, "01.2")["checks"] = ["python -m pytest -q tests/test_limit.py", suite]
+    code, rows, _ = run(tmp_path, changed(change))
+    errors = [x for x in rows if x["level"] == "error"]
+    assert code == 1 and [(x["where"], x["kind"]) for x in errors] == [("01.2", "checks")], rows
+    assert "01.2" in errors[0]["msg"] and "once per phase" in errors[0]["msg"]
+    code, rows, _ = run(tmp_path, changed(lambda f: (change(f), f["build.json"].update(suite=""))))
+    assert code == 0, rows
+
+
 def test_phase_scopes_repository_checks(tmp_path):
     P2 = "02-more/"
 

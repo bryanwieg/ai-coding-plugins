@@ -10,19 +10,25 @@ answer its halts, and build a `session_only` stage. The routing rules are in
 run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
 ```
 
-The project's instructions, commit subject suffix and trailers come from
-the plan's `build.json`: `{"instructions": [repo-relative paths],
-"subject_suffix": str, "trailers": [str]}`, every key required. A missing
-or invalid `build.json` exits 2 naming the file and the key, before any
-step.
+The project's instructions, commit subject suffix, trailers and suite come
+from the plan's `build.json`: `{"instructions": [repo-relative paths],
+"subject_suffix": str, "trailers": [str], "suite": str}`, every key
+required. `suite` is the command that runs the project's whole test suite
+from the repository root, or `""` for none. A missing or invalid
+`build.json` exits 2 naming the file and the key, before any step.
 
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run
 prints a report: every stage and its status, the review findings and their
-outcome, the halt, that Codex is off and, for a built phase,
-`stage-stats.sh`'s table. `--work` keeps each call's prompt, output and
-`report.md` in a numbered folder (a temporary directory otherwise); the
-first stderr line names it, and its `feed.log` keeps all of stderr. While a
+outcome, the halt, that Codex is off, a `Time:` line and, for a built
+phase, `stage-stats.sh`'s table. The `Time:` line sums the phase's records
+by step: builds, fixes, checks, prepare, revise and review, each in minutes
+and seconds, leaving out steps with no record and adding `(N unknown)` for
+entries recorded without times. The work folder keeps each call's prompt,
+output and `report.md` in a numbered folder: it is
+`<plan dir>/runs/<phase dir>/<UTC start>/`, which git ignores through
+`runs/.gitignore`, unless `--work` names another; the first stderr line
+names it, and its `feed.log` keeps all of stderr. While a
 call runs, the driver prints its feed to stderr, each line tagged with the
 call (`[build-01.2]`): its thinking summaries, messages, tool calls, failed
 tool results and result. It also prints a `[driver]` line for each step it
@@ -177,7 +183,15 @@ one line per event.
 
 ## Review and fix
 
-With every stage committed and no `review.json`, the driver gives
+With every stage committed and no `review.json`, the driver first runs
+`build.json`'s `suite` from the repository root (when it is not `""`) and
+records the run in `record.suite` of `phase.json` (started, seconds, exit,
+head, when); the reviewer is given its result, with the end of its output
+when it fails. After the fixes, the suite runs again when a fix was
+committed since its last run or that run failed; still failing, it halts
+`suite-failed` with its exit and the end of its output.
+
+Then the driver gives
 [phase-reviewer.md](phase-reviewer.md) to a new headless reviewer at the
 review pair, with the phase's diff from `start_commit`, the preexisting
 edits, the stages that have no check commands, a line naming the stage
@@ -189,11 +203,16 @@ one that does not match `review.schema.json` halts `review-invalid`.
 
 Each finding's status is kept in `record.findings` of `phase.json`:
 
-- `remove` and `fix` on a stage of the phase: one fix build of that stage
-  at its routed pair, with the finding as the assignment (stage-builder.md,
-  "Fixing one review finding"), recorded with `--fix` and committed with
-  `Fixes-Stage:`. A fix that fails its gate, stops, edits the plan or
-  changes none of the stage's files halts `fix-failed`.
+- `remove` and `fix` on a stage of the phase: one fix build per stage, in
+  the order of its first finding, with all its findings as the assignment
+  (stage-builder.md, "Fixing review findings"), recorded with `--fix` and
+  committed with `Fixes-Stage:`; all of them are then marked `fixed`. When
+  every one is `local` the small pick is tried first, then the stage's
+  routed pair; otherwise only the stage's. A fix that fails its gate,
+  stops, edits the plan or changes none of the stage's files halts
+  `fix-failed`, naming the stage and its findings.
+- `note`: marked `noted`, listed in the reports, and the phase goes on;
+  nothing is changed.
 - every other finding is marked `asked` and halts `plan-gap` (when one of
   them is a plan gap) or `question`; on the rerun they count as answered.
   A stage the session reopened to answer one is rebuilt first, and the

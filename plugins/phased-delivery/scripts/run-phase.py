@@ -6,13 +6,19 @@ Usage:
 
 PHASE_DIR is a plan's phase folder NN-name, holding phase.json and one stage
 file per stage. The plan's build.json gives the project's instructions, the
-commit subject suffix and the trailers:
-  {"instructions": [repo-relative paths], "subject_suffix": str, "trailers": [str]}
+commit subject suffix, the trailers and the command that runs the whole test
+suite from the repository root ('' for none):
+  {"instructions": [repo-relative paths], "subject_suffix": str, "trailers": [str], "suite": str}
 
 The driver's feed goes to stderr and to feed.log in its work folder, whose
-path is the first stderr line. The driver prints a report: each stage and its result, the
-review findings and their outcome, the halt if any, that Codex is off and,
-for a finished phase, stage-stats.sh's table.
+path is the first stderr line. The work folder, holding feed.log and a folder
+per model call, is <plan dir>/runs/<phase dir>/<UTC start>/ (runs/ is ignored
+by git through its own .gitignore) unless --work names another. The driver
+prints a report: each stage and its result, the review findings and their
+outcome, the halt if any, that Codex is off, the phase's time by step (builds,
+fixes, checks, suite, prepare, revise, review, from the records; entries
+recorded without times are counted as unknown) and, for a finished phase,
+stage-stats.sh's table.
 
 When a step cannot go on, the driver writes a halt into phase.json's record,
 {step, stage, reason, detail, next}, re-renders the plan and stops. `next`
@@ -29,7 +35,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from types import SimpleNamespace
@@ -75,6 +80,8 @@ NEXT = {
                 "if the answer needs it, then rerun; the driver marks the finding answered.",
     "fix-failed": "The fix for a review finding failed: revise the stage's brief and raise its revision so "
                   "the driver rebuilds it, or settle the finding with the user, then rerun.",
+    "suite-failed": "build.json's suite still fails after the review's fixes: revise the brief of the stage at "
+                    "fault and raise its revision, or with the user commit a repair or set suite to '', then rerun.",
 }
 
 
@@ -93,7 +100,7 @@ PHASE_REVIEWER = os.path.join(SKILLS, "implement-in-phases", "phase-reviewer.md"
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 
 
-BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list}
+BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list, "suite": str}
 
 
 class Tee:
@@ -190,8 +197,10 @@ def plan_docs(plan_dir):
 
 
 def plan_files(plan_dir):
-    """Every file under the plan folder."""
-    return {os.path.join(d, n) for d, _, names in os.walk(plan_dir) for n in names}
+    """Every file under the plan folder but the driver's logs under runs/."""
+    runs = os.path.join(plan_dir, "runs")
+    return {os.path.join(d, n) for d, _, names in os.walk(plan_dir) for n in names
+            if not build_check.in_dir(d, runs)}
 
 
 def guard(before, keep_briefs):
@@ -241,8 +250,10 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         done = threading.Event()
         watcher = threading.Thread(target=follow, args=(label, os.path.join(out, "progress.log"), done), daemon=True)
         watcher.start()
+        started, begun = build_check.utc_now(), time.monotonic()
         r = sh("sh", os.path.join(HERE, "claude-build.sh"), c.top, inputs_path, pair["model"], pair["effort"],
                pair["cap_usd"], out, guide)
+        timed = {"started": started, "seconds": round(time.monotonic() - begun)}
         done.set()
         watcher.join()
         if r.returncode not in (7, 10):
@@ -252,7 +263,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         restore(c, [build_check.rel(c.top, p) for p in sorted(plan_files(c.plan_dir) - present)])
         restore(c)
         # recorded after the undo, which puts the plan's files back as they were
-        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown"}, *flags),
+        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed}, *flags),
              "record", (0, 4))
         before = plan_docs(c.plan_dir)  # the guard's baseline now holds that record
         stall = os.path.join(out, "stall.md")
@@ -271,7 +282,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     report_path = os.path.join(out, "report.md")
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
-            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added)}
+            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), **timed}
 
 
 def record(c, what, pair, res, *flags):
@@ -280,6 +291,7 @@ def record(c, what, pair, res, *flags):
     cmd = [sys.executable, os.path.join(HERE, "build-check.py"), "record", c.pdir, what, "--tool", "claude-code",
            "--model", pair["model"], "--effort", pair["effort"], "--exit", res["exit"], "--tokens", res["tokens"],
            "--cost", res["cost"], "--cap", pair["cap_usd"], *(["--premium"] if pair["premium"] else []), *flags,
+           "--started", res["started"], "--seconds", res["seconds"],
            "--repo", c.top, "--live"]
     # bytes, not text=True: universal newlines would split a check's '\r' progress into lines without [check-
     with subprocess.Popen([str(x) for x in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
@@ -480,8 +492,36 @@ def stage_loop(c):
             revisions = {**revisions, sid: revisions.get(sid, 0) + 1}
 
 
+def run_suite(c, when):
+    """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
+    tag = "[suite]"
+    print(f"{tag} $ {c.suite}", file=sys.stderr, flush=True)
+    started, begun = build_check.utc_now(), time.monotonic()
+    with subprocess.Popen(["sh", "-c", c.suite], cwd=c.top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
+        lines = []
+        for raw in p.stdout:
+            line = raw.decode(errors="replace").rstrip("\r\n")
+            print(f"{tag} {line}", file=sys.stderr, flush=True)
+            lines = [*lines[-59:], line]
+    print(f"{tag} exit {p.returncode}", file=sys.stderr, flush=True)
+    entry = {"started": started, "seconds": round(time.monotonic() - begun), "exit": p.returncode,
+             "head": sh("git", "-C", c.top, "rev-parse", "HEAD").stdout.strip(), "when": when}
+    path = os.path.join(c.pdir, "phase.json")
+    pj = plan_check.read_json(path)
+    build_check.save(path, build_check.with_record(pj, suite=[*pj["record"].get("suite", []), entry]))
+    say("suite: " + ("passed" if not p.returncode else f"failed, exit {p.returncode}"))
+    return entry, lines
+
+
+def suite_result(entry, lines):
+    if not entry["exit"]:
+        return f"Suite: passed in {entry['seconds']}s"
+    return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])
+
+
 def review(c, stages):
-    """Run the reviewer, which writes review.json."""
+    """Run the suite, then the reviewer, which writes review.json."""
+    suite = suite_result(*run_suite(c, "review")) if c.suite else "Suite: none"
     path = os.path.join(c.pdir, "review.json")
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
@@ -496,7 +536,8 @@ def review(c, stages):
               + (", ".join(f"`{p}`" for p in rec["preexisting"]) or "none"),
               c.instructions, f"- Review file to write: `{path}`",
               "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
-              "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), "", context_pack(c, sorted(stages))]
+              "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), f"- {suite}", "",
+              context_pack(c, sorted(stages))]
     res = call(c, "review", PHASE_REVIEWER, inputs, pair, False, "review")
     if res["exit"] and os.path.isfile(path):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again
@@ -526,16 +567,18 @@ def commit(c, sid):
     return done
 
 
-def fix(c, sid, s, f):
-    """A fix build of the stage for the finding, committed; a local finding is tried on the small pick first,
-    then on the stage's pick; a failure on the stage's pick halts fix-failed."""
+def fix(c, sid, s, found):
+    """One fix build of the stage for all its FOUND findings, committed; when every one is local the small pick
+    is tried first, then the stage's pick; a failure on the stage's pick halts fix-failed."""
     pairs = [stage_pair(c, s["brief"])]
-    if f.get("size") == "local":
+    if all(f.get("size") == "local" for f in found):
         small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
         if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
             pairs.insert(0, small)
-    inputs = [c.instructions, f"- Finding: `{f['type']}` at `{f['file']}:{f['line']}`",
-              f"  - Evidence: {f['evidence']}", f"  - Action: {f['action']}", "- Stage packet:", "",
+    listed = [line for f in found for line in (
+        f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
+        f"    - Action: {f['action']}")]
+    inputs = [c.instructions, "- Findings:", *listed, "- Stage packet:", "",
               plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     for pair in pairs:
         res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
@@ -552,7 +595,7 @@ def fix(c, sid, s, f):
         if pair is not pairs[-1]:
             restore(c)
             say(f"fix {sid}: {why}; again on the stage's pair")
-    raise Halt("fix-failed", why)
+    raise Halt("fix-failed", "\n".join([f"{sid}: {why}", *(describe(f, "open") for f in found)]))
 
 
 def describe(f, status):
@@ -569,19 +612,31 @@ def review_and_fix(c):
     say(f"review: {len(findings)} findings")
     known = {x["index"]: x["status"]
              for x in plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])}
-    # asked on an earlier run: the session has handled them since
-    states = [known.get(i, "open").replace("asked", "answered") for i in range(len(findings))]
+    # asked on an earlier run: the session has handled them since; a note needs no change and is only reported
+    states = [known.get(i, "noted" if f["action"] == "note" else "open").replace("asked", "answered")
+              for i, f in enumerate(findings)]
     set_findings(c, [{"index": i, "status": x} for i, x in enumerate(states)])
     is_fix = lambda f: f["action"] in ("remove", "fix") and f["stage"] in stages
-    for i, f in enumerate(findings):
-        if states[i] == "open" and is_fix(f):
-            say(f"fix {f['stage']}: finding {i}")
-            try:
-                fix(c, f["stage"], stages[f["stage"]], f)
-            except Halt as h:
-                restore(c)  # a rerun starts from a clean tree
-                raise Halt(h.reason, h.detail, "fix", f["stage"]) from None
-            mark(c, [i], "fixed")
+    to_fix = [i for i, f in enumerate(findings) if states[i] == "open" and is_fix(f)]
+    # dict keeps each stage in the order of its first finding
+    by_stage = {findings[i]["stage"]: [j for j in to_fix if findings[j]["stage"] == findings[i]["stage"]]
+                for i in to_fix}
+    for sid, indexes in by_stage.items():
+        say(f"fix {sid}: findings {', '.join(map(str, indexes))}")
+        try:
+            fix(c, sid, stages[sid], [findings[i] for i in indexes])
+        except Halt as h:
+            restore(c)  # a rerun starts from a clean tree
+            raise Halt(h.reason, h.detail, "fix", sid) from None
+        mark(c, indexes, "fixed")
+    ran = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("suite", [])
+    head = sh("git", "-C", c.top, "rev-parse", "HEAD").stdout.strip()
+    # a failing suite no fix repaired must not let the phase finish
+    if c.suite and (not ran or ran[-1]["exit"] or ran[-1]["head"] != head):
+        say("suite: after fixes")
+        entry, lines = run_suite(c, "fixes")
+        if entry["exit"]:
+            raise Halt("suite-failed", suite_result(entry, lines), "review")
     ask = [i for i, f in enumerate(findings) if states[i] == "open" and not is_fix(f)]
     if ask:
         mark(c, ask, "asked")
@@ -611,14 +666,37 @@ def report(c, halt):
         lines += ["Halt: none"]
     stats = [] if halt else ["", subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{rec['start_commit']}..HEAD"],
                                                 cwd=c.top, capture_output=True, text=True).stdout]
-    return lines + ["Codex: off (driver version 1)"] + stats
+    return lines + ["Codex: off (driver version 1)", time_line(rec, read_stages(c.pdir))] + stats
+
+
+def time_line(rec, stages):
+    """'Time: builds 3m 2s, ...' summed from the records; an entry recorded without times counts as unknown."""
+    attempts = [x for s in stages.values() for x in build_check.attempts_of(s)]
+    runs = rec.get("runs", [])
+    # (step, entries, seconds key); an attempt timed by its call without check_seconds ran no checks
+    steps = [("builds", [x for x in attempts if not x["fix"]], "seconds"),
+             ("fixes", [x for x in attempts if x["fix"]], "seconds"),
+             ("checks", [x for x in attempts if "check_seconds" in x or "seconds" not in x], "check_seconds"),
+             ("suite", rec.get("suite", []), "seconds"),
+             *((w, [x for x in runs if x["stage"] == w], "seconds") for w in ("prepare", "revise", "review"))]
+    parts = []
+    for name, entries, key in steps:
+        if entries:
+            total = sum(x.get(key, 0) for x in entries)
+            unknown = sum(key not in x for x in entries)
+            parts.append(f"{name} {total // 60}m {total % 60}s" + (f" ({unknown} unknown)" if unknown else ""))
+    return "Time: " + (", ".join(parts) or "none")
 
 
 def run(a):
     pdir = os.path.realpath(a.phase_dir)
     plan_dir = os.path.dirname(pdir)
-    work = a.work or tempfile.mkdtemp(prefix="run-phase-")
+    runs = os.path.join(plan_dir, "runs")
+    work = a.work or os.path.join(runs, os.path.basename(pdir), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     os.makedirs(work, exist_ok=True)
+    if not a.work and not os.path.exists(os.path.join(runs, ".gitignore")):
+        with open(os.path.join(runs, ".gitignore"), "w") as f:
+            f.write("*\n")
     sys.stderr = Tee(sys.stderr, open(os.path.join(work, "feed.log"), "a"))
     say(f"work: {work}")
     rec = plan_check.read_json(os.path.join(pdir, "phase.json"))["record"]
@@ -630,7 +708,7 @@ def run(a):
         a=a, pdir=pdir, plan_dir=plan_dir, top=top, work=work,
         available=os.path.join(plan_dir, "models-available.json"),
         profiles=["--profiles", a.profiles] if a.profiles else [],
-        subject_suffix=a.build["subject_suffix"],
+        subject_suffix=a.build["subject_suffix"], suite=a.build["suite"],
         trailers=[x for line in a.build["trailers"] for x in ("--extra-trailer", line)],
         instructions="- Project instructions: "
                      + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))

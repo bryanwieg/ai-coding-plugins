@@ -156,8 +156,10 @@ hand. The shared files are `models.md`, the plan's model table, and the
    project's instructions (CLAUDE.md, AGENTS.md and what they require of
    commits): `{"instructions": [repo-relative paths of the instruction
    files], "subject_suffix": "the required commit subject annotation, or
-   empty", "trailers": ["each required commit trailer line"]}`, every key
-   present. The driver reads it for every phase and stops without it.
+   empty", "trailers": ["each required commit trailer line"], "suite": "the
+   command that runs the whole test suite from the repository root, or
+   empty for none"}`, every key present. The driver runs `suite` once per
+   phase; stage checks never run it. The driver reads it for every phase and stops without it.
 2. Create every phase with its role and what exists before and after.
 3. Define every stage of every phase by goal, files and contracts.
 4. Fill in each stage brief completely.

@@ -172,10 +172,14 @@ commands, refuses a model and thinking level already tried for the stage at
 its current revision (a brief changed without a higher revision is an
 error), lets the session build only a stage marked `session_only`, sums the
 premium spend for routing, and makes each stage, fix and phase commit with
-its trailers. Every attempt goes into the stage file's `record`, and
+its trailers. A stage's checks run only its own tests; the project's whole
+test suite runs once per phase (see the phase driver). Every attempt goes
+into the stage file's `record`, with its seconds where they were timed, and
 `phase.md`'s status is rendered from the records, so a resumed session
 picks up where it stopped. The phase reviewer writes `review.json` in the
-phase folder with a closed list of finding types.
+phase folder with a closed list of finding types and an action for each:
+fix or remove it, ask the user, report a gap in the plan, or `note` it, which
+recommends keeping the code as it is and says why.
 
 ### The phase driver
 
@@ -183,17 +187,33 @@ implement-in-phases does not run the phase loop itself: for every phase it
 runs `plugins/phased-delivery/scripts/run-phase.py <phase dir>`, which
 prepares the phase, routes, builds, gates and commits each stage, runs the
 review and its fixes and finishes the phase. Every step is a headless
-`claude` at the model, thinking level and cost cap the routing gives. A
+`claude` at the model, thinking level and cost cap the routing gives. The
+plan's `build.json` names the command that runs the project's whole test
+suite from the repository root in its required `suite` key (`''` for none).
+The driver runs it once per phase, before the review, which sees its result,
+and again after the review's fixes when a fix was committed or its last run
+failed. The review's findings for a stage are fixed in one call per stage.
+A `note` finding is recorded as `noted` in `phase.json` and reported, and
+does not halt the phase. A
 builder sees its own stage's packet, the only plan text it is given, and a
 context pack of the current lines of the code its brief cites with the diff
 of its files since the phase began; the review sees the context pack of the
 whole phase. When a step cannot go on (a brief
-that cannot be built, a review question, a sign-in or service failure) the
+that cannot be built, a review question or plan gap, a suite that still
+fails after the fixes (`suite-failed`), a sign-in or service failure) the
 driver writes a halt into `phase.json` and exits 10; the session does what
 the halt's `next` says, asking you where the skill says to, and reruns it,
 which resumes from the records. The session itself builds only a stage
 marked `session_only`. Version 1 builds with Claude only: Codex routing
 (below) is not used by the driver yet.
+
+The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
+`feed.log` and a folder per model call. `runs/` holds its own `.gitignore`,
+so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
+`Time:` line after the `Codex:` line, summing the phase's seconds by step
+(builds, fixes, checks, suite, prepare, revise, review); entries recorded
+without times, such as those of plans built before times were kept, count as
+unknown. A finished phase's report ends with the stage-stats table, see below.
 
 Some tools, Codex among them, let subagents use a different model only when the
 user asks. To allow it, add to the project's `AGENTS.md` or `CLAUDE.md`:
@@ -262,12 +282,15 @@ start (the ai-coding sandbox already sets it).
 ### Tracking which model did what
 
 implement-in-phases commits each stage on its own (`build-check.py commit`), with trailers for the
-stage, plan, tier, model, effort, attempt, token count and cost, and gives later
+stage, plan, tier, model, effort, attempt, token count, cost and seconds
+(`Seconds:`, `unknown` when untimed), and gives later
 fixes to a stage their own commits marked `Fixes-Stage:`. When the plan is
 done, it writes `work-report.md` in the plan directory: per model and
 effort, the stages built, how many were right first time ("clean": accepted
 on the first dispatch and never fixed), failed tries, fixes needed, tokens
-spent and wasted, and a short reading of which models earned their tier.
+spent, time spent (the Time column; commits without `Seconds:` count as
+unknown) and wasted tokens, and a short reading of which models earned
+their tier.
 The tables come from a script you can run on any range yourself:
 
 ```
