@@ -161,6 +161,17 @@ def test_builds_phase(repo):
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
 
 
+
+def test_driver_passes_guide_separately(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    build = json.loads((repo.parent / "steps.json.calls").read_text().splitlines()[1])
+    guide = build[build.index("--append-system-prompt-file") + 1]
+    assert Path(guide).name == "stage-builder.md"
+    text = build[build.index("-p") + 1]
+    assert text.startswith("\n## Inputs\n") and Path(guide).read_text() not in text
+    assert "--exclude-dynamic-system-prompt-sections" in build
+
 def test_builds_in_order(tmp_path):
     # 01.3 is numbered after the integration stage 01.2 but ordered before it; make_repo runs plan-check.py
     def kinded(s, kind, **brief):

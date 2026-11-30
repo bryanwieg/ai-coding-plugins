@@ -269,12 +269,16 @@ Claude stages and reviews are built headless, so a runaway is stopped, not
 just counted:
 
 ```
-scripts/claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR
+scripts/claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR [GUIDE]
 ```
 
-PROMPT is a file outside REPO holding stage-builder.md (or
-phase-reviewer.md) and its inputs; its text is passed to `claude -p`, which
-works in REPO with the phased-delivery plugin off and
+PROMPT is a file outside REPO holding the call's inputs; its text is passed
+to `claude -p`. GUIDE is the fixed guide, stage-builder.md (or
+phase-reviewer.md), passed with `--append-system-prompt-file`, where the
+prompt cache keeps it across calls; `--exclude-dynamic-system-prompt-sections`
+is always passed so that prefix stays the same. With no GUIDE, PROMPT holds
+the guide too. The driver passes GUIDE and keeps `prompt.md`, guide and
+inputs together, in the call's folder for reading. Claude works in REPO with the phased-delivery plugin off and
 `--max-budget-usd BUDGET_USD`. MODEL, EFFORT and BUDGET_USD are route's
 `model`, `effort` and `cap_usd`. OUTDIR receives `report.md` (the final
 message), `stream.jsonl`, `stderr.txt`, `live.log` (`tail -f` it to watch

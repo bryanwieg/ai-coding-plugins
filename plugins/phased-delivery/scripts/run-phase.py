@@ -209,16 +209,19 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         if n > 1:  # the stalled try's folder is kept beside the rerun's
             os.rename(out, f"{out}.stalled-{n - 1}")
         os.makedirs(out)
-        prompt = os.path.join(out, "prompt.md")
-        with open(guide) as g, open(prompt, "w") as f:
-            f.write(g.read() + "\n## Inputs\n\n" + "\n".join(inputs) + "\n")
+        given = "\n## Inputs\n\n" + "\n".join(inputs) + "\n"
+        inputs_path = os.path.join(out, "inputs.md")  # the guide goes as GUIDE, cached in the system prompt
+        with open(inputs_path, "w") as f:
+            f.write(given)
+        with open(guide) as g, open(os.path.join(out, "prompt.md"), "w") as f:  # the whole call, for reading
+            f.write(g.read() + given)
         print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {out}/progress.log",
               file=sys.stderr, flush=True)
         done = threading.Event()
         watcher = threading.Thread(target=follow, args=(label, os.path.join(out, "progress.log"), done), daemon=True)
         watcher.start()
-        r = sh("sh", os.path.join(HERE, "claude-build.sh"), c.top, prompt, pair["model"], pair["effort"],
-               pair["cap_usd"], out)
+        r = sh("sh", os.path.join(HERE, "claude-build.sh"), c.top, inputs_path, pair["model"], pair["effort"],
+               pair["cap_usd"], out, guide)
         done.set()
         watcher.join()
         if r.returncode not in (7, 10):
