@@ -815,6 +815,14 @@ def load_phase(plan_dir, ph, outline, stage_schema, r):
     return pj, {sid: s for sid, s in loaded.items() if s is not None}
 
 
+def report(r, rendered, quotes):
+    for x in r.items:
+        print(json.dumps(x))
+    print(json.dumps({"summary": {"errors": len(r.errors()), "warnings": len(r.items) - len(r.errors()),
+                                  "rendered": rendered, "quotes_checked": quotes}}))
+    return 1 if r.errors() else 0
+
+
 def main(argv):
     args, opts = [], {"--repo": ".", "--spec": None, "--design": None, "--phase": None, "--packet": None,
             "--pack": None, "--base": None}
@@ -864,9 +872,7 @@ def main(argv):
         # an older plan fails on every field that changed; one error says what to do instead
         r.add("plan.json", "/format", "format",
               f'plan format {fmt}, current {FORMAT}: convert it as revising.md "Older plans" says')
-        print(json.dumps(r.items[0]))
-        print(json.dumps({"summary": {"errors": 1, "warnings": 0, "rendered": [], "quotes_checked": []}}))
-        return 1
+        return report(r, [], [])
     plan = load(plan_path, schema_for("plan.schema.json"), r, "plan.json")
     if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
         print(f"--phase {scope} is not a phase of the plan", file=sys.stderr)
@@ -898,11 +904,7 @@ def main(argv):
         clean = [ph["phase"] for ph, pj, _ in phases if pj and not r.errors(ph["dir"] + "/")]
         if clean and not r.errors("plan.json"):
             rendered = write(plan_dir, plan, phases, clean)
-    for x in r.items:
-        print(json.dumps(x))
-    print(json.dumps({"summary": {"errors": len(r.errors()), "warnings": len(r.items) - len(r.errors()),
-                                  "rendered": rendered, "quotes_checked": sorted(docs)}}))
-    return 1 if r.errors() else 0
+    return report(r, rendered, sorted(docs))
 
 
 if __name__ == "__main__":
