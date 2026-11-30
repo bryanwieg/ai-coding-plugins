@@ -299,6 +299,16 @@ def test_stage_checks_exclude_suite(tmp_path):
     assert code == 0, rows
 
 
+def test_outline_with_suite_and_no_checks(tmp_path):
+    # outline stage files have no checks yet; the suite check must not need them
+    def change(f):
+        f["build.json"] = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": "python -m pytest -q"}
+        for sid in ("01.1", "01.2"):
+            brief(f, sid).pop("checks")
+    code, rows, _ = run(tmp_path, changed(change), "--outline")
+    assert code == 0, rows
+
+
 def test_phase_scopes_repository_checks(tmp_path):
     P2 = "02-more/"
 
