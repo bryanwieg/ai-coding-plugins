@@ -404,8 +404,9 @@ def cmd_commit(a):
                 f"Tier: {plan_check.tier(s['brief']['model_basis'])[1]}", f"Tool: {x['tool']}",
                 f"Model: {x['model']}", f"Effort: {x['effort']}", f"Attempt: {len(earlier) + 1}",
                 f"Tokens: {count(x['tokens'])}", f"Cost: {amount(x['cost'])}",
-                f"Tool-Calls: {count(x['tool_calls'])}"]
-    earlier_lines = [f"Earlier-Attempt: {y['model']} {y['effort']} {count(y['tokens'])} {' '.join(y['why'].split())}"
+                f"Tool-Calls: {count(x['tool_calls'])}", f"Seconds: {count(x.get('seconds'))}"]
+    earlier_lines = [f"Earlier-Attempt: {y['model']} {y['effort']} {count(y['tokens'])} {y.get('seconds', '?')}s "
+                     f"{' '.join(y['why'].split())}"
                      for y in earlier]
     subject = f"{a.stage} {s['brief']['title']}" + (f" {a.subject_suffix}" if a.subject_suffix else "")
     sha = git_commit(top, files, subject, trailers + earlier_lines + a.extra_trailer)
