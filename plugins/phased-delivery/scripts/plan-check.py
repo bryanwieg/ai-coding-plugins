@@ -4,6 +4,7 @@
 Usage:
   plan-check.py PLAN_DIR [--repo DIR] [--spec FILE] [--design FILE] [--outline] [--phase NN]
   plan-check.py PLAN_DIR --packet NN.n
+  plan-check.py PLAN_DIR --pack NN.n[,NN.m...] --base COMMIT [--repo DIR]
 
 The plan is PLAN_DIR/plan.json (plan.schema.json: outcomes, cross-phase
 decisions, existing interfaces, phases) and, per phase, a folder NN-name
@@ -27,6 +28,11 @@ Outcomes (each outcome the stage's outcome tests name, with its check); then
 the stage's brief as phase.md shows it, except that an outcome test's line
 adds the test's own proves text after the outcome's observable. It checks and renders nothing; exit 2 for an unknown stage.
 
+--pack prints the context pack of those stages: each code_read citation's
+lines as they are now in --repo, with 3 lines around them, found again by
+their shows words when they moved since --base; and the citations it cannot
+find. It checks and renders nothing; exit 2 for an unknown stage.
+
 --spec and --design default to the paths plan.json names in `docs`, relative
 to --repo, which defaults to the current directory.
 
@@ -36,10 +42,12 @@ the planner to judge. Exit codes: 0 no errors; 1 errors; 2 bad usage or a
 missing or unreadable file.
 """
 
+import functools
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 
 SKILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "plan-in-phases")
@@ -56,6 +64,7 @@ WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
 WARNINGS = {"code", "length", "other", "order-hint"}
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
+PACK_CAP = 40000  # characters of a context pack
 
 
 # ---- a small JSON Schema subset (the plugin's scripts use the standard library only)
@@ -635,6 +644,65 @@ def packet(plan_dir, sid):
     return None
 
 
+def match_starts(lines, shows, width):
+    # indexes of the lines on which the shows words begin within `width` lines
+    s = norm(shows)
+    return [i for i in range(len(lines))
+            if s in norm(" ".join(lines[i:i + width])) and s not in norm(" ".join(lines[i + 1:i + width]))]
+
+
+def excerpt(repo, base, where, shows):
+    """(path, first line, last line, the file's lines) of a citation as the file is now, or None when not found."""
+    m = WHERE.fullmatch(where.strip().strip("`"))
+    if not m:
+        return None
+    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
+    try:
+        lines = open(os.path.join(repo, path), errors="replace").read().splitlines()
+    except OSError:
+        return None
+    if norm(shows) in norm(" ".join(lines[max(0, lo - 3):hi + 2])):
+        first = lo
+    else:
+        width = hi - lo + 5
+        now = match_starts(lines, shows, width)
+        if not now:
+            return None
+        old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
+                             capture_output=True, text=True, errors="replace")
+        start = max(0, lo - 3)
+        then = [start + j for j in match_starts(old.stdout.splitlines()[start:hi + 2], shows, width)] \
+            if old.returncode == 0 else []
+        offset = min(max(min(then, key=lambda j: abs(j - lo + 1)) - lo + 1, 0), hi - lo) if then else 0
+        first = min(now, key=lambda i: abs(i - lo + 1)) + 1 - offset
+    return path, max(1, first - 3), min(len(lines), first + hi - lo + 3), lines
+
+
+def merged(spans):
+    # overlapping or touching (first, last) spans as one
+    return functools.reduce(lambda runs, s: runs[:-1] + [(runs[-1][0], max(runs[-1][1], s[1]))]
+                            if runs and s[0] <= runs[-1][1] + 1 else runs + [s], sorted(spans), [])
+
+
+def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
+    """The context pack of those stages; ValueError for a stage not in the plan."""
+    _, phases = read_plan(plan_dir)
+    stages = {sid: s for _, _, found in phases for sid, s in found.items()}
+    unknown = [sid for sid in sids if sid not in stages]
+    if unknown:
+        raise ValueError(f"{', '.join(unknown)}: not a stage of the plan")
+    cites = {(x["where"], x["shows"]): None for sid in sids for x in stages[sid]["brief"]["context"]["code_read"]}
+    found = {c: excerpt(repo, base, *c) for c in cites}
+    files = {e[0]: e[3] for e in found.values() if e}
+    shown = [f"### {path}:{a}-{b}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1))
+             for path, lines in files.items()
+             for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
+    return "\n".join(["Context pack:", "", "Not found:"]
+                     + bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
+                     + ["", "Excerpts:"] + (shown or ["none"])
+                     + ["", f"Changes since {base}:", "none", "", "Left out (over the cap):", "none"]) + "\n"
+
+
 def render_plan(plan_dir):
     """Re-render plan.md and every phase.md from the JSON as it is, without checks; returns the paths written."""
     plan, phases = read_plan(plan_dir)
@@ -691,7 +759,8 @@ def load_phase(plan_dir, ph, outline, stage_schema, r):
 
 
 def main(argv):
-    args, opts = [], {"--repo": ".", "--spec": None, "--design": None, "--phase": None, "--packet": None}
+    args, opts = [], {"--repo": ".", "--spec": None, "--design": None, "--phase": None, "--packet": None,
+            "--pack": None, "--base": None}
     outline, i = False, 0
     while i < len(argv):
         if argv[i] in opts and i + 1 < len(argv):
@@ -706,6 +775,17 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     plan_dir, repo, scope = args[0], opts["--repo"], opts["--phase"]
+    if opts["--pack"] is not None:
+        if opts["--base"] is None:
+            print("--pack needs --base COMMIT", file=sys.stderr)
+            return 2
+        try:
+            text = pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"])
+        except (OSError, ValueError) as e:
+            print(e, file=sys.stderr)
+            return 2
+        print(text, end="")
+        return 0
     if opts["--packet"] is not None:
         try:
             text = packet(plan_dir, opts["--packet"])
