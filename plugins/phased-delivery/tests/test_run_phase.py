@@ -442,6 +442,8 @@ def test_build_gets_current_excerpts(tmp_path):
     # 01.1 drops `gone` and moves `target` down; 01.2 cites both as they were at the phase's start
     one = stage("Edit code", "first", "src/code.py", STAGES["01.1"]["brief"]["tests"])
     one["brief"]["files"][0]["action"] = "edit"
+    # another file, so 01.1's excerpt is not merged into 01.2's in the prepare's pack
+    one["brief"]["context"]["code_read"] = [{"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}]
     two = stage("Write two", "after 01.1", "src/two.txt")
     two["brief"]["context"]["code_read"] = [
         {"where": "src/code.py:3-4", "shows": "def target", "fact": "the target"},
@@ -461,6 +463,12 @@ def test_build_gets_current_excerpts(tmp_path):
     start = read(repo, "phase.json")["record"]["start_commit"]
     assert f"Changes since {start}:" in pack
     assert "-def gone():\n-    pass\n+# a\n+# b\n+# c\n" in pack
+    # the prepare runs before any stage, so its pack holds both stages' excerpts as the files were at the start
+    prepare = next((repo.parent / "work").glob("*-prepare")).joinpath("prompt.md").read_text()
+    assert prepare.count("\nContext pack:\n") == 1 and "\n\nContext pack:\n" in prepare
+    prepare_pack = prepare.split("\nContext pack:\n")[1]
+    assert "### src/base.txt:1-1\n1: base\n" in prepare_pack
+    assert "### src/code.py:1-4\n1: def gone():\n2:     pass\n3: def target():\n4:     return 1\n" in prepare_pack
 
 
 def test_review_inputs_scoped(tmp_path):
