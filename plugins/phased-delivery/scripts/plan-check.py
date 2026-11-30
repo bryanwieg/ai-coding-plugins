@@ -342,7 +342,7 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
                 if f["action"] != "create" and not exists and not (
                         f["path"] in created and pos[created[f["path"]]] < pos[sid]):
                     r.add(G, sid, "files", f"{f['action']}s {f['path']}, which does not exist and no earlier stage creates")
-        if stage_status(s) != "done" and all("lines" in f for f in b["files"]):
+        if stage_status(s) != "done":
             weight = sum(WEIGHTS[f["lines"]] / (1 if f["action"] == "edit" else 2) for f in b["files"])
             if weight > STAGE_BUDGET:
                 r.add(G, sid, "size", f"stage {sid} weighs {weight:g} > the budget {STAGE_BUDGET}; split it")
