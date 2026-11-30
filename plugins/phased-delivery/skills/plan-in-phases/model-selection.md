@@ -28,6 +28,16 @@ secrets; concurrency, async ordering or shared mutable state; persisted data,
 file or wire formats, or migration; deleting data or retiring a code path;
 touched code with no tests covering it.
 
+plan-check.py reports a score error for a stage not yet built that is below
+one of these minimums, which its stage file shows:
+
+- C at least 2 when another stage of the plan names a contract it provides in
+  its uses.
+- V at least 2 when it has no checks.
+- R at least 1 when its files and code citations name more than 3 distinct
+  paths, and at least 2 when they name more than 10.
+- K at least 1 when it deletes a file or a test.
+
 ## Pick the tier
 
 Add the scores (0–14), then apply the overrides in order. Plans record the

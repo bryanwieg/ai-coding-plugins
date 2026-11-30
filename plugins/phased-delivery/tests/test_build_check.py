@@ -43,7 +43,7 @@ STAGES = {
                   ["test -f src/done.txt"], {"J": 1},
                   [{"test": "src/done.txt", "kind": "outcome", "action": "writes", "proves": "a exists",
                     "outcome": "O1"}]),
-    "01.2": stage("Write b", "after 01.1", [{"path": "src/b.txt", "action": "edit", "role": "b"}], [], {}),
+    "01.2": stage("Write b", "after 01.1", [{"path": "src/b.txt", "action": "edit", "role": "b"}], [], {"V": 2}),
 }
 
 REVIEW = {"findings": [], "verdict": "ready"}
@@ -277,7 +277,7 @@ def test_finish_phase(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     text = phase_md(repo)
     assert f"Status: built {stage_commit}" in text
-    assert "| 01.1 | Write a | middle | first | done |" in text and "| 01.2 | Write b | small | after 01.1 | done |" in text
+    assert "| 01.1 | Write a | middle | first | done |" in text and "| 01.2 | Write b | middle+ | after 01.1 | done |" in text
     assert f"Phase: {PHASE}" in message(repo)
     assert set(changed(repo)) >= {PHASE_MD, f"{PHASE}/phase.json", f"{PHASE}/01.1.json", f"{PHASE}/review.json",
                                    f"{PLAN_DIR}/plan.md"}
