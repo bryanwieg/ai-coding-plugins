@@ -3,8 +3,8 @@
 `scripts/run-phase.py` builds one phase. This file describes what it does
 at each step, so a halt can be understood; it gives the session nothing to
 do. What the session does is in [SKILL.md](SKILL.md): run the driver,
-answer its halts, and build a `session_only` stage. The routing rules are in
-[model-selection.md](../plan-in-phases/model-selection.md).
+answer its halts, and build a `session_only` stage. The routing rules are
+in "Route each stage" below.
 
 ```
 run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
@@ -157,6 +157,115 @@ A halt during a build restores every uncommitted path but the plan's and
 the preexisting ones, so a rerun starts from a clean tree. Any build puts
 an earlier `review.json` aside as `review-N.json`, so the phase is reviewed
 again.
+
+## Route each stage
+
+The driver, `scripts/run-phase.py`, is the one that routes: before every
+stage build, fix, revision and the phase review it runs
+
+```
+python3 scripts/select-models.py route <plan>/models-available.json --scores J1R1C1K0P0V1S0 [--down N | --up N] [--premium-spent USD] [--review]
+```
+
+`--scores` is the stage's `model_basis` scores as its brief holds them,
+written without spaces. The session routes nothing itself; the driver,
+version 1, routes to Claude only, as if Codex were off. It prints one JSON line: `model`, `effort`, `tier`,
+`premium`, `score`, `cap_tokens`, `cap_usd` and `why` (the rules that
+shaped the pick). Exit codes: 0 printed; 2 bad input (fix it from the
+message); 3 profiles missing; 4 no selectable pair. The driver halts
+`build-error` on any exit but 0, with route's message; it never falls back
+to a pair of its own, which would get around the premium budget and the
+cap.
+
+What `route` does, in this order:
+
+| Rule | Pick |
+| --- | --- |
+| Candidates | Offered pairs within the thinking-level ceilings that have a score and a benchmark run cost, minus low-gain thinking steps: a step up gaining under 2 points for more than 1.5 times the run cost of the level below. The best score is taken here; then pairs above their pick ceiling (Fable above `medium`) are left out. |
+| Frontier | Only pairs on the score/cost frontier: a pair another beats on both score and cost is never chosen. |
+| Tier | The tier from the scores with the overrides in "Pick the tier" in [model-selection.md](../plan-in-phases/model-selection.md), and `top+` for the hardest `top` stages; `--review` uses `top`, or `top+` when its scores are a `top+` stage's. The pick is the cheapest frontier pair meeting the tier's floor, then any cheaper pair within 3 points; `middle+` is the next frontier pair above the `middle` pick; `top` is the frontier pair one below the `top+` pick, never below `middle+`'s standard pick. |
+| Premium budget | With `--premium-spent` at or above $10, builds leave premium pairs out. |
+| Mechanical (J, P and V all 0, tier above `small`) | Thinking at `medium` or below. `small` stages keep the small model's higher levels. |
+| Long or wide (S or R = 2, tier above `small`) | Thinking at `high` or below. |
+| Plain `middle` (K = 0, not mechanical) | Starts at the best standard pair at `medium` thinking or below, when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
+| Risk (K of 1 or more) | One frontier pair up, below `top` only: K = 2 makes a `top` stage `top+`. |
+| Design or contract (J = 2 or C = 2) | Among pairs meeting the floor that score at least the pick and cost at most 1.5 times it, the lowest thinking level: a larger model at lower thinking. This and the speed preference never move a standard pick onto a premium pair. |
+| Long or wide (S or R = 2, tier above `small`) | Among pairs meeting the floor within 3 points of the pick (with K of 1 or more, at least the risk step's score) and costing at most 1.5 times it, the fastest, if at least 1.2 times the pick's speed (thinking levels of one model differ by a few percent). |
+| Premium below `top` | A premium pick below `top` (and `top+`) is routed again without premium pairs, and the standard pick is taken: a premium pair's benchmark run cost understates its real spend. Only a `--up` retry after a failed build, when the standard pairs run out before the step, takes the cheapest pair scoring above the standard pick (the next model up at low thinking, not more thinking on a smaller model). |
+| `--down N`, `--up N` | Move N frontier pairs cheaper or dearer from the pick, stopping at either end. N is 0 or more; not both at once. |
+| `--review` | `top`, or `top+` when `--scores` are a `top+` stage's (the driver passes the phase's hardest stage); premium spend and the scores' other signals do not shape it (no caps, risk step or preferences). |
+
+The constants (`LOW_GAIN_POINTS`, `LOW_GAIN_COST_RATIO`, `FLOORS`,
+`TIE_POINTS`, `PICK_CEILINGS`, `PREMIUM_BUDGET_USD`, `PREFER_COST_RATIO`, `SPEED_GAIN`, `CAP_TOKENS`) are
+at the top of the script.
+
+### Limits
+
+- **Stage caps:** `cap_tokens` is 150000 for `small`, 400000 for `middle`
+  and `middle+`, 1000000 for `top` and `top+`. `cap_usd` is that many tokens at the
+  pair's input price, rounded to cents, and never below $0.25
+  (`MIN_CAP_USD`): at the input price alone a `small` stage on Haiku would
+  get $0.01, below one headless run. `claude-build.sh` stops the build
+  there. A paid calibration run is still to set the caps.
+- **Budget stop:** the first build of a stage's revision that
+  `claude-build.sh` stops at its cap (exit 8) runs the reviser, which may
+  split an `internals` stage. Unchanged, the stage is retried one step down
+  the frontier; revised, the new revision is built. Later budget stops of
+  that revision step down without the reviser (see "Build each stage"
+  above).
+- **Premium budget, $10 per phase:** the driver records each
+  `claude-build.sh` run of a pair `route` printed with `"premium": true`,
+  and every phase review, with `build-check.py record ...
+  --premium`, and passes `build-check.py spend <phase dir>` (the runs'
+  `Cost:`, or `cap_usd` when the cost is `unknown`) to `route` as
+  `--premium-spent`. Once it reaches $10, builds get no premium pair for
+  the rest of the phase.
+- **Reviews** use `route --review`: `top`, or `top+` for a phase with a
+  `top+` stage, their cost counted
+  against the premium budget when built by `claude-build.sh`, never a step
+  down. A review stopped at its
+  cap is reported to the user, not retried lower.
+- **Codex runs** add nothing to the premium spend and their `route` calls
+  pass no `--premium-spent`: Codex runs on its own quota.
+- **Codex builds** have no cap: `codex exec` has no budget option, and
+  Codex runs on its own quota (see "Builders in another tool" in
+  [codex.md](../plan-in-phases/codex.md)).
+
+### claude-build.sh
+
+Claude stages and reviews are built headless, so a runaway is stopped, not
+just counted:
+
+```
+scripts/claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR [GUIDE]
+```
+
+PROMPT is a file outside REPO holding the call's inputs; its text is passed
+to `claude -p`. GUIDE is the fixed guide, stage-builder.md (or
+phase-reviewer.md), passed with `--append-system-prompt-file`, where the
+prompt cache keeps it across calls; `--exclude-dynamic-system-prompt-sections`
+is always passed so that prefix stays the same. With no GUIDE, PROMPT holds
+the guide too. The driver passes GUIDE and keeps `prompt.md`, guide and
+inputs together, in the call's folder for reading. Claude works in REPO with the phased-delivery plugin off and
+`--max-budget-usd BUDGET_USD`. MODEL, EFFORT and BUDGET_USD are route's
+`model`, `effort` and `cap_usd`. OUTDIR receives `report.md` (the final
+message), `stream.jsonl`, `stderr.txt`, `live.log` (`tail -f` it to watch
+the call), `progress.log` (one line per event), `commands/NN.log` (each
+command's output, capped by `CLAUDE_BUILD_LOG_CAP`, default 50 MB) and,
+when the call stalls, `stall.md`; every file is kept. It prints
+`Tokens: N` and `Cost: X.XX` (each `unknown` when claude reports none).
+Exit: 0 built; 2 usage; 7 stalled while the model worked or a command ran
+(`CLAUDE_BUILD_STALL`, default 300 s); 10 stalled while a background task
+was listed (`CLAUDE_BUILD_TASK_STALL`, default 1800 s) or on the call's
+third hung command (a hung command alone is stopped with exit 124); 8 the
+budget was reached; other non-zero: claude's exit status. Never commits.
+See "When a call stalls" below.
+
+`CLAUDE_BUILD_PERMISSIONS` sets the permission mode. Unset:
+`acceptEdits`, so file edits work and commands follow the project's own
+allow rules (a command they do not allow cannot run). `bypassPermissions`:
+only for a session already in a sandbox container (the ai-coding sandbox
+sets it already). Any other value exits 2.
 
 ## When a call stalls
 

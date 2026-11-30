@@ -17,8 +17,8 @@ whose JSON is clean, NN-name/phase.md. --outline checks plan.json and the
 outline fields of the stage files only, and renders nothing.
 
 The checks that compare a brief with the repository apply to stages still to
-build: file actions to stages with no commit, code citations also to reopened
-ones; --phase NN limits them to that phase. A brief that changed since an
+build: file actions to stages with no commit, code citations and score
+minimums also to reopened ones; --phase NN limits them to that phase. A brief that changed since an
 attempt built it needs a higher `revision`.
 
 --packet prints the stage packet, the only plan text a builder is given: the
@@ -483,7 +483,7 @@ def check_phase(F, brief, ids, r):
             r.add(F, k, "length", f"{k} has {n} sentences > {SENTENCES_MAX}")
 
 
-def check_stage(sid, s, ids, repo, docs, scope, r):
+def check_stage(sid, s, ids, repo, docs, scope, shared, r):
     b, F = s["brief"], s["file"]
     if len(b["goal"]) > GOAL_MAX:
         r.add(F, sid, "length", f"goal is {len(b['goal'])} chars > {GOAL_MAX}")
@@ -502,10 +502,26 @@ def check_stage(sid, s, ids, repo, docs, scope, r):
     if stage_status(s) != "done" and scope in (None, s["phase"]):
         for x in b["context"]["code_read"]:
             check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
+        # a built stage's score is not checked: raising it would need a new revision and a rebuild
+        check_score(F, sid, b, sid in shared, r)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
             r.add(F, sid + path, "code", CODEY.search(text).group(0)[:80])
     check_standalone(F, sid, b, ids, r)
+
+
+def check_score(F, sid, b, shared, r):
+    # the minimums model-selection.md "Score the task" names
+    paths = {f["path"] for f in b["files"]} | {x["where"].strip().strip("`").split(":")[0]
+                                             for x in b["context"]["code_read"]}
+    deletes = any(f["action"] == "delete" for f in b["files"]) or any(t["action"] == "deletes" for t in b["tests"])
+    minimums = [("C", 2, "it provides a contract another stage uses", shared),
+                ("V", 2, "it has no checks", not b["checks"]),
+                ("R", 2 if len(paths) > 10 else 1, f"its files and citations name {len(paths)} paths", len(paths) > 3),
+                ("K", 1, "it deletes a file or a test", deletes)]
+    for m, least, why, applies in minimums:
+        if applies and b["model_basis"][m] < least:
+            r.add(F, sid, "score", f"{m} is {b['model_basis'][m]}, below the minimum {least}: {why}")
 
 
 # ---- rendering
@@ -899,10 +915,11 @@ def main(argv):
         suite = read_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
         ids = {x["id"] for x in plan["decisions"]}
+        shared = {c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}}
         for sid, s in stages.items():
             check_revision(sid, s, r)
             if not outline:
-                check_stage(sid, s, ids, repo, docs, scope, r)
+                check_stage(sid, s, ids, repo, docs, scope, shared, r)
         for ph, pj, _ in phases:
             if pj:
                 check_phase(f"{ph['dir']}/phase.json", pj["brief"], ids, r)

@@ -40,7 +40,8 @@ def stage(title, order, lines, files, provides, uses, tests=()):
                       "files": [{**x, "lines": lines} for x in files], "provides": provides, "uses": uses, "goal": "g",
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["pytest passes"],
-                      "checks": [], "out_of_scope": [], "model_basis": dict(BASIS)},
+                      "checks": ["python -m pytest -q tests/test_limit.py"], "out_of_scope": [],
+                      "model_basis": {**BASIS, "C": 2} if provides else dict(BASIS)},
             "record": {}}
 
 
@@ -246,6 +247,43 @@ def test_repository_checks_skip_done_stages(tmp_path):
     assert code == 1
     assert {(x["where"].split("/")[0], x["kind"]) for x in rows if x["level"] == "error"} == {
         ("01.2", "files"), ("01.2", "cite")}, rows
+
+
+def test_score_minimums(tmp_path):
+    def scores(*changes):
+        _, rows, _ = run(tmp_path, changed(lambda f: [c(f) for c in changes]))
+        return sorted((x["where"], x["msg"].split(":")[0]) for x in rows if x["kind"] == "score")
+
+    def below(f):
+        # 01.1's check_rate is used by 01.2; 01.2 has no checks and deletes files, five paths in all
+        brief(f, "01.1")["model_basis"]["C"] = 1
+        brief(f, "01.2")["checks"] = []
+        brief(f, "01.2")["files"] += [{"path": f"app/v{i}.py", "action": "delete", "role": "r", "lines": "under 30"}
+                                      for i in range(3)]
+        brief(f, "01.2")["model_basis"].update(R=0, K=0)
+
+    def eleven_paths(f):
+        brief(f, "01.2")["context"]["code_read"] += [{"where": f"app/c{i}.py:1", "shows": "x", "fact": "f"}
+                                                     for i in range(6)]
+        brief(f, "01.2")["model_basis"]["R"] = 1
+
+    def deletes_test(f):
+        brief(f, "01.2")["tests"].append({"test": "tests/test_old.py", "kind": "integration", "action": "deletes",
+                                          "proves": "p"})
+        brief(f, "01.2")["model_basis"]["K"] = 0
+
+    def built(f):
+        for sid in ("01.1", "01.2"):
+            f[f"{P1}{sid}.json"]["record"]["commit"] = "abc1234"
+
+    (tmp_path / "app").mkdir()
+    for i in range(3):
+        (tmp_path / "app" / f"v{i}.py").write_text("")
+    assert scores(below) == [("01.1", "C is 1, below the minimum 2"), ("01.2", "K is 0, below the minimum 1"),
+                             ("01.2", "R is 0, below the minimum 1"), ("01.2", "V is 0, below the minimum 2")]
+    assert ("01.2", "R is 1, below the minimum 2") in scores(below, eleven_paths)
+    assert scores(deletes_test) == [("01.2", "K is 0, below the minimum 1")]
+    assert scores(below, built) == []
 
 
 def test_stage_checks_exclude_suite(tmp_path):
