@@ -98,7 +98,7 @@ def repo(tmp_path):
     return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
 
 
-def drive(repo, steps, stall=None, phase=PHASE):
+def drive(repo, steps, stall=None, phase=PHASE, task_stall=None):
     """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run)."""
     tmp = repo.parent
     bin_dir = tmp / "bin"
@@ -112,6 +112,8 @@ def drive(repo, steps, stall=None, phase=PHASE):
     env = {**os.environ, **GIT_ENV, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CLAUDE_PLAN": str(plan)}
     if stall:
         env["CLAUDE_BUILD_STALL"] = str(stall)
+    if task_stall:
+        env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
     return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
                            "--work", tmp / "work"], cwd=repo, env=env, capture_output=True, text=True)
 
@@ -343,6 +345,36 @@ def test_stalled_call_is_undone_and_run_again(repo):
     stall, built = read(repo, "01.1.json")["record"]["attempts"]
     assert (stall["result"], stall["exit"], stall["cost"], stall["cap"]) == ("error", 7, None, 0.75)
     assert built["result"] == "accepted"
+    # the stalled try's folder is kept beside the rerun's
+    work = repo.parent / "work"
+    stalled = next(work.glob("*-build-01.1.stalled-1"))
+    assert (stalled / "stall.md").read_text().startswith("Stopped: ")
+    assert (work / stalled.name.removesuffix(".stalled-1") / "report.md").exists()
+
+
+# a background task the fake lists and never ends
+BACKGROUND = [{"type": "system", "subtype": "background_tasks_changed",
+               "tasks": [{"task_id": "b1", "task_type": "local_bash", "description": "Run slow loop"}]}]
+
+
+def test_background_stall_halts_at_once(repo):
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": BACKGROUND, "sleep": 6}], stall=30, task_stall=2)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert calls(repo) == 2  # no second call
+    assert halt(repo) == ("stalled", "01.1")
+    assert not (repo / "src/one.txt").exists()
+    assert [x["exit"] for x in read(repo, "01.1.json")["record"]["attempts"]] == [10]
+    stall = next((repo.parent / "work").glob("*-build-01.1")) / "stall.md"
+    verdict = stall.read_text().splitlines()[0]
+    assert "waiting on background task `Run slow loop`" in verdict
+    detail = read(repo, "phase.json")["record"]["halt"]["detail"]
+    assert verdict in detail and str(stall) in detail
+    # exit 7 reruns once instead, keeping the stalled try's folder beside the rerun's
+    result = drive(repo, [{**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW], stall=2)
+    assert result.returncode == 0, result.stdout + result.stderr
+    stalled = next((repo.parent / "work").glob("*-build-01.1.stalled-1"))
+    assert (stalled / "stall.md").exists()
+    assert (stalled.parent / stalled.name.removesuffix(".stalled-1") / "report.md").exists()
 
 
 def test_second_stall_halts(repo):
@@ -359,6 +391,16 @@ def test_stalled_prepare_runs_again(repo):
     assert drive(repo, [stalled, stalled], stall=2).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 7), ("prepare", 7)]
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == 4  # the prepare ran again
+
+
+def test_background_stalled_prepare_runs_again(repo):
+    stalled = {**REVISED_NOTHING, "events": BACKGROUND, "sleep": 6}
+    assert drive(repo, [stalled], stall=30, task_stall=2).returncode == 10
+    runs = read(repo, "phase.json")["record"]["runs"]
+    assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 10)]
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == 4  # the prepare ran again

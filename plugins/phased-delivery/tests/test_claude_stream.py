@@ -15,9 +15,6 @@ from test_shell_log import bash_tool
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 STREAMS = Path(__file__).resolve().parent / "fixtures" / "streams"
 
-spec = importlib.util.spec_from_file_location("run_phase", SCRIPTS / "run-phase.py")
-run_phase = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(run_phase)
 spec = importlib.util.spec_from_file_location("claude_stream", SCRIPTS / "claude-stream.py")
 claude_stream = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(claude_stream)
@@ -158,9 +155,12 @@ def test_partial_messages_seen_not_saved(tmp_path):
     assert "\n-- Bash: " in live
 
     # progress.log holds the texts run-phase.py prints behind its label
-    printed = [x.removeprefix("[02.1] ") for line in saved for x in run_phase.feed("02.1", json.loads(line))]
     progress = (out / "progress.log").read_text().splitlines()
-    assert progress == printed
+    assert progress == [
+        "thinking: I'm multiplying 17 by 23 to get 391. Next I'll run the foreground step, then the background one.",
+        "Bash: for i in $(seq 1 20); do echo fg $i; sleep 1; done",
+        "says: The background job is running. I'll wait for it to finish.",
+        "result: success, $0.12"]
     assert progress[0].startswith("thinking: I'm multiplying 17 by 23")
     assert progress[1].startswith("Bash: ") and progress[-1] == "result: success, $0.12"
 

@@ -60,8 +60,8 @@ NEXT = {
                     "uncommitted stage files.",
     "build-error": "The build failed for a reason that is not the model's (sign-in, service): clear the "
                    "cause in the detail, then rerun.",
-    "stalled": "A model call gave no output for the stall limit twice and its edits were undone: check "
-               "that the claude service and sign-in work, then rerun.",
+    "stalled": "A model call was stopped as stalled and its edits were undone: read the stall.md named in "
+               "the detail first, then act on its What to check section, then rerun.",
     "review-capped": "The review call stopped at its cost cap, so there is no usable review.json: tell the "
                      "user, and rerun when they agree; the review runs again.",
     "review-invalid": "review.json does not match review.schema.json: delete it, then rerun so the phase is "
@@ -112,35 +112,8 @@ def say(text):
     print(f"[driver] {text}", file=sys.stderr, flush=True)
 
 
-def feed(label, event):
-    """The live lines for one stream event: thinking, text, tool calls, failed tool results, the result."""
-    def short(text, n=300):
-        text = " ".join(str(text).split())
-        return text if len(text) <= n else text[:n] + "…"
-    kind, msg = event.get("type"), event.get("message") or {}
-    blocks = msg.get("content") if isinstance(msg.get("content"), list) else []
-    lines = []
-    for b in blocks:
-        if not isinstance(b, dict):
-            continue
-        if kind == "assistant" and b.get("type") == "thinking" and b.get("thinking"):
-            lines.append(f"thinking: {short(b['thinking'])}")
-        elif kind == "assistant" and b.get("type") == "text" and b.get("text", "").strip():
-            lines.append(f"says: {short(b['text'])}")
-        elif kind == "assistant" and b.get("type") == "tool_use":
-            args = b.get("input") or {}
-            what = next((args[k] for k in ("command", "file_path", "pattern", "description", "prompt") if k in args), "")
-            lines.append(f"{b.get('name')}: {short(what, 160)}")
-        elif kind == "user" and b.get("type") == "tool_result" and b.get("is_error"):
-            lines.append(f"tool error: {short(b.get('content'), 160)}")
-    if kind == "result":
-        cost = event.get("total_cost_usd")
-        lines.append(f"result: {event.get('subtype')}" + (f", ${cost:.2f}" if isinstance(cost, (int, float)) else ""))
-    return [f"[{label}] {x}" for x in lines]
-
-
 def follow(label, path, done):
-    """Print the call's stream to stderr as it is written, until done is set and the file is read to its end."""
+    """Print the call's progress.log lines to stderr as they are written, until done is set and the file is read to its end."""
     while not os.path.exists(path):
         if done.wait(0.5) and not os.path.exists(path):
             return
@@ -155,12 +128,7 @@ def follow(label, path, done):
                 continue
             *lines, pending = (pending + chunk).split(b"\n")
             for line in lines:
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                for x in feed(label, event) if isinstance(event, dict) else []:
-                    print(x, file=sys.stderr, flush=True)
+                print(f"[{label}] {line.decode()}", file=sys.stderr, flush=True)
 
 
 def last(text):
@@ -235,33 +203,41 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
 
     WHAT and FLAGS record a stalled try (build-check.py record), so its cap counts in the premium spend."""
     out = os.path.join(c.work, f"{len(os.listdir(c.work)) + 1:02d}-{label}")
-    os.makedirs(out)
-    prompt = os.path.join(out, "prompt.md")
-    with open(guide) as g, open(prompt, "w") as f:
-        f.write(g.read() + "\n## Inputs\n\n" + "\n".join(inputs) + "\n")
     before = plan_docs(c.plan_dir)
     present = plan_files(c.plan_dir)
-    for _ in range(2):  # a stalled call is undone and run once more
-        print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; stream: {out}/stream.jsonl",
+    for n in range(1, 3):  # a call stalled by the model or a command is undone and run once more
+        if n > 1:  # the stalled try's folder is kept beside the rerun's
+            os.rename(out, f"{out}.stalled-{n - 1}")
+        os.makedirs(out)
+        prompt = os.path.join(out, "prompt.md")
+        with open(guide) as g, open(prompt, "w") as f:
+            f.write(g.read() + "\n## Inputs\n\n" + "\n".join(inputs) + "\n")
+        print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {out}/progress.log",
               file=sys.stderr, flush=True)
         done = threading.Event()
-        watcher = threading.Thread(target=follow, args=(label, os.path.join(out, "stream.jsonl"), done), daemon=True)
+        watcher = threading.Thread(target=follow, args=(label, os.path.join(out, "progress.log"), done), daemon=True)
         watcher.start()
         r = sh("sh", os.path.join(HERE, "claude-build.sh"), c.top, prompt, pair["model"], pair["effort"],
                pair["cap_usd"], out)
         done.set()
         watcher.join()
-        if r.returncode != 7:
+        if r.returncode not in (7, 10):
             break
         for p, doc in before.items():
             build_check.save(p, doc)
         restore(c, [build_check.rel(c.top, p) for p in sorted(plan_files(c.plan_dir) - present)])
         restore(c)
         # recorded after the undo, which puts the plan's files back as they were
-        must(record(c, what, pair, {"exit": 7, "tokens": "unknown", "cost": "unknown"}, *flags), "record", (0, 4))
+        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown"}, *flags),
+             "record", (0, 4))
         before = plan_docs(c.plan_dir)  # the guard's baseline now holds that record
+        stall = os.path.join(out, "stall.md")
+        with open(stall) as f:
+            verdict = f.readline().strip()
+        if r.returncode == 10:  # a background task or hung commands would only stall again
+            raise Halt("stalled", f"the {label} call stalled: {verdict}; see {stall}")
     else:
-        raise Halt("stalled", f"the {label} call stalled twice: {last(r.stderr)}")
+        raise Halt("stalled", f"the {label} call stalled twice: {verdict}; see {stall}")
     records, briefs = guard(before, keep_briefs)
     added = sorted(plan_files(c.plan_dir) - present) if keep_briefs else []  # the reviser may add stage files
     restore(c, [build_check.rel(c.top, p) for p in added])
@@ -372,7 +348,7 @@ def pre_phase(c, stages):
         raise Halt("revise-failed", (started.stdout + started.stderr).strip())
     runs = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("runs", [])
     # a stalled prepare is not one; older records name it "revise"
-    if not any(x["stage"] in ("prepare", "revise") and x["exit"] != 7 for x in runs):
+    if not any(x["stage"] in ("prepare", "revise") and x["exit"] not in (7, 10) for x in runs):
         current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.profiles)
         if current.returncode:
             raise Halt("models-stale", last(current.stdout + current.stderr))
