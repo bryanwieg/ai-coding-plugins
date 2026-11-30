@@ -435,6 +435,29 @@ def test_pack_finds_moved_citations(tmp_path):
     assert changes.startswith("diff --git a/app/limit.py") and "+def other():\n" in changes
 
 
+def test_pack_widens_to_unit(tmp_path):
+    (tmp_path / "app").mkdir()
+    body = "".join(f"    x{i} = {i}\n" for i in range(18))
+    (tmp_path / "app" / "long.py").write_text(f"import os\n\n\ndef long():\n{body}    return x0\n\n\nEND = 1\n")
+    lines = "".join(f"line {i}\n" for i in range(7, 16))
+    (tmp_path / "app" / "guide.md").write_text(f"# Guide\n\n## One\n```sh\n# not a heading\n```\n{lines}"
+                                               "### Sub\n\nsub\n\n## Two\n\nother\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend([
+        {"where": "app/long.py:14", "shows": "x9 = 9", "fact": "a line in the middle of long"},
+        {"where": "app/guide.md:11", "shows": "line 11", "fact": "a line of section One"}]))
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+    _, base = commit_base(tmp_path)
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--pack", "01.2", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    # long() runs from its def on line 4 to its return on line 23
+    assert "### app/long.py:4-23\n4: def long():\n" in p.stdout
+    # One's section holds its ### Sub and ends the line before ## Two; the fenced '#' line is no heading
+    assert "23:     return x0\n### app/guide.md:3-19\n3: ## One\n" in p.stdout
+    assert "18: sub\n19: \n\nChanges since" in p.stdout
+
+
 def commit_base(tmp_path):
     git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
     for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):

@@ -42,8 +42,10 @@ the planner to judge. Exit codes: 0 no errors; 1 errors; 2 bad usage or a
 missing or unreadable file.
 """
 
+import ast
 import functools
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -68,6 +70,7 @@ PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
 WARNINGS = {"code", "length", "other", "order-hint"}
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
+UNIT_MAX = 150  # lines of a function, class or section an excerpt widens to; a longer one would crowd out the rest
 
 
 # ---- a small JSON Schema subset (the plugin's scripts use the standard library only)
@@ -710,7 +713,32 @@ def excerpt(repo, base, where, shows):
         first = lo + min(now, key=lambda i: abs(i - was)) - was
     else:
         first = min(now, key=lambda i: abs(i - lo + 1)) + 1
-    return path, max(1, first - 3), min(len(lines), first + hi - lo + 3), lines
+    a, b = max(1, first - 3), min(len(lines), first + hi - lo + 3)
+    u = unit(path, lines, first) or (a, b)
+    return path, min(a, u[0]), max(b, u[1]), lines
+
+
+def unit(path, lines, line):
+    """(first, last) of the innermost Python function or class, or the Markdown section, holding line; None if none fits."""
+    if path.endswith(".py"):
+        try:
+            tree = ast.parse("\n".join(lines))
+        except (SyntaxError, ValueError):
+            return None
+        found = max(((n.lineno, n.end_lineno) for n in ast.walk(tree)
+                     if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                     and n.lineno <= line <= n.end_lineno), default=None)
+    elif path.endswith(".md"):
+        # a '#' line inside a code fence is not a heading
+        fenced = list(itertools.accumulate((t.lstrip().startswith(("```", "~~~")) for t in lines), lambda x, y: x != y))
+        heads = [(i + 1, len(m.group(1))) for i, t in enumerate(lines)
+                 if not fenced[i] and (m := re.match(r"(#{1,6})\s", t))]
+        above = [h for h in heads if h[0] <= line]
+        found = (above[-1][0], min((n - 1 for n, level in heads if n > above[-1][0] and level <= above[-1][1]),
+                                   default=len(lines))) if above else None
+    else:
+        return None
+    return found if found and found[1] - found[0] < UNIT_MAX else None
 
 
 def merged(spans):
