@@ -654,8 +654,6 @@ def match_starts(lines, shows, width):
 def excerpt(repo, base, where, shows):
     """(path, first line, last line, the file's lines) of a citation as the file is now, or None when not found."""
     m = WHERE.fullmatch(where.strip().strip("`"))
-    if not m:
-        return None
     path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
     try:
         lines = open(os.path.join(repo, path), errors="replace").read().splitlines()
@@ -701,7 +699,7 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
               [c[0] for c, e in found.items() if e and e[0] == path and a <= e[1] and e[2] <= b])
              for path, a, b, lines in spans]
     paths = sorted({f["path"] for sid in sids for f in stages[sid]["brief"]["files"]}
-                   | {m.group(1) for w, _ in cites if (m := WHERE.fullmatch(w.strip().strip("`")))})
+                   | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites})
     command = ["git", "-C", repo, "diff", base, "--", *paths]
     d = subprocess.run(command, capture_output=True, text=True, errors="replace")
     if d.returncode:
