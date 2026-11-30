@@ -162,6 +162,20 @@ def test_record_times(repo):
     assert bc(repo, "spend", PHASE).returncode == 0
 
 
+def test_output_speed(repo):
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    assert record(repo, "01.1", "opus", "high", 0, "1200", "0.40",
+                  "--output-tokens", "300", "--model-seconds", "3").returncode == 0
+    attempt = stage_file(repo, "01.1")["record"]["attempts"][0]
+    assert (attempt["output_tokens"], attempt["model_seconds"]) == (300, 3)
+    assert bc(repo, "commit", PHASE, "01.1").returncode == 0
+    assert "Output-Tokens: 300\nModel-Seconds: 3" in message(repo)
+    report = stats(repo)
+    assert "| Wasted | Per stage | Out tok/s |" in report
+    assert "| 0 | 1200 | 100 |" in report and report.count("| 100 |") == 2, report  # the model's row and All
+
+
 def test_stats_time_column(repo):
     bc(repo, "start", PHASE)
     build_a(repo)

@@ -48,6 +48,6 @@ print(json.dumps({"type": "assistant", "message": {"content": [
     {"type": "thinking", "thinking": "fake thinking"},
     {"type": "tool_use", "name": "Bash", "input": {"command": "true"}}]}}))
 print(json.dumps({"type": "result", "subtype": "success", "result": step.get("report", ""), "usage": usage,
-                  "total_cost_usd": step.get("cost", 0.01)}))
+                  "total_cost_usd": step.get("cost", 0.01), "duration_api_ms": 2000}))
 sys.exit(step.get("exit", 0))
 PY

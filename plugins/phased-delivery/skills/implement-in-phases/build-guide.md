@@ -25,7 +25,9 @@ since planning)` or `not run (halted)`), that Codex is off, a `Time:` line,
 a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The
 `Time:` line sums the phase's records by step: builds, fixes, checks,
 prepare, revise and review, each in minutes and seconds, leaving out steps
-with no record and adding `(N unknown)` for entries recorded without times.
+with no record and adding `(N unknown)` for entries recorded without times,
+and ends with the model's own time (`model Xm Ys at N output tokens/s`,
+from the calls' API time and output tokens) when any call recorded them.
 The `Reads:` line sums the builds, fixes and runs: `Reads: N lines beyond
 the pack, M test runs in K calls`, adding `(U unknown)` for entries recorded
 without measures, or `Reads: none` when there are no entries. The work folder keeps each call's prompt,
@@ -154,7 +156,8 @@ parallel. For each:
 6. **Commit.** Only the stage's changed files, with the subject `NN.n
    <title>` and the trailers `stage-stats.sh` reads (Stage, Plan, Tier,
    Tool, Model, Effort, Attempt, Tokens, Cost, Tool-Calls, Seconds,
-   Beyond-Pack and Test-Runs (`unknown` when not recorded), Plan (which
+   Beyond-Pack, Test-Runs, Output-Tokens and Model-Seconds (`unknown`
+   when not recorded), Plan (which
    `stage-stats.sh` uses to match a fix to the stage of its own plan), and an
    Earlier-Attempt per failed, stopped or rejected try, over every
    revision), plus `build.json`'s subject suffix and trailers. The
