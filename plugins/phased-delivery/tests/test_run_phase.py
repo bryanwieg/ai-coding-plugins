@@ -300,6 +300,19 @@ def test_build_json_needs_suite(repo):
         assert calls(repo) == 0
 
 
+def test_gate_reuses_builder_checks(repo):
+    checked = {**BUILD_ONE, "run": [f"python3 {SCRIPTS / 'build-check.py'} checks {repo / PHASE} 01.1"]}
+    result = drive(repo, [REVISED_NOTHING, checked, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    [attempt] = read(repo, "01.1.json")["record"]["attempts"]
+    assert attempt["result"] == "accepted" and attempt["checks_reused"] and attempt["check_seconds"] == 0, attempt
+    lines = result.stderr.splitlines()
+    assert "[check-01.1] reused $ cat src/one.txt && echo warn >&2" in lines, result.stderr
+    assert "[check-01.1] exit 0" not in lines, result.stderr
+    # 01.2's builder ran no checks, so its gate runs them
+    assert "[check-01.2] reused" not in result.stderr and "[check-01.2] $ test -f src/two.txt" in lines
+
+
 def set_suite(repo, suite):
     (repo / PLAN_DIR / "build.json").write_text(json.dumps({**BUILD, "suite": suite}))
     git(repo, "commit", "-q", "-am", "suite")
