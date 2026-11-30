@@ -54,6 +54,9 @@ not plan text. Read beyond it when the work needs code it does not hold.
   expected-fail marks it says to. Add no others: if the goal seems to need
   another test, stop and report. Keep tests deterministic, fast and
   within the test budget the stage packet gives.
+- The gate runs only the stage's checks, which run the stage's own tests;
+  run those, not the whole suite. The driver runs the whole suite once at
+  the phase end, before the review.
 - Follow the project's rules for testing, size limits and what may be run.
   Writing code gives no permission to run it.
 - Do not commit; the orchestrator commits each stage.
