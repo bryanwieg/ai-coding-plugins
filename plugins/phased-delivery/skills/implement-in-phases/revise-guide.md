@@ -130,6 +130,11 @@ resume, `start` keeps the existing record.
   revision.
 - Assumptions checked, with the evidence.
 - Whether `plan-check.py` ran, and its summary line.
+- A line `**Handoff**` on its own, then at most 50 lines for the later
+  sessions of this phase and of the phases that depend on it: findings
+  that are not obvious, decisions made in the revision, where the helpers
+  and tests you needed live. Not a summary of the diff. The driver keeps
+  it; leave the section out when there is nothing to hand off.
 
 End the report with exactly one of these as its last line; a missing line
 counts as escalate:
