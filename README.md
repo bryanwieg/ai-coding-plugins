@@ -209,10 +209,11 @@ marked `session_only`. Version 1 builds with Claude only: Codex routing
 
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `feed.log` and a folder per model call. `runs/` holds its own `.gitignore`,
-so git ignores the logs; `--work DIR` puts them elsewhere. Its report ends
-with a `Time:` line summing the phase's seconds by step (builds, fixes,
-checks, suite, prepare, revise, review); entries recorded without times,
-such as those of plans built before times were kept, count as unknown.
+so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
+`Time:` line after the `Codex:` line, summing the phase's seconds by step
+(builds, fixes, checks, suite, prepare, revise, review); entries recorded
+without times, such as those of plans built before times were kept, count as
+unknown. A finished phase's report ends with the stage-stats table, see below.
 
 Some tools, Codex among them, let subagents use a different model only when the
 user asks. To allow it, add to the project's `AGENTS.md` or `CLAUDE.md`:
