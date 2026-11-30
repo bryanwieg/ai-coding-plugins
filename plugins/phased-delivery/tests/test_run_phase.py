@@ -20,12 +20,14 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": "gpt-9-sol", "efforts": ["high"]}]}
 
-PLAN = {"description": "Demo", "goal": "one and two exist.", "why": "w",
+PLAN = {"format": 2, "description": "Demo", "goal": "one and two exist.", "why": "w",
         "size": {"verdict": "full", "evidence": ["two stages"]},
         "outcomes": [{"id": "O1", "title": "one", "observable": "one exists", "how_to_check": "read it",
                       "sources": [{"doc": "spec", "section": "Goals", "quote": "one and two exist"}]}],
         "decisions": [], "existing": [],
         "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
+
+BUILD = {"instructions": [], "subject_suffix": "", "trailers": []}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.",
                         "after": "one and two exist.", "assumptions": [], "test_budget": "1 s", "notes": []},
@@ -33,13 +35,13 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
 
 
 def stage(title, order, path, tests=(), check=None):
-    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": "under 30",
-                      "files": [{"path": path, "action": "create", "role": "the file"}],
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
+                      "files": [{"path": path, "action": "create", "role": "the file", "lines": "under 30"}],
                       "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["it exists"],
                       "checks": [check or f"test -f {path}"], "out_of_scope": [],
-                      "model_basis": dict.fromkeys("JFRCKPVS", 0)},
+                      "model_basis": dict.fromkeys("JRCKPVS", 0)},
             "record": {}}
 
 
@@ -73,11 +75,11 @@ def git(repo, *args):
 def make_repo(tmp_path, plan, stages):
     """A git repository with one commit: PLAN with its phase 01 of STAGES and any other phase files."""
     r = tmp_path / "repo"
-    (r / "src").mkdir(parents=True)
+    (r / "src").mkdir(parents=True, exist_ok=True)  # a test may put its own files in src first
     (r / PHASE).mkdir(parents=True)
     (r / "src/base.txt").write_text("base\n")
     (r / "spec.md").write_text("Goals: one and two exist.\n")
-    files = {"plan.json": {**plan, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE,
+    files = {"plan.json": {**plan, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE, "build.json": BUILD,
              "01-demo/phase.json": PHASE_JSON, **stages}
     for name, data in files.items():
         (r / PLAN_DIR / name).parent.mkdir(exist_ok=True)
@@ -98,7 +100,7 @@ def repo(tmp_path):
     return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
 
 
-def drive(repo, steps, stall=None, phase=PHASE, task_stall=None):
+def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=()):
     """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run)."""
     tmp = repo.parent
     bin_dir = tmp / "bin"
@@ -115,7 +117,7 @@ def drive(repo, steps, stall=None, phase=PHASE, task_stall=None):
     if task_stall:
         env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
     return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
-                           "--work", tmp / "work"], cwd=repo, env=env, capture_output=True, text=True)
+                           "--work", tmp / "work", *options], cwd=repo, env=env, capture_output=True, text=True)
 
 
 def calls(repo):
@@ -159,6 +161,62 @@ def test_builds_phase(repo):
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
     assert any(x.startswith("[driver] stage 01.1: committed ") for x in lines), result.stderr
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
+
+
+
+def test_driver_passes_guide_separately(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    build = json.loads((repo.parent / "steps.json.calls").read_text().splitlines()[1])
+    guide = build[build.index("--append-system-prompt-file") + 1]
+    assert Path(guide).name == "stage-builder.md"
+    text = build[build.index("-p") + 1]
+    assert text.startswith("\n## Inputs\n") and Path(guide).read_text() not in text
+    assert "--exclude-dynamic-system-prompt-sections" in build
+
+def test_build_json_sets_trailers(repo):
+    build = repo / PLAN_DIR / "build.json"
+    plan_now = lambda: {p: p.read_bytes() for p in (repo / PLAN_DIR).rglob("*") if p.is_file()}
+    before = plan_now()
+    for text, named in [(None, "build.json"), ("{", "build.json"),
+                        (json.dumps({"instructions": [], "subject_suffix": ""}), "trailers"),
+                        (json.dumps({**BUILD, "subject_suffix": 1}), "subject_suffix")]:
+        build.unlink(missing_ok=True)
+        if text is not None:
+            build.write_text(text)
+        result = drive(repo, [])
+        assert result.returncode == 2 and str(build) in result.stderr and named in result.stderr, result.stderr
+        assert calls(repo) == 0
+    build.write_text(json.dumps(BUILD))
+    assert plan_now() == before
+    for option in (["--instructions", "CLAUDE.md"], ["--subject-suffix", "x"], ["--extra-trailer", "X: y"]):
+        result = drive(repo, [], options=option)
+        assert result.returncode == 2 and "unrecognized arguments" in result.stderr, result.stderr
+    build.write_text(json.dumps({"instructions": ["CLAUDE.md"], "subject_suffix": "(demo)",
+                                 "trailers": ["Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"]}))
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    prompts = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    assert all(f"- Project instructions: `{repo / 'CLAUDE.md'}`" in x[x.index("-p") + 1] for x in prompts)
+    stages = [s for s in git(repo, "log", "--format=%s%n%b%x00").split("\0") if s.strip().startswith("01.")]
+    assert len(stages) == 2
+    assert all(s.strip().splitlines()[0].endswith(" (demo)") for s in stages), stages
+    assert all("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" in s for s in stages), stages
+    assert (repo.parent / "work" / "feed.log").read_text().endswith(result.stderr)
+
+
+def test_feed_reaches_stderr(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    work = repo.parent / "work"
+    lines = result.stderr.splitlines()
+    assert lines[0] == f"[driver] work: {work}"
+    assert (work / "feed.log").read_text() == result.stderr
+    # each call's feed comes between the driver's lines around it, as it happens
+    wanted = ["[driver] stage 01.1: build", "[build-01.1] thinking: fake thinking", "[build-01.1] Bash: true",
+              "[driver] stage 01.1: checks", "[driver] stage 01.1: accepted"]
+    assert all(x in lines for x in wanted), result.stderr
+    assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
 
 
 def test_builds_in_order(tmp_path):
@@ -208,8 +266,8 @@ def test_plan_outside_repo(repo):
 
 
 @pytest.mark.parametrize("basis, pair", [
-    (dict.fromkeys("JFRCKPVS", 0), ["gpt-9-sol", "medium"]),              # no top+ stage: the review is top
-    (dict(zip("JFRCKPVS", (1, 1, 1, 1, 2, 2, 2, 1))), ["gpt-9-astra", "high"]),  # 01.2 is top+: so is the review
+    (dict.fromkeys("JRCKPVS", 0), ["gpt-9-sol", "medium"]),              # no top+ stage: the review is top
+    (dict(zip("JRCKPVS", (1, 1, 1, 2, 2, 2, 1))), ["gpt-9-astra", "high"]),  # 01.2 is top+: so is the review
 ])
 def test_review_routed_by_hardest_stage(repo, basis, pair):
     plan = repo / PLAN_DIR
@@ -436,3 +494,65 @@ def test_budget_stop_goes_to_reviser(repo):
     two = read(repo, "01.2.json")
     assert two["brief"]["revision"] == 2
     assert [(x["revision"], x["result"]) for x in two["record"]["attempts"]] == [(1, "stopped"), (2, "accepted")]
+
+
+def test_build_gets_current_excerpts(tmp_path):
+    # 01.1 drops `gone` and moves `target` down; 01.2 cites both as they were at the phase's start
+    one = stage("Edit code", "first", "src/code.py", STAGES["01.1"]["brief"]["tests"])
+    one["brief"]["files"][0]["action"] = "edit"
+    # another file, so 01.1's excerpt is not merged into 01.2's in the prepare's pack
+    one["brief"]["context"]["code_read"] = [{"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}]
+    two = stage("Write two", "after 01.1", "src/two.txt")
+    two["brief"]["context"]["code_read"] = [
+        {"where": "src/code.py:3-4", "shows": "def target", "fact": "the target"},
+        {"where": "src/code.py:1-2", "shows": "def gone", "fact": "the gone one"}]
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/code.py").write_text("def gone():\n    pass\ndef target():\n    return 1\n")
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": two})
+    moved = {"files": {"src/code.py": "# a\n# b\n# c\ndef target():\n    return 1\n"}, "report": "Moved.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, moved, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    prompt = next((repo.parent / "work").glob("*-build-01.2")).joinpath("prompt.md").read_text()
+    # the pack ends the inputs, after the packet and a blank line, under its own heading only
+    assert prompt.count("\nContext pack:\n") == 1 and "-> small\n\nContext pack:\n" in prompt
+    pack = prompt.split("\nContext pack:\n")[1]
+    assert "- `src/code.py:1-2` (shows `def gone`)" in pack
+    assert "### src/code.py:1-5\n1: # a\n2: # b\n3: # c\n4: def target():\n5:     return 1\n" in pack
+    start = read(repo, "phase.json")["record"]["start_commit"]
+    assert f"Changes since {start}:" in pack
+    assert "-def gone():\n-    pass\n+# a\n+# b\n+# c\n" in pack
+    # the prepare runs before any stage, so its pack holds both stages' excerpts as the files were at the start
+    prepare = next((repo.parent / "work").glob("*-prepare")).joinpath("prompt.md").read_text()
+    assert prepare.count("\nContext pack:\n") == 1 and "\n\nContext pack:\n" in prepare
+    prepare_pack = prepare.split("\nContext pack:\n")[1]
+    assert "### src/base.txt:1-1\n1: base\n" in prepare_pack
+    assert "### src/code.py:1-4\n1: def gone():\n2:     pass\n3: def target():\n4:     return 1\n" in prepare_pack
+
+
+def test_review_inputs_scoped(tmp_path):
+    # both stages cite the same lines; 01.1 is of a joined kind, and the phase has no integration or docs stage
+    cite = {"where": "src/code.py:1-2", "shows": "def shared", "fact": "the shared one"}
+    one, two = (stage(title, order, path, tests) for title, order, path, tests in
+                [("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"]),
+                 ("Write two", "after 01.1", "src/two.txt", ())])
+    briefs = {sid: {**s, "brief": {**s["brief"], "kind": kind,
+                                   "context": {**s["brief"]["context"], "code_read": [cite]}}}
+              for sid, s, kind in [("01.1", one, "skeleton+interfaces"), ("01.2", two, "internals")]}
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
+                               {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs",
+                                "depends_on": ["01"]}]}
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/code.py").write_text("def shared():\n    pass\n")
+    repo = make_repo(tmp_path, plan, {**{f"01-demo/{sid}.json": s for sid, s in briefs.items()},
+                                      "02-docs/phase.json": PHASE_JSON,
+                                      "02-docs/02.1.json": stage("Write docs", "after 01.2", "docs.md")})
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    prompt = next((repo.parent / "work").glob("*-review")).joinpath("prompt.md").read_text()
+    assert "\n- Stage kinds in this phase: skeleton, interfaces, internals\n" in prompt
+    assert prompt.count("\nContext pack:\n") == 1
+    pack = prompt.split("\nContext pack:\n")[1]
+    assert pack.count("### src/code.py:1-2\n1: def shared():\n2:     pass\n") == 1
+    start = read(repo, "phase.json")["record"]["start_commit"]
+    assert f"Changes since {start}:" in pack
+    assert "+one\n" in pack and "+two\n" in pack

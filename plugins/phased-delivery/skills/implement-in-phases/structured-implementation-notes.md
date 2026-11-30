@@ -103,9 +103,12 @@ that loop and the session only runs it and answers its halts.
   SKILL.md's table says what the session does for each and which ones go
   to the user. A rerun clears the halt and resumes from the records, so a
   usage limit or a crash loses nothing recorded.
-- **A builder is given only the stage packet** (`plan-check.py --packet`):
-  the phase's role and the stage's brief, nothing of other stages or of any
-  record. A session-only stage is built from the same packet.
+- **A builder is given only the stage packet** (`plan-check.py --packet`)
+  and its context pack: the phase's role and the stage's brief, with the current
+  excerpts of the code it names, nothing of other stages or of any record.
+  Its guide, stage-builder.md, comes through the system prompt
+  (claude-build.sh's GUIDE), where the prompt cache keeps it across calls.
+  A session-only stage is built from the same packet.
 - **Model calls cannot change what is not theirs.** After each call the
   driver restores every record, and for builders and fixers the briefs
   too; a changed record is a halt.

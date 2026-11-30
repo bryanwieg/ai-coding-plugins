@@ -111,15 +111,15 @@ def plan(tmp_path, stages, existing, phases=1, docs=False):
         (d / p["dir"]).mkdir(parents=True, exist_ok=True)
         for s in (stages if i == 0 else stages[:1]):
             (d / p["dir"] / f"{p['phase']}.{s['n']}.json").write_text(json.dumps({"brief": s["brief"], "record": {}}))
-    (d / "plan.json").write_text(json.dumps({"existing": existing, "phases": ph}))
+    (d / "plan.json").write_text(json.dumps({"format": 2, "existing": existing, "phases": ph}))
     p = subprocess.run([sys.executable, SCRIPT, "rescore", str(d), "--repo", str(tmp_path)],
                        capture_output=True, text=True)
     return p.returncode, json.loads(p.stdout)["summary"] if p.stdout else None
 
 
 def st(n, files, provides=(), lines="30-150"):
-    return {"n": n, "brief": {"revision": 1, "title": "t", "order": "first", "lines": lines,
-                              "files": [{"path": f, "action": a, "role": "r"} for f, a in files],
+    return {"n": n, "brief": {"revision": 1, "title": "t", "order": "first",
+                              "files": [{"path": f, "action": a, "role": "r", "lines": lines} for f, a in files],
                               "provides": list(provides), "uses": []}}
 
 

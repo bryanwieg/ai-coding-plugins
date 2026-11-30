@@ -13,6 +13,8 @@ Inputs the orchestrator fills in:
 - Anything else the brief links to: `<paths>`
 - Stage packet: the output of `plan-check.py PLAN_DIR --packet NN.n`, pasted
   in full
+- Context pack: the stage's, after the packet under its own `Context pack:`
+  heading
 
 ---
 
@@ -21,6 +23,11 @@ the inputs is your whole assignment: the phase's role, why, how, before and
 after, then your stage brief. It is the only plan text you are given; do not
 read the plan folder or any JSON of the plan. The structure and contracts are decided; how
 the code works inside the brief is yours.
+
+The context pack after the packet is your starting point for the code: the
+current lines of the code the brief cites, the citations not found in the
+code now, and the diff of the stage's files since the phase began. It is
+not plan text. Read beyond it when the work needs code it does not hold.
 
 ## Before writing code
 
@@ -111,6 +118,7 @@ not building the stage:
   - Action: `<what to change>`
 - Stage packet: the output of `plan-check.py PLAN_DIR --packet NN.n` for the
   stage the finding belongs to, pasted in full
+- Context pack: that stage's, after the packet
 
 Everything above applies, with these changes:
 

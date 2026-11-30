@@ -4,6 +4,7 @@
 Usage:
   plan-check.py PLAN_DIR [--repo DIR] [--spec FILE] [--design FILE] [--outline] [--phase NN]
   plan-check.py PLAN_DIR --packet NN.n
+  plan-check.py PLAN_DIR --pack NN.n[,NN.m...] --base COMMIT [--repo DIR]
 
 The plan is PLAN_DIR/plan.json (plan.schema.json: outcomes, cross-phase
 decisions, existing interfaces, phases) and, per phase, a folder NN-name
@@ -21,8 +22,16 @@ ones; --phase NN limits them to that phase. A brief that changed since an
 attempt built it needs a higher `revision`.
 
 --packet prints the stage packet, the only plan text a builder is given: the
-phase's role, why, how, before, after and test budget, then the stage's
-brief as phase.md shows it. It checks and renders nothing; exit 2 for an unknown stage.
+phase's role, why, how, before, after and test budget; then Decisions
+(every decision of plan.json), Assumptions and Notes (the phase's), and
+Outcomes (each outcome the stage's outcome tests name, with its check); then
+the stage's brief as phase.md shows it, except that an outcome test's line
+adds the test's own proves text after the outcome's observable. It checks and renders nothing; exit 2 for an unknown stage.
+
+--pack prints the context pack of those stages: each code_read citation's
+lines as they are now in --repo, with 3 lines around them, found again by
+their shows words when they moved since --base; and the citations it cannot
+find. It checks and renders nothing; exit 2 for an unknown stage.
 
 --spec and --design default to the paths plan.json names in `docs`, relative
 to --repo, which defaults to the current directory.
@@ -33,26 +42,32 @@ the planner to judge. Exit codes: 0 no errors; 1 errors; 2 bad usage or a
 missing or unreadable file.
 """
 
+import functools
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 
 SKILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "plan-in-phases")
-MEASURES = "JFRCKPVS"
+MEASURES = "JRCKPVS"
 SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "config": 300,
              "event": 300, "cli": 300, "format": 400, "route": 500, "other": 200}
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
+WEIGHTS = {"under 30": 1, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
+STAGE_BUDGET = 8
+FORMAT = 2
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
-OUTLINE = ["revision", "title", "order", "lines", "files", "provides", "uses"]
+OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
 WARNINGS = {"code", "length", "other", "order-hint"}
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
+PACK_CAP = 80000  # characters of a context pack
 
 
 # ---- a small JSON Schema subset (the plugin's scripts use the standard library only)
@@ -113,6 +128,15 @@ def norm(t):
 def quote_found(q, text):
     parts = [norm(x) for x in re.split(r"\.\.\.|…", q)]
     return any(parts) and all(x in text for x in parts if x)
+
+
+def stage_lines(brief):
+    """The stage's lines bucket: its own, else the bucket of its non-test files' summed midpoints."""
+    if "lines" in brief:
+        return brief["lines"]
+    total = sum({"under 30": 15, "30-150": 90, "over 150": 200}[f["lines"]]
+                for f in brief["files"] if not TESTY.search(f["path"]))
+    return "under 30" if total < 30 else "30-150" if total <= 150 else "over 150"
 
 
 def tier(mb):
@@ -318,6 +342,10 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
                 if f["action"] != "create" and not exists and not (
                         f["path"] in created and pos[created[f["path"]]] < pos[sid]):
                     r.add(G, sid, "files", f"{f['action']}s {f['path']}, which does not exist and no earlier stage creates")
+        if stage_status(s) != "done":
+            weight = sum(WEIGHTS[f["lines"]] / (1 if f["action"] == "edit" else 2) for f in b["files"])
+            if weight > STAGE_BUDGET:
+                r.add(G, sid, "size", f"stage {sid} weighs {weight:g} > the budget {STAGE_BUDGET}; split it")
         m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", b["order"])
         if m and m.group(1) not in stages:
             r.add(G, sid, "order", f"order names {m.group(1)}, which is not a stage")
@@ -507,7 +535,8 @@ def render_stage(sid, s, plan, stages, proves):
     ctx += [f"- {x['doc'].capitalize()}, {x['section']}: \"{x['quote']}\"" for x in c["design"]]
     L += ctx or ["none"]
     L += ["", "Contracts:"] + contract_lines(sid, b, registry(stages), plan["existing"])
-    L += ["", "Files:"] + bullets(b["files"], lambda x: f"`{x['path']}` ({x['action']}): {x['role']}")
+    L += ["", "Files:"] + bullets(b["files"], lambda x: f"`{x['path']}` ({x['action']}"
+                                     + (f", {x['lines']}" if "lines" in x else "") + f"): {x['role']}")
     L += ["", "Behaviour:"] + bullets(b["behaviour"], lambda x:
           f"Given {x['given']}, when {x['when']}, then {x['then'].rstrip('.')}.")
     L += ["", "External inputs:"] + bullets(b["external_inputs"], lambda x:
@@ -615,11 +644,111 @@ def packet(plan_dir, sid):
         if sid in found:
             d = pj["brief"]
             outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
-            proves = {t["test"]: outcomes.get(t["outcome"], t["outcome"]) for t in phase_rows(found, stages)}
+            own = {t["test"].strip("`"): t["proves"] for t in found[sid]["brief"]["tests"] if t["kind"] == "outcome"}
+            named = {t["test"]: t["outcome"] for t in outcome_rows(stages) if t["test"] in own}
+            # only the packet adds the test's own proves text, so phase.md keeps the observable alone
+            proves = {t: f"{outcomes.get(o, o)}; the test proves: {own[t]}" for t, o in named.items()}
             head = [f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}",
                     f"Before: {d['before']}", f"After: {d['after']}", f"Test budget: {d['test_budget']}"]
+            head += ["", "Decisions:"] + bullets(plan["decisions"], lambda x:
+                     f"{x['id']}: {x['text']} Reason: {x['reason']}")
+            head += ["", "Assumptions:"] + bullets(d["assumptions"], lambda a:
+                     f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
+            head += ["", "Notes:"] + bullets(d["notes"], str)
+            head += ["", "Outcomes:"] + bullets([x for x in plan["outcomes"] if x["id"] in named.values()],
+                                                lambda x: f"{x['id']} {x['observable']} Check: {x['how_to_check']}")
             return "\n".join(head + render_stage(sid, found[sid], plan, stages, proves)) + "\n"
     return None
+
+
+def match_starts(lines, shows, width):
+    # indexes of the lines on which the shows words begin within `width` lines
+    s = norm(shows)
+    return [i for i in range(len(lines))
+            if s in norm(" ".join(lines[i:i + width])) and s not in norm(" ".join(lines[i + 1:i + width]))]
+
+
+def excerpt(repo, base, where, shows):
+    """(path, first line, last line, the file's lines) of a citation as the file is now, or None when not found."""
+    m = WHERE.fullmatch(where.strip().strip("`"))
+    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
+    try:
+        lines = open(os.path.join(repo, path), errors="replace").read().splitlines()
+    except OSError:
+        return None
+    width = hi - lo + 5
+    now = match_starts(lines, shows, width)
+    if not now:
+        return None
+    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
+                         capture_output=True, text=True, errors="replace")
+    start = max(0, lo - 3)
+    then = [start + j for j in match_starts(old.stdout.splitlines()[start:hi + 2], shows, width)] \
+        if old.returncode == 0 else []
+    if then:
+        # the range shifts by as far as the shows line moved, so the line keeps its offset in it
+        was = min(then, key=lambda j: abs(j - lo + 1))
+        first = lo + min(now, key=lambda i: abs(i - was)) - was
+    else:
+        first = min(now, key=lambda i: abs(i - lo + 1)) + 1
+    return path, max(1, first - 3), min(len(lines), first + hi - lo + 3), lines
+
+
+def merged(spans):
+    # overlapping or touching (first, last) spans as one
+    return functools.reduce(lambda runs, s: runs[:-1] + [(runs[-1][0], max(runs[-1][1], s[1]))]
+                            if runs and s[0] <= runs[-1][1] + 1 else runs + [s], sorted(spans), [])
+
+
+def pack(plan_dir, sids, repo, base, cap=PACK_CAP):
+    """The context pack of those stages; ValueError for a stage not in the plan."""
+    _, phases = read_plan(plan_dir)
+    stages = {sid: s for _, _, found in phases for sid, s in found.items()}
+    unknown = [sid for sid in sids if sid not in stages]
+    if unknown:
+        raise ValueError(f"{', '.join(unknown)}: not a stage of the plan")
+    cites = {(x["where"], x["shows"]): None for sid in sids for x in stages[sid]["brief"]["context"]["code_read"]}
+    found = {c: excerpt(repo, base, *c) for c in cites}
+    files = {e[0]: e[3] for e in found.values() if e}
+    spans = [(path, a, b, lines) for path, lines in files.items()
+             for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
+    shown = [(f"### {path}:{a}-{b}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
+              [c[0] for c, e in found.items() if e and e[0] == path and a <= e[1] and e[2] <= b])
+             for path, a, b, lines in spans]
+    paths = sorted({f["path"] for sid in sids for f in stages[sid]["brief"]["files"]}
+                   | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites})
+    command = ["git", "-C", repo, "diff", base, "--", *paths]
+    d = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    if d.returncode:
+        raise ValueError(f"git diff {base}: {(d.stderr + d.stdout).strip()}")
+    # git diff base leaves out files not yet added, such as a stage's new file before its commit
+    new = subprocess.run(["git", "-C", repo, "ls-files", "--others", "--exclude-standard", "-z", "--", *paths],
+                         capture_output=True, text=True, errors="replace", check=True).stdout.split("\0")
+    added = [subprocess.run(["git", "-C", repo, "diff", "--no-index", "--", os.devnull, f],
+                            capture_output=True, text=True, errors="replace") for f in new if f]
+    failed = [a for a in added if a.returncode > 1]
+    if failed:
+        raise ValueError(f"git diff {base}: {failed[0].stderr.strip()}")
+    diff = d.stdout + "".join(a.stdout for a in added)
+    changes = diff.rstrip("\n") if len(diff) <= cap else \
+        "over the cap; run: " + " ".join(["git", "diff", base, "--", *paths])
+    not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
+
+    def render(kept, left):
+        return "\n".join(["Context pack:", "", "Not found:"] + not_found
+                         + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
+                         + ["", f"Changes since {base}:", changes or "none", "", "Left out (over the cap):"]
+                         + bullets([w for _, ws in left for w in ws], lambda w: f"`{w}`")) + "\n"
+
+    def fit(kept, left):
+        # leaves the largest excerpt out until the pack fits or no excerpt is left
+        text = render(kept, left)
+        if len(text) <= cap or not kept:
+            return text
+        largest = max(kept, key=lambda k: len(k[0]))
+        return fit([k for k in kept if k is not largest], left + [largest])
+
+    return fit(shown, [])
 
 
 def render_plan(plan_dir):
@@ -641,6 +770,15 @@ def schema_for(name, outline=False):
         return schema
     brief = {**schema["properties"]["brief"], "required": OUTLINE}
     return {**schema, "properties": {**schema["properties"], "brief": brief}}
+
+
+def plan_format(path):
+    """plan.json's format, 1 when it names none; the current one when it is not a JSON object, for load to report."""
+    try:
+        data = read_json(path)
+    except ValueError:
+        return FORMAT
+    return data.get("format", 1) if isinstance(data, dict) else FORMAT
 
 
 def load(path, schema, r, file):
@@ -677,8 +815,17 @@ def load_phase(plan_dir, ph, outline, stage_schema, r):
     return pj, {sid: s for sid, s in loaded.items() if s is not None}
 
 
+def report(r, rendered, quotes):
+    for x in r.items:
+        print(json.dumps(x))
+    print(json.dumps({"summary": {"errors": len(r.errors()), "warnings": len(r.items) - len(r.errors()),
+                                  "rendered": rendered, "quotes_checked": quotes}}))
+    return 1 if r.errors() else 0
+
+
 def main(argv):
-    args, opts = [], {"--repo": ".", "--spec": None, "--design": None, "--phase": None, "--packet": None}
+    args, opts = [], {"--repo": ".", "--spec": None, "--design": None, "--phase": None, "--packet": None,
+            "--pack": None, "--base": None}
     outline, i = False, 0
     while i < len(argv):
         if argv[i] in opts and i + 1 < len(argv):
@@ -693,6 +840,17 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     plan_dir, repo, scope = args[0], opts["--repo"], opts["--phase"]
+    if opts["--pack"] is not None:
+        if opts["--base"] is None:
+            print("--pack needs --base COMMIT", file=sys.stderr)
+            return 2
+        try:
+            text = pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"])
+        except (OSError, ValueError) as e:
+            print(e, file=sys.stderr)
+            return 2
+        print(text, end="")
+        return 0
     if opts["--packet"] is not None:
         try:
             text = packet(plan_dir, opts["--packet"])
@@ -709,6 +867,12 @@ def main(argv):
     if not os.path.exists(plan_path):
         print(f"missing {plan_path}", file=sys.stderr)
         return 2
+    fmt = plan_format(plan_path)
+    if fmt != FORMAT:
+        # an older plan fails on every field that changed; one error says what to do instead
+        r.add("plan.json", "/format", "format",
+              f'plan format {fmt}, current {FORMAT}: convert it as revising.md "Older plans" says')
+        return report(r, [], [])
     plan = load(plan_path, schema_for("plan.schema.json"), r, "plan.json")
     if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
         print(f"--phase {scope} is not a phase of the plan", file=sys.stderr)
@@ -740,11 +904,7 @@ def main(argv):
         clean = [ph["phase"] for ph, pj, _ in phases if pj and not r.errors(ph["dir"] + "/")]
         if clean and not r.errors("plan.json"):
             rendered = write(plan_dir, plan, phases, clean)
-    for x in r.items:
-        print(json.dumps(x))
-    print(json.dumps({"summary": {"errors": len(r.errors()), "warnings": len(r.items) - len(r.errors()),
-                                  "rendered": rendered, "quotes_checked": sorted(docs)}}))
-    return 1 if r.errors() else 0
+    return report(r, rendered, sorted(docs))
 
 
 if __name__ == "__main__":

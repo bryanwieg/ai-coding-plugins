@@ -15,11 +15,11 @@ plan_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plan_check)
 
 SPEC = "Users must log in. Five failed logins from one address within a minute get 429."
-BASIS = {"J": 1, "F": 1, "R": 1, "C": 1, "K": 1, "P": 1, "V": 0, "S": 0}
+BASIS = {"J": 1, "R": 1, "C": 1, "K": 1, "P": 1, "V": 0, "S": 0}
 P1 = "01-rate-limit/"
 
 PLAN = {
-    "description": "Login rate limit", "goal": "Limit failed logins.", "why": "Stop guessing.",
+    "format": 2, "description": "Login rate limit", "goal": "Limit failed logins.", "why": "Stop guessing.",
     "size": {"verdict": "full", "evidence": ["a shared contract changes"]},
     "outcomes": [{"id": "O1", "title": "limit", "observable": "the sixth failed login answers 429",
                   "how_to_check": "test client posts /login six times",
@@ -36,8 +36,8 @@ PHASE = {"brief": {"role": "r", "why": "w", "how": "h", "before": "No limit.", "
 
 
 def stage(title, order, lines, files, provides, uses, tests=()):
-    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": lines,
-                      "files": files, "provides": provides, "uses": uses, "goal": "g",
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
+                      "files": [{**x, "lines": lines} for x in files], "provides": provides, "uses": uses, "goal": "g",
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["pytest passes"],
                       "checks": [], "out_of_scope": [], "model_basis": dict(BASIS)},
@@ -103,8 +103,26 @@ def test_renders_layout(tmp_path):
     assert "| 01.2 | g | middle | after 01.1 | planned |" in md
     assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" in md
     assert "- Counts live in memory. Reason: single process" in md
-    assert "Model basis: J1 F1 R1 C1 K1 P1 V0 S0 = 6 -> middle" in md
+    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
     assert [p.name for p in decoy.parent.iterdir()] == ["plan.json"] and decoy.read_text() == "not json"
+
+
+def test_format_two_renders(tmp_path):
+    code, rows, _ = run(tmp_path)
+    assert code == 0, rows
+    md = (tmp_path / "plan" / P1 / "phase.md").read_text()
+    assert "- `app/ratelimit.py` (create, 30-150): holds check_rate" in md
+    assert "- `app/views.py` (edit, under 30): login calls check_rate" in md
+    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
+
+
+def test_old_format_one_error(tmp_path):
+    files = changed(lambda f: f["plan.json"].pop("format"))
+    code, rows, summary = run(tmp_path, files)
+    assert code == 1
+    assert [(x["kind"], x["level"]) for x in rows] == [("format", "error")]
+    assert "plan format 1, current 2" in rows[0]["msg"] and 'revising.md "Older plans"' in rows[0]["msg"]
+    assert summary["rendered"] == []
 
 
 def test_outline_only_skips_phase_json(tmp_path):
@@ -118,7 +136,8 @@ def test_outline_only_skips_phase_json(tmp_path):
     (lambda f: f["plan.json"]["existing"].append({**PLAN["existing"][0], "name": "check_rate"}), "registry"),
     (lambda f: brief(f, "01.2")["tests"].clear(), "coverage"),
     (lambda f: f["plan.json"]["outcomes"][0]["sources"][0].update(quote="Ten failed logins"), "quote"),
-    (lambda f: brief(f, "01.2")["files"].append({"path": "app/nope.py", "action": "edit", "role": "r"}), "files"),
+    (lambda f: brief(f, "01.2")["files"].append({"path": "app/nope.py", "action": "edit", "role": "r",
+                                                 "lines": "under 30"}), "files"),
     (lambda f: (brief(f, "01.2")["uses"].remove("check_rate"),
                 brief(f, "01.1")["provides"][0].update(used_by=["tests/test_limit.py"])), "internal"),
     (lambda f: brief(f, "01.1").update(order="after 01.2"), "order"),
@@ -306,6 +325,120 @@ def test_kind_rendered(tmp_path):
     assert "integration" in plan_check.packet(str(tmp_path / "plan"), "01.2")
 
 
+def test_packet_carries_plan_text(tmp_path):
+    files = phased({"01": [], "02": ["01"]}, {"02.1": docs("02.1")})
+    files["plan.json"]["decisions"].append({"id": "D2", "text": "Docs come last.", "reason": "they describe code",
+                                            "phases": ["02"]})
+    files[P1 + "phase.json"] = {**PHASE, "brief": {**PHASE["brief"], "notes": ["Keep counts per address."],
+                                                   "assumptions": [{"status": "verified", "text": "one process",
+                                                                    "evidence": "app/main.py"}]}}
+    files["02-p/phase.json"] = {**PHASE, "brief": {**PHASE["brief"], "notes": ["Docs note."]}}
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+
+    def packet(sid):
+        p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--packet", sid],
+                           capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+        return p.stdout
+
+    one, two = packet("01.2"), packet("02.1")
+    for text in (one, two):
+        assert "Decisions:\n- D1: Counts live in memory. Reason: single process\n" \
+               "- D2: Docs come last. Reason: they describe code\n" in text
+    assert "Assumptions:\n- Verified: one process (app/main.py)\n" in one
+    assert "Notes:\n- Keep counts per address.\n" in one and "Docs note." not in one
+    assert "Outcomes:\n- O1 the sixth failed login answers 429 Check: test client posts /login six times\n" in one
+    assert one.count("- O1 ") == 1
+    assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" \
+           "; the test proves: p\n" in one
+    assert "Assumptions:\nnone\n" in two and "Notes:\n- Docs note.\n" in two and "Keep counts" not in two
+    assert "Outcomes:\nnone\n" in two
+
+
+def test_pack_finds_moved_citations(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\n\n\ndef check_rate(addr):\n    return counts[addr] < LIMIT\n")
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return check_rate()\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend([
+        {"where": "app/limit.py:3-5", "shows": "def check_rate", "fact": "the limiter"},
+        {"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "the limit"},
+        {"where": "app/views.py:1-2", "shows": "def login", "fact": "the view"}]))
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+    _, base = commit_base(tmp_path)
+    # an earlier stage moved check_rate down and dropped LIMIT
+    (tmp_path / "app" / "limit.py").write_text("import os\nimport sys\nimport time\n\n\nWINDOW = 60\n\n\n"
+                                               "def other():\n    pass\n\n\ndef check_rate(addr):\n"
+                                               "    return counts[addr] < 5\n")
+    # and moved login down one line, still inside its cited window
+    (tmp_path / "app" / "views.py").write_text("import os\ndef login():\n    return check_rate()\n\n\n\n\nEND = 1\n")
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--pack", "01.2", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert "Not found:\n- `app/limit.py:1` (shows `LIMIT = 5`)\n" in p.stdout
+    assert "### app/limit.py:9-14\n9: def other():\n" in p.stdout
+    assert "13: def check_rate(addr):\n14:     return counts[addr] < 5\n" in p.stdout
+    assert "### app/views.py:1-6\n1: import os\n2: def login():\n" in p.stdout
+    changes = p.stdout.split(f"Changes since {base}:\n")[1]
+    assert changes.startswith("diff --git a/app/limit.py") and "+def other():\n" in changes
+
+
+def commit_base(tmp_path):
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
+        subprocess.run(git + cmd, check=True)
+    return git, subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def test_pack_diff_since_base(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("def check_rate(addr):\n    return True\n")
+    (tmp_path / "app" / "other.py").write_text("X = 1\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].append(
+        {"where": "app/limit.py:1-2", "shows": "def check_rate", "fact": "the limiter"}))
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+    git, base = commit_base(tmp_path)
+    pack = lambda: plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
+    assert f"Changes since {base}:\nnone\n" in pack()
+    # the stage's file changes in a commit, the cited file in the work tree, an unrelated file in both
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return check_rate() and render()\n")
+    (tmp_path / "app" / "other.py").write_text("X = 2\n")
+    subprocess.run(git + ["commit", "-qam", "later"], check=True)
+    (tmp_path / "app" / "limit.py").write_text("def check_rate(addr):\n    return False\n")
+    (tmp_path / "app" / "other.py").write_text("X = 3\n")
+    changes = pack().split(f"Changes since {base}:\n")[1].split("\nLeft out")[0]
+    assert "+    return check_rate() and render()\n" in changes and "+    return False\n" in changes
+    assert "other.py" not in changes
+    with pytest.raises(ValueError, match="nosuchcommit"):
+        plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), "nosuchcommit")
+
+
+def test_pack_over_cap_lists_left_out(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "big.py").write_text("".join(f"def f{i}():\n    return {i}\n" for i in range(20)))
+    (tmp_path / "app" / "small.py").write_text("S = 1\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend([
+        {"where": "app/big.py:1-40", "shows": "def f0", "fact": "big"},
+        {"where": "app/small.py:1", "shows": "S = 1", "fact": "small"}]))
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+    git, base = commit_base(tmp_path)
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return 1\n")
+    plan, repo = str(tmp_path / "plan"), str(tmp_path)
+    full = plan_check.pack(plan, ["01.2"], repo, base)
+    assert "Left out (over the cap):\nnone\n" in full
+    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - 100)
+    assert len(cut) <= len(full) - 100
+    assert "### app/big.py" not in cut and "### app/small.py:1-1\n1: S = 1\n" in cut
+    assert "Left out (over the cap):\n- `app/big.py:1-40`\n" in cut and "+    return 1\n" in cut
+    tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50)
+    assert f"over the cap; run: git diff {base} -- " in tiny and "diff --git" not in tiny
+    assert "- `app/big.py:1-40`\n- `app/small.py:1`\n" in tiny
+    assert plan_check.PACK_CAP == 80000
+
+
 def test_split_stage_order(tmp_path):
     def change(f):
         work_phase(f)
@@ -372,3 +505,27 @@ def test_independent_phases_listed(tmp_path):
                                                 "03.1": work("three", "app/three.py", ["two"])}) == set()
     assert pairs({"02": [], "03": []}, {"02.1": work("two", "app/views.py", action="edit"),
                                         "03.1": work("three", "app/three.py")}) == {("01", "03"), ("02", "03")}
+
+
+def test_stage_over_budget(tmp_path):
+    # edits weigh 5 + 2, the create 1: 8, the budget; one more small create tips it over
+    files = [{"path": "app/views.py", "action": "edit", "role": "r", "lines": "over 150"},
+             {"path": "app/forms.py", "action": "edit", "role": "r", "lines": "30-150"},
+             {"path": "app/ratelimit.py", "action": "create", "role": "r", "lines": "30-150"}]
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "forms.py").write_text("")
+
+    def sizes(extra, *flags):
+        f = changed(lambda f: brief(f, "01.2").update(files=files + extra))
+        _, rows, summary = run(tmp_path, f, *flags)
+        return [x for x in rows if x["kind"] == "size"], summary
+
+    at, _ = sizes([])
+    assert at == []
+    over, summary = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}])
+    assert [(x["level"], x["where"]) for x in over] == [("error", "01.2")]
+    assert "8.5" in over[0]["msg"] and "budget 8" in over[0]["msg"] and "split" in over[0]["msg"]
+    assert P1 + "phase.md" not in summary["rendered"]
+    outline, _ = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}],
+                       "--outline")
+    assert len(outline) == 1

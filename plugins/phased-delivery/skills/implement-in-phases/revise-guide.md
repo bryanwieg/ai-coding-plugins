@@ -9,6 +9,9 @@ Inputs:
 - Phase folder: `<plan>/NN-name`
 - Problem: `<the failed stage and what failed, the review finding, or "none" before the phase is built>`
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
+- For a failed stage, its stage packet; then a context pack under its own
+  `Context pack:` heading: the failed stage's, or every stage of the phase's
+  before the phase is built
 
 ---
 
@@ -34,7 +37,10 @@ below. The field guides beside it say what goes in each field.
 Earlier phases and stages may have changed names, paths or details. Read
 the code each stage still to build touches as it is now, and update those
 briefs (context, contracts, files, behaviour, `checks`) so each stage is
-correct for the repository as it is. With a problem, start from it: find
+correct for the repository as it is. The context pack holds the current
+lines of the code the briefs cite; check its Not found citations first:
+each is drift, code a brief cites that is no longer where or what it says.
+With a problem, start from it: find
 which brief is wrong, and separate the missing definition from any proposed
 code fix.
 
@@ -73,7 +79,9 @@ kind. Replace it with two or more `internals` stages, numbered after the
 phase's last stage and ordered one `after` the other, the first taking the
 original's `order`. The split keeps the stage's contracts, divided among
 the new stages: each provides part of the original's `provides`, uses what
-that part needs, and has its own `files`, `checks` and `model_basis`.
+that part needs, and has its own `files`, each with its `lines`, `checks`
+and `model_basis`; each new stage stays within the budget of
+phase-guide.md ("files").
 Re-point the `order` of the stage that was ordered after the original to
 the last new stage, so the split is built before the integration that
 follows it, and delete the original's stage file; a built stage is not

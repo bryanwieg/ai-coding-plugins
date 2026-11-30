@@ -16,7 +16,6 @@ without guessing, you have not read enough: read the code, then score.
 | Measure | 0 | 1 | 2 |
 | --- | --- | --- | --- |
 | **J: Judgment left** | The brief names a near-identical example and every change follows it; the agent only writes it out | The agent chooses local details no other code sees: private helper names, loop structure | The agent chooses an approach, algorithm or data structure, or anything other code will see |
-| **F: Files changed** (tests included; documentation files such as READMEs, changelogs and docs pages are not counted, but prompt and skill files that are the product are) | 1–2 | 3–5 | 6 or more (also consider splitting the stage) |
 | **R: Files to read** to change it safely (callers, callees, contracts, tests) | 3 or fewer | 4–10 | More than 10, spread across more than one component, or a data set too large to read whole |
 | **C: Contracts** | Uses only settled contracts, unchanged | Implements a signature or format the plan already defines | Defines or changes a contract another stage or component uses |
 | **K: Risk items** (count from the list below) | None | One | Two or more |
@@ -31,16 +30,16 @@ touched code with no tests covering it.
 
 ## Pick the tier
 
-Add the scores (0–16), then apply the overrides in order. Plans record the
+Add the scores (0–14), then apply the overrides in order. Plans record the
 tier, not a model name, so a plan written in one tool can be built in
 another. Tiers stay in plans as a summary: at dispatch, `route` picks the
-stage's pair from its eight scores (see "Route each stage").
+stage's pair from its seven scores (see "Route each stage").
 
 | Total | Tier |
 | --- | --- |
 | 0–3 | `small` |
 | 4–8 | `middle` |
-| 9–16 | `top` |
+| 9–14 | `top` |
 
 A single measure at 2 does not make a stage `top`: only a total of 9 or
 more does. (Changed 2026-11-24: the old override, any of J, C or K at 2
@@ -197,7 +196,7 @@ The driver, `scripts/run-phase.py`, is the one that routes: before every
 stage build, fix, revision and the phase review it runs
 
 ```
-python3 scripts/select-models.py route <plan>/models-available.json --scores J1F1R1C1K0P0V1S0 [--down N | --up N] [--premium-spent USD] [--review]
+python3 scripts/select-models.py route <plan>/models-available.json --scores J1R1C1K0P0V1S0 [--down N | --up N] [--premium-spent USD] [--review]
 ```
 
 `--scores` is the stage's `model_basis` scores as its brief holds them,
@@ -219,11 +218,11 @@ What `route` does, in this order:
 | Tier | The tier from the scores with the overrides above, and `top+` for the hardest `top` stages; `--review` uses `top`, or `top+` when its scores are a `top+` stage's. The pick is the cheapest frontier pair meeting the tier's floor, then any cheaper pair within 3 points; `middle+` is the next frontier pair above the `middle` pick; `top` is the frontier pair one below the `top+` pick, never below `middle+`'s standard pick. |
 | Premium budget | With `--premium-spent` at or above $10, builds leave premium pairs out. |
 | Mechanical (J, P and V all 0, tier above `small`) | Thinking at `medium` or below. `small` stages keep the small model's higher levels. |
-| Long or wide (S, R or F = 2, tier above `small`) | Thinking at `high` or below. |
+| Long or wide (S or R = 2, tier above `small`) | Thinking at `high` or below. |
 | Plain `middle` (K = 0, not mechanical) | Starts at the best standard pair at `medium` thinking or below, when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
 | Risk (K of 1 or more) | One frontier pair up, below `top` only: K = 2 makes a `top` stage `top+`. |
 | Design or contract (J = 2 or C = 2) | Among pairs meeting the floor that score at least the pick and cost at most 1.5 times it, the lowest thinking level: a larger model at lower thinking. This and the speed preference never move a standard pick onto a premium pair. |
-| Long or wide (S, R or F = 2, tier above `small`) | Among pairs meeting the floor within 3 points of the pick (with K of 1 or more, at least the risk step's score) and costing at most 1.5 times it, the fastest, if at least 1.2 times the pick's speed (thinking levels of one model differ by a few percent). |
+| Long or wide (S or R = 2, tier above `small`) | Among pairs meeting the floor within 3 points of the pick (with K of 1 or more, at least the risk step's score) and costing at most 1.5 times it, the fastest, if at least 1.2 times the pick's speed (thinking levels of one model differ by a few percent). |
 | Premium below `top` | A premium pick below `top` (and `top+`) is routed again without premium pairs, and the standard pick is taken: a premium pair's benchmark run cost understates its real spend. Only a `--up` retry after a failed build, when the standard pairs run out before the step, takes the cheapest pair scoring above the standard pick (the next model up at low thinking, not more thinking on a smaller model). |
 | `--down N`, `--up N` | Move N frontier pairs cheaper or dearer from the pick, stopping at either end. N is 0 or more; not both at once. |
 | `--review` | `top`, or `top+` when `--scores` are a `top+` stage's (the driver passes the phase's hardest stage); premium spend and the scores' other signals do not shape it (no caps, risk step or preferences). |
@@ -269,12 +268,16 @@ Claude stages and reviews are built headless, so a runaway is stopped, not
 just counted:
 
 ```
-scripts/claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR
+scripts/claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR [GUIDE]
 ```
 
-PROMPT is a file outside REPO holding stage-builder.md (or
-phase-reviewer.md) and its inputs; its text is passed to `claude -p`, which
-works in REPO with the phased-delivery plugin off and
+PROMPT is a file outside REPO holding the call's inputs; its text is passed
+to `claude -p`. GUIDE is the fixed guide, stage-builder.md (or
+phase-reviewer.md), passed with `--append-system-prompt-file`, where the
+prompt cache keeps it across calls; `--exclude-dynamic-system-prompt-sections`
+is always passed so that prefix stays the same. With no GUIDE, PROMPT holds
+the guide too. The driver passes GUIDE and keeps `prompt.md`, guide and
+inputs together, in the call's folder for reading. Claude works in REPO with the phased-delivery plugin off and
 `--max-budget-usd BUDGET_USD`. MODEL, EFFORT and BUDGET_USD are route's
 `model`, `effort` and `cap_usd`. OUTDIR receives `report.md` (the final
 message), `stream.jsonl`, `stderr.txt`, `live.log` (`tail -f` it to watch
@@ -299,30 +302,31 @@ sets it already). Any other value exits 2.
 ## Record the score
 
 Write the scores in each stage brief's `Model basis` line, for example
-`J1 F1 R1 C1 K0 P0 V1 S0 = 5 -> middle`, and name any override applied.
+`J1 R1 C1 K0 P0 V1 S0 = 4 -> middle`, and name any override applied.
 Reviewers check the scores against the code. Scores change only when the
 brief is revised; the driver routes from them (see "Adjust while working").
 
 ## Examples
 
 - Register a new command in an existing dispatch table, following the
-  neighboring entry the brief names, and add one test: J0 F1 R0 C0 K0 P0 V0
-  S0 = 1 -> `small`.
+  neighboring entry the brief names, and add one test: J0 R0 C0 K0 P0 V0
+  S0 = 0 -> `small`.
 - Change a function, run its tests, expect one named test to fail, then
-  update that test: J0 F1 R0 C0 K0 P0 V0 S2 = 3 -> override 1 -> `middle`
+  update that test: J0 R0 C0 K0 P0 V0 S2 = 2 -> override 1 -> `middle`
   -> override 2 -> `middle+`.
 - Fill in the body of a planned parser function against a defined signature,
-  reading a config file another tool writes, with tests: J1 F1 R1 C1 K1 P1 V0
-  S0 = 6 -> `middle`.
+  reading a config file another tool writes, with tests: J1 R1 C1 K1 P1 V0
+  S0 = 5 -> `middle`.
 - Same parser, but the input format must be inferred from samples and the
-  brief leaves the error-handling approach open: J2 F1 R1 C1 K1 P1 V0 S0
-  = 7 -> override 2 -> `middle+`. Better still, the planner should settle
+  brief leaves the error-handling approach open: J2 R1 C1 K1 P1 V0 S0
+  = 6 -> override 2 -> `middle+`. Better still, the planner should settle
   the approach and re-score.
 - Replace the session store with a new one, migrating stored sessions and
-  retiring the old path: J1 F2 R2 C2 K2 P2 V1 S1 = 13 -> `top+`.
+  retiring the old path: J1 R2 C2 K2 P2 V1 S1 = 11 -> `top+`.
 
-A high score can also mean the stage is too big: before accepting F = 2 or
-R = 2, check whether the stage should be split.
+Size is not scored: it picks no model but limits how big a stage may be,
+through the stage weight budget (phase-guide.md, "Budget"). A stage over
+the budget is split, not given a bigger model.
 
 ## Fixed choices
 
@@ -425,8 +429,8 @@ hit the limit reports exit 7.
 
 | Claude level (exit) | Codex has room | Codex has no room |
 | --- | --- | --- |
-| on pace (0) or no data (3) | narrow stages (F = 0, R = 0) to Codex | build in session |
-| ahead of pace (1) | stages with F <= 1 and R <= 1 to Codex | build in session |
+| on pace (0) or no data (3) | narrow stages (weight 2 or less, R = 0) to Codex | build in session |
+| ahead of pace (1) | stages with weight 4 or less and R <= 1 to Codex | build in session |
 | nearly out (2) | every build stage **and** the phase review to Codex | decided when Codex returns |
 
 Width caps what goes to Codex until Claude is nearly out, because Codex

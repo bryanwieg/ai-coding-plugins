@@ -1,12 +1,13 @@
 {
   "type": "object", "additionalProperties": false,
-  "required": ["description", "goal", "why", "size", "outcomes", "decisions", "existing", "phases"],
+  "required": ["format", "description", "goal", "why", "size", "outcomes", "decisions", "existing", "phases"],
   "definitions": {
     "source": {"type": "object", "additionalProperties": false, "required": ["doc", "section", "quote"],
       "properties": {"doc": {"enum": ["spec", "design"]}, "section": {"type": "string"},
         "quote": {"type": "string"}}}
   },
   "properties": {
+    "format": {"type": "integer"},
     "description": {"type": "string"}, "goal": {"type": "string"}, "why": {"type": "string"},
     "size": {"type": "object", "additionalProperties": false, "required": ["verdict", "evidence"],
       "properties": {"verdict": {"enum": ["full", "quick"]}, "evidence": {"type": "array", "items": {"type": "string"}}}},

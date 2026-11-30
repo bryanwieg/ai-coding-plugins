@@ -1,9 +1,12 @@
 #!/bin/sh
-# claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR: build one stage
-# headless with claude -p, stopped at a dollar cap.
+# claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR [GUIDE]: build
+# one stage headless with claude -p, stopped at a dollar cap.
 #
-# PROMPT is a file holding stage-builder.md and its inputs, kept outside
-# REPO; its text is passed as the prompt. Claude works in REPO with
+# PROMPT is a file holding the call's inputs (with no GUIDE, stage-builder.md
+# too), kept outside REPO; its text is passed as the prompt. GUIDE, when
+# given, is a file of fixed directions appended to the system prompt, where
+# the prompt cache keeps it across calls; the dynamic system prompt sections
+# are always left out so that prefix stays the same. Claude works in REPO with
 # thinking summarized in the stream (the hidden --thinking-display flag, when
 # this claude has it; headless runs otherwise leave it empty) and every
 # installed plugin off except language-server plugins and those named in
@@ -41,7 +44,7 @@
 # budget was reached; other non-zero: the claude exit status. Never commits;
 # the orchestrator does.
 set -u
-[ $# -eq 6 ] || { sed '1d;/^[^#]/,$d' "$0" >&2; exit 2; }
+[ $# -eq 6 ] || [ $# -eq 7 ] || { sed '1d;/^[^#]/,$d' "$0" >&2; exit 2; }
 REPO=$1; PROMPT=$2; MODEL=$3; EFFORT=$4; BUDGET=$5; OUT=$6
 MODE=${CLAUDE_BUILD_PERMISSIONS:-acceptEdits}
 case "$MODE" in
@@ -60,6 +63,12 @@ mkdir -p "$OUT"
 HERE=$(cd "$(dirname "$0")" && pwd) && OUT=$(cd "$OUT" && pwd) || exit 1
 SETTINGS=$(python3 "$HERE/claude-stream.py" settings) || exit 1
 TEXT=$(cat "$PROMPT") || exit 2
+GUIDE=
+if [ $# -eq 7 ]; then
+  cat -- "$7" > /dev/null || exit 2
+  # claude runs in REPO, so a relative GUIDE must not depend on the caller's directory
+  GUIDE=$(cd "$(dirname -- "$7")" && pwd)/$(basename -- "$7")
+fi
 # --thinking-display is undocumented, and claude -p fails on an unknown option: pass it only while
 # this claude knows it (it then rejects the invalid value here, naming the option; otherwise --version runs)
 THINK=
@@ -70,6 +79,7 @@ exec python3 "$HERE/claude-stream.py" "$OUT" -- claude -p "$TEXT" --model "$MODE
   --max-budget-usd "$BUDGET" \
   --settings "$SETTINGS" \
   ${THINK:+--thinking-display "$THINK"} \
+  ${GUIDE:+--append-system-prompt-file "$GUIDE"} --exclude-dynamic-system-prompt-sections \
   --permission-mode "$MODE" --no-session-persistence \
   --output-format stream-json --verbose \
   --include-partial-messages --forward-subagent-text

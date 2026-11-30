@@ -3,11 +3,14 @@
 
 Usage:
   run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
-               [--instructions PATH]... [--subject-suffix TEXT]
-               [--extra-trailer LINE]...
 
 PHASE_DIR is a plan's phase folder NN-name, holding phase.json and one stage
-file per stage. The driver prints a report: each stage and its result, the
+file per stage. The plan's build.json gives the project's instructions, the
+commit subject suffix and the trailers:
+  {"instructions": [repo-relative paths], "subject_suffix": str, "trailers": [str]}
+
+The driver's feed goes to stderr and to feed.log in its work folder, whose
+path is the first stderr line. The driver prints a report: each stage and its result, the
 review findings and their outcome, the halt if any, that Codex is off and,
 for a finished phase, stage-stats.sh's table.
 
@@ -88,6 +91,24 @@ REVISE_GUIDE = os.path.join(SKILLS, "implement-in-phases", "revise-guide.md")
 STAGE_BUILDER = os.path.join(SKILLS, "implement-in-phases", "stage-builder.md")
 PHASE_REVIEWER = os.path.join(SKILLS, "implement-in-phases", "phase-reviewer.md")
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
+
+
+BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list}
+
+
+class Tee:
+    """stderr that also appends to the work folder's feed.log."""
+
+    def __init__(self, stream, log):
+        self.stream, self.log = stream, log
+
+    def write(self, text):
+        self.log.write(text)
+        return self.stream.write(text)
+
+    def flush(self):
+        self.log.flush()
+        self.stream.flush()
 
 
 class Halt(Exception):
@@ -209,16 +230,19 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         if n > 1:  # the stalled try's folder is kept beside the rerun's
             os.rename(out, f"{out}.stalled-{n - 1}")
         os.makedirs(out)
-        prompt = os.path.join(out, "prompt.md")
-        with open(guide) as g, open(prompt, "w") as f:
-            f.write(g.read() + "\n## Inputs\n\n" + "\n".join(inputs) + "\n")
+        given = "\n## Inputs\n\n" + "\n".join(inputs) + "\n"
+        inputs_path = os.path.join(out, "inputs.md")  # the guide goes as GUIDE, cached in the system prompt
+        with open(inputs_path, "w") as f:
+            f.write(given)
+        with open(guide) as g, open(os.path.join(out, "prompt.md"), "w") as f:  # the whole call, for reading
+            f.write(g.read() + given)
         print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {out}/progress.log",
               file=sys.stderr, flush=True)
         done = threading.Event()
         watcher = threading.Thread(target=follow, args=(label, os.path.join(out, "progress.log"), done), daemon=True)
         watcher.start()
-        r = sh("sh", os.path.join(HERE, "claude-build.sh"), c.top, prompt, pair["model"], pair["effort"],
-               pair["cap_usd"], out)
+        r = sh("sh", os.path.join(HERE, "claude-build.sh"), c.top, inputs_path, pair["model"], pair["effort"],
+               pair["cap_usd"], out, guide)
         done.set()
         watcher.join()
         if r.returncode not in (7, 10):
@@ -287,7 +311,7 @@ def stage_pair(c, brief, *steps):
 
 
 def scores_of(brief):
-    return "".join(f"{k}{brief['model_basis'][k]}" for k in "JFRCKPVS")
+    return "".join(f"{k}{brief['model_basis'][k]}" for k in plan_check.MEASURES)
 
 
 def set_findings(c, findings):
@@ -319,15 +343,23 @@ def check_plan(c):
         raise Halt("revise-failed", (r.stdout + r.stderr).strip())
 
 
-def revise(c, problem, what="revise"):
+def context_pack(c, sids):
+    """The context pack of those stages, its diff since the phase's start commit."""
+    base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
+    return plan_check.pack(c.plan_dir, sids, c.top, base)
+
+
+def revise(c, problem, what="revise", sid=None):
     """Run the reviser on the phase and check its plan: 'revised' or 'unchanged'.
 
-    WHAT is 'prepare' for the run before any stage, 'revise' for one after a stage failed."""
-    pair = route(c, "--scores", "J0F0R0C0K0P0V0S0", "--review")
+    WHAT is 'prepare' for the run before any stage, 'revise' for one after the stage SID failed."""
+    pair = route(c, "--scores", "J0R0C0K0P0V0S0", "--review")
+    scoped = ["- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])] if sid else \
+        ["", context_pack(c, sorted(read_stages(c.pdir)))]
     inputs = [f"- Phase folder: `{c.pdir}`", f"- Problem: {problem}", c.instructions,
               f"- The plugin's guides (absolute paths): `{os.path.join(SKILLS, 'plan-in-phases')}` holds "
               f"revising.md and the field guides; plan-check.py is `{os.path.join(HERE, 'plan-check.py')}`; "
-              f"the repository is `{c.top}`"]
+              f"the repository is `{c.top}`", *scoped]
     res = call(c, what, REVISE_GUIDE, inputs, pair, False, what)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
@@ -369,7 +401,7 @@ def failed(c, sid, times, unchanged, why):
     if times >= MAX_REVISIONS:
         raise Halt("revise-capped", f"stage {sid} was revised {times} times for failures in this run; then: {why}")
     say(f"stage {sid}: revising: {why}")
-    if revise(c, f"stage {sid}: {why}") == "unchanged":
+    if revise(c, f"stage {sid}: {why}", "revise", sid) == "unchanged":
         if unchanged is None:
             return "retry"
         raise Halt(unchanged, why)
@@ -395,7 +427,7 @@ def build(c, sid, s, times):
     earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
                "against the brief in the packet"] if fix else []
     inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid)]
+              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
     logged = record(c, sid, pair, res, *(["--fix"] if fix else []))
@@ -453,6 +485,8 @@ def review(c, stages):
     path = os.path.join(c.pdir, "review.json")
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
+    named = {part for s in stages.values() for part in (s["brief"].get("kind") or "").split("+") if part}
+    kinds = [k for k in plan_check.LEVELS if k in named]
     # the phase's hardest stage decides between top and top+
     hardest = max((s["brief"]["model_basis"] for s in stages.values()),
                   key=lambda mb: (plan_check.hardest(mb), plan_check.tier(mb)[0]))
@@ -461,7 +495,8 @@ def review(c, stages):
               "- Edits that were present before the phase and are not part of it: "
               + (", ".join(f"`{p}`" for p in rec["preexisting"]) or "none"),
               c.instructions, f"- Review file to write: `{path}`",
-              "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none")]
+              "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
+              "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), "", context_pack(c, sorted(stages))]
     res = call(c, "review", PHASE_REVIEWER, inputs, pair, False, "review")
     if res["exit"] and os.path.isfile(path):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again
@@ -484,7 +519,7 @@ def load_review(c):
 
 
 def commit(c, sid):
-    done = py("build-check.py", "commit", c.pdir, sid, "--subject-suffix", c.a.subject_suffix, *c.trailers,
+    done = py("build-check.py", "commit", c.pdir, sid, "--subject-suffix", c.subject_suffix, *c.trailers,
               "--repo", c.top)
     if done.returncode == 0:
         say(f"stage {sid}: committed {done.stdout.strip()}")
@@ -496,12 +531,12 @@ def fix(c, sid, s, f):
     then on the stage's pick; a failure on the stage's pick halts fix-failed."""
     pairs = [stage_pair(c, s["brief"])]
     if f.get("size") == "local":
-        small = stage_pair(c, {"model_basis": dict.fromkeys("JFRCKPVS", 0)})
+        small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
         if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
             pairs.insert(0, small)
     inputs = [c.instructions, f"- Finding: `{f['type']}` at `{f['file']}:{f['line']}`",
               f"  - Evidence: {f['evidence']}", f"  - Action: {f['action']}", "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid)]
+              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     for pair in pairs:
         res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
         logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
@@ -582,19 +617,23 @@ def report(c, halt):
 def run(a):
     pdir = os.path.realpath(a.phase_dir)
     plan_dir = os.path.dirname(pdir)
+    work = a.work or tempfile.mkdtemp(prefix="run-phase-")
+    os.makedirs(work, exist_ok=True)
+    sys.stderr = Tee(sys.stderr, open(os.path.join(work, "feed.log"), "a"))
+    say(f"work: {work}")
     rec = plan_check.read_json(os.path.join(pdir, "phase.json"))["record"]
     # a rerun means the session has handled the halt; resuming reads the records only
     if rec.get("halt") and not rec.get("built"):
         set_halt(pdir, plan_dir, None)
-    work = a.work or tempfile.mkdtemp(prefix="run-phase-")
-    os.makedirs(work, exist_ok=True)
+    top = build_check.toplevel(a.repo)
     c = SimpleNamespace(
-        a=a, pdir=pdir, plan_dir=plan_dir, top=build_check.toplevel(a.repo), work=work,
+        a=a, pdir=pdir, plan_dir=plan_dir, top=top, work=work,
         available=os.path.join(plan_dir, "models-available.json"),
         profiles=["--profiles", a.profiles] if a.profiles else [],
-        trailers=[x for line in a.extra_trailer for x in ("--extra-trailer", line)],
+        subject_suffix=a.build["subject_suffix"],
+        trailers=[x for line in a.build["trailers"] for x in ("--extra-trailer", line)],
         instructions="- Project instructions: "
-                     + (", ".join(f"`{os.path.abspath(p)}`" for p in a.instructions) or "none"))
+                     + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))
     if rec.get("built"):  # already built: report it and write nothing
         print("\n".join(report(c, None)))
         return 0
@@ -621,13 +660,24 @@ def parse_args(argv):
     p.add_argument("--repo", default=".")
     p.add_argument("--profiles")
     p.add_argument("--work")
-    p.add_argument("--instructions", action="append", default=[])
-    p.add_argument("--subject-suffix", default="")
-    p.add_argument("--extra-trailer", action="append", default=[])
     a = p.parse_args(argv)
     if not os.path.isfile(os.path.join(a.phase_dir, "phase.json")):
         p.error(f"not a phase folder (no phase.json): {a.phase_dir}")
-    return a
+    path = os.path.join(os.path.dirname(os.path.realpath(a.phase_dir)), "build.json")
+    try:
+        with open(path) as f:
+            build = json.load(f)
+    except (OSError, ValueError) as e:
+        p.error(f"{path}: {e}")
+    if not isinstance(build, dict):
+        p.error(f"{path}: not a JSON object")
+    for key, kind in BUILD_KEYS.items():
+        if key not in build:
+            p.error(f"{path}: missing key {key}")
+        value = build[key]
+        if not isinstance(value, kind) or (kind is list and not all(isinstance(x, str) for x in value)):
+            p.error(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
+    return argparse.Namespace(**vars(a), build=build)
 
 
 if __name__ == "__main__":

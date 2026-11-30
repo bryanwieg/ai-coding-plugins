@@ -54,7 +54,9 @@ phased plans only with the implement-in-phases skill.
 ### Models
 
 The skills never name models. Each plan records tiers (`small`, `middle`,
-`top`) and each stage's eight scores. The planner lists the models and
+`top`) and each stage's seven scores. Size is not a score and never raises
+the model: it is a per-stage weight budget, and a stage over it is split.
+The planner lists the models and
 thinking levels the running tool offers in the plan's
 `models-available.json`, and `plugins/phased-delivery/scripts/select-models.py`
 turns that into the plan's `models.md`, the per-tier summary. The script,
@@ -181,8 +183,11 @@ implement-in-phases does not run the phase loop itself: for every phase it
 runs `plugins/phased-delivery/scripts/run-phase.py <phase dir>`, which
 prepares the phase, routes, builds, gates and commits each stage, runs the
 review and its fixes and finishes the phase. Every step is a headless
-`claude` at the model, thinking level and cost cap the routing gives, and a
-builder sees only its own stage's packet. When a step cannot go on (a brief
+`claude` at the model, thinking level and cost cap the routing gives. A
+builder sees its own stage's packet, the only plan text it is given, and a
+context pack of the current lines of the code its brief cites with the diff
+of its files since the phase began; the review sees the context pack of the
+whole phase. When a step cannot go on (a brief
 that cannot be built, a review question, a sign-in or service failure) the
 driver writes a halt into `phase.json` and exits 10; the session does what
 the halt's `next` says, asking you where the skill says to, and reruns it,
@@ -224,9 +229,9 @@ builds.
 While Codex is on, how much goes there depends on both tools' usage, checked
 before every stage and before the phase review:
 
-- Claude on pace (or no usage data): narrow stages only (1–2 files changed,
-  at most 3 to read).
-- Claude ahead of pace: also stages one step wider or deeper.
+- Claude on pace (or no usage data): narrow stages only (stage weight 2 or
+  less, R = 0).
+- Claude ahead of pace: stages of weight 4 or less and R <= 1.
 - Claude nearly out: every build stage and the phase review.
 
 Until Claude is nearly out, refactors and stages that must make sense of

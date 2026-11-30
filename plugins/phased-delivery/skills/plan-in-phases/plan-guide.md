@@ -19,6 +19,11 @@ things are given exactly. Internals (private functions, branches,
 statement order) appear nowhere. No string holds code; names, signatures,
 routes, keys and literal values in backticks are fine.
 
+## format
+`2`, the plan format this guide describes; `plan-check.py` names any
+other (a plan.json without it is format 1) and checks nothing else until
+it is converted (revising.md, "Older plans").
+
 ## description, goal, why
 `description`: a few words naming the plan; it is `plan.md`'s title.
 `goal`: one or two sentences on what exists when every phase is built.

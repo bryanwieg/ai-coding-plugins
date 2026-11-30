@@ -73,48 +73,48 @@ def pair(picked):
 def test_route_frontier(offered):
     # Middle floor 51 (85% of 60): terra high is the cheapest pair meeting it.
     # terra medium, a low-gain step, would otherwise win the 3-point tie rule.
-    middle = route(offered, "J1F1R0C0K0P0V0S0")
+    middle = route(offered, "J1R1C0K0P0V0S0")
     assert {k: middle[k] for k in ("model", "effort", "tier", "premium", "score",
                                    "cap_tokens", "cap_usd")} == {
         "model": "gpt-9-terra", "effort": "high", "tier": "middle", "premium": False,
         "score": 51.2, "cap_tokens": 400000, "cap_usd": 0.8}
     # middle+ is the next frontier pair: terra xhigh scores just above terra
     # high but sol low beats it on both score and cost.
-    assert pair(route(offered, "J1F1R0C0K0P2V0S0")) == ("sol", "low")
+    assert pair(route(offered, "J1R1C0K0P2V0S0")) == ("sol", "low")
 
 
 def test_route_stage_signals(offered, tmp_path):
     # Mechanical middle stage: terra high without the cap, sol low at medium or below.
-    assert pair(route(offered, "J0F1R1C1K0P0V0S1")) == ("sol", "low")
+    assert pair(route(offered, "J0R1C1K0P0V0S1")) == ("sol", "low")
     # Small mechanical stages keep higher levels: luna xhigh here, haiku high
     # on the committed data.
-    assert pair(route(offered, "J0F1R1C0K0P0V0S0")) == ("luna", "xhigh")
-    claude = route(AVAILABLE, "J0F1R1C0K0P0V0S0", profiles=build_profiles(tmp_path, REPORT))
+    assert pair(route(offered, "J0R1C1K0P0V0S0")) == ("luna", "xhigh")
+    claude = route(AVAILABLE, "J0R1C1K0P0V0S0", profiles=build_profiles(tmp_path, REPORT))
     assert pair(claude) == ("haiku", "high")
     assert claude["cap_usd"] == 0.25  # MIN_CAP_USD: at Haiku's input price it would be $0.01
-    # F2 does not cap or speed up a small stage: it keeps luna xhigh.
-    assert pair(route(offered, "J0F2R0C0K0P0V0S0")) == ("luna", "xhigh")
+    # R2 does not cap or speed up a small stage: it keeps luna xhigh.
+    assert pair(route(offered, "J0R2C0K0P0V0S0")) == ("luna", "xhigh")
     # C1 (a signature the plan defines) stays small: luna xhigh, not the mechanical middle cap.
-    assert route(offered, "J0F1R1C1K0P0V0S0")["tier"] == "small"
-    assert route(offered, "J0F1R0C0K0P0V0S1")["tier"] == "middle"  # ordered steps are never small
+    assert route(offered, "J0R2C1K0P0V0S0")["tier"] == "small"
+    assert route(offered, "J0R1C0K0P0V0S1")["tier"] == "middle"  # ordered steps are never small
     # A top stage that is not among the hardest gets the pair one below top+ (astra high).
-    assert pair(route(offered, "J1F2R1C1K0P2V2S0")) == ("sol", "medium")
-    # F2 prefers the faster close pair: top+ (total 13) is astra high, sol high is faster.
-    assert pair(route(offered, "J1F2R2C1K2P2V1S1")) == ("sol", "high")
+    assert pair(route(offered, "J1R2C1K0P2V2S1")) == ("sol", "medium")
+    # R2 and S2 prefer the faster close pair: top+ (total 13) is astra high, sol high is faster.
+    assert pair(route(offered, "J1R2C1K2P2V2S2")) == ("sol", "high")
     # J2 on a top+ stage moves up the model before the thinking level: nova low costs 1.33x astra high.
-    assert pair(route(offered, "J2F1R1C2K2P2V1S0")) == ("nova", "low")
+    assert pair(route(offered, "J2R1C2K2P2V1S1")) == ("nova", "low")
     # Risk moves one frontier pair up from the middle pick, terra high.
-    assert pair(route(offered, "J1F1R0C0K1P0V0S0")) == ("sol", "low")
+    assert pair(route(offered, "J1R1C0K1P0V0S0")) == ("sol", "low")
     # On a top stage, K1 does not step up to top+ (only K2 makes a stage top+).
-    assert pair(route(offered, "J2F1R1C2K1P2V0S0")) == ("sol", "medium")
+    assert pair(route(offered, "J2R1C2K1P2V0S1")) == ("sol", "medium")
     # Without astra and sol high, J2 on top+ picks nova low, and a --up retry
     # after a failure moves on to nova medium.
     narrow = tmp_path / "narrow.json"
     narrow.write_text(json.dumps({**OFFERED, "models": [
         m if m["id"] != "gpt-9-sol" else {**m, "efforts": ["low", "medium"]}
         for m in OFFERED["models"] if m["id"] != "gpt-9-astra"]}))
-    assert pair(route(narrow, "J2F1R1C2K2P2V1S0")) == ("nova", "low")
-    assert pair(route(narrow, "J2F1R1C2K2P2V1S0", "--up", "1")) == ("nova", "medium")
+    assert pair(route(narrow, "J2R1C2K2P2V1S1")) == ("nova", "low")
+    assert pair(route(narrow, "J2R1C2K2P2V1S1", "--up", "1")) == ("nova", "medium")
 
 
 def edited_profiles(tmp_path, changes):
@@ -131,17 +131,17 @@ def test_route_premium_below_top(offered, tmp_path):
     # Two steps up from the middle+ pick, sol low, reach astra high (premium,
     # 58.5 for 300); the standard route reaches sol high (58.6 for 320), which
     # scores more, so astra is left out below top.
-    up = route(offered, "J1F1R0C0K0P2V0S0", "--up", "2")
+    up = route(offered, "J1R1C0K0P2V0S0", "--up", "2")
     assert pair(up) == ("sol", "high") and not up["premium"] and "below top" in up["why"]
     # Even a premium pair scoring better for less is left out: benchmark run cost
     # understates a premium pair's real spend.
     better = edited_profiles(tmp_path, {("GPT-9 Astra", "high"): {"intelligence": 59}})
-    held = route(offered, "J1F1R0C0K0P2V0S0", "--up", "2", profiles=better)
+    held = route(offered, "J1R1C0K0P2V0S0", "--up", "2", profiles=better)
     assert pair(held) == ("sol", "high") and not held["premium"]
     # When the standard pairs run out before a --up retry, the cheapest pair above
     # the standard pick is taken: --up 5 wants nova medium, past sol high, the
     # last standard pair, and gets nova low, the next pair up.
-    short = route(offered, "J1F1R0C0K0P2V0S0", "--up", "5")
+    short = route(offered, "J1R1C0K0P2V0S0", "--up", "5")
     assert pair(short) == ("nova", "low") and "--up retry" in short["why"]
 
 
@@ -149,28 +149,28 @@ def test_route_fable_limits(tmp_path):
     # A single 2 no longer makes a stage top: K2 at total 7 is middle+; a total of 9 is top.
     offered_path = tmp_path / "offered.json"
     offered_path.write_text(json.dumps(OFFERED))
-    assert route(offered_path, "J1F1R1C1K2P1V0S0")["tier"] == "middle+"
-    assert route(offered_path, "J2F1R1C2K0P2V1S0")["tier"] == "top"
+    assert route(offered_path, "J1R1C1K2P1V0S1")["tier"] == "middle+"
+    assert route(offered_path, "J2R1C2K0P2V1S1")["tier"] == "top"
     # Without sol and terra xhigh, the standard pairs end at the middle pick, terra
     # high, so the middle+ step would reach astra high, premium: terra high stays.
     narrow = tmp_path / "narrow.json"
     narrow.write_text(json.dumps({**OFFERED, "models": [
         m if m["id"] != "gpt-9-terra" else {**m, "efforts": ["low", "medium", "high"]}
         for m in OFFERED["models"] if m["id"] != "gpt-9-sol"]}))
-    held = route(narrow, "J1F1R0C0K0P2V0S0")
+    held = route(narrow, "J1R1C0K0P2V0S0")
     assert pair(held) == ("terra", "high") and "left out below top" in held["why"]
     # A --up retry after a failure still steps up to the premium pair.
-    assert pair(route(narrow, "J1F1R0C0K0P2V0S0", "--up", "1")) == ("astra", "high")
+    assert pair(route(narrow, "J1R1C0K0P2V0S0", "--up", "1")) == ("astra", "high")
     # The risk step is held the same way, and --up still steps.
-    risk = route(narrow, "J1F1R0C0K1P0V0S0")
+    risk = route(narrow, "J1R1C0K1P0V0S0")
     assert pair(risk) == ("terra", "high") and "left out below top" in risk["why"]
-    assert pair(route(narrow, "J1F1R0C0K1P0V0S0", "--up", "1")) == ("astra", "high")
+    assert pair(route(narrow, "J1R1C0K1P0V0S0", "--up", "1")) == ("astra", "high")
     # A --down retry after a budget stop goes one pair below the held terra high.
-    down = route(narrow, "J1F1R0C0K1P2V0S0", "--down", "1")
+    down = route(narrow, "J1R1C0K1P2V0S0", "--down", "1")
     assert pair(down) == ("terra", "low") and not down["premium"]
     # A premium pair barely costlier than terra high is still left out below top.
     near = edited_profiles(tmp_path, {("GPT-9 Astra", "high"): {"run_cost_usd": 91}})
-    assert pair(route(narrow, "J1F1R0C0K0P2V0S0", profiles=near)) == ("terra", "high")
+    assert pair(route(narrow, "J1R1C0K0P2V0S0", profiles=near)) == ("terra", "high")
 
 
 def test_route_pick_ceilings(tmp_path):
@@ -182,42 +182,51 @@ def test_route_pick_ceilings(tmp_path):
         {"id": m, "efforts": ["low", "medium", "high", "xhigh", "max"]}
         for m in ("fable", "opus", "sonnet", "haiku")]}))
     profiles = build_profiles(tmp_path, REPORT)
-    for scores in ("J1F1R1C1K2P0V0S0", "J2F1R1C2K0P2V1S0"):
+    for scores in ("J1R1C1K2P0V0S1", "J2R1C2K0P2V1S1"):
         assert pair(route(available, scores, profiles=profiles)) == ("opus", "high"), scores
     # A middle stage without risk starts at medium thinking, with or without Fable;
     # risk K1 and a --up retry go to Opus high, a --down retry below Opus medium.
     for offer in (available, AVAILABLE):
-        assert pair(route(offer, "J1F1R0C0K0P1V0S0", profiles=profiles)) == ("opus", "medium"), offer
-        assert pair(route(offer, "J1F1R0C0K0P1V0S0", "--up", "1", profiles=profiles)) == ("opus", "high"), offer
-        assert pair(route(offer, "J1F1R0C0K1P1V0S0", profiles=profiles)) == ("opus", "high"), offer
-        assert pair(route(offer, "J1F1R0C0K0P1V0S0", "--down", "1", profiles=profiles)) == ("sonnet", "high"), offer
-    assert pair(route(available, "J0F0R0C0K0P0V0S0", "--review", profiles=profiles)) == ("opus", "high")
-    hardest = "J1F2R2C2K2P2V1S1"
+        assert pair(route(offer, "J1R1C0K0P1V0S0", profiles=profiles)) == ("opus", "medium"), offer
+        assert pair(route(offer, "J1R1C0K0P1V0S0", "--up", "1", profiles=profiles)) == ("opus", "high"), offer
+        assert pair(route(offer, "J1R1C0K1P1V0S0", profiles=profiles)) == ("opus", "high"), offer
+        assert pair(route(offer, "J1R1C0K0P1V0S0", "--down", "1", profiles=profiles)) == ("sonnet", "high"), offer
+    assert pair(route(available, "J0R0C0K0P0V0S0", "--review", profiles=profiles)) == ("opus", "high")
+    hardest = "J1R2C2K2P2V2S2"
     assert pair(route(available, hardest, profiles=profiles)) == ("fable", "low")
     assert pair(route(available, hardest, "--review", profiles=profiles)) == ("fable", "low")
     assert pair(route(available, hardest, "--up", "3", profiles=profiles)) == ("fable", "medium")
 
 
 def test_route_speed_gain(offered, tmp_path):
-    # sol high at 45 is only 1.125x astra high's 40: under SPEED_GAIN, so F2 keeps astra.
+    # sol high at 45 is only 1.125x astra high's 40: under SPEED_GAIN, so R2 and S2 keep astra.
     slow = edited_profiles(tmp_path, {("GPT-9 Sol", "high"): {"speed": 45}})
-    assert pair(route(offered, "J1F2R2C1K2P2V1S1", profiles=slow)) == ("astra", "high")
+    assert pair(route(offered, "J1R2C1K2P2V2S2", profiles=slow)) == ("astra", "high")
 
 
 def test_route_limits(offered):
     # One step below terra high: luna max is beaten by terra low, terra medium is low gain.
-    down = route(offered, "J1F1R0C0K0P0V0S0", "--down", "1")
+    down = route(offered, "J1R1C0K0P0V0S0", "--down", "1")
     assert pair(down) == ("terra", "low") and "--down 1" in down["why"]
-    top_build = "J1F1R1C1K2P2V2S1"  # K2: top+
+    top_build = "J1R1C1K2P2V2S1"  # K2: top+
     assert route(offered, top_build)["premium"] and route(offered, top_build)["tier"] == "top+"
     over = route(offered, top_build, "--premium-spent", "10")
     assert pair(over) == ("sol", "high") and not over["premium"] and "budget" in over["why"]
     # a review runs on top, or on top+ when its scores are a top+ stage's; premium spend never limits it
-    review = route(offered, "J1F1R0C0K0P0V0S0", "--review", "--premium-spent", "10")
+    review = route(offered, "J1R1C0K0P0V0S0", "--review", "--premium-spent", "10")
     assert (pair(review), review["tier"]) == (("sol", "medium"), "top")
     hard = route(offered, top_build, "--review", "--premium-spent", "10")
     assert (pair(hard), hard["tier"], hard["premium"], hard["cap_usd"]) == (("astra", "high"), "top+", True, 10.0)
-    # no caps or preferences shape a review: S2 and F2 do not move it, K2 below top does not make it top+
-    assert pair(route(offered, "J0F2R2C0K2P0V0S2", "--review")) == ("sol", "medium")
-    assert run("route", offered, "--scores", "J1F1R0C0K0P0V0S0", "--profiles", PROFILES,
+    # no caps or preferences shape a review: S2, R2 and C2 do not move it, K2 below top does not make it top+
+    assert pair(route(offered, "J0R2C2K2P0V0S2", "--review")) == ("sol", "medium")
+    assert run("route", offered, "--scores", "J1R1C0K0P0V0S0", "--profiles", PROFILES,
                "--down", "-1").returncode == 2
+
+
+def test_route_seven_measures(offered):
+    assert pair(route(offered, "J1R1C1K0P0V1S0")) == ("terra", "high")
+    refused = run("route", offered, "--scores", "J1F1R1C1K0P0V1S0", "--profiles", PROFILES)
+    assert refused.returncode == 2 and "J R C K P V S in that order" in refused.stderr
+    # the tier totals the seven measures: 8 is middle+ (a measure at 2), one more is top
+    assert route(offered, "J1R2C1K0P2V1S1")["tier"] == "middle+"
+    assert route(offered, "J1R2C1K1P2V1S1")["tier"] == "top"

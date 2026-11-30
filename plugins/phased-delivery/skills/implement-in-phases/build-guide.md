@@ -8,15 +8,21 @@ answer its halts, and build a `session_only` stage. The routing rules are in
 
 ```
 run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
-             [--instructions PATH]... [--subject-suffix TEXT] [--extra-trailer LINE]...
 ```
+
+The project's instructions, commit subject suffix and trailers come from
+the plan's `build.json`: `{"instructions": [repo-relative paths],
+"subject_suffix": str, "trailers": [str]}`, every key required. A missing
+or invalid `build.json` exits 2 naming the file and the key, before any
+step.
 
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run
 prints a report: every stage and its status, the review findings and their
 outcome, the halt, that Codex is off and, for a built phase,
 `stage-stats.sh`'s table. `--work` keeps each call's prompt, output and
-`report.md` in a numbered folder (a temporary directory otherwise). While a
+`report.md` in a numbered folder (a temporary directory otherwise); the
+first stderr line names it, and its `feed.log` keeps all of stderr. While a
 call runs, the driver prints its feed to stderr, each line tagged with the
 call (`[build-01.2]`): its thinking summaries, messages, tool calls, failed
 tool results and result. It also prints a `[driver]` line for each step it
@@ -61,7 +67,8 @@ On a phase with no prepare run recorded, the driver then prepares it:
 1. runs `select-models.py check <plan>/models.md`; a stale table halts
    `models-stale`;
 2. gives [revise-guide.md](revise-guide.md) to a headless reviser at the
-   review pair (`route --review`), with "none" as the problem, and records
+   review pair (`route --review`), with "none" as the problem and the
+   context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report without `Result: revised` or `Result: unchanged` halts
    `escalated`; a revised plan that fails `plan-check.py` halts
    `revise-failed`.
@@ -85,8 +92,13 @@ parallel. For each:
    both failed and hit its cap, is not dispatched: the stage is revised
    (below).
 4. **Dispatch.** [stage-builder.md](stage-builder.md) unchanged, then the
-   project instructions and the stage packet (`plan-check.py --packet`), the
-   only plan text a builder is given. A reopened stage (committed, then its
+   project instructions, the stage packet (`plan-check.py --packet`), the
+   only plan text a builder is given, and the stage's context pack: the
+   current lines of the code its brief cites, found by their shows words,
+   the citations not found, and the diff of its files since the phase's
+   `start_commit`. A fix of a review finding gets the same packet and pack.
+   A revise run after a stage failed gets that stage's packet and pack.
+   A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
    earlier commit named.
 5. **Gate.** `build-check.py record` with the call's exit, tokens and cost:
@@ -121,7 +133,7 @@ parallel. For each:
    <title>` and the trailers `stage-stats.sh` reads (Stage, Plan, Tier,
    Tool, Model, Effort, Attempt, Tokens, Cost, Tool-Calls, and an
    Earlier-Attempt per failed, stopped or rejected try, over every
-   revision), plus `--subject-suffix` and each `--extra-trailer`. The
+   revision), plus `build.json`'s subject suffix and trailers. The
    commit goes into the stage file's `record` and `phase.md` is
    re-rendered, where the stage then shows as done (in the working tree;
    `finish` commits the plan directory).
@@ -168,7 +180,10 @@ one line per event.
 With every stage committed and no `review.json`, the driver gives
 [phase-reviewer.md](phase-reviewer.md) to a new headless reviewer at the
 review pair, with the phase's diff from `start_commit`, the preexisting
-edits and the stages that have no check commands, and records the run. A
+edits, the stages that have no check commands, a line naming the stage
+kinds present in the phase (each level of a joined kind once, in level
+order) and, last, the context pack of every stage of the phase, and records
+the run. A
 review stopped at its cap halts `review-capped`; a missing `review.json` or
 one that does not match `review.schema.json` halts `review-invalid`.
 
@@ -189,7 +204,7 @@ Each finding's status is kept in `record.findings` of `phase.json`:
 `build-check.py finish` checks `review.json` and that every stage has a
 commit and none is reopened, records the built commit, re-renders
 `phase.md` and `plan.md` and commits the plan directory with a `Phase:`
-trailer and each `--extra-trailer`; a plan directory git ignores (a plan
+trailer and `build.json`'s trailers; a plan directory git ignores (a plan
 kept out of the repository) is left uncommitted. Its refusal halts
 `build-error`.
 
