@@ -56,6 +56,8 @@ SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "c
              "event": 300, "cli": 300, "format": 400, "route": 500, "other": 200}
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
+WEIGHTS = {"under 30": 1, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
+STAGE_BUDGET = 8
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
@@ -339,6 +341,10 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
                 if f["action"] != "create" and not exists and not (
                         f["path"] in created and pos[created[f["path"]]] < pos[sid]):
                     r.add(G, sid, "files", f"{f['action']}s {f['path']}, which does not exist and no earlier stage creates")
+        if stage_status(s) != "done" and all("lines" in f for f in b["files"]):
+            weight = sum(WEIGHTS[f["lines"]] / (1 if f["action"] == "edit" else 2) for f in b["files"])
+            if weight > STAGE_BUDGET:
+                r.add(G, sid, "size", f"stage {sid} weighs {weight:g} > the budget {STAGE_BUDGET}; split it")
         m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", b["order"])
         if m and m.group(1) not in stages:
             r.add(G, sid, "order", f"order names {m.group(1)}, which is not a stage")

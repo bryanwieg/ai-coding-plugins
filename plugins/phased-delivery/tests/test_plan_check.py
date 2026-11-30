@@ -496,3 +496,27 @@ def test_independent_phases_listed(tmp_path):
                                                 "03.1": work("three", "app/three.py", ["two"])}) == set()
     assert pairs({"02": [], "03": []}, {"02.1": work("two", "app/views.py", action="edit"),
                                         "03.1": work("three", "app/three.py")}) == {("01", "03"), ("02", "03")}
+
+
+def test_stage_over_budget(tmp_path):
+    # edits weigh 5 + 2, the create 1: 8, the budget; one more small create tips it over
+    files = [{"path": "app/views.py", "action": "edit", "role": "r", "lines": "over 150"},
+             {"path": "app/forms.py", "action": "edit", "role": "r", "lines": "30-150"},
+             {"path": "app/ratelimit.py", "action": "create", "role": "r", "lines": "30-150"}]
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "forms.py").write_text("")
+
+    def sizes(extra, *flags):
+        f = changed(lambda f: brief(f, "01.2").update(files=files + extra))
+        _, rows, summary = run(tmp_path, f, *flags)
+        return [x for x in rows if x["kind"] == "size"], summary
+
+    at, _ = sizes([])
+    assert at == []
+    over, summary = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}])
+    assert [(x["level"], x["where"]) for x in over] == [("error", "01.2")]
+    assert "8.5" in over[0]["msg"] and "budget 8" in over[0]["msg"] and "split" in over[0]["msg"]
+    assert P1 + "phase.md" not in summary["rendered"]
+    outline, _ = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}],
+                       "--outline")
+    assert len(outline) == 1
