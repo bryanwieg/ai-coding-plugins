@@ -43,7 +43,9 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           streams each check to stderr as it runs: "[check-<stage>] $ <cmd>",
           each output line (stdout and stderr merged) and "[check-<stage>]
           exit N". --started and --seconds (the call's start and whole
-          seconds) are stored in the attempt or run; an attempt whose
+          seconds) are stored in the attempt or run, as are --beyond-pack
+          and --test-runs (lines read beyond the context pack, test runs:
+          whole numbers, 0 or more); an attempt whose
           checks ran also gets check_started and check_seconds, and each
           printed checks entry its seconds.
 reject    marks the stage's accepted, uncommitted attempt rejected.
@@ -308,7 +310,8 @@ def cmd_record(a):
     base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort,
             "exit": a.exit_code, "tokens": a.tokens, "cost": a.cost, "cap": a.cap,
             "tool_calls": a.tool_calls, "premium": a.premium, "why": "", "commit": "",
-            **{k: v for k, v in (("started", a.started), ("seconds", a.seconds)) if v is not None}}
+            **{k: v for k, v in (("started", a.started), ("seconds", a.seconds),
+                                 ("beyond_pack", a.beyond_pack), ("test_runs", a.test_runs)) if v is not None}}
     if a.stage in ("review", "prepare", "revise"):
         run = {"stage": a.stage, **base, "result": a.stage}
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
@@ -404,7 +407,8 @@ def cmd_commit(a):
                 f"Tier: {plan_check.tier(s['brief']['model_basis'])[1]}", f"Tool: {x['tool']}",
                 f"Model: {x['model']}", f"Effort: {x['effort']}", f"Attempt: {len(earlier) + 1}",
                 f"Tokens: {count(x['tokens'])}", f"Cost: {amount(x['cost'])}",
-                f"Tool-Calls: {count(x['tool_calls'])}", f"Seconds: {count(x.get('seconds'))}"]
+                f"Tool-Calls: {count(x['tool_calls'])}", f"Seconds: {count(x.get('seconds'))}",
+                f"Beyond-Pack: {count(x.get('beyond_pack'))}", f"Test-Runs: {count(x.get('test_runs'))}"]
     earlier_lines = [f"Earlier-Attempt: {y['model']} {y['effort']} {count(y['tokens'])} {y.get('seconds', '?')}s "
                      f"{' '.join(y['why'].split())}"
                      for y in earlier]
@@ -462,6 +466,12 @@ def number(text):
         raise argparse.ArgumentTypeError(f"not a number or 'unknown': {text}")
 
 
+def whole(text):
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError(f"not a whole number 0 or more: {text}")
+    return int(text)
+
+
 def parse_args(argv):
     p = argparse.ArgumentParser(prog="build-check.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -487,6 +497,8 @@ def parse_args(argv):
     s.add_argument("--live", action="store_true")
     s.add_argument("--started")
     s.add_argument("--seconds", type=int)
+    s.add_argument("--beyond-pack", type=whole)
+    s.add_argument("--test-runs", type=whole)
     s.add_argument("--repo", default=".")
     s = sub.add_parser("reject")
     for k in ("phase_dir", "stage", "why"):

@@ -175,6 +175,29 @@ def test_stats_time_column(repo):
     assert "| opus | high | claude-code | 1 | 1/1 | 1/1 | 0 | 0 | 1200 | 1.5 | 0 | 1200 |" in report
 
 
+def test_record_measures(repo):
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    assert record(repo, "01.1", "opus", "high", 0, "1200", "0.40",
+                  "--seconds", "90", "--beyond-pack", "10", "--test-runs", "2").returncode == 0
+    attempt = stage_file(repo, "01.1")["record"]["attempts"][0]
+    assert (attempt["beyond_pack"], attempt["test_runs"]) == (10, 2)
+    assert bc(repo, "commit", PHASE, "01.1").returncode == 0
+    assert "Seconds: 90\nBeyond-Pack: 10\nTest-Runs: 2" in message(repo)
+    assert record(repo, "review", "opus", "high", 0, "100", "0.10",
+                  "--beyond-pack", "3", "--test-runs", "0").returncode == 0
+    assert record(repo, "prepare").returncode == 0
+    runs = json.loads((repo / PHASE / "phase.json").read_text())["record"]["runs"]
+    assert (runs[0]["beyond_pack"], runs[0]["test_runs"]) == (3, 0)
+    assert not {"beyond_pack", "test_runs"} & runs[1].keys()
+    assert record(repo, "01.2", "opus", "high", 0, "1200", "0.40", "--beyond-pack", "-1").returncode == 2
+    (repo / "src/b.txt").write_text("b2\n")
+    assert record(repo, "01.2").returncode == 0
+    assert not {"beyond_pack", "test_runs"} & stage_file(repo, "01.2")["record"]["attempts"][0].keys()
+    assert bc(repo, "commit", PHASE, "01.2").returncode == 0
+    assert "Seconds: unknown\nBeyond-Pack: unknown\nTest-Runs: unknown" in message(repo)
+
+
 def test_outside_change_fails(repo):
     bc(repo, "start", PHASE)
     build_a(repo)
