@@ -220,7 +220,8 @@ The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
 `Prepare:` line before the `Codex:` line (`run`, `skipped (nothing changed
 since planning)` or `not run (halted)`) and a `Time:` line after it, summing the phase's seconds by step
-(builds, fixes, checks, suite, prepare, revise, review); entries recorded
+(builds, fixes, checks, suite, prepare, revise, review), then the model's own
+API time and its output tokens per second; entries recorded
 without times, such as those of plans built before times were kept, count as
 unknown. After the `Time:` line, a `Reads:` line counts the lines builds,
 fixes and runs read beyond their context pack and their test runs (`Reads: N
@@ -298,16 +299,18 @@ start (the ai-coding sandbox already sets it).
 implement-in-phases commits each stage on its own (`build-check.py commit`), with trailers for the
 stage, plan, tier, model, effort, attempt, token count, cost and seconds
 (`Seconds:`, `unknown` when untimed), the lines read beyond the context pack
-(`Beyond-Pack:`) and the test runs (`Test-Runs:`), both `unknown` when not
-measured, and gives later fixes to a stage their own commits marked
+(`Beyond-Pack:`), the test runs (`Test-Runs:`), the output tokens
+(`Output-Tokens:`) and the model's API seconds (`Model-Seconds:`), each
+`unknown` when not measured, and gives later fixes to a stage their own commits marked
 `Fixes-Stage:`; a fix counts toward the stage of its own `Plan:` trailer, or
 the stage id alone when it has none. When the plan is
 done, it writes `work-report.md` in the plan directory: per model and
 effort, the stages built, how many were right first time ("clean": accepted
 on the first dispatch and never fixed), failed tries, fixes needed, tokens
 spent, time spent (the Time column; commits without `Seconds:` count as
-unknown), lines read beyond the pack (Beyond pack), test runs (Test runs)
-and wasted tokens, and a short reading of which models earned
+unknown), lines read beyond the pack (Beyond pack), test runs (Test runs),
+wasted tokens, build tokens per stage and output tokens per second of model
+time (Out tok/s), and a short reading of which models earned
 their tier.
 The tables come from a script you can run on any range yourself:
 

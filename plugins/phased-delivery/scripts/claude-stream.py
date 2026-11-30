@@ -20,7 +20,8 @@ stopped with it. OUTDIR receives stream.jsonl (every line claude prints
 except stream_event deltas and thinking_tokens), live.log (thinking and text
 as they stream, for tail -f), progress.log (one condensed line per thought,
 message, tool call, tool error and result), stderr.txt and report.md (the
-last result's text). Prints "Tokens: N" and "Cost: X.XX", or unknown.
+last result's text). Prints "Tokens: N", "Cost: X.XX", "Output-Tokens: N" and
+"Model-Seconds: N" (the API time of the call), each or unknown.
 A watchdog (the WATCHDOG table below) stops a call that makes no progress
 for its state's limit: the model working, CLAUDE_BUILD_STALL; a foreground
 command running, 600 s more; a background task listed,
@@ -565,7 +566,7 @@ def call(out, argv):
         (out / "stalled").touch()
         (out / "stall.md").write_text(text)
         (out / "report.md").write_text("")
-        print("Tokens: unknown\nCost: unknown")
+        print("Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown")
         print(f"{text.splitlines()[0]}\nThe call was stopped as stalled; see {out / 'stall.md'}", file=sys.stderr)
         return WATCHDOG[why].exit
     result = results[-1] if results else None
@@ -577,16 +578,21 @@ def call(out, argv):
     if isinstance(models, dict) and models:
         keys = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
         tokens = sum(m.get(k) or 0 for m in models.values() if isinstance(m, dict) for k in keys)
+        output = sum(m.get("outputTokens") or 0 for m in models.values() if isinstance(m, dict))
     elif isinstance(usage, dict):
         keys = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
         tokens = sum(usage.get(k) or 0 for k in keys)
+        output = usage.get("output_tokens") or 0
     else:
-        tokens = "unknown"
+        tokens = output = "unknown"
+    api_ms = found.get("duration_api_ms")
     cost = found.get("total_cost_usd")
     text = found.get("result")
     (out / "report.md").write_text(text if isinstance(text, str) else "")
     print(f"Tokens: {tokens}")
     print(f"Cost: {cost:.2f}" if isinstance(cost, (int, float)) else "Cost: unknown")
+    print(f"Output-Tokens: {output}")
+    print(f"Model-Seconds: {round(api_ms / 1000)}" if isinstance(api_ms, (int, float)) else "Model-Seconds: unknown")
     code = status if status >= 0 else 128 - status  # a signal's number, as a shell reports it
     if result is None:
         print(*last_line(out / "stderr.txt"), sep="", file=sys.stderr)

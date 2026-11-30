@@ -281,11 +281,13 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     restore(c, [build_check.rel(c.top, p) for p in added])
     if records:
         raise Halt("record-changed", f"the {label} call changed a record; its directions: {guide}")
-    printed = dict(re.findall(r"^(Tokens|Cost): (\S+)$", r.stdout, re.MULTILINE))
+    printed = dict(re.findall(r"^(Tokens|Cost|Output-Tokens|Model-Seconds): (\S+)$", r.stdout, re.MULTILINE))
+    speed = {k.lower().replace("-", "_"): int(v) for k, v in printed.items()
+             if k in ("Output-Tokens", "Model-Seconds") and v.isdigit()}
     report_path = os.path.join(out, "report.md")
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
-            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), **timed, **measures(c, out)}
+            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), **timed, **measures(c, out), **speed}
 
 
 OPS = set(";&|<>()\n")
@@ -408,7 +410,7 @@ def record(c, what, pair, res, *flags):
     cmd = [sys.executable, os.path.join(HERE, "build-check.py"), "record", c.pdir, what, "--tool", "claude-code",
            "--model", pair["model"], "--effort", pair["effort"], "--exit", res["exit"], "--tokens", res["tokens"],
            "--cost", res["cost"], "--cap", pair["cap_usd"], *(["--premium"] if pair["premium"] else []), *flags,
-           *(x for k in ("beyond_pack", "test_runs") if k in res for x in (f"--{k.replace('_', '-')}", res[k])),
+           *(x for k in ("beyond_pack", "test_runs", "output_tokens", "model_seconds") if k in res for x in (f"--{k.replace('_', '-')}", res[k])),
            "--started", res["started"], "--seconds", res["seconds"],
            "--repo", c.top, "--live"]
     # bytes, not text=True: universal newlines would split a check's '\r' progress into lines without [check-
@@ -846,6 +848,10 @@ def time_line(rec, stages):
             total = sum(x.get(key, 0) for x in entries)
             unknown = sum(key not in x for x in entries)
             parts.append(f"{name} {total // 60}m {total % 60}s" + (f" ({unknown} unknown)" if unknown else ""))
+    timed = [x for x in attempts + runs if "model_seconds" in x and "output_tokens" in x]
+    if timed:  # the model's own time, out of the calls' wall time above
+        total, out = sum(x["model_seconds"] for x in timed), sum(x["output_tokens"] for x in timed)
+        parts.append(f"model {total // 60}m {total % 60}s" + (f" at {out // max(total, 1)} output tokens/s"))
     return "Time: " + (", ".join(parts) or "none")
 
 

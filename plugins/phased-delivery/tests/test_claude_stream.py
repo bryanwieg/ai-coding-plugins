@@ -65,7 +65,7 @@ def test_background_wait_survives(tmp_path):
     stdout, _ = call.communicate()
     assert call.returncode == 0
     assert (tmp_path / "out" / "report.md").read_text() == "done"
-    assert stdout == "Tokens: 90314\nCost: 0.13\n"
+    assert stdout == "Tokens: 90314\nCost: 0.13\nOutput-Tokens: 268\nModel-Seconds: 13\n"
 
 
 COUNT = "for i in $(seq 1 20); do echo bg $i; sleep 1; done"  # the fixture's background command
@@ -84,7 +84,7 @@ def test_hangs_stopped_and_explained(tmp_path, pauses, runs, code, verdict):
     call = start(tmp_path, "background-wait.jsonl", pauses, stall="1", task_stall="2", runs=runs)
     stdout, stderr = call.communicate()
     assert call.returncode == code
-    assert stdout == "Tokens: unknown\nCost: unknown\n" and verdict + "\n" in stderr
+    assert stdout == "Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown\n" and verdict + "\n" in stderr
     assert (tmp_path / "out" / "stalled").exists()
     explained = (tmp_path / "out" / "stall.md").read_text().splitlines()
     assert explained[0] == verdict
@@ -273,7 +273,7 @@ def test_hung_command_stopped_call_goes_on(tmp_path):
                  runs={1: [bash_tool("sleep 30")], 2: [bash_tool("sleep 31")], 3: [bash_tool("echo third; sleep 30")]})
     stdout, stderr = call.communicate()
     verdict = "Stopped: no progress for 2 s while running the third hung command `Hang third` (CLAUDE_BUILD_TASK_STALL)"
-    assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\n" and verdict + "\n" in stderr
+    assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown\n" and verdict + "\n" in stderr
     explained = (other / "out" / "stall.md").read_text().splitlines()
     assert explained[0] == verdict
     timeline = explained[explained.index("## Timeline"):explained.index("## Open tasks")]
@@ -293,4 +293,4 @@ def test_hung_command_stopped_call_goes_on(tmp_path):
     call = start(ended, fixture_of(ended, events), {3: 12}, stall="30", task_stall="2", runs={1: [bash_tool("echo hi")]})
     stdout, stderr = call.communicate()
     verdict = "Stopped: no progress for 2 s while waiting on background task `Say hi` (CLAUDE_BUILD_TASK_STALL)"
-    assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\n" and verdict + "\n" in stderr
+    assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown\n" and verdict + "\n" in stderr

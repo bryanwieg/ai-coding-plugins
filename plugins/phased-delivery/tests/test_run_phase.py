@@ -219,9 +219,12 @@ def test_report_time_by_step(repo):
     for step in ("builds", "checks", "prepare", "review"):
         assert re.search(rf"\b{step} \d+m \d+s", time_line), time_line
     assert "unknown" not in time_line
+    # four calls, each 5 output tokens in 2 s of API time
+    assert time_line.endswith(", model 0m 8s at 2 output tokens/s"), time_line
     entries = [x for sid in ("01.1", "01.2") for x in read(repo, f"{sid}.json")["record"]["attempts"]]
     entries += read(repo, "phase.json")["record"]["runs"]
     assert all(isinstance(x["seconds"], int) and x["started"].endswith("Z") for x in entries), entries
+    assert all((x["output_tokens"], x["model_seconds"]) == (5, 2) for x in entries), entries
 
 
 def test_report_reads(tmp_path):

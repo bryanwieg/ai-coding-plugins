@@ -36,8 +36,8 @@
 # group (with setsid), so whatever it started is stopped with it, stalled
 # or not.
 # Prints "Tokens: N" (input, output, cache read and cache creation, from
-# modelUsage, else usage) and
-# "Cost: X.XX" (USD), or unknown, for the stage commit.
+# modelUsage, else usage), "Cost: X.XX" (USD), "Output-Tokens: N" and
+# "Model-Seconds: N" (the call's API time), each or unknown, for the stage commit.
 #
 # Exit: 0 built; 2 usage; 7 stalled while the model worked or a command ran;
 # 10 stalled waiting on a background task, or the third hung command; 8 the
@@ -73,7 +73,7 @@ fi
 # this claude knows it (it then rejects the invalid value here, naming the option; otherwise --version runs)
 THINK=
 claude --thinking-display check --version < /dev/null 2>&1 | grep -q -- --thinking-display && THINK=summarized
-cd "$REPO" || { printf 'Tokens: unknown\nCost: unknown\n'; exit 1; }
+cd "$REPO" || { printf 'Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown\n'; exit 1; }
 export CLAUDE_BUILD_STALL="$STALL" CLAUDE_BUILD_TASK_STALL="$TASK_STALL"
 exec python3 "$HERE/claude-stream.py" "$OUT" -- claude -p "$TEXT" --model "$MODEL" --effort "$EFFORT" \
   --max-budget-usd "$BUDGET" \

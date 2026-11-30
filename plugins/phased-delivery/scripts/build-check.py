@@ -45,7 +45,8 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           exit N". --started and --seconds (the call's start and whole
           seconds) are stored in the attempt or run, as are --beyond-pack
           and --test-runs (lines read beyond the context pack, test runs:
-          whole numbers, 0 or more); an attempt whose
+          whole numbers, 0 or more) and --output-tokens and --model-seconds
+          (the call's output tokens and API seconds); an attempt whose
           checks ran also gets check_started and check_seconds, and each
           printed checks entry its seconds.
 reject    marks the stage's accepted, uncommitted attempt rejected.
@@ -311,7 +312,9 @@ def cmd_record(a):
             "exit": a.exit_code, "tokens": a.tokens, "cost": a.cost, "cap": a.cap,
             "tool_calls": a.tool_calls, "premium": a.premium, "why": "", "commit": "",
             **{k: v for k, v in (("started", a.started), ("seconds", a.seconds),
-                                 ("beyond_pack", a.beyond_pack), ("test_runs", a.test_runs)) if v is not None}}
+                                 ("beyond_pack", a.beyond_pack), ("test_runs", a.test_runs),
+                                 ("output_tokens", a.output_tokens), ("model_seconds", a.model_seconds))
+               if v is not None}}
     if a.stage in ("review", "prepare", "revise"):
         run = {"stage": a.stage, **base, "result": a.stage}
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
@@ -408,7 +411,8 @@ def cmd_commit(a):
                 f"Model: {x['model']}", f"Effort: {x['effort']}", f"Attempt: {len(earlier) + 1}",
                 f"Tokens: {count(x['tokens'])}", f"Cost: {amount(x['cost'])}",
                 f"Tool-Calls: {count(x['tool_calls'])}", f"Seconds: {count(x.get('seconds'))}",
-                f"Beyond-Pack: {count(x.get('beyond_pack'))}", f"Test-Runs: {count(x.get('test_runs'))}"]
+                f"Beyond-Pack: {count(x.get('beyond_pack'))}", f"Test-Runs: {count(x.get('test_runs'))}",
+                f"Output-Tokens: {count(x.get('output_tokens'))}", f"Model-Seconds: {count(x.get('model_seconds'))}"]
     earlier_lines = [f"Earlier-Attempt: {y['model']} {y['effort']} {count(y['tokens'])} {y.get('seconds', '?')}s "
                      f"{' '.join(y['why'].split())}"
                      for y in earlier]
@@ -499,6 +503,8 @@ def parse_args(argv):
     s.add_argument("--seconds", type=int)
     s.add_argument("--beyond-pack", type=whole)
     s.add_argument("--test-runs", type=whole)
+    s.add_argument("--output-tokens", type=whole)
+    s.add_argument("--model-seconds", type=whole)
     s.add_argument("--repo", default=".")
     s = sub.add_parser("reject")
     for k in ("phase_dir", "stage", "why"):
