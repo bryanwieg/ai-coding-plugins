@@ -80,6 +80,9 @@ awk -v range="$range" '
       if (fid[i] in builder) fixes[builder[fid[i]]]++
     }
     for (s in builder) if ((s in firsttry) && !(s in fixed)) cleanc[builder[s]]++
+    # set before summing: some mawk builds turn uninitialized += uninitialized into a denormal, not 0
+    tstages = tfirst = tclean = tfailed = tfixes = tspent = tunknown = twasted = 0
+    tsecs = tuntimed = tbeyond = tunbeyond = truns = tunruns = 0
     for (k in seen) {
       split(k, me, " ")
       printf "| %s | %s | %s | %d | %d/%d | %d/%d | %d | %d | %s | %s | %s | %s | %d | %s |\n",
