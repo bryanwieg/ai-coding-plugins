@@ -1,8 +1,8 @@
 # Stage builder directions
 
 Give this file, unchanged, to each builder of a stage, followed by the
-inputs below (for a fix of one review finding, the inputs under "Fixing one
-review finding" instead): through `scripts/claude-build.sh` or `scripts/codex-build.sh`,
+inputs below (for a fix of review findings, the inputs under "Fixing
+review findings" instead): through `scripts/claude-build.sh` or `scripts/codex-build.sh`,
 at the model and thinking level `select-models.py route` prints (see "Route
 each stage" in [model-selection.md](../plan-in-phases/model-selection.md)). The session
 follows these rules too for a `session_only` stage.
@@ -110,26 +110,27 @@ it.
   - `Result: stopped: <why>` when you stopped and reported instead of
     finishing (the brief is wrong or cannot be built).
 
-## Fixing one review finding
+## Fixing review findings
 
-When the inputs are these, you are fixing one finding of the phase review,
-not building the stage:
+When the inputs are these, you are fixing one or more findings of the phase
+review on one stage, not building the stage:
 
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
-- Finding: `<type>` at `<file>:<line>`
-  - Evidence: `<what the review saw>`
-  - Action: `<what to change>`
+- Findings: one entry per finding
+  - `<type>` at `<file>:<line>`
+    - Evidence: `<what the review saw>`
+    - Action: `<what to change>`
 - Stage packet: the output of `plan-check.py PLAN_DIR --packet NN.n` for the
-  stage the finding belongs to, pasted in full
+  stage the findings belong to, pasted in full
 - Context pack: that stage's, after the packet
 
 Everything above applies, with these changes:
 
-- The finding is your whole assignment; the packet says what the code is
+- The findings are your whole assignment; the packet says what the code is
   for and which files are the stage's.
-- Change only what the finding names, and only inside the stage's files.
+- Change each finding only as it names, and only inside the stage's files.
 - Write no test the brief does not name.
-- If the finding is wrong, or cannot be fixed inside the stage's files,
+- If a finding is wrong, or cannot be fixed inside the stage's files,
   stop and report.
-- Report as above, with "the finding's action" in place of the "Done when"
+- Report as above, with each finding's action in place of the "Done when"
   items, and end with the same result line.

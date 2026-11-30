@@ -402,6 +402,21 @@ def test_local_fix_tries_small_pick_first(repo):
     assert "Earlier-Attempt: gpt-9-luna xhigh" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
 
 
+def test_one_fix_call_per_stage(repo):
+    findings = [{"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
+                 "line": 1, "evidence": f"evidence {n}", "action": "fix"} for n in ("first", "second")]
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": findings, "verdict": "ready"})},
+              "report": "Reviewed."}
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, fixed])
+    assert result.returncode == 0, result.stdout + result.stderr
+    [folder] = [p for p in (repo.parent / "work").iterdir() if p.name.endswith("-fix-01.1")]
+    inputs = (folder / "inputs.md").read_text()
+    assert "evidence first" in inputs and "evidence second" in inputs
+    record = json.loads((repo / PHASE / "phase.json").read_text())["record"]
+    assert [x["status"] for x in record["findings"]] == ["fixed", "fixed"]
+
+
 def test_rerun_of_built_phase(repo):
     drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     head = git(repo, "rev-parse", "HEAD")

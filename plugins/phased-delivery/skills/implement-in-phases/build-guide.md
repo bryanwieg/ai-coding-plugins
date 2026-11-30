@@ -203,11 +203,14 @@ one that does not match `review.schema.json` halts `review-invalid`.
 
 Each finding's status is kept in `record.findings` of `phase.json`:
 
-- `remove` and `fix` on a stage of the phase: one fix build of that stage
-  at its routed pair, with the finding as the assignment (stage-builder.md,
-  "Fixing one review finding"), recorded with `--fix` and committed with
-  `Fixes-Stage:`. A fix that fails its gate, stops, edits the plan or
-  changes none of the stage's files halts `fix-failed`.
+- `remove` and `fix` on a stage of the phase: one fix build per stage, in
+  the order of its first finding, with all its findings as the assignment
+  (stage-builder.md, "Fixing review findings"), recorded with `--fix` and
+  committed with `Fixes-Stage:`; all of them are then marked `fixed`. When
+  every one is `local` the small pick is tried first, then the stage's
+  routed pair; otherwise only the stage's. A fix that fails its gate,
+  stops, edits the plan or changes none of the stage's files halts
+  `fix-failed`, naming the stage and its findings.
 - every other finding is marked `asked` and halts `plan-gap` (when one of
   them is a plan gap) or `question`; on the rerun they count as answered.
   A stage the session reopened to answer one is rebuilt first, and the

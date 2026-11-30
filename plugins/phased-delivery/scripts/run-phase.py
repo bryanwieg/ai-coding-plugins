@@ -567,16 +567,18 @@ def commit(c, sid):
     return done
 
 
-def fix(c, sid, s, f):
-    """A fix build of the stage for the finding, committed; a local finding is tried on the small pick first,
-    then on the stage's pick; a failure on the stage's pick halts fix-failed."""
+def fix(c, sid, s, found):
+    """One fix build of the stage for all its FOUND findings, committed; when every one is local the small pick
+    is tried first, then the stage's pick; a failure on the stage's pick halts fix-failed."""
     pairs = [stage_pair(c, s["brief"])]
-    if f.get("size") == "local":
+    if all(f.get("size") == "local" for f in found):
         small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
         if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
             pairs.insert(0, small)
-    inputs = [c.instructions, f"- Finding: `{f['type']}` at `{f['file']}:{f['line']}`",
-              f"  - Evidence: {f['evidence']}", f"  - Action: {f['action']}", "- Stage packet:", "",
+    listed = [line for f in found for line in (
+        f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
+        f"    - Action: {f['action']}")]
+    inputs = [c.instructions, "- Findings:", *listed, "- Stage packet:", "",
               plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     for pair in pairs:
         res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
@@ -593,7 +595,7 @@ def fix(c, sid, s, f):
         if pair is not pairs[-1]:
             restore(c)
             say(f"fix {sid}: {why}; again on the stage's pair")
-    raise Halt("fix-failed", why)
+    raise Halt("fix-failed", "\n".join([f"{sid}: {why}", *(describe(f, "open") for f in found)]))
 
 
 def describe(f, status):
@@ -614,15 +616,18 @@ def review_and_fix(c):
     states = [known.get(i, "open").replace("asked", "answered") for i in range(len(findings))]
     set_findings(c, [{"index": i, "status": x} for i, x in enumerate(states)])
     is_fix = lambda f: f["action"] in ("remove", "fix") and f["stage"] in stages
-    for i, f in enumerate(findings):
-        if states[i] == "open" and is_fix(f):
-            say(f"fix {f['stage']}: finding {i}")
-            try:
-                fix(c, f["stage"], stages[f["stage"]], f)
-            except Halt as h:
-                restore(c)  # a rerun starts from a clean tree
-                raise Halt(h.reason, h.detail, "fix", f["stage"]) from None
-            mark(c, [i], "fixed")
+    to_fix = [i for i, f in enumerate(findings) if states[i] == "open" and is_fix(f)]
+    # dict keeps each stage in the order of its first finding
+    by_stage = {findings[i]["stage"]: [j for j in to_fix if findings[j]["stage"] == findings[i]["stage"]]
+                for i in to_fix}
+    for sid, indexes in by_stage.items():
+        say(f"fix {sid}: findings {', '.join(map(str, indexes))}")
+        try:
+            fix(c, sid, stages[sid], [findings[i] for i in indexes])
+        except Halt as h:
+            restore(c)  # a rerun starts from a clean tree
+            raise Halt(h.reason, h.detail, "fix", sid) from None
+        mark(c, indexes, "fixed")
     ran = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("suite", [])
     head = sh("git", "-C", c.top, "rev-parse", "HEAD").stdout.strip()
     # a failing suite no fix repaired must not let the phase finish
