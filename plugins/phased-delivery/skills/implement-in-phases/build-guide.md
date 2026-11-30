@@ -61,7 +61,8 @@ On a phase with no prepare run recorded, the driver then prepares it:
 1. runs `select-models.py check <plan>/models.md`; a stale table halts
    `models-stale`;
 2. gives [revise-guide.md](revise-guide.md) to a headless reviser at the
-   review pair (`route --review`), with "none" as the problem, and records
+   review pair (`route --review`), with "none" as the problem and the
+   context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report without `Result: revised` or `Result: unchanged` halts
    `escalated`; a revised plan that fails `plan-check.py` halts
    `revise-failed`.
@@ -85,8 +86,13 @@ parallel. For each:
    both failed and hit its cap, is not dispatched: the stage is revised
    (below).
 4. **Dispatch.** [stage-builder.md](stage-builder.md) unchanged, then the
-   project instructions and the stage packet (`plan-check.py --packet`), the
-   only plan text a builder is given. A reopened stage (committed, then its
+   project instructions, the stage packet (`plan-check.py --packet`), the
+   only plan text a builder is given, and the stage's context pack: the
+   current lines of the code its brief cites, found by their shows words,
+   the citations not found, and the diff of its files since the phase's
+   `start_commit`. A fix of a review finding gets the same packet and pack.
+   A revise run after a stage failed gets that stage's packet and pack.
+   A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
    earlier commit named.
 5. **Gate.** `build-check.py record` with the call's exit, tokens and cost:

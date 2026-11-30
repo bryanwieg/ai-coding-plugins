@@ -9,6 +9,9 @@ Inputs:
 - Phase folder: `<plan>/NN-name`
 - Problem: `<the failed stage and what failed, the review finding, or "none" before the phase is built>`
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
+- For a failed stage, its stage packet; then a context pack under its own
+  `Context pack:` heading: the failed stage's, or every stage of the phase's
+  before the phase is built
 
 ---
 
@@ -34,7 +37,10 @@ below. The field guides beside it say what goes in each field.
 Earlier phases and stages may have changed names, paths or details. Read
 the code each stage still to build touches as it is now, and update those
 briefs (context, contracts, files, behaviour, `checks`) so each stage is
-correct for the repository as it is. With a problem, start from it: find
+correct for the repository as it is. The context pack holds the current
+lines of the code the briefs cite; check its Not found citations first:
+each is drift, code a brief cites that is no longer where or what it says.
+With a problem, start from it: find
 which brief is wrong, and separate the missing definition from any proposed
 code fix.
 

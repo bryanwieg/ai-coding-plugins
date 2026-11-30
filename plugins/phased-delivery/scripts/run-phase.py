@@ -319,15 +319,23 @@ def check_plan(c):
         raise Halt("revise-failed", (r.stdout + r.stderr).strip())
 
 
-def revise(c, problem, what="revise"):
+def context_pack(c, sids):
+    """The context pack of those stages, its diff since the phase's start commit."""
+    base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
+    return plan_check.pack(c.plan_dir, sids, c.top, base)
+
+
+def revise(c, problem, what="revise", sid=None):
     """Run the reviser on the phase and check its plan: 'revised' or 'unchanged'.
 
-    WHAT is 'prepare' for the run before any stage, 'revise' for one after a stage failed."""
+    WHAT is 'prepare' for the run before any stage, 'revise' for one after the stage SID failed."""
     pair = route(c, "--scores", "J0F0R0C0K0P0V0S0", "--review")
+    scoped = ["- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])] if sid else \
+        ["", context_pack(c, sorted(read_stages(c.pdir)))]
     inputs = [f"- Phase folder: `{c.pdir}`", f"- Problem: {problem}", c.instructions,
               f"- The plugin's guides (absolute paths): `{os.path.join(SKILLS, 'plan-in-phases')}` holds "
               f"revising.md and the field guides; plan-check.py is `{os.path.join(HERE, 'plan-check.py')}`; "
-              f"the repository is `{c.top}`"]
+              f"the repository is `{c.top}`", *scoped]
     res = call(c, what, REVISE_GUIDE, inputs, pair, False, what)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
@@ -369,7 +377,7 @@ def failed(c, sid, times, unchanged, why):
     if times >= MAX_REVISIONS:
         raise Halt("revise-capped", f"stage {sid} was revised {times} times for failures in this run; then: {why}")
     say(f"stage {sid}: revising: {why}")
-    if revise(c, f"stage {sid}: {why}") == "unchanged":
+    if revise(c, f"stage {sid}: {why}", "revise", sid) == "unchanged":
         if unchanged is None:
             return "retry"
         raise Halt(unchanged, why)
@@ -395,7 +403,7 @@ def build(c, sid, s, times):
     earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
                "against the brief in the packet"] if fix else []
     inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid)]
+              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
     logged = record(c, sid, pair, res, *(["--fix"] if fix else []))
@@ -501,7 +509,7 @@ def fix(c, sid, s, f):
             pairs.insert(0, small)
     inputs = [c.instructions, f"- Finding: `{f['type']}` at `{f['file']}:{f['line']}`",
               f"  - Evidence: {f['evidence']}", f"  - Action: {f['action']}", "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid)]
+              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     for pair in pairs:
         res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
         logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))

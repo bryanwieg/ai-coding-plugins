@@ -73,7 +73,7 @@ def git(repo, *args):
 def make_repo(tmp_path, plan, stages):
     """A git repository with one commit: PLAN with its phase 01 of STAGES and any other phase files."""
     r = tmp_path / "repo"
-    (r / "src").mkdir(parents=True)
+    (r / "src").mkdir(parents=True, exist_ok=True)  # a test may put its own files in src first
     (r / PHASE).mkdir(parents=True)
     (r / "src/base.txt").write_text("base\n")
     (r / "spec.md").write_text("Goals: one and two exist.\n")
@@ -436,3 +436,28 @@ def test_budget_stop_goes_to_reviser(repo):
     two = read(repo, "01.2.json")
     assert two["brief"]["revision"] == 2
     assert [(x["revision"], x["result"]) for x in two["record"]["attempts"]] == [(1, "stopped"), (2, "accepted")]
+
+
+def test_build_gets_current_excerpts(tmp_path):
+    # 01.1 drops `gone` and moves `target` down; 01.2 cites both as they were at the phase's start
+    one = stage("Edit code", "first", "src/code.py", STAGES["01.1"]["brief"]["tests"])
+    one["brief"]["files"][0]["action"] = "edit"
+    two = stage("Write two", "after 01.1", "src/two.txt")
+    two["brief"]["context"]["code_read"] = [
+        {"where": "src/code.py:3-4", "shows": "def target", "fact": "the target"},
+        {"where": "src/code.py:1-2", "shows": "def gone", "fact": "the gone one"}]
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/code.py").write_text("def gone():\n    pass\ndef target():\n    return 1\n")
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": two})
+    moved = {"files": {"src/code.py": "# a\n# b\n# c\ndef target():\n    return 1\n"}, "report": "Moved.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, moved, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    prompt = next((repo.parent / "work").glob("*-build-01.2")).joinpath("prompt.md").read_text()
+    # the pack ends the inputs, after the packet and a blank line, under its own heading only
+    assert prompt.count("\nContext pack:\n") == 1 and "-> small\n\nContext pack:\n" in prompt
+    pack = prompt.split("\nContext pack:\n")[1]
+    assert "- `src/code.py:1-2` (shows `def gone`)" in pack
+    assert "### src/code.py:1-5\n1: # a\n2: # b\n3: # c\n4: def target():\n5:     return 1\n" in pack
+    start = read(repo, "phase.json")["record"]["start_commit"]
+    assert f"Changes since {start}:" in pack
+    assert "-def gone():\n-    pass\n+# a\n+# b\n+# c\n" in pack
