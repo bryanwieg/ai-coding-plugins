@@ -759,3 +759,94 @@ def test_review_inputs_scoped(tmp_path):
     start = read(repo, "phase.json")["record"]["start_commit"]
     assert f"Changes since {start}:" in pack
     assert "+one\n" in pack and "+two\n" in pack
+
+
+def with_handoff(step, *lines):
+    """STEP with a Handoff section of LINES before its report's last line."""
+    *body, end = step["report"].splitlines()
+    return {**step, "report": "\n".join([*body, "**Handoff**", *lines, end])}
+
+
+def call_inputs(work, label):
+    """The inputs.md of each call folder in WORK with that label, in call order."""
+    return [(p / "inputs.md").read_text() for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
+            if p.is_dir() and p.name.split("-", 1)[1] == label]
+
+
+def test_handoffs_reach_later_calls(repo):
+    result = drive(repo, [REVISED_NOTHING, with_handoff(BUILD_ONE, "one.txt is read by nothing yet"), BUILD_TWO,
+                          REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    [two] = call_inputs(repo.parent / "work", "build-01.2")
+    for text in (two, review_inputs(repo)):
+        assert "Handoffs from earlier sessions:\n\nHandoff from build-01.1:\none.txt is read by nothing yet" in text
+
+
+def test_failed_try_handoff_marked(repo):
+    steps = [REVISED_NOTHING, BUILD_ONE, with_handoff({"report": "Wrote two.\nResult: done"}, "two.txt is missing"),
+             raise_two(2), BUILD_TWO, REVIEW]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    [_, retry] = call_inputs(repo.parent / "work", "build-01.2")
+    assert "Handoff from build-01.2 (failed try):\ntwo.txt is missing" in retry
+
+
+def three_phases(tmp_path):
+    """Phases 01 and 02 of work, then 03 of docs depending on both; every phase prepares."""
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
+                               {"phase": "02", "dir": "02-more", "name": "More", "kind": "work", "depends_on": []},
+                               {"phase": "03", "dir": "03-docs", "name": "Docs", "kind": "docs",
+                                "depends_on": ["01", "02"]}]}
+    work = {f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}} for sid, s in STAGES.items()}
+    three = stage("Write three", "first", "src/three.txt")
+    three["brief"]["kind"] = "internals"
+    return make_repo(tmp_path, plan, {**work, "02-more/phase.json": PHASE_JSON, "02-more/02.1.json": three,
+                                      "03-docs/phase.json": PHASE_JSON,
+                                      "03-docs/03.1.json": stage("Write four", "first", "src/four.txt")})
+
+
+def phase_steps(phase, path, *handoff):
+    review = {"files": {f"{PLAN_DIR}/{phase}/review.json": json.dumps({"findings": [], "verdict": "ready"})},
+              "report": "Reviewed.\nVerdict: ready"}
+    return [REVISED_NOTHING, {"files": {path: "x\n"}, "report": "Wrote it.\nResult: done"},
+            with_handoff(review, *handoff) if handoff else review]
+
+
+def test_dependent_phase_gets_review_summary(tmp_path):
+    r = three_phases(tmp_path)
+    steps = [REVISED_NOTHING, BUILD_ONE, with_handoff(BUILD_TWO, "build note of 01"),
+             with_handoff(phase_steps("01-demo", "src/one.txt")[2], "review summary of 01")]
+    for phase, run in (("01-demo", steps), ("02-more", phase_steps("02-more", "src/three.txt")),
+                       ("03-docs", phase_steps("03-docs", "src/four.txt"))):
+        result = drive(r, run, phase=f"{PLAN_DIR}/{phase}", work=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+    texts = {d: [p.read_text() for p in (r / PLAN_DIR / "runs" / d).glob("*/*/inputs.md")]
+             for d in ("02-more", "03-docs")}
+    assert len(texts["02-more"]) == 3 and len(texts["03-docs"]) == 3
+    assert not any("of 01" in t for t in texts["02-more"])
+    assert all("Handoff from review:\nreview summary of 01" in t and "build note of 01" not in t
+               for t in texts["03-docs"])
+
+
+def test_handoffs_capped(tmp_path):
+    r = three_phases(tmp_path)
+    runs = r / PLAN_DIR / "runs"
+    runs.mkdir()
+    (runs / ".gitignore").write_text("*\n")
+    for k in range(7):  # 51 lines each, oldest first
+        folder = runs / "01-demo" / f"2026010{k}T000000Z" / "01-build-01.1"
+        folder.mkdir(parents=True)
+        (folder / "handoff.md").write_text("\n".join(["Handoff from build-01.1:", *[f"seed {k} line"] * 50]) + "\n")
+    long = [f"line {n}" for n in range(1, 61)]
+    steps = phase_steps("03-docs", "src/four.txt")
+    result = drive(r, [steps[0], with_handoff(steps[1], *long), steps[2]], phase=PLAN_DIR + "/03-docs")
+    assert result.returncode == 0, result.stdout + result.stderr
+    work = tmp_path / "work"
+    [build] = [p for p in work.iterdir() if p.name.endswith("-build-03.1")]
+    kept = (build / "handoff.md").read_text().splitlines()
+    assert kept == ["Handoff from build-03.1:", *long[:50], "(10 more lines cut)"]
+    # its 52 lines and four seeds of 51 fit in 300; the three oldest seeds are dropped
+    [review] = call_inputs(work, "review")
+    assert "(3 earlier handoffs dropped to keep them under 300 lines)" in review
+    assert [k for k in range(7) if f"seed {k} line" in review] == [3, 4, 5, 6]
+    assert "line 50\n(10 more lines cut)" in review
