@@ -15,7 +15,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
-PLAN = {"description": "Demo", "goal": "a and b exist.", "why": "w",
+PLAN = {"format": 2, "description": "Demo", "goal": "a and b exist.", "why": "w",
         "size": {"verdict": "full", "evidence": ["two stages"]},
         "outcomes": [{"id": "O1", "title": "a", "observable": "a exists", "how_to_check": "read it",
                       "sources": [{"doc": "spec", "section": "Goals", "quote": "a and b exist"}]}],
@@ -28,19 +28,19 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
 
 
 def stage(title, order, files, checks, basis, tests=()):
-    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": "under 30",
-                      "files": files, "provides": [], "uses": [], "goal": title,
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
+                      "files": [{**x, "lines": "under 30"} for x in files], "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["it exists"],
                       "checks": checks, "out_of_scope": [],
-                      "model_basis": {**dict.fromkeys("JFRCKPVS", 0), **basis}},
+                      "model_basis": {**dict.fromkeys("JRCKPVS", 0), **basis}},
             "record": {}}
 
 
 STAGES = {
     "01.1": stage("Write a", "first", [{"path": "src/a.txt", "action": "edit", "role": "a"},
                                        {"path": "src/done.txt", "action": "create", "role": "done"}],
-                  ["test -f src/done.txt"], {"J": 1, "F": 1},
+                  ["test -f src/done.txt"], {"J": 1},
                   [{"test": "src/done.txt", "kind": "outcome", "action": "writes", "proves": "a exists",
                     "outcome": "O1"}]),
     "01.2": stage("Write b", "after 01.1", [{"path": "src/b.txt", "action": "edit", "role": "b"}], [], {}),
@@ -361,7 +361,7 @@ def test_invalid_stage_file_after_start(repo):
 
 
 def test_commit_staged_deletion(repo):
-    edit_brief(repo, "01.2", files=[{"path": "src/b.txt", "action": "delete", "role": "b"}])
+    edit_brief(repo, "01.2", files=[{"path": "src/b.txt", "action": "delete", "role": "b", "lines": "under 30"}])
     bc(repo, "start", PHASE)
     git(repo, "rm", "-q", "src/b.txt")
     assert record(repo, "01.2", "haiku", "high").returncode == 0

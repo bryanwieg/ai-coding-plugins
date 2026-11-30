@@ -15,11 +15,11 @@ plan_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plan_check)
 
 SPEC = "Users must log in. Five failed logins from one address within a minute get 429."
-BASIS = {"J": 1, "F": 1, "R": 1, "C": 1, "K": 1, "P": 1, "V": 0, "S": 0}
+BASIS = {"J": 1, "R": 1, "C": 1, "K": 1, "P": 1, "V": 0, "S": 0}
 P1 = "01-rate-limit/"
 
 PLAN = {
-    "description": "Login rate limit", "goal": "Limit failed logins.", "why": "Stop guessing.",
+    "format": 2, "description": "Login rate limit", "goal": "Limit failed logins.", "why": "Stop guessing.",
     "size": {"verdict": "full", "evidence": ["a shared contract changes"]},
     "outcomes": [{"id": "O1", "title": "limit", "observable": "the sixth failed login answers 429",
                   "how_to_check": "test client posts /login six times",
@@ -36,8 +36,8 @@ PHASE = {"brief": {"role": "r", "why": "w", "how": "h", "before": "No limit.", "
 
 
 def stage(title, order, lines, files, provides, uses, tests=()):
-    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": lines,
-                      "files": files, "provides": provides, "uses": uses, "goal": "g",
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
+                      "files": [{**x, "lines": lines} for x in files], "provides": provides, "uses": uses, "goal": "g",
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["pytest passes"],
                       "checks": [], "out_of_scope": [], "model_basis": dict(BASIS)},
@@ -103,20 +103,12 @@ def test_renders_layout(tmp_path):
     assert "| 01.2 | g | middle | after 01.1 | planned |" in md
     assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" in md
     assert "- Counts live in memory. Reason: single process" in md
-    assert "Model basis: J1 F1 R1 C1 K1 P1 V0 S0 = 6 -> middle" in md
+    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
     assert [p.name for p in decoy.parent.iterdir()] == ["plan.json"] and decoy.read_text() == "not json"
 
 
 def test_format_two_renders(tmp_path):
-    def to_format_two(f):
-        f["plan.json"]["format"] = 2
-        for sid, lines in (("01.1", "30-150"), ("01.2", "under 30")):
-            b = brief(f, sid)
-            b.pop("lines")
-            b["model_basis"].pop("F")
-            for x in b["files"]:
-                x["lines"] = lines
-    code, rows, _ = run(tmp_path, changed(to_format_two))
+    code, rows, _ = run(tmp_path)
     assert code == 0, rows
     md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "- `app/ratelimit.py` (create, 30-150): holds check_rate" in md
@@ -135,7 +127,8 @@ def test_outline_only_skips_phase_json(tmp_path):
     (lambda f: f["plan.json"]["existing"].append({**PLAN["existing"][0], "name": "check_rate"}), "registry"),
     (lambda f: brief(f, "01.2")["tests"].clear(), "coverage"),
     (lambda f: f["plan.json"]["outcomes"][0]["sources"][0].update(quote="Ten failed logins"), "quote"),
-    (lambda f: brief(f, "01.2")["files"].append({"path": "app/nope.py", "action": "edit", "role": "r"}), "files"),
+    (lambda f: brief(f, "01.2")["files"].append({"path": "app/nope.py", "action": "edit", "role": "r",
+                                                 "lines": "under 30"}), "files"),
     (lambda f: (brief(f, "01.2")["uses"].remove("check_rate"),
                 brief(f, "01.1")["provides"][0].update(used_by=["tests/test_limit.py"])), "internal"),
     (lambda f: brief(f, "01.1").update(order="after 01.2"), "order"),

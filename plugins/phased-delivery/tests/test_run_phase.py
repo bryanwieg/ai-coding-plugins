@@ -20,7 +20,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": "gpt-9-sol", "efforts": ["high"]}]}
 
-PLAN = {"description": "Demo", "goal": "one and two exist.", "why": "w",
+PLAN = {"format": 2, "description": "Demo", "goal": "one and two exist.", "why": "w",
         "size": {"verdict": "full", "evidence": ["two stages"]},
         "outcomes": [{"id": "O1", "title": "one", "observable": "one exists", "how_to_check": "read it",
                       "sources": [{"doc": "spec", "section": "Goals", "quote": "one and two exist"}]}],
@@ -35,13 +35,13 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
 
 
 def stage(title, order, path, tests=(), check=None):
-    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order, "lines": "under 30",
-                      "files": [{"path": path, "action": "create", "role": "the file"}],
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
+                      "files": [{"path": path, "action": "create", "role": "the file", "lines": "under 30"}],
                       "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["it exists"],
                       "checks": [check or f"test -f {path}"], "out_of_scope": [],
-                      "model_basis": dict.fromkeys("JFRCKPVS", 0)},
+                      "model_basis": dict.fromkeys("JRCKPVS", 0)},
             "record": {}}
 
 
@@ -266,8 +266,8 @@ def test_plan_outside_repo(repo):
 
 
 @pytest.mark.parametrize("basis, pair", [
-    (dict.fromkeys("JFRCKPVS", 0), ["gpt-9-sol", "medium"]),              # no top+ stage: the review is top
-    (dict(zip("JFRCKPVS", (1, 1, 1, 1, 2, 2, 2, 1))), ["gpt-9-astra", "high"]),  # 01.2 is top+: so is the review
+    (dict.fromkeys("JRCKPVS", 0), ["gpt-9-sol", "medium"]),              # no top+ stage: the review is top
+    (dict(zip("JRCKPVS", (1, 1, 1, 2, 2, 2, 1))), ["gpt-9-astra", "high"]),  # 01.2 is top+: so is the review
 ])
 def test_review_routed_by_hardest_stage(repo, basis, pair):
     plan = repo / PLAN_DIR
