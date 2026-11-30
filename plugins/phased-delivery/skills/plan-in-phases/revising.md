@@ -48,3 +48,20 @@ not cover or a decision that does not hold:
 
 Replace text that is no longer true; record why in the phase's `notes`
 (`phase.json`). Git holds the history.
+
+## Older plans
+
+`plan-check.py` reports a plan of an older format with one error and
+checks nothing else. To convert format 1 to 2:
+
+1. Set `"format": 2` in `plan.json`.
+2. When the plan has no `build.json`, write it from the project's
+   instructions: their paths, the commit subject annotation and the
+   trailers the plan's commits already carry.
+3. Give each `files` entry `lines`, estimated from the brief and the code,
+   and drop the stage-level `lines`.
+4. Drop `F` from every `model_basis`.
+5. Split each stage over the budget (phase-guide.md, "files").
+6. Raise `revision` by one in every stage whose brief changed.
+7. Run `plan-check.py` and fix what it still reports; this also brings a
+   plan from an earlier plugin version up to the current schema.

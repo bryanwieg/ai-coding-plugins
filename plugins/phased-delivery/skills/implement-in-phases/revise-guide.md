@@ -79,7 +79,9 @@ kind. Replace it with two or more `internals` stages, numbered after the
 phase's last stage and ordered one `after` the other, the first taking the
 original's `order`. The split keeps the stage's contracts, divided among
 the new stages: each provides part of the original's `provides`, uses what
-that part needs, and has its own `files`, `checks` and `model_basis`.
+that part needs, and has its own `files`, each with its `lines`, `checks`
+and `model_basis`; each new stage stays within the budget of
+phase-guide.md ("files").
 Re-point the `order` of the stage that was ordered after the original to
 the last new stage, so the split is built before the integration that
 follows it, and delete the original's stage file; a built stage is not

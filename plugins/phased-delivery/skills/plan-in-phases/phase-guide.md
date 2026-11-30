@@ -68,7 +68,7 @@ added to every phase they name when rendered.
 
 One file per stage, named by the stage's id: `NN.n.json` in the folder of
 phase NN, numbered from 1 in build order. `--outline` checks the first
-eight fields below (`revision` to `uses`) before the rest is written.
+seven fields below (`revision` to `uses`; `kind` in full plans only) before the rest is written.
 
 ## revision
 A number. Planning starts every stage at 1. Every later change to a
@@ -98,19 +98,29 @@ before it. Order a stage after the stage it depends on, not after the
 previous one by habit; the script warns when a stage is ordered after one
 it uses nothing from and shares no file with.
 
-## lines
-Your estimate of lines added plus removed in the stage's non-test files:
-`under 30`, `30-150` or `over 150`. A quick plan is re-scored from these
-(mode-guide.md, "Re-scoring").
-
 ## files
 Every path the stage may change, with `action` `create`, `edit` or
-`delete`. Edit and delete paths must exist (or be created by an earlier
+`delete`, and `lines`: your estimate of lines added plus removed in that
+file, `under 30`, `30-150` or `over 150`. The stage has no `lines` of its
+own; a quick plan is re-scored from these (mode-guide.md, "Re-scoring"). Edit and delete paths must exist (or be created by an earlier
 stage); create paths must not. Stages that run in parallel share no file.
 `role` is one sentence naming the contracts the file holds afterwards.
 - Good: `{"path": "app/ratelimit.py", "action": "create", "role":
-  "holds check_rate and the RateLimited error"}`
+  "holds check_rate and the RateLimited error", "lines": "30-150"}`
 - Bad: a role listing the edits inside the file step by step.
+
+**Budget.** An edited file weighs 1 for `under 30`, 2 for `30-150` and 5
+for `over 150`; a created or deleted file weighs half that. A stage's
+weight is the sum over its files, and the script rejects a stage over 8:
+one call must hold it, and size is not a reason for a bigger model. Split
+a stage over the budget:
+- by contract or by behaviour, one stage per part;
+- mechanical edits (renames, copy-the-pattern changes) in their own stage
+  with the example named, so they score small;
+- a large edit of one existing file in a stage alone;
+- tests with the behaviour they prove, never in a stage of their own;
+- a format change across many files as expand, migrate, contract: accept
+  both forms, move the users, then drop the old form.
 
 ## provides
 Every interface, format or name this stage builds that something outside
@@ -215,7 +225,7 @@ make target, a script in the package file); cite where it is defined in
 Nearby things the stage must not change. At most 5.
 
 ## model_basis
-The scores `J`, `F`, `R`, `C`, `K`, `P`, `V` and `S`, each 0–2 per
+The seven scores `J`, `R`, `C`, `K`, `P`, `V` and `S`, each 0–2 per
 model-selection.md; the script adds them up and picks the tier with its
 overrides. For J in this format: internals are always the builder's, so J
 is 1, unless the stage copies a near-identical example the context names
