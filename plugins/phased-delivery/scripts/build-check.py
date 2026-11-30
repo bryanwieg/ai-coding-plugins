@@ -7,7 +7,8 @@ Usage:
   build-check.py record PHASE_DIR STAGE|review|prepare|revise --tool T --model M
                  --effort E --exit N --tokens X --cost Y [--cap USD]
                  [--tool-calls N] [--premium] [--fix] [--started ISO8601]
-                 [--seconds N] [--repo DIR]
+                 [--seconds N] [--reuse FILE] [--repo DIR]
+  build-check.py checks PHASE_DIR STAGE [--repo DIR]
   build-check.py reject PHASE_DIR STAGE WHY
   build-check.py commit PHASE_DIR STAGE [--subject-suffix TEXT]
                  [--extra-trailer LINE]... [--repo DIR]
@@ -48,7 +49,18 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           whole numbers, 0 or more) and --output-tokens and --model-seconds
           (the call's output tokens and API seconds); an attempt whose
           checks ran also gets check_started and check_seconds, and each
-          printed checks entry its seconds.
+          printed checks entry its seconds. --reuse FILE names a checks.json
+          of the checks command: when its stage and commands are the
+          brief's, every exit is 0 and its fingerprint is the tree's now,
+          its checks are recorded instead of a run, with checks_reused
+          true and check_seconds 0 (--live prints "[check-<stage>] reused
+          $ <cmd>" for each).
+checks    runs the stage's checks like record --live, printing each command,
+          its output and exit; exit 0 when all pass, 1 otherwise. When
+          CLAUDE_BUILD_COMMANDS is set it writes checks.json beside that
+          folder: the stage, the checks, the started time and the tree's
+          fingerprint (a hash of HEAD and each uncommitted path outside the
+          plan folder, caches left out, with its content hash or absent).
 reject    marks the stage's accepted, uncommitted attempt rejected.
 commit    commits the stage's changed files with the stage trailers (an
           empty commit for a session-only or reopened stage with none),
@@ -72,6 +84,7 @@ invalid JSON); 2 bad usage, a missing file, or start has not run.
 """
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -260,6 +273,34 @@ def run_checks(top, commands, live_stage=None):
     return [run_check(top, c, live_stage) for c in commands]
 
 
+def fingerprint(top, plan_dir):
+    """A hash over HEAD and each uncommitted path outside the plan folder with its content hash, or absent."""
+    plan = rel(top, plan_dir)
+    paths = sorted(p for p in changed_paths(top) if not in_dir(p, plan) and not is_cache(p))
+    h = hashlib.sha256(git(top, "rev-parse", "HEAD").strip().encode())
+    for p in paths:
+        full = os.path.join(top, p)
+        if os.path.isfile(full):
+            with open(full, "rb") as f:
+                content = hashlib.sha256(f.read()).hexdigest()
+        else:
+            content = "absent"
+        h.update(f"\0{p}\0{content}".encode())
+    return h.hexdigest()
+
+
+def reused_checks(path, sid, commands, top, plan_dir):
+    """The checks of the builder's run at PATH when they are the brief's, all passed and the tree is unchanged; else []."""
+    if not path or not os.path.exists(path):
+        return []
+    with open(path) as f:
+        run = json.load(f)
+    checks = run.get("checks", [])
+    matches = (run.get("stage") == sid and [c.get("cmd") for c in checks] == commands
+               and all(c.get("exit") == 0 for c in checks) and run.get("fingerprint") == fingerprint(top, plan_dir))
+    return checks if matches else []
+
+
 def amount(x):
     return "unknown" if x is None else f"{x:.2f}"
 
@@ -330,9 +371,14 @@ def cmd_record(a):
     top = toplevel(a.repo)
     same = [x for x in attempts_of(s) if x["fix"] == a.fix and x["result"] != "error" and not x["commit"]]
     outside = outside_paths(top, plan_dir, pj, stages, a.stage)
+    gated = not a.exit_code and not outside
+    reused = gated and reused_checks(a.reuse, a.stage, s["brief"]["checks"], top, plan_dir)
+    for c in (reused if a.live else []):
+        print(f"[check-{a.stage}] reused $ {c['cmd']}", file=sys.stderr, flush=True)
     check_started, check_begun = utc_now(), time.monotonic()
-    checks = [] if a.exit_code or outside else run_checks(top, s["brief"]["checks"], a.stage if a.live else None)
-    check_times = ({"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
+    checks = reused or (run_checks(top, s["brief"]["checks"], a.stage if a.live else None) if gated else [])
+    check_times = ({"check_started": check_started, "check_seconds": 0, "checks_reused": True} if reused
+                   else {"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
                    if checks else {})
     if a.exit_code == 8:
         outcome, code = {"result": "stopped", "why": "budget reached"}, 3
@@ -349,6 +395,18 @@ def cmd_record(a):
     print(json.dumps({"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"],
                       "outside": outside, "checks": checks}))
     return code
+
+
+def cmd_checks(a):
+    pdir, plan_dir, pj, stages = read_phase(a.phase_dir)
+    top = toplevel(a.repo)
+    tree, started = fingerprint(top, plan_dir), utc_now()
+    checks = run_checks(top, stage_of(stages, a.stage)["brief"]["checks"], a.stage)
+    commands_dir = os.environ.get("CLAUDE_BUILD_COMMANDS")
+    if commands_dir:
+        save(os.path.join(os.path.dirname(os.path.normpath(commands_dir)), "checks.json"),
+             {"stage": a.stage, "checks": checks, "fingerprint": tree, "started": started})
+    return 1 if any(c["exit"] for c in checks) else 0
 
 
 def open_attempt(s):
@@ -505,6 +563,11 @@ def parse_args(argv):
     s.add_argument("--test-runs", type=whole)
     s.add_argument("--output-tokens", type=whole)
     s.add_argument("--model-seconds", type=whole)
+    s.add_argument("--reuse")
+    s.add_argument("--repo", default=".")
+    s = sub.add_parser("checks")
+    s.add_argument("phase_dir")
+    s.add_argument("stage")
     s.add_argument("--repo", default=".")
     s = sub.add_parser("reject")
     for k in ("phase_dir", "stage", "why"):
@@ -525,8 +588,8 @@ def parse_args(argv):
     return p.parse_args(argv)
 
 
-COMMANDS = {"start": cmd_start, "can-try": cmd_can_try, "record": cmd_record, "reject": cmd_reject,
-            "commit": cmd_commit, "spend": cmd_spend, "finish": cmd_finish}
+COMMANDS = {"start": cmd_start, "can-try": cmd_can_try, "record": cmd_record, "checks": cmd_checks,
+            "reject": cmd_reject, "commit": cmd_commit, "spend": cmd_spend, "finish": cmd_finish}
 
 
 def main(argv):
