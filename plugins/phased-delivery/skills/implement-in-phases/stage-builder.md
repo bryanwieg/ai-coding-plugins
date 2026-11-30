@@ -25,17 +25,21 @@ read the plan folder or any JSON of the plan. The structure and contracts are de
 the code works inside the brief is yours.
 
 The context pack after the packet is your starting point for the code: the
-current lines of the code the brief cites, the citations not found in the
-code now, and the diff of the stage's files since the phase began. It is
-not plan text. Read beyond it when the work needs code it does not hold.
+current lines of the code the brief cites, each widened to the whole
+function, class or Markdown section around it, the helpers of the test
+files the stage edits, the citations not found in the code now, and the
+diff of the stage's files since the phase began. It is not plan text. Read
+beyond it only where the work needs code it does not hold.
 
 ## Before writing code
 
 1. Read the project instructions, the whole stage packet and everything
    the brief links to.
-2. Read the code the brief names in Context, Contracts and Files, as it is
-   now. Earlier stages may have changed it. Do not rely on memory or on the
-   brief's description of the code; check it.
+2. Start from the context pack for the code the brief names in Context,
+   Contracts and Files. Read that code only where the pack does not hold it.
+   Either way, check the code as it is now: earlier stages may have changed
+   it. Do not rely on memory or on the brief's description of the code;
+   check it.
 3. If the code disagrees with the brief, stop and report (see below).
 
 ## Rules
@@ -57,6 +61,8 @@ not plan text. Read beyond it when the work needs code it does not hold.
 - The gate runs only the stage's checks, which run the stage's own tests;
   run those, not the whole suite. The driver runs the whole suite once at
   the phase end, before the review.
+- Check an edit with `git diff` of the file you changed, not by reading
+  the range again.
 - Follow the project's rules for testing, size limits and what may be run.
   Writing code gives no permission to run it.
 - Do not commit; the orchestrator commits each stage.

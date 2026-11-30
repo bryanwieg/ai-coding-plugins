@@ -198,9 +198,15 @@ failed. The review's findings for a stage are fixed in one call per stage.
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
 does not halt the phase. A
 builder sees its own stage's packet, the only plan text it is given, and a
-context pack of the current lines of the code its brief cites with the diff
-of its files since the phase began; the review sees the context pack of the
-whole phase. When a step cannot go on (a brief
+context pack of the current lines of the code its brief cites, each widened
+to its enclosing Python function or class or Markdown section when that is
+under 150 lines, the module-level helper functions of the Python test files
+it edits, and the diff of its files since the phase began; the review sees
+the phase's diff made with `git diff --function-context`, so each change
+shows its whole function, and the context pack of the whole phase. The
+driver skips a phase's prepare step when nothing changed since planning: no
+open assumption, no `at build:` note, a plan start commit, no change since
+it to a file the stages name, and a passing `plan-check.py`. When a step cannot go on (a brief
 that cannot be built, a review question or plan gap, a suite that still
 fails after the fixes (`suite-failed`), a sign-in or service failure) the
 driver writes a halt into `phase.json` and exits 10; the session does what
@@ -212,10 +218,15 @@ marked `session_only`. Version 1 builds with Claude only: Codex routing
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `feed.log` and a folder per model call. `runs/` holds its own `.gitignore`,
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
-`Time:` line after the `Codex:` line, summing the phase's seconds by step
+`Prepare:` line before the `Codex:` line (`run`, `skipped (nothing changed
+since planning)` or `not run (halted)`) and a `Time:` line after it, summing the phase's seconds by step
 (builds, fixes, checks, suite, prepare, revise, review); entries recorded
 without times, such as those of plans built before times were kept, count as
-unknown. A finished phase's report ends with the stage-stats table, see below.
+unknown. After the `Time:` line, a `Reads:` line counts the lines builds,
+fixes and runs read beyond their context pack and their test runs (`Reads: N
+lines beyond the pack, M test runs in K calls`, with `(U unknown)` for
+entries recorded without them, or `none`). A finished phase's report ends
+with the stage-stats table, see below.
 
 Some tools, Codex among them, let subagents use a different model only when the
 user asks. To allow it, add to the project's `AGENTS.md` or `CLAUDE.md`:
@@ -286,13 +297,17 @@ start (the ai-coding sandbox already sets it).
 
 implement-in-phases commits each stage on its own (`build-check.py commit`), with trailers for the
 stage, plan, tier, model, effort, attempt, token count, cost and seconds
-(`Seconds:`, `unknown` when untimed), and gives later
-fixes to a stage their own commits marked `Fixes-Stage:`. When the plan is
+(`Seconds:`, `unknown` when untimed), the lines read beyond the context pack
+(`Beyond-Pack:`) and the test runs (`Test-Runs:`), both `unknown` when not
+measured, and gives later fixes to a stage their own commits marked
+`Fixes-Stage:`; a fix counts toward the stage of its own `Plan:` trailer, or
+the stage id alone when it has none. When the plan is
 done, it writes `work-report.md` in the plan directory: per model and
 effort, the stages built, how many were right first time ("clean": accepted
 on the first dispatch and never fixed), failed tries, fixes needed, tokens
 spent, time spent (the Time column; commits without `Seconds:` count as
-unknown) and wasted tokens, and a short reading of which models earned
+unknown), lines read beyond the pack (Beyond pack), test runs (Test runs)
+and wasted tokens, and a short reading of which models earned
 their tier.
 The tables come from a script you can run on any range yourself:
 

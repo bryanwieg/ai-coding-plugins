@@ -71,6 +71,7 @@
             "result": {"enum": ["accepted", "failed", "stopped", "error", "rejected"]},
             "why": {"type": "string"}, "commit": {"type": "string"},
             "started": {"type": "string"}, "seconds": {"type": "integer", "minimum": 0},
+            "beyond_pack": {"type": "integer", "minimum": 0}, "test_runs": {"type": "integer", "minimum": 0},
             "check_started": {"type": "string"}, "check_seconds": {"type": "integer", "minimum": 0}}}},
         "commit": {"type": "string"}}}
   }

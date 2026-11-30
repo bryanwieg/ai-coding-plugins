@@ -31,7 +31,9 @@ PLAN = {"format": 2, "description": "Demo", "goal": "one and two exist.", "why":
 BUILD = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.",
-                        "after": "one and two exist.", "assumptions": [], "test_budget": "1 s", "notes": []},
+                        "after": "one and two exist.", "test_budget": "1 s", "notes": [],
+                        # open, so the driver prepares the phase
+                        "assumptions": [{"status": "open", "text": "t", "evidence": "e"}]},
               "record": {}}
 
 
@@ -150,6 +152,8 @@ def test_builds_phase(repo):
     assert any(s.startswith("01.2 Write two") for s in subjects(repo))
     assert git(repo, "status", "--porcelain") == ""
     assert "Codex: off (driver version 1)" in result.stdout
+    assert "Prepare: run" in result.stdout
+    assert "[driver] prepare: an open assumption" in result.stderr.splitlines(), result.stderr
     # the live feed of each call, on stderr
     for line in ("[prepare] thinking: fake thinking", "[build-01.1] Bash: true", "result: success, $0.01"):
         assert line in result.stderr, result.stderr
@@ -163,6 +167,35 @@ def test_builds_phase(repo):
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
     assert any(x.startswith("[driver] stage 01.1: committed ") for x in lines), result.stderr
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
+
+
+def test_prepare_skipped_when_unchanged(tmp_path):
+    unchanged = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}
+    second = {**PHASE_JSON, "brief": {**unchanged["brief"], "after": "base says more."}}
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
+                               {"phase": "02", "dir": "02-more", "name": "More", "kind": "docs", "depends_on": ["01"]}]}
+    edit = stage("Edit base", "first", "src/base.txt", check="grep more src/base.txt")
+    edit["brief"]["files"][0]["action"] = "edit"
+    r = make_repo(tmp_path, plan, {"01-demo/phase.json": unchanged, "02-more/phase.json": second,
+                                   "02-more/02.1.json": edit,
+                                   **{f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}}
+                                      for sid, s in STAGES.items()}})
+    r1 = drive(r, [BUILD_ONE, BUILD_TWO, REVIEW])
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    assert calls(r) == 3
+    assert "[driver] prepare: skipped (nothing changed since planning)" in r1.stderr.splitlines(), r1.stderr
+    assert "Prepare: skipped (nothing changed since planning)" in r1.stdout
+    # a file of phase 02 committed after phase 01's start, so phase 02 prepares
+    (r / "src/base.txt").write_text("changed\n")
+    git(r, "commit", "-q", "-am", "change base")
+    review = {"files": {PLAN_DIR + "/02-more/review.json": json.dumps({"findings": [], "verdict": "ready"})},
+              "report": "Reviewed."}
+    r2 = drive(r, [REVISED_NOTHING, {"files": {"src/base.txt": "more\n"}, "report": "Edited.\nResult: done"},
+                   review], phase=PLAN_DIR + "/02-more")
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert calls(r) == 3
+    assert "[driver] prepare: changed since planning: src/base.txt" in r2.stderr.splitlines(), r2.stderr
+    assert "Prepare: run" in r2.stdout
 
 
 
@@ -189,6 +222,27 @@ def test_report_time_by_step(repo):
     entries = [x for sid in ("01.1", "01.2") for x in read(repo, f"{sid}.json")["record"]["attempts"]]
     entries += read(repo, "phase.json")["record"]["runs"]
     assert all(isinstance(x["seconds"], int) and x["started"].endswith("Z") for x in entries), entries
+
+
+def test_report_reads(tmp_path):
+    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"])
+    one["brief"]["context"]["code_read"] = [{"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}]
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/twelve.txt").write_text("".join(f"{n}\n" for n in range(1, 13)))
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": STAGES["01.2"]})
+    tools = [("Read", {"file_path": str(repo / "src/base.txt"), "offset": 1, "limit": 5}),  # inside the excerpt
+             # lines 2-11 of twelve.txt; the piped cat and grep are not counted
+             ("Bash", {"command": "cd src && sed -n 2,11p twelve.txt; cat twelve.txt | head -1; grep 1 twelve.txt"}),
+             ("Bash", {"command": "pytest -q && FOO=1 timeout 60 python3 -m pytest -q 2>&1 | tail -1"})]
+    events = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": n, "input": i}]}}
+              for n, i in tools]
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": events}, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    attempt = read(repo, "01.1.json")["record"]["attempts"][-1]
+    assert (attempt["beyond_pack"], attempt["test_runs"]) == (10, 2), attempt
+    lines = result.stdout.splitlines()
+    assert lines[lines.index("Codex: off (driver version 1)") + 2] == \
+        "Reads: 10 lines beyond the pack, 2 test runs in 4 calls", result.stdout
 
 
 def test_driver_passes_guide_separately(repo):
@@ -638,6 +692,28 @@ def test_build_gets_current_excerpts(tmp_path):
     prepare_pack = prepare.split("\nContext pack:\n")[1]
     assert "### src/base.txt:1-1\n1: base\n" in prepare_pack
     assert "### src/code.py:1-4\n1: def gone():\n2:     pass\n3: def target():\n4:     return 1\n" in prepare_pack
+
+
+def test_review_diff_has_function_context(tmp_path):
+    # 01.1 changes one line deep in long(); 01.2 cites long(), so its build's pack diffs the file too
+    one = stage("Edit code", "first", "src/code.py", STAGES["01.1"]["brief"]["tests"])
+    one["brief"]["files"][0]["action"] = "edit"
+    two = stage("Write two", "after 01.1", "src/two.txt")
+    two["brief"]["context"]["code_read"] = [{"where": "src/code.py:1", "shows": "def long", "fact": "long"}]
+    body = "".join(f"    x{i} = {i}\n" for i in range(10))
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/code.py").write_text(f"def long():\n{body}")
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": two})
+    edit = {"files": {"src/code.py": "def long():\n" + body.replace("x8 = 8", "x8 = 80")},
+            "report": "Edited.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, edit, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    pack = {step: next((repo.parent / "work").glob(f"*-{step}")).joinpath("prompt.md").read_text()
+            .split("\nContext pack:\n")[1].split("\nChanges since ")[1] for step in ("build-01.2", "review")}
+    assert "+    x8 = 80\n" in pack["build-01.2"] and "\n def long():\n" not in pack["build-01.2"]
+    assert "\n def long():\n     x0 = 0\n" in pack["review"] and "+    x8 = 80\n" in pack["review"]
+    start = read(repo, "phase.json")["record"]["start_commit"]
+    assert f"\n- Diff of the phase: `git diff --function-context {start}`\n" in review_inputs(repo)
 
 
 def test_review_inputs_scoped(tmp_path):
