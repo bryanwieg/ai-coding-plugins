@@ -4,7 +4,7 @@ Give this file, unchanged, to each builder of a stage, followed by the
 inputs below (for a fix of review findings, the inputs under "Fixing
 review findings" instead): through `scripts/claude-build.sh` or `scripts/codex-build.sh`,
 at the model and thinking level `select-models.py route` prints (see "Route
-each stage" in [model-selection.md](../plan-in-phases/model-selection.md)). The session
+each stage" in [build-guide.md](build-guide.md)). The session
 follows these rules too for a `session_only` stage.
 
 Inputs the orchestrator fills in:
