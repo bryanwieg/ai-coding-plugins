@@ -23,11 +23,13 @@ CAPPED = {"type": "result", "subtype": "error_max_budget_usd", "total_cost_usd":
                                               "cacheCreationInputTokens": 9070}}}
 
 
-def run(tmp_path, events, code=0, permissions=None, pause=0, stall=None, thinking=True, child=False):
+def run(tmp_path, events, code=0, permissions=None, pause=0, stall=None, thinking=True, child=False,
+        guide=()):
     """Run the script with a stub `claude` that records its arguments and prints EVENTS.
 
     THINKING: whether the stub knows --thinking-display (claude-build.sh probes it first).
-    CHILD: the stub leaves a process running, its pid in child.pid."""
+    CHILD: the stub leaves a process running, its pid in child.pid.
+    GUIDE: the optional seventh argument."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "events.jsonl").write_text("not json\n" + "".join(json.dumps(e) + "\n" for e in events))
@@ -50,7 +52,7 @@ def run(tmp_path, events, code=0, permissions=None, pause=0, stall=None, thinkin
     if stall:
         env["CLAUDE_BUILD_STALL"] = stall
     return subprocess.run(
-        ["sh", SCRIPT, str(tmp_path), str(tmp_path / "prompt.md"), "opus", "high", "2.5", str(tmp_path / "out")],
+        ["sh", SCRIPT, str(tmp_path), str(tmp_path / "prompt.md"), "opus", "high", "2.5", str(tmp_path / "out"), *guide],
         env=env, capture_output=True, text=True,
     )
 
@@ -81,6 +83,17 @@ def test_outcomes(tmp_path, events, status, code, message):
     assert {"--no-session-persistence", "--include-partial-messages", "--forward-subagent-text"} <= set(args)
     if events and events[-1] is BUILT:
         assert (tmp_path / "out" / "report.md").read_text() == "Built it."
+
+
+def test_guide_in_system_prompt(tmp_path):
+    guide = tmp_path / "guide.md"
+    guide.write_text("Stage builder directions.")
+    assert run(tmp_path, [BUILT], guide=[str(guide)]).returncode == 0
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert args[args.index("--append-system-prompt-file") + 1] == str(guide)
+    assert "--exclude-dynamic-system-prompt-sections" in args
+    assert args[:2] == ["-p", "Build stage 03.1."]
+    assert not any("Stage builder directions." in arg for arg in args)
 
 
 def test_usage_lists_exit_codes():
