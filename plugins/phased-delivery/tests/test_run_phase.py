@@ -31,7 +31,9 @@ PLAN = {"format": 2, "description": "Demo", "goal": "one and two exist.", "why":
 BUILD = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.",
-                        "after": "one and two exist.", "assumptions": [], "test_budget": "1 s", "notes": []},
+                        "after": "one and two exist.", "test_budget": "1 s", "notes": [],
+                        # open, so the driver prepares the phase
+                        "assumptions": [{"status": "open", "text": "t", "evidence": "e"}]},
               "record": {}}
 
 
@@ -150,6 +152,8 @@ def test_builds_phase(repo):
     assert any(s.startswith("01.2 Write two") for s in subjects(repo))
     assert git(repo, "status", "--porcelain") == ""
     assert "Codex: off (driver version 1)" in result.stdout
+    assert "Prepare: run" in result.stdout
+    assert "[driver] prepare: an open assumption" in result.stderr.splitlines(), result.stderr
     # the live feed of each call, on stderr
     for line in ("[prepare] thinking: fake thinking", "[build-01.1] Bash: true", "result: success, $0.01"):
         assert line in result.stderr, result.stderr
@@ -163,6 +167,35 @@ def test_builds_phase(repo):
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
     assert any(x.startswith("[driver] stage 01.1: committed ") for x in lines), result.stderr
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
+
+
+def test_prepare_skipped_when_unchanged(tmp_path):
+    unchanged = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}
+    second = {**PHASE_JSON, "brief": {**unchanged["brief"], "after": "base says more."}}
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
+                               {"phase": "02", "dir": "02-more", "name": "More", "kind": "docs", "depends_on": ["01"]}]}
+    edit = stage("Edit base", "first", "src/base.txt", check="grep more src/base.txt")
+    edit["brief"]["files"][0]["action"] = "edit"
+    r = make_repo(tmp_path, plan, {"01-demo/phase.json": unchanged, "02-more/phase.json": second,
+                                   "02-more/02.1.json": edit,
+                                   **{f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}}
+                                      for sid, s in STAGES.items()}})
+    r1 = drive(r, [BUILD_ONE, BUILD_TWO, REVIEW])
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    assert calls(r) == 3
+    assert "[driver] prepare: skipped (nothing changed since planning)" in r1.stderr.splitlines(), r1.stderr
+    assert "Prepare: skipped (nothing changed since planning)" in r1.stdout
+    # a file of phase 02 committed after phase 01's start, so phase 02 prepares
+    (r / "src/base.txt").write_text("changed\n")
+    git(r, "commit", "-q", "-am", "change base")
+    review = {"files": {PLAN_DIR + "/02-more/review.json": json.dumps({"findings": [], "verdict": "ready"})},
+              "report": "Reviewed."}
+    r2 = drive(r, [REVISED_NOTHING, {"files": {"src/base.txt": "more\n"}, "report": "Edited.\nResult: done"},
+                   review], phase=PLAN_DIR + "/02-more")
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert calls(r) == 3
+    assert "[driver] prepare: changed since planning: src/base.txt" in r2.stderr.splitlines(), r2.stderr
+    assert "Prepare: run" in r2.stdout
 
 
 
