@@ -106,6 +106,18 @@ runs in a sandbox container (the ai-coding sandbox image sets it). Every cap is 
 model's cap at its input price alone would round to a cent. The caps and
 cutoffs are not yet calibrated.
 
+Each call's folder holds `live.log` (`tail -f` it to watch the call as it
+runs), `progress.log` (one line per event) and `commands/` (each command's
+output). A call that makes no progress is stopped: after `CLAUDE_BUILD_STALL`
+seconds (default 300 s) while the model works, 600 s more while a command
+runs, or after `CLAUDE_BUILD_TASK_STALL` seconds (default 1800 s) while a
+background task is listed. A stopped call keeps `stall.md`, which says what
+stalled and what to check; [build-guide.md](plugins/phased-delivery/skills/implement-in-phases/build-guide.md)
+"When a call stalls" has the states and exits. Builders run with every
+installed plugin off, except language-server plugins and those named in
+`CLAUDE_BUILD_PLUGINS` (comma- or space-separated `name@marketplace`), which
+keep their `settings.json` setting; phased-delivery itself is always off.
+
 ### Planning mode
 
 plan-in-phases starts with a quick estimate that decides how much planning a
