@@ -243,6 +243,52 @@ def test_build_json_needs_suite(repo):
         assert calls(repo) == 0
 
 
+def set_suite(repo, suite):
+    (repo / PLAN_DIR / "build.json").write_text(json.dumps({**BUILD, "suite": suite}))
+    git(repo, "commit", "-q", "-am", "suite")
+
+
+def review_inputs(repo):
+    [folder] = [p for p in (repo.parent / "work").iterdir() if p.name.endswith("-review")]
+    return (folder / "inputs.md").read_text()
+
+
+def test_phase_suite_before_review(tmp_path):
+    # 01.2's own check may not be the suite, which plan-check refuses
+    two = stage("Write two", "after 01.1", "src/two.txt", check="cat src/two.txt")
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": STAGES["01.1"], "01-demo/01.2.json": two})
+    set_suite(repo, "test -f src/two.txt")
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stderr.splitlines()
+    assert lines.count("[suite] $ test -f src/two.txt") == 1, result.stderr
+    built = next(i for i, x in enumerate(lines) if x.startswith("[driver] stage 01.2: committed "))
+    reviewed = next(i for i, x in enumerate(lines) if x.startswith("[review] "))
+    assert built < lines.index("[suite] $ test -f src/two.txt") < lines.index("[suite] exit 0") < reviewed
+    [entry] = read(repo, "phase.json")["record"]["suite"]
+    assert entry["when"] == "review" and entry["exit"] == 0 and isinstance(entry["seconds"], int)
+    assert re.search(r"^- Suite: passed in \d+s$", review_inputs(repo), re.MULTILINE), review_inputs(repo)
+    time_line = next(x for x in result.stdout.splitlines() if x.startswith("Time: "))
+    assert re.search(r"\bsuite \d+m \d+s", time_line), time_line
+
+
+def test_suite_failing_after_fixes_halts(repo):
+    set_suite(repo, "echo missing three; test -f src/three.txt")
+    finding = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/one.txt",
+               "line": 1, "evidence": "e", "action": "fix", "size": "stage"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "not-ready"})},
+              "report": "Reviewed."}
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, fixed])
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert halt(repo) == ("suite-failed", None)
+    record = read(repo, "phase.json")["record"]
+    assert record["halt"]["step"] == "review" and "missing three" in record["halt"]["detail"]
+    assert [(x["when"], x["exit"]) for x in record["suite"]] == [("review", 1), ("fixes", 1)]
+    assert "- Suite: failed, exit 1" in review_inputs(repo)
+    assert (repo / "src/one.txt").read_text() == "one, fixed\n"
+
+
 def test_feed_reaches_stderr(repo):
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     assert result.returncode == 0, result.stdout + result.stderr

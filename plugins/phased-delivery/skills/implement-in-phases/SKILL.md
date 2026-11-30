@@ -93,6 +93,7 @@ specification or the design) is settled with the user first.
 | `plan-gap` | A review finding is a gap in the plan. | Revise the stage files to cover it; a built stage whose revision is raised is rebuilt by the driver. |
 | `question` | A review finding is a question. | **Ask the user**; revise if the answer needs it. |
 | `fix-failed` | The fix for a review finding failed. | Revise the stage's brief and raise its revision so the driver rebuilds it, or settle the finding with the user. |
+| `suite-failed` | build.json's suite still fails after the review's fixes; the detail holds its exit and the end of its output. | Revise the brief of the stage at fault and raise its revision, so the driver rebuilds it and runs the suite and the review again; or, **with the user**, commit a repair or set `suite` to `''`. A rerun without either runs the suite again and halts while it fails. |
 
 ### A session-only stage
 
