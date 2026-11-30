@@ -116,7 +116,9 @@ parallel. For each:
    each widened to its enclosing Python function or class or Markdown
    section when that is under 150 lines, the module-level non-test helper
    functions of each Python test file the stage edits, the citations not
-   found, and the diff of its files since the phase's `start_commit`. A fix of a review finding gets the same packet and pack.
+   found, the diff of its files since the phase's `start_commit`, and the
+   handoffs of earlier calls (see "Handoffs"). A fix of a review finding gets
+   the same packet and pack.
    A revise run after a stage failed gets that stage's packet and pack.
    A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
@@ -353,6 +355,27 @@ Each finding's status is kept in `record.findings` of `phase.json`:
   them is a plan gap) or `question`; on the rerun they count as answered.
   A stage the session reopened to answer one is rebuilt first, and the
   phase reviewed again.
+
+## Handoffs
+
+A report may end with a line `**Handoff**` on its own, then at most 50 lines
+for later sessions. A builder's or reviser's
+([stage-builder.md](stage-builder.md), [revise-guide.md](revise-guide.md))
+goes to the later calls of its phase. The phase reviewer's
+([phase-reviewer.md](phase-reviewer.md)) is the phase's pruned summary, which
+dependent phases get. The section ends before the report's last line
+(`Result:` or `Verdict:`) or at the end; a report without one keeps none.
+
+The driver writes it as `handoff.md` in the call's folder, under the phase's
+work folder, headed `Handoff from <call>:` (with `(failed try)` for a rejected
+try), and cuts it to 50 lines, noting `(N more lines cut)`. Sessions never
+write it.
+
+A call's context pack ends with the handoffs it is given: the phase's own, in
+call order, then each dependency's from its last review on (all of them when
+it has no review). Past 300 lines in all, the earliest are dropped first, so
+dependencies' go before the phase's own, and the pack says how many were
+dropped.
 
 ## Finish
 
