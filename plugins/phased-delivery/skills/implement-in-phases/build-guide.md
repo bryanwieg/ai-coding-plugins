@@ -125,7 +125,11 @@ parallel. For each:
    and `--beyond-pack` and `--test-runs`, which the driver counts from the
    call's `stream.jsonl`: lines read by Read, `sed -n` or `cat` outside the
    pack's excerpts, and pytest, unittest, go, npm, cargo and similar test
-   runs:
+   runs. The dispatch names the check command (`build-check.py checks`),
+   which writes `checks.json` in the call's folder; `record --reuse` takes
+   that builder run in place of running the checks again when its stage and
+   commands are the brief's, every exit is 0 and its tree fingerprint is the
+   tree's now (recorded `checks_reused`), and otherwise runs them:
    - accepted (no changed file outside the brief's `files`, every command
      in its `checks` passed): `build-check.py commit`;
    - failed: the paths outside the stage are restored and the stage is

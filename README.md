@@ -173,11 +173,15 @@ commands, refuses a model and thinking level already tried for the stage at
 its current revision (a brief changed without a higher revision is an
 error), lets the session build only a stage marked `session_only`, sums the
 premium spend for routing, and makes each stage, fix and phase commit with
-its trailers. A stage's checks run only its own tests; the project's whole
-test suite runs once per phase (see the phase driver). Every attempt goes
-into the stage file's `record`, with its seconds where they were timed, and
-`phase.md`'s status is rendered from the records, so a resumed session
-picks up where it stopped. The phase reviewer writes `review.json` in the
+its trailers. The builder runs the stage's checks with `build-check.py
+checks` as its last step, and the gate reuses that run instead of running
+the checks again when it passed, for the brief's commands, on the same tree
+(a fingerprint of HEAD and the uncommitted paths). A stage's checks run
+only its own tests; the project's whole test suite runs once per phase
+(see the phase driver). Every attempt goes into the stage file's
+`record`, with its seconds where they were timed, and `phase.md`'s status
+is rendered from the records, so a resumed session picks up where it
+stopped. The phase reviewer writes `review.json` in the
 phase folder with a closed list of finding types and an action for each:
 fix or remove it, ask the user, report a gap in the plan, or `note` it, which
 recommends keeping the code as it is and says why.
