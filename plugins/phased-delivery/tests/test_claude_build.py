@@ -95,6 +95,14 @@ def test_guide_in_system_prompt(tmp_path):
     assert args[:2] == ["-p", "Build stage 03.1."]
     assert not any("Stage builder directions." in arg for arg in args)
 
+    # six arguments: no guide to append, and the cache flag is passed all the same
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert run(plain, [BUILT]).returncode == 0
+    args = (plain / "args.txt").read_text().splitlines()
+    assert "--append-system-prompt-file" not in args
+    assert "--exclude-dynamic-system-prompt-sections" in args
+
 
 def test_usage_lists_exit_codes():
     result = subprocess.run(["sh", SCRIPT], capture_output=True, text=True)
