@@ -69,7 +69,9 @@
             "cap": {"type": ["number", "null"]}, "tool_calls": {"type": ["number", "null"]},
             "premium": {"type": "boolean"},
             "result": {"enum": ["accepted", "failed", "stopped", "error", "rejected"]},
-            "why": {"type": "string"}, "commit": {"type": "string"}}}},
+            "why": {"type": "string"}, "commit": {"type": "string"},
+            "started": {"type": "string"}, "seconds": {"type": "integer", "minimum": 0},
+            "check_started": {"type": "string"}, "check_seconds": {"type": "integer", "minimum": 0}}}},
         "commit": {"type": "string"}}}
   }
 }

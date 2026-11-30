@@ -140,6 +140,28 @@ def test_accepted_stage_commit(repo):
     assert "Status: in progress (stages done: 01.1)" in text
 
 
+def test_record_times(repo):
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    built = record(repo, "01.1", "opus", "high", 0, "1200", "0.40",
+                   "--started", "2026-11-30T03:00:03Z", "--seconds", "90")
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert all(isinstance(c["seconds"], int) for c in json.loads(built.stdout)["checks"])
+    attempt = stage_file(repo, "01.1")["record"]["attempts"][0]
+    assert (attempt["started"], attempt["seconds"]) == ("2026-11-30T03:00:03Z", 90)
+    assert attempt["check_started"].endswith("Z") and isinstance(attempt["check_seconds"], int)
+    assert record(repo, "review", "opus", "high", 0, "100", "0.10",
+                  "--started", "2026-11-30T03:05:00Z", "--seconds", "12").returncode == 0
+    assert record(repo, "prepare").returncode == 0
+    runs = json.loads((repo / PHASE / "phase.json").read_text())["record"]["runs"]
+    assert (runs[0]["started"], runs[0]["seconds"]) == ("2026-11-30T03:05:00Z", 12)
+    assert "started" not in runs[1] and "seconds" not in runs[1]
+    assert record(repo, "01.2").returncode == 0
+    plain = stage_file(repo, "01.2")["record"]["attempts"][0]
+    assert not {"started", "seconds", "check_started", "check_seconds"} & plain.keys()
+    assert bc(repo, "spend", PHASE).returncode == 0
+
+
 def test_outside_change_fails(repo):
     bc(repo, "start", PHASE)
     build_a(repo)
@@ -163,7 +185,8 @@ def test_failed_check_then_retry(repo):
     assert live.stderr.splitlines() == ["[check-01.1] $ test -f src/done.txt", "[check-01.1] exit 1"]
     for run in (first, live):
         assert len(run.stdout.splitlines()) == 1
-        assert json.loads(run.stdout)["checks"] == [{"cmd": "test -f src/done.txt", "exit": 1}]
+        assert [{k: c[k] for k in ("cmd", "exit")} for c in json.loads(run.stdout)["checks"]] == \
+            [{"cmd": "test -f src/done.txt", "exit": 1}]
     (repo / "src/done.txt").write_text("done\n")
     second = record(repo, "01.1", "opus", "medium", 0, "900", "0.30")
     assert second.returncode == 0

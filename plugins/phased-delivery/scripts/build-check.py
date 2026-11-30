@@ -6,7 +6,8 @@ Usage:
   build-check.py can-try PHASE_DIR STAGE MODEL EFFORT
   build-check.py record PHASE_DIR STAGE|review|prepare|revise --tool T --model M
                  --effort E --exit N --tokens X --cost Y [--cap USD]
-                 [--tool-calls N] [--premium] [--fix] [--repo DIR]
+                 [--tool-calls N] [--premium] [--fix] [--started ISO8601]
+                 [--seconds N] [--repo DIR]
   build-check.py reject PHASE_DIR STAGE WHY
   build-check.py commit PHASE_DIR STAGE [--subject-suffix TEXT]
                  [--extra-trailer LINE]... [--repo DIR]
@@ -41,7 +42,10 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           Stages "review", "prepare" and "revise" are logged for spend only. --live
           streams each check to stderr as it runs: "[check-<stage>] $ <cmd>",
           each output line (stdout and stderr merged) and "[check-<stage>]
-          exit N".
+          exit N". --started and --seconds (the call's start and whole
+          seconds) are stored in the attempt or run; an attempt whose
+          checks ran also gets check_started and check_seconds, and each
+          printed checks entry its seconds.
 reject    marks the stage's accepted, uncommitted attempt rejected.
 commit    commits the stage's changed files with the stage trailers (an
           empty commit for a session-only or reopened stage with none),
@@ -70,6 +74,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(HERE, "..", "skills", "implement-in-phases")
@@ -237,10 +242,19 @@ def run_live(top, stage, cmd):
     return p.returncode
 
 
+def utc_now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def run_check(top, cmd, live_stage):
+    begun = time.monotonic()
+    code = (run_live(top, live_stage, cmd) if live_stage
+            else subprocess.run(["sh", "-c", cmd], cwd=top, capture_output=True).returncode)
+    return {"cmd": cmd, "exit": code, "seconds": round(time.monotonic() - begun)}
+
+
 def run_checks(top, commands, live_stage=None):
-    return [{"cmd": c, "exit": run_live(top, live_stage, c) if live_stage
-             else subprocess.run(["sh", "-c", c], cwd=top, capture_output=True).returncode}
-            for c in commands]
+    return [run_check(top, c, live_stage) for c in commands]
 
 
 def amount(x):
@@ -293,7 +307,8 @@ def cmd_record(a):
     pdir, plan_dir, pj, stages = read_phase(a.phase_dir)
     base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort,
             "exit": a.exit_code, "tokens": a.tokens, "cost": a.cost, "cap": a.cap,
-            "tool_calls": a.tool_calls, "premium": a.premium, "why": "", "commit": ""}
+            "tool_calls": a.tool_calls, "premium": a.premium, "why": "", "commit": "",
+            **{k: v for k, v in (("started", a.started), ("seconds", a.seconds)) if v is not None}}
     if a.stage in ("review", "prepare", "revise"):
         run = {"stage": a.stage, **base, "result": a.stage}
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
@@ -309,7 +324,10 @@ def cmd_record(a):
     top = toplevel(a.repo)
     same = [x for x in attempts_of(s) if x["fix"] == a.fix and x["result"] != "error" and not x["commit"]]
     outside = outside_paths(top, plan_dir, pj, stages, a.stage)
+    check_started, check_begun = utc_now(), time.monotonic()
     checks = [] if a.exit_code or outside else run_checks(top, s["brief"]["checks"], a.stage if a.live else None)
+    check_times = ({"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
+                   if checks else {})
     if a.exit_code == 8:
         outcome, code = {"result": "stopped", "why": "budget reached"}, 3
     elif a.exit_code != 0:
@@ -320,7 +338,7 @@ def cmd_record(a):
         outcome, code = {"result": "failed", "why": "check failed"}, 1
     else:
         outcome, code = {"result": "accepted"}, 0
-    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome}
+    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome, **check_times}
     save(os.path.join(pdir, f"{a.stage}.json"), with_record(s, attempts=attempts_of(s) + [attempt]))
     print(json.dumps({"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"],
                       "outside": outside, "checks": checks}))
@@ -466,6 +484,8 @@ def parse_args(argv):
     s.add_argument("--premium", action="store_true")
     s.add_argument("--fix", action="store_true")
     s.add_argument("--live", action="store_true")
+    s.add_argument("--started")
+    s.add_argument("--seconds", type=int)
     s.add_argument("--repo", default=".")
     s = sub.add_parser("reject")
     for k in ("phase_dir", "stage", "why"):
