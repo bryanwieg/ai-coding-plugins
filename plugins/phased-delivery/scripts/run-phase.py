@@ -461,6 +461,8 @@ def review(c, stages):
     path = os.path.join(c.pdir, "review.json")
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
+    named = {part for s in stages.values() for part in (s["brief"].get("kind") or "").split("+") if part}
+    kinds = [k for k in plan_check.LEVELS if k in named]
     # the phase's hardest stage decides between top and top+
     hardest = max((s["brief"]["model_basis"] for s in stages.values()),
                   key=lambda mb: (plan_check.hardest(mb), plan_check.tier(mb)[0]))
@@ -469,7 +471,8 @@ def review(c, stages):
               "- Edits that were present before the phase and are not part of it: "
               + (", ".join(f"`{p}`" for p in rec["preexisting"]) or "none"),
               c.instructions, f"- Review file to write: `{path}`",
-              "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none")]
+              "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
+              "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), "", context_pack(c, sorted(stages))]
     res = call(c, "review", PHASE_REVIEWER, inputs, pair, False, "review")
     if res["exit"] and os.path.isfile(path):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again

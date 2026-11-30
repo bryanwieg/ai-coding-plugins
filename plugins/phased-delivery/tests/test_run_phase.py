@@ -461,3 +461,32 @@ def test_build_gets_current_excerpts(tmp_path):
     start = read(repo, "phase.json")["record"]["start_commit"]
     assert f"Changes since {start}:" in pack
     assert "-def gone():\n-    pass\n+# a\n+# b\n+# c\n" in pack
+
+
+def test_review_inputs_scoped(tmp_path):
+    # both stages cite the same lines; 01.1 is of a joined kind, and the phase has no integration or docs stage
+    cite = {"where": "src/code.py:1-2", "shows": "def shared", "fact": "the shared one"}
+    one, two = (stage(title, order, path, tests) for title, order, path, tests in
+                [("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"]),
+                 ("Write two", "after 01.1", "src/two.txt", ())])
+    briefs = {sid: {**s, "brief": {**s["brief"], "kind": kind,
+                                   "context": {**s["brief"]["context"], "code_read": [cite]}}}
+              for sid, s, kind in [("01.1", one, "skeleton+interfaces"), ("01.2", two, "internals")]}
+    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
+                               {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs",
+                                "depends_on": ["01"]}]}
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/code.py").write_text("def shared():\n    pass\n")
+    repo = make_repo(tmp_path, plan, {**{f"01-demo/{sid}.json": s for sid, s in briefs.items()},
+                                      "02-docs/phase.json": PHASE_JSON,
+                                      "02-docs/02.1.json": stage("Write docs", "after 01.2", "docs.md")})
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    prompt = next((repo.parent / "work").glob("*-review")).joinpath("prompt.md").read_text()
+    assert "\n- Stage kinds in this phase: skeleton, interfaces, internals\n" in prompt
+    assert prompt.count("\nContext pack:\n") == 1
+    pack = prompt.split("\nContext pack:\n")[1]
+    assert pack.count("### src/code.py:1-2\n1: def shared():\n2:     pass\n") == 1
+    start = read(repo, "phase.json")["record"]["start_commit"]
+    assert f"Changes since {start}:" in pack
+    assert "+one\n" in pack and "+two\n" in pack

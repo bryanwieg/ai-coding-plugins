@@ -174,7 +174,10 @@ one line per event.
 With every stage committed and no `review.json`, the driver gives
 [phase-reviewer.md](phase-reviewer.md) to a new headless reviewer at the
 review pair, with the phase's diff from `start_commit`, the preexisting
-edits and the stages that have no check commands, and records the run. A
+edits, the stages that have no check commands, a line naming the stage
+kinds present in the phase (each level of a joined kind once, in level
+order) and, last, the context pack of every stage of the phase, and records
+the run. A
 review stopped at its cap halts `review-capped`; a missing `review.json` or
 one that does not match `review.schema.json` halts `review-invalid`.
 

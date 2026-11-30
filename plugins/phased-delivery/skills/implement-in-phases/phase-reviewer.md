@@ -13,6 +13,9 @@ Inputs the orchestrator fills in:
 - Edits that were present before the phase and are not part of it: `<list or "none">`
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Review file to write: `<plan>/NN-name/review.json`
+- Stages with no check commands, which only this review checks: `<stage ids or "none">`
+- Stage kinds in this phase: `<levels, such as interfaces, internals, or "none">`
+- The context pack of every stage of the phase, each excerpt once, with the changes since the phase began
 
 ---
 
@@ -46,6 +49,20 @@ judgment.
 - **Rules:** project rules and limits are kept.
 - **Unneeded code:** code nothing calls, options and wrappers no brief asks
   for, and logic duplicated from existing code.
+
+## Focus per stage kind
+
+For each kind the kinds line names, spend the most reading where its table
+row points. The focus says where to look, not what to report: the finding
+types below are the same for every kind.
+
+| Kind | Focus |
+| --- | --- |
+| `skeleton` | wiring, and what is switched on or retired |
+| `interfaces` | contracts and signatures |
+| `internals` | logic and edge cases |
+| `integration` | wiring, and what is switched on or retired |
+| `docs` | accuracy against the code |
 
 ## What counts as a finding
 
