@@ -19,7 +19,8 @@ outcome, the halt if any, whether prepare ran, was skipped (nothing changed
 since planning) or did not run (halted), that Codex is off, the phase's time by step (builds,
 fixes, checks, suite, prepare, revise, review, from the records; entries
 recorded without times are counted as unknown) and, for a finished phase,
-stage-stats.sh's table.
+stage-stats.sh's table. A Reads line after the time sums, over the calls'
+records, the lines read beyond the context pack and the test runs.
 
 When a step cannot go on, the driver writes a halt into phase.json's record,
 {step, stage, reason, detail, next}, re-renders the plan and stops. `next`
@@ -34,6 +35,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -264,8 +266,8 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         restore(c, [build_check.rel(c.top, p) for p in sorted(plan_files(c.plan_dir) - present)])
         restore(c)
         # recorded after the undo, which puts the plan's files back as they were
-        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed}, *flags),
-             "record", (0, 4))
+        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed,
+                                    **measures(c, out)}, *flags), "record", (0, 4))
         before = plan_docs(c.plan_dir)  # the guard's baseline now holds that record
         stall = os.path.join(out, "stall.md")
         with open(stall) as f:
@@ -283,7 +285,121 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     report_path = os.path.join(out, "report.md")
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
-            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), **timed}
+            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), **timed, **measures(c, out)}
+
+
+OPS = set(";&|<>()\n")
+RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
+
+
+def measures(c, out):
+    """{beyond_pack, test_runs} of the call whose folder is OUT, from its stream.jsonl; {} without one."""
+    stream = os.path.join(out, "stream.jsonl")
+    if not os.path.isfile(stream):
+        return {}
+    with open(os.path.join(out, "inputs.md")) as f:
+        excerpts = [(p, int(a), int(b)) for p, a, b in re.findall(r"^### (.+):(\d+)-(\d+)$", f.read(), re.MULTILINE)]
+    reads, runs = [], 0
+    for b in tool_uses(stream):
+        args = b.get("input") or {}
+        if b.get("name") == "Read" and args.get("file_path"):
+            path, first, limit = os.path.join(c.top, args["file_path"]), int(args.get("offset") or 1), args.get("limit")
+            if limit or length(path) is not None:
+                reads += span(c, path, first, first + int(limit or 2000) - 1)
+        elif b.get("name") == "Bash" and args.get("command"):
+            here = c.top
+            for words, out_on in commands(args["command"]):
+                if words[0] == "cd" and len(words) > 1:
+                    here = os.path.join(here, words[1])
+                runs += tested(words)
+                reads += [] if out_on else [x for path, a, z in read_by(words) for x in span(c, os.path.join(here, path), a, z)]
+    beyond = sum(1 for path, a, z in reads for n in range(a, z + 1)
+                 if not any(p == path and x <= n <= y for p, x, y in excerpts))
+    return {"beyond_pack": beyond, "test_runs": runs}
+
+
+def tool_uses(stream):
+    """The tool_use blocks of the stream's assistant events, a subagent's included."""
+    with open(stream) as f:
+        for line in f:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            message = event.get("message") if isinstance(event, dict) and event.get("type") == "assistant" else None
+            content = message.get("content") if isinstance(message, dict) else None
+            yield from (b for b in content or [] if isinstance(b, dict) and b.get("type") == "tool_use")
+
+
+def length(path):
+    try:
+        with open(path, "rb") as f:
+            return sum(1 for _ in f)
+    except OSError:
+        return None
+
+
+def span(c, path, first, last):
+    """[(path, first, last)] of lines read, the path repository-relative when inside it and LAST clipped to the
+    file's length when it can be read; LAST None is the file's last line, so nothing for a file not readable."""
+    full, size = os.path.normpath(path), length(path)
+    rel = os.path.relpath(full, c.top)
+    key = full if rel == ".." or rel.startswith("../") else rel
+    end = last if size is None else size if last is None else min(last, size)
+    return [] if end is None else [(key, first, end)]
+
+
+def commands(text):
+    """The simple commands of a shell command: (words, whether its output is piped on or redirected with '>')."""
+    # shortcut: a heredoc's body is lexed as commands, and one that does not lex counts nothing; parse heredocs
+    # if builders' Bash calls are miscounted
+    lex = shlex.shlex(text, posix=True, punctuation_chars="".join(OPS))
+    lex.whitespace, lex.whitespace_split = " \t\r", True
+    try:
+        tokens = list(lex)
+    except ValueError:
+        return []
+    found, words, out_on, target = [], [], False, False
+    for tok in tokens + [";"]:
+        if set(tok) <= OPS and ("<" in tok or ">" in tok):
+            fd = words.pop() if ">" in tok and words and words[-1].isdigit() else "1"
+            out_on, target = out_on or (">" in tok and fd == "1"), True
+        elif set(tok) <= OPS:
+            if words:
+                found.append((words, out_on or tok in ("|", "|&")))
+            words, out_on, target = [], False, False
+        elif target:
+            target = False
+        else:
+            words = words + [tok]
+    return found
+
+
+def bare(words):
+    """The words after leading VAR=value assignments and 'timeout N'."""
+    if words and re.match(r"[A-Za-z_]\w*=", words[0]):
+        return bare(words[1:])
+    return bare(words[2:]) if words[:1] == ["timeout"] else words
+
+
+def tested(words):
+    """1 when the simple command runs tests, else 0."""
+    run = bare(words)
+    name, rest = (os.path.basename(run[0]), run[1:]) if run else ("", [])
+    if name in ("python", "python3"):
+        return int(any(rest[i:i + 2] in (["-m", "pytest"], ["-m", "unittest"]) for i in range(len(rest))))
+    return int(name in ("pytest", "py.test", "phpunit") or [name, *rest[:1]] in RUNS or [name, *rest[:2]] == ["npm", "run", "test"])
+
+
+def read_by(words):
+    """(path, first, last or None for the file's last line) of each file a 'sed -n' range or a plain 'cat' prints."""
+    if words[0] == "sed" and len(words) > 3 and words[1] == "-n":
+        m = re.fullmatch(r"(\d+)(?:,(\d+|\$))?p", words[2])
+        last = None if not m or m.group(2) == "$" else int(m.group(2) or m.group(1))
+        return [(p, int(m.group(1)), last) for p in words[3:]] if m else []
+    if words[0] == "cat" and not any(w.startswith("-") for w in words[1:]):
+        return [(p, 1, None) for p in words[1:]]
+    return []
 
 
 def record(c, what, pair, res, *flags):
@@ -292,6 +408,7 @@ def record(c, what, pair, res, *flags):
     cmd = [sys.executable, os.path.join(HERE, "build-check.py"), "record", c.pdir, what, "--tool", "claude-code",
            "--model", pair["model"], "--effort", pair["effort"], "--exit", res["exit"], "--tokens", res["tokens"],
            "--cost", res["cost"], "--cap", pair["cap_usd"], *(["--premium"] if pair["premium"] else []), *flags,
+           *(x for k in ("beyond_pack", "test_runs") if k in res for x in (f"--{k.replace('_', '-')}", res[k])),
            "--started", res["started"], "--seconds", res["seconds"],
            "--repo", c.top, "--live"]
     # bytes, not text=True: universal newlines would split a check's '\r' progress into lines without [check-
@@ -709,7 +826,8 @@ def report(c, halt):
                                                 cwd=c.top, capture_output=True, text=True).stdout]
     prep = "run" if prepared(rec.get("runs", [])) else \
         "not run (halted)" if halt and halt["step"] == "prepare" else "skipped (nothing changed since planning)"
-    return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, read_stages(c.pdir))] + stats
+    return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, read_stages(c.pdir)),
+                    reads_line(rec, read_stages(c.pdir))] + stats
 
 
 def time_line(rec, stages):
@@ -729,6 +847,16 @@ def time_line(rec, stages):
             unknown = sum(key not in x for x in entries)
             parts.append(f"{name} {total // 60}m {total % 60}s" + (f" ({unknown} unknown)" if unknown else ""))
     return "Time: " + (", ".join(parts) or "none")
+
+
+def reads_line(rec, stages):
+    """'Reads: N lines beyond the pack, M test runs in K calls' summed from the attempts and runs recorded with them."""
+    entries = [x for s in stages.values() for x in build_check.attempts_of(s)] + rec.get("runs", [])
+    known = [x for x in entries if "beyond_pack" in x and "test_runs" in x]
+    unknown = len(entries) - len(known)
+    return "Reads: " + (f"{sum(x['beyond_pack'] for x in known)} lines beyond the pack, "
+                        f"{sum(x['test_runs'] for x in known)} test runs in {len(known)} calls"
+                        + (f" ({unknown} unknown)" if unknown else "") if entries else "none")
 
 
 def run(a):

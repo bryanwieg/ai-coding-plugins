@@ -224,6 +224,27 @@ def test_report_time_by_step(repo):
     assert all(isinstance(x["seconds"], int) and x["started"].endswith("Z") for x in entries), entries
 
 
+def test_report_reads(tmp_path):
+    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"])
+    one["brief"]["context"]["code_read"] = [{"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}]
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/twelve.txt").write_text("".join(f"{n}\n" for n in range(1, 13)))
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": STAGES["01.2"]})
+    tools = [("Read", {"file_path": str(repo / "src/base.txt"), "offset": 1, "limit": 5}),  # inside the excerpt
+             # lines 2-11 of twelve.txt; the piped cat and grep are not counted
+             ("Bash", {"command": "cd src && sed -n 2,11p twelve.txt; cat twelve.txt | head -1; grep 1 twelve.txt"}),
+             ("Bash", {"command": "pytest -q && FOO=1 timeout 60 python3 -m pytest -q 2>&1 | tail -1"})]
+    events = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": n, "input": i}]}}
+              for n, i in tools]
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": events}, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    attempt = read(repo, "01.1.json")["record"]["attempts"][-1]
+    assert (attempt["beyond_pack"], attempt["test_runs"]) == (10, 2), attempt
+    lines = result.stdout.splitlines()
+    assert lines[lines.index("Codex: off (driver version 1)") + 2] == \
+        "Reads: 10 lines beyond the pack, 2 test runs in 4 calls", result.stdout
+
+
 def test_driver_passes_guide_separately(repo):
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     assert result.returncode == 0, result.stdout + result.stderr
