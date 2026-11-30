@@ -345,10 +345,7 @@ def test_pack_finds_moved_citations(tmp_path):
         {"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "the limit"}]))
     code, rows, _ = run(tmp_path, files)
     assert code == 0, rows
-    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
-    for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
-        subprocess.run(git + cmd, check=True)
-    base = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    _, base = commit_base(tmp_path)
     # an earlier stage moved check_rate down and dropped LIMIT
     (tmp_path / "app" / "limit.py").write_text("import os\nimport sys\nimport time\n\n\nWINDOW = 60\n\n\n"
                                                "def other():\n    pass\n\n\ndef check_rate(addr):\n"
