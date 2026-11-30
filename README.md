@@ -233,6 +233,14 @@ lines beyond the pack, M test runs in K calls`, with `(U unknown)` for
 entries recorded without them, or `none`). A finished phase's report ends
 with the stage-stats table, see below.
 
+Each call's report may end with a `Handoff` section of at most 50 lines for
+later sessions. The driver keeps it as `handoff.md` in the call's folder and
+gives a phase's later calls its own handoffs. A dependent phase gets its
+dependency's review handoff, the pruned summary, and any after it, or all of
+that phase's handoffs when it has no review handoff. A call's inputs carry at
+most 300 lines of handoffs; past that the earliest are dropped, dependencies'
+first, and the pack says how many.
+
 Some tools, Codex among them, let subagents use a different model only when the
 user asks. To allow it, add to the project's `AGENTS.md` or `CLAUDE.md`:
 

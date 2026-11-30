@@ -483,7 +483,63 @@ def check_plan(c):
 def context_pack(c, sids, function_context=False):
     """The context pack of those stages, its diff since the phase's start commit."""
     base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
-    return plan_check.pack(c.plan_dir, sids, c.top, base, function_context=function_context)
+    return plan_check.pack(c.plan_dir, sids, c.top, base, function_context=function_context) + handoffs(c)
+
+
+HANDOFF_CAP, HANDOFFS_CAP = 50, 300
+
+
+def keep_handoff(res, failed=False):
+    """Keep the report's Handoff section as handoff.md in the call's folder; a report without one keeps none."""
+    path = os.path.join(res["folder"], "report.md")
+    lines = open(path).read().rstrip().splitlines() if os.path.isfile(path) else []
+    marks = [i for i, x in enumerate(lines) if x.strip() == "**Handoff**"]
+    if not marks:
+        return
+    end = len(lines) - 1 if re.match(r"(Result|Verdict):", lines[-1]) else len(lines)
+    section = "\n".join(lines[marks[0] + 1:end]).strip("\n").splitlines()
+    cut = len(section) - HANDOFF_CAP
+    label = os.path.basename(res["folder"]).split("-", 1)[1] + (" (failed try)" if failed else "")
+    kept = [f"Handoff from {label}:", *section[:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])]
+    with open(os.path.join(res["folder"], "handoff.md"), "w") as f:
+        f.write("\n".join(kept) + "\n")
+
+
+def call_order(path):
+    """Sort key of a handoff.md: its work folder (a UTC start), then its call folder's number."""
+    folder = os.path.dirname(path)
+    name = os.path.basename(folder)
+    return os.path.basename(os.path.dirname(folder)), len(name.split("-")[0]), name
+
+
+def handoff_paths(works):
+    return sorted((os.path.join(w, n, "handoff.md") for w in works if os.path.isdir(w) for n in os.listdir(w)
+                   if os.path.isfile(os.path.join(w, n, "handoff.md"))), key=call_order)
+
+
+def run_folders(c, phase_dir):
+    runs = os.path.join(c.plan_dir, "runs", phase_dir)
+    return [os.path.join(runs, w) for w in os.listdir(runs)] if os.path.isdir(runs) else []
+
+
+def handoffs(c):
+    """The earlier handoffs for a call's inputs: its dependencies' from their last review on, then the phase's own."""
+    phases = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"]
+    dirs = {p["phase"]: p["dir"] for p in phases}
+    mine = next(p for p in phases if p["dir"] == os.path.basename(c.pdir))
+    others = []
+    for d in mine["depends_on"]:
+        paths = handoff_paths(run_folders(c, dirs[d]))
+        reviews = [i for i, p in enumerate(paths) if os.path.basename(os.path.dirname(p)).endswith("-review")]
+        others += paths[reviews[-1] if reviews else 0:]
+    works = run_folders(c, os.path.basename(c.pdir))
+    own = handoff_paths(works if c.work in works else [*works, c.work])
+    texts = [open(p).read().rstrip("\n") for p in sorted(others, key=call_order) + own]
+    sizes = [len(t.splitlines()) for t in texts]
+    # the oldest of other phases go first, as they come first
+    dropped = next(i for i in range(len(texts) + 1) if sum(sizes[i:]) <= HANDOFFS_CAP)
+    note = [f"({dropped} earlier handoffs dropped to keep them under {HANDOFFS_CAP} lines)"] if dropped else []
+    return "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(note + texts[dropped:]) if texts else ""
 
 
 def revise(c, problem, what="revise", sid=None):
@@ -498,6 +554,7 @@ def revise(c, problem, what="revise", sid=None):
               f"revising.md and the field guides; plan-check.py is `{os.path.join(HERE, 'plan-check.py')}`; "
               f"the repository is `{c.top}`", *scoped]
     res = call(c, what, REVISE_GUIDE, inputs, pair, False, what)
+    keep_handoff(res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     must(record(c, what, pair, res), "record")
@@ -612,13 +669,14 @@ def build(c, sid, s, times):
         raise Halt("build-error", res["stderr"])
     accepted = must(logged, "record", (0, 1, 3)).returncode == 0
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
+    done = commit(c, sid) if accepted and not stopped and not res["edited"] else None
+    keep_handoff(res, not done or bool(done.returncode))
     if stopped or (accepted and res["edited"]):
         why = "edited the plan" if not stopped else stopped.group(1) or "the builder stopped"
         if accepted:
             reject(c, sid, why)
         return failed(c, sid, times, "builder-stopped", why) if stopped else "retry"
     if accepted:
-        done = commit(c, sid)
         if done.returncode:  # reject it first, so a rerun builds the stage again
             reject(c, sid, f"commit: {last(done.stderr) or last(done.stdout)}")
         must(done, "commit")
@@ -705,6 +763,7 @@ def review(c, stages):
               "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), f"- {suite}", "",
               context_pack(c, sorted(stages), function_context=True)]
     res = call(c, "review", PHASE_REVIEWER, inputs, pair, False, "review")
+    keep_handoff(res)
     if res["exit"] and os.path.isfile(path):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again
     if res["exit"] not in (0, 8):
@@ -744,9 +803,10 @@ def fix(c, sid, s, found):
     listed = [line for f in found for line in (
         f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
         f"    - Action: {f['action']}")]
-    inputs = [c.instructions, "- Findings:", *listed, check_command(c, sid), "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     for pair in pairs:
+        # rebuilt for each try, so a failed try's handoff reaches the next one
+        inputs = [c.instructions, "- Findings:", *listed, check_command(c, sid), "- Stage packet:", "",
+                  plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
         res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
         logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
         stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
@@ -754,6 +814,7 @@ def fix(c, sid, s, found):
                else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
         if not why and commit(c, sid).returncode:
             why = "the fix changed none of the stage's files"
+        keep_handoff(res, bool(why))
         if not why:
             return
         if logged.returncode == 0:

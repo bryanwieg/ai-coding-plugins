@@ -78,3 +78,12 @@ def test_model_guide_split():
         unknown += [(page.name, s, t) for s, t in quoted
                     if (page.parent / t).exists() and s not in headings(page.parent / t)]
     assert missing == [] and unknown == []
+
+
+def test_guides_ask_for_handoff():
+    guides = ROOT / "skills" / "implement-in-phases"
+    texts = {n: " ".join((guides / n).read_text().split())
+             for n in ("stage-builder.md", "revise-guide.md", "phase-reviewer.md")}
+    assert all("`**Handoff**`" in t and "at most 50 lines" in t for t in texts.values())
+    assert "pruned summary" in texts["phase-reviewer.md"]
+    assert "not checked facts" in texts["phase-reviewer.md"]

@@ -108,6 +108,16 @@ Write the review file named in the inputs as JSON in
     fix is built on the small model first.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
+Then, in your reply, a line `**Handoff**` on its own, followed by at most 50
+lines: the phase's pruned summary of the handoffs in your inputs, for the
+phases that depend on it. Keep what holds for later phases, drop what is
+stale, superseded or contradicted by the code, and add your own findings.
+The driver keeps it; leave it out when there is nothing to hand off.
+
+The handoffs in your inputs are earlier sessions' claims, not checked
+facts: check them against the code, and never cite a handoff alone as a
+finding's evidence. Judge the code, not the handoff.
+
 Then end your reply with one line: `Verdict: ready` or `Verdict: not
 ready`, with the count of blocking findings.
 

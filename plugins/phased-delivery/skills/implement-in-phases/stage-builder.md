@@ -113,6 +113,11 @@ it.
   what you could not verify.
 - Deviations from the brief, or "none".
 - Stops and questions, or "none".
+- A line `**Handoff**` on its own, then at most 50 lines for the later
+  sessions of this phase and of the phases that depend on it: findings
+  that are not obvious, decisions made inside the brief, where the helpers
+  and tests you needed live. Not a summary of the diff. The driver keeps
+  it; leave the section out when there is nothing to hand off.
 - Last line, exactly one of:
   - `Result: done`
   - `Result: stopped: <why>` when you stopped and reported instead of
