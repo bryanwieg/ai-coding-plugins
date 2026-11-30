@@ -140,7 +140,7 @@ def stage_lines(brief):
 
 
 def tier(mb):
-    total = sum(mb[m] for m in MEASURES if m in mb)
+    total = sum(mb[m] for m in MEASURES)
     t, why = ("small" if total <= 3 else "middle" if total <= 8 else "top"), ""
     if t == "small" and not (all(mb[m] == 0 for m in "JKSPV") and mb["C"] <= 1):
         t, why = "middle", "small only for mechanical stages"
@@ -549,7 +549,7 @@ def render_stage(sid, s, plan, stages, proves):
     L += ["", "Checks:"] + bullets(b["checks"], lambda x: f"`{x}`")
     L += ["", "Out of scope:"] + bullets(b["out_of_scope"], str)
     total, t, why = tier(b["model_basis"])
-    L += ["", "Model basis: " + " ".join(f"{m}{b['model_basis'][m]}" for m in MEASURES if m in b["model_basis"])
+    L += ["", "Model basis: " + " ".join(f"{m}{b['model_basis'][m]}" for m in MEASURES)
           + f" = {total} -> {t}" + (f" (override: {why})" if why else "")]
     return L
 
