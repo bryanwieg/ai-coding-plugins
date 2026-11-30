@@ -20,11 +20,15 @@ from the repository root, or `""` for none. A missing or invalid
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run
 prints a report: every stage and its status, the review findings and their
-outcome, the halt, that Codex is off, a `Time:` line and, for a built
-phase, `stage-stats.sh`'s table. The `Time:` line sums the phase's records
-by step: builds, fixes, checks, prepare, revise and review, each in minutes
-and seconds, leaving out steps with no record and adding `(N unknown)` for
-entries recorded without times. The work folder keeps each call's prompt,
+outcome, the halt, a `Prepare:` line (`run`, `skipped (nothing changed
+since planning)` or `not run (halted)`), that Codex is off, a `Time:` line,
+a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The
+`Time:` line sums the phase's records by step: builds, fixes, checks,
+prepare, revise and review, each in minutes and seconds, leaving out steps
+with no record and adding `(N unknown)` for entries recorded without times.
+The `Reads:` line sums the builds, fixes and runs: `Reads: N lines beyond
+the pack, M test runs in K calls`, adding `(U unknown)` for entries recorded
+without measures, or `Reads: none` when there are no entries. The work folder keeps each call's prompt,
 output and `report.md` in a numbered folder: it is
 `<plan dir>/runs/<phase dir>/<UTC start>/`, which git ignores through
 `runs/.gitignore`, unless `--work` names another; the first stderr line
@@ -68,11 +72,17 @@ stage files and the plan's, so files the user added or edited between runs
 are never restored. A brief changed without a higher revision halts
 `brief-changed`; any other refusal halts `revise-failed`.
 
-On a phase with no prepare run recorded, the driver then prepares it:
+On a phase with no prepare run recorded and no stage attempted, the
+driver then prepares it:
 
 1. runs `select-models.py check <plan>/models.md`; a stale table halts
    `models-stale`;
-2. gives [revise-guide.md](revise-guide.md) to a headless reviser at the
+2. skips the prepare, printing `prepare: skipped (nothing changed since
+   planning)` (the report's `Prepare: skipped`), unless the phase has an
+   open assumption, a notes line with `at build:`, the plan's first phase
+   has no `start_commit`, a file a stage's `files` or `code_read` names
+   changed since that commit, or `plan-check.py` fails;
+3. otherwise gives [revise-guide.md](revise-guide.md) to a headless reviser at the
    review pair (`route --review`), with "none" as the problem and the
    context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report without `Result: revised` or `Result: unchanged` halts
@@ -101,13 +111,19 @@ parallel. For each:
    project instructions, the stage packet (`plan-check.py --packet`), the
    only plan text a builder is given, and the stage's context pack: the
    current lines of the code its brief cites, found by their shows words,
-   the citations not found, and the diff of its files since the phase's
-   `start_commit`. A fix of a review finding gets the same packet and pack.
+   each widened to its enclosing Python function or class or Markdown
+   section when that is under 150 lines, the module-level non-test helper
+   functions of each Python test file the stage edits, the citations not
+   found, and the diff of its files since the phase's `start_commit`. A fix of a review finding gets the same packet and pack.
    A revise run after a stage failed gets that stage's packet and pack.
    A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
    earlier commit named.
-5. **Gate.** `build-check.py record` with the call's exit, tokens and cost:
+5. **Gate.** `build-check.py record` with the call's exit, tokens and cost,
+   and `--beyond-pack` and `--test-runs`, which the driver counts from the
+   call's `stream.jsonl`: lines read by Read, `sed -n` or `cat` outside the
+   pack's excerpts, and pytest, unittest, go, npm, cargo and similar test
+   runs:
    - accepted (no changed file outside the brief's `files`, every command
      in its `checks` passed): `build-check.py commit`;
    - failed: the paths outside the stage are restored and the stage is
@@ -137,7 +153,9 @@ parallel. For each:
      the stage routed again.
 6. **Commit.** Only the stage's changed files, with the subject `NN.n
    <title>` and the trailers `stage-stats.sh` reads (Stage, Plan, Tier,
-   Tool, Model, Effort, Attempt, Tokens, Cost, Tool-Calls, and an
+   Tool, Model, Effort, Attempt, Tokens, Cost, Tool-Calls, Seconds,
+   Beyond-Pack and Test-Runs (`unknown` when not recorded), Plan (which
+   `stage-stats.sh` uses to match a fix to the stage of its own plan), and an
    Earlier-Attempt per failed, stopped or rejected try, over every
    revision), plus `build.json`'s subject suffix and trailers. The
    commit goes into the stage file's `record` and `phase.md` is
@@ -302,10 +320,12 @@ committed since its last run or that run failed; still failing, it halts
 
 Then the driver gives
 [phase-reviewer.md](phase-reviewer.md) to a new headless reviewer at the
-review pair, with the phase's diff from `start_commit`, the preexisting
+review pair, with the phase's diff from `start_commit` (`git diff
+--function-context`, so each change shows its whole function), the preexisting
 edits, the stages that have no check commands, a line naming the stage
 kinds present in the phase (each level of a joined kind once, in level
-order) and, last, the context pack of every stage of the phase, and records
+order) and, last, the context pack of every stage of the phase, its diff
+also made with `--function-context`, and records
 the run. A
 review stopped at its cap halts `review-capped`; a missing `review.json` or
 one that does not match `review.schema.json` halts `review-invalid`.
