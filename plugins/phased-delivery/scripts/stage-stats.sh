@@ -88,10 +88,11 @@ awk -v range="$range" '
         tok(spent[k] + 0, unknown[k]), tok(sprintf("%.1f", secs[k] / 60), untimed[k]),
         tok(beyond[k] + 0, unbeyond[k]), tok(runs[k] + 0, unruns[k]), wasted[k],
         counted[k] ? int(built[k] / counted[k]) : "n/a"
+      # int(): some mawk builds read an unset count as a denormal, not 0
       tstages += stages[k]; tfirst += first[k]; tclean += cleanc[k]
       tfailed += failed[k]; tfixes += fixes[k]; tspent += spent[k]
-      tunknown += unknown[k]; twasted += wasted[k]; tsecs += secs[k]; tuntimed += untimed[k]
-      tbeyond += beyond[k]; tunbeyond += unbeyond[k]; truns += runs[k]; tunruns += unruns[k]
+      tunknown += int(unknown[k]); twasted += wasted[k]; tsecs += secs[k]; tuntimed += int(untimed[k])
+      tbeyond += beyond[k]; tunbeyond += int(unbeyond[k]); truns += runs[k]; tunruns += int(unruns[k])
     }
     printf "| **All** | | | %d | %d/%d | %d/%d | %d | %d | %s | %s | %s | %s | %d | |\n",
       tstages, tfirst, tstages, tclean, tstages, tfailed, tfixes,
