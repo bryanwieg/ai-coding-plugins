@@ -803,9 +803,10 @@ def fix(c, sid, s, found):
     listed = [line for f in found for line in (
         f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
         f"    - Action: {f['action']}")]
-    inputs = [c.instructions, "- Findings:", *listed, check_command(c, sid), "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     for pair in pairs:
+        # rebuilt for each try, so a failed try's handoff reaches the next one
+        inputs = [c.instructions, "- Findings:", *listed, check_command(c, sid), "- Stage packet:", "",
+                  plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
         res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
         logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
         stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
