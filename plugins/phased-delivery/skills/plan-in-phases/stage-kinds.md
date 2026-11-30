@@ -73,9 +73,8 @@ after all the work is built; it depends on every work phase, and its stages
 have kind `docs`, never joined with another level.
 - Settle: which documentation files describe the changed behavior, and per
   file what is updated or removed as stale. Documentation files are READMEs,
-  changelogs and docs pages (the F rule in
-  [model-selection.md](model-selection.md)); prompt and skill files that are
-  the product are work, not docs.
+  changelogs and docs pages; prompt and skill files that are the product
+  are work, not docs.
 - Read: the built code as it now is, and every documentation file that
   names what changed.
 - Assumptions to check: that the code is final, so the text describes what

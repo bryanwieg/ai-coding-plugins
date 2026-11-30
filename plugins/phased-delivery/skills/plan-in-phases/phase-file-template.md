@@ -129,7 +129,7 @@ Done when:       observable properties of the changed files
 Checks:          the commands that show it is done
 Out of scope:    nearby things it must not change
 Model basis:     scores per model-selection.md, e.g.
-                 J1 F1 R1 C1 K0 P0 V1 S0 = 5 -> middle
+                 J1 R1 C1 K0 P0 V1 S0 = 4 -> middle
 ```
 
 Write decisions, not instructions to decide:

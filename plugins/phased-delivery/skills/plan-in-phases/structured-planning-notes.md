@@ -61,7 +61,7 @@ Tests:           the exact tests it writes or turns on, each with its kind
 Done when:       observable properties of the changed files
 Out of scope:    nearby things it must not change
 Model basis:     scores per model-selection.md, e.g.
-                 J1 F1 R1 C1 K0 P0 V1 S0 = 5 -> middle
+                 J1 R1 C1 K0 P0 V1 S0 = 4 -> middle
 ```
 
 Write decisions, not instructions to decide: "Decide how X works" is unfinished
