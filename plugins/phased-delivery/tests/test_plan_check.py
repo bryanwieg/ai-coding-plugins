@@ -116,6 +116,15 @@ def test_format_two_renders(tmp_path):
     assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
 
 
+def test_old_format_one_error(tmp_path):
+    files = changed(lambda f: f["plan.json"].pop("format"))
+    code, rows, summary = run(tmp_path, files)
+    assert code == 1
+    assert [(x["kind"], x["level"]) for x in rows] == [("format", "error")]
+    assert "plan format 1, current 2" in rows[0]["msg"] and 'revising.md "Older plans"' in rows[0]["msg"]
+    assert summary["rendered"] == []
+
+
 def test_outline_only_skips_phase_json(tmp_path):
     files = changed(lambda f: f.pop(P1 + "phase.json"))
     code, rows, summary = run(tmp_path, files, "--outline")

@@ -58,6 +58,7 @@ LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
 WEIGHTS = {"under 30": 1, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
 STAGE_BUDGET = 8
+FORMAT = 2
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
@@ -771,6 +772,15 @@ def schema_for(name, outline=False):
     return {**schema, "properties": {**schema["properties"], "brief": brief}}
 
 
+def plan_format(path):
+    """plan.json's format, 1 when it names none; the current one when it is not a JSON object, for load to report."""
+    try:
+        data = read_json(path)
+    except ValueError:
+        return FORMAT
+    return data.get("format", 1) if isinstance(data, dict) else FORMAT
+
+
 def load(path, schema, r, file):
     try:
         data = read_json(path)
@@ -849,6 +859,14 @@ def main(argv):
     if not os.path.exists(plan_path):
         print(f"missing {plan_path}", file=sys.stderr)
         return 2
+    fmt = plan_format(plan_path)
+    if fmt != FORMAT:
+        # an older plan fails on every field that changed; one error says what to do instead
+        r.add("plan.json", "/format", "format",
+              f'plan format {fmt}, current {FORMAT}: convert it as revising.md "Older plans" says')
+        print(json.dumps(r.items[0]))
+        print(json.dumps({"summary": {"errors": 1, "warnings": 0, "rendered": [], "quotes_checked": []}}))
+        return 1
     plan = load(plan_path, schema_for("plan.schema.json"), r, "plan.json")
     if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
         print(f"--phase {scope} is not a phase of the plan", file=sys.stderr)

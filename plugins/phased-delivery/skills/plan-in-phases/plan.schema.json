@@ -1,6 +1,6 @@
 {
   "type": "object", "additionalProperties": false,
-  "required": ["description", "goal", "why", "size", "outcomes", "decisions", "existing", "phases"],
+  "required": ["format", "description", "goal", "why", "size", "outcomes", "decisions", "existing", "phases"],
   "definitions": {
     "source": {"type": "object", "additionalProperties": false, "required": ["doc", "section", "quote"],
       "properties": {"doc": {"enum": ["spec", "design"]}, "section": {"type": "string"},
