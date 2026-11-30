@@ -3,11 +3,14 @@
 
 Usage:
   run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
-               [--instructions PATH]... [--subject-suffix TEXT]
-               [--extra-trailer LINE]...
 
 PHASE_DIR is a plan's phase folder NN-name, holding phase.json and one stage
-file per stage. The driver prints a report: each stage and its result, the
+file per stage. The plan's build.json gives the project's instructions, the
+commit subject suffix and the trailers:
+  {"instructions": [repo-relative paths], "subject_suffix": str, "trailers": [str]}
+
+The driver's feed goes to stderr and to feed.log in its work folder, whose
+path is the first stderr line. The driver prints a report: each stage and its result, the
 review findings and their outcome, the halt if any, that Codex is off and,
 for a finished phase, stage-stats.sh's table.
 
@@ -88,6 +91,24 @@ REVISE_GUIDE = os.path.join(SKILLS, "implement-in-phases", "revise-guide.md")
 STAGE_BUILDER = os.path.join(SKILLS, "implement-in-phases", "stage-builder.md")
 PHASE_REVIEWER = os.path.join(SKILLS, "implement-in-phases", "phase-reviewer.md")
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
+
+
+BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list}
+
+
+class Tee:
+    """stderr that also appends to the work folder's feed.log."""
+
+    def __init__(self, stream, log):
+        self.stream, self.log = stream, log
+
+    def write(self, text):
+        self.log.write(text)
+        return self.stream.write(text)
+
+    def flush(self):
+        self.log.flush()
+        self.stream.flush()
 
 
 class Halt(Exception):
@@ -498,7 +519,7 @@ def load_review(c):
 
 
 def commit(c, sid):
-    done = py("build-check.py", "commit", c.pdir, sid, "--subject-suffix", c.a.subject_suffix, *c.trailers,
+    done = py("build-check.py", "commit", c.pdir, sid, "--subject-suffix", c.subject_suffix, *c.trailers,
               "--repo", c.top)
     if done.returncode == 0:
         say(f"stage {sid}: committed {done.stdout.strip()}")
@@ -596,19 +617,23 @@ def report(c, halt):
 def run(a):
     pdir = os.path.realpath(a.phase_dir)
     plan_dir = os.path.dirname(pdir)
+    work = a.work or tempfile.mkdtemp(prefix="run-phase-")
+    os.makedirs(work, exist_ok=True)
+    sys.stderr = Tee(sys.stderr, open(os.path.join(work, "feed.log"), "a"))
+    say(f"work: {work}")
     rec = plan_check.read_json(os.path.join(pdir, "phase.json"))["record"]
     # a rerun means the session has handled the halt; resuming reads the records only
     if rec.get("halt") and not rec.get("built"):
         set_halt(pdir, plan_dir, None)
-    work = a.work or tempfile.mkdtemp(prefix="run-phase-")
-    os.makedirs(work, exist_ok=True)
+    top = build_check.toplevel(a.repo)
     c = SimpleNamespace(
-        a=a, pdir=pdir, plan_dir=plan_dir, top=build_check.toplevel(a.repo), work=work,
+        a=a, pdir=pdir, plan_dir=plan_dir, top=top, work=work,
         available=os.path.join(plan_dir, "models-available.json"),
         profiles=["--profiles", a.profiles] if a.profiles else [],
-        trailers=[x for line in a.extra_trailer for x in ("--extra-trailer", line)],
+        subject_suffix=a.build["subject_suffix"],
+        trailers=[x for line in a.build["trailers"] for x in ("--extra-trailer", line)],
         instructions="- Project instructions: "
-                     + (", ".join(f"`{os.path.abspath(p)}`" for p in a.instructions) or "none"))
+                     + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))
     if rec.get("built"):  # already built: report it and write nothing
         print("\n".join(report(c, None)))
         return 0
@@ -635,13 +660,24 @@ def parse_args(argv):
     p.add_argument("--repo", default=".")
     p.add_argument("--profiles")
     p.add_argument("--work")
-    p.add_argument("--instructions", action="append", default=[])
-    p.add_argument("--subject-suffix", default="")
-    p.add_argument("--extra-trailer", action="append", default=[])
     a = p.parse_args(argv)
     if not os.path.isfile(os.path.join(a.phase_dir, "phase.json")):
         p.error(f"not a phase folder (no phase.json): {a.phase_dir}")
-    return a
+    path = os.path.join(os.path.dirname(os.path.realpath(a.phase_dir)), "build.json")
+    try:
+        with open(path) as f:
+            build = json.load(f)
+    except (OSError, ValueError) as e:
+        p.error(f"{path}: {e}")
+    if not isinstance(build, dict):
+        p.error(f"{path}: not a JSON object")
+    for key, kind in BUILD_KEYS.items():
+        if key not in build:
+            p.error(f"{path}: missing key {key}")
+        value = build[key]
+        if not isinstance(value, kind) or (kind is list and not all(isinstance(x, str) for x in value)):
+            p.error(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
+    return argparse.Namespace(**vars(a), build=build)
 
 
 if __name__ == "__main__":

@@ -45,3 +45,11 @@ def test_coding_direction_only_for_builders():
               "comment only", "minimum readable code", "immutable", "error handling"]
     hits = [(p.name, c) for p in others for c in coding if c in " ".join(p.read_text().lower().split())]
     assert hits == []
+
+
+def test_driver_command_not_redirected():
+    skill = (ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text()
+    blocks = re.findall(r"```\n(.*?)```", skill, re.DOTALL)
+    commands = [b.strip() for b in blocks if "run-phase.py" in b]
+    assert commands == ["python3 <plugin>/scripts/run-phase.py <phase dir>"]
+    assert not re.search(r"[|]|>|\btee\b|2>&1", commands[0].replace("<plugin>", "").replace("<phase dir>", ""))

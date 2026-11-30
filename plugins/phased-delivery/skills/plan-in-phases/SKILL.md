@@ -134,6 +134,7 @@ The plan directory holds `plan.json` and one folder per phase, named
   plan.json            the plan: goal, outcomes, decisions, phase list
   plan.md              rendered from plan.json
   models.md, models-available.json
+  build.json           the project's instructions, commit subject suffix, trailers
   NN-short-name/
     phase.json         the phase: role, before and after, assumptions, notes
     NN.n.json          one per stage: its brief
@@ -151,7 +152,12 @@ hand. The shared files are `models.md`, the plan's model table, and the
    (see [model-selection.md](model-selection.md)). Never write either from
    memory. When the session can also build with Codex, do the same for
    Codex in `models-available-codex.json` and `models-codex.md` (see
-   "Builders in another tool" there).
+   "Builders in another tool" there). Write `build.json` from the
+   project's instructions (CLAUDE.md, AGENTS.md and what they require of
+   commits): `{"instructions": [repo-relative paths of the instruction
+   files], "subject_suffix": "the required commit subject annotation, or
+   empty", "trailers": ["each required commit trailer line"]}`, every key
+   present. The driver reads it for every phase and stops without it.
 2. Create every phase with its role and what exists before and after.
 3. Define every stage of every phase by goal, files and contracts.
 4. Fill in each stage brief completely.

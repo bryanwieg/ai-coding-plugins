@@ -41,23 +41,26 @@ works this way is in
 
 ## Each phase
 
-1. **Run the driver** from the repository, for every phase:
+1. **Run the driver** from the repository, for every phase, with this one
+   command and nothing added:
 
    ```
-   python3 scripts/run-phase.py <phase dir> [--instructions <path>]... \
-     [--subject-suffix "[skip ci]"] [--extra-trailer "Co-Authored-By: ..."]...
+   python3 <plugin>/scripts/run-phase.py <phase dir>
    ```
 
-   Pass each project instruction file (CLAUDE.md, AGENTS.md) with
-   `--instructions`, and the project's required commit subject annotation
-   and trailers with the other two options. It prints a report and exits 0
-   (built), 10 (halted) or 2 (bad usage: fix the command). Run it as a
-   background shell: a phase outlasts a foreground command's time limit,
-   and the user watches the live feed on its stderr (each call's thinking,
-   messages and tool calls, the driver's own steps as `[driver]` lines and
-   each stage check's command, output and exit as `[check-NN.n]` lines) in
-   the tool's view of that shell. Do not read
-   the feed into your own context; wait for the exit and read the report.
+   `<plugin>` is this plugin's folder, two directories above this skill's.
+   The project's instruction files, commit subject annotation and trailers
+   come from the plan's `build.json`, which plan-in-phases writes. It prints
+   a report and exits 0 (built), 10 (halted) or 2 (bad usage or a missing
+   or invalid `build.json`: fix what it names). Run it as a background
+   shell, its output neither redirected nor piped: a phase outlasts a
+   foreground command's time limit, and the user watches the live feed on
+   its stderr (each call's thinking, messages and tool calls, the driver's
+   own steps as `[driver]` lines and each stage check's command, output and
+   exit as `[check-NN.n]` lines) in the tool's view of that shell. The
+   driver keeps the same feed in `feed.log` in its work folder, named on
+   its first stderr line. Do not read the feed into your own context; wait
+   for the exit and read the report.
 2. **On exit 10, answer the halt.** Read `record.halt` in the phase's
    `phase.json` (the report prints it too): `step`, `stage`, `reason`,
    `detail` and `next`. Do what `next` says, as the table below expands it,
@@ -105,7 +108,7 @@ it names:
    names the files outside the stage or the failing checks: correct the
    work and record again.
 3. Commit it: `build-check.py commit <phase dir> <NN.n>` with the same
-   subject suffix and trailers as the driver's. Commit before rerunning: a
+   `--subject-suffix` and `--extra-trailer`s as the plan's `build.json`. Commit before rerunning: a
    rerun restores uncommitted stage files.
 
 ## The phase report

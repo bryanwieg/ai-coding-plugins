@@ -27,6 +27,8 @@ PLAN = {"description": "Demo", "goal": "one and two exist.", "why": "w",
         "decisions": [], "existing": [],
         "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
 
+BUILD = {"instructions": [], "subject_suffix": "", "trailers": []}
+
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.",
                         "after": "one and two exist.", "assumptions": [], "test_budget": "1 s", "notes": []},
               "record": {}}
@@ -77,7 +79,7 @@ def make_repo(tmp_path, plan, stages):
     (r / PHASE).mkdir(parents=True)
     (r / "src/base.txt").write_text("base\n")
     (r / "spec.md").write_text("Goals: one and two exist.\n")
-    files = {"plan.json": {**plan, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE,
+    files = {"plan.json": {**plan, "docs": {"spec": "spec.md"}}, "models-available.json": AVAILABLE, "build.json": BUILD,
              "01-demo/phase.json": PHASE_JSON, **stages}
     for name, data in files.items():
         (r / PLAN_DIR / name).parent.mkdir(exist_ok=True)
@@ -98,7 +100,7 @@ def repo(tmp_path):
     return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
 
 
-def drive(repo, steps, stall=None, phase=PHASE, task_stall=None):
+def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=()):
     """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run)."""
     tmp = repo.parent
     bin_dir = tmp / "bin"
@@ -115,7 +117,7 @@ def drive(repo, steps, stall=None, phase=PHASE, task_stall=None):
     if task_stall:
         env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
     return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
-                           "--work", tmp / "work"], cwd=repo, env=env, capture_output=True, text=True)
+                           "--work", tmp / "work", *options], cwd=repo, env=env, capture_output=True, text=True)
 
 
 def calls(repo):
@@ -171,6 +173,51 @@ def test_driver_passes_guide_separately(repo):
     text = build[build.index("-p") + 1]
     assert text.startswith("\n## Inputs\n") and Path(guide).read_text() not in text
     assert "--exclude-dynamic-system-prompt-sections" in build
+
+def test_build_json_sets_trailers(repo):
+    build = repo / PLAN_DIR / "build.json"
+    plan_now = lambda: {p: p.read_bytes() for p in (repo / PLAN_DIR).rglob("*") if p.is_file()}
+    before = plan_now()
+    for text, named in [(None, "build.json"), ("{", "build.json"),
+                        (json.dumps({"instructions": [], "subject_suffix": ""}), "trailers"),
+                        (json.dumps({**BUILD, "subject_suffix": 1}), "subject_suffix")]:
+        build.unlink(missing_ok=True)
+        if text is not None:
+            build.write_text(text)
+        result = drive(repo, [])
+        assert result.returncode == 2 and str(build) in result.stderr and named in result.stderr, result.stderr
+        assert calls(repo) == 0
+    build.write_text(json.dumps(BUILD))
+    assert plan_now() == before
+    for option in (["--instructions", "CLAUDE.md"], ["--subject-suffix", "x"], ["--extra-trailer", "X: y"]):
+        result = drive(repo, [], options=option)
+        assert result.returncode == 2 and "unrecognized arguments" in result.stderr, result.stderr
+    build.write_text(json.dumps({"instructions": ["CLAUDE.md"], "subject_suffix": "(demo)",
+                                 "trailers": ["Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"]}))
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    prompts = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    assert all(f"- Project instructions: `{repo / 'CLAUDE.md'}`" in x[x.index("-p") + 1] for x in prompts)
+    stages = [s for s in git(repo, "log", "--format=%s%n%b%x00").split("\0") if s.strip().startswith("01.")]
+    assert len(stages) == 2
+    assert all(s.strip().splitlines()[0].endswith(" (demo)") for s in stages), stages
+    assert all("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" in s for s in stages), stages
+    assert (repo.parent / "work" / "feed.log").read_text().endswith(result.stderr)
+
+
+def test_feed_reaches_stderr(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    work = repo.parent / "work"
+    lines = result.stderr.splitlines()
+    assert lines[0] == f"[driver] work: {work}"
+    assert (work / "feed.log").read_text() == result.stderr
+    # each call's feed comes between the driver's lines around it, as it happens
+    wanted = ["[driver] stage 01.1: build", "[build-01.1] thinking: fake thinking", "[build-01.1] Bash: true",
+              "[driver] stage 01.1: checks", "[driver] stage 01.1: accepted"]
+    assert all(x in lines for x in wanted), result.stderr
+    assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
+
 
 def test_builds_in_order(tmp_path):
     # 01.3 is numbered after the integration stage 01.2 but ordered before it; make_repo runs plan-check.py
