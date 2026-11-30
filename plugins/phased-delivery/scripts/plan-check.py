@@ -619,7 +619,7 @@ def packet(plan_dir, sid):
             d = pj["brief"]
             outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
             own = {t["test"].strip("`"): t["proves"] for t in found[sid]["brief"]["tests"] if t["kind"] == "outcome"}
-            named = {t["test"]: t["outcome"] for t in phase_rows(found, stages) if t["test"] in own}
+            named = {t["test"]: t["outcome"] for t in outcome_rows(stages) if t["test"] in own}
             # only the packet adds the test's own proves text, so phase.md keeps the observable alone
             proves = {t: f"{outcomes.get(o, o)}; the test proves: {own[t]}" for t, o in named.items()}
             head = [f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}",
