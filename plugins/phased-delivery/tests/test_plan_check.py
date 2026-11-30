@@ -306,6 +306,37 @@ def test_kind_rendered(tmp_path):
     assert "integration" in plan_check.packet(str(tmp_path / "plan"), "01.2")
 
 
+def test_packet_carries_plan_text(tmp_path):
+    files = phased({"01": [], "02": ["01"]}, {"02.1": docs("02.1")})
+    files["plan.json"]["decisions"].append({"id": "D2", "text": "Docs come last.", "reason": "they describe code",
+                                            "phases": ["02"]})
+    files[P1 + "phase.json"] = {**PHASE, "brief": {**PHASE["brief"], "notes": ["Keep counts per address."],
+                                                   "assumptions": [{"status": "verified", "text": "one process",
+                                                                    "evidence": "app/main.py"}]}}
+    files["02-p/phase.json"] = {**PHASE, "brief": {**PHASE["brief"], "notes": ["Docs note."]}}
+    code, rows, _ = run(tmp_path, files)
+    assert code == 0, rows
+
+    def packet(sid):
+        p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--packet", sid],
+                           capture_output=True, text=True)
+        assert p.returncode == 0, p.stderr
+        return p.stdout
+
+    one, two = packet("01.2"), packet("02.1")
+    for text in (one, two):
+        assert "Decisions:\n- D1: Counts live in memory. Reason: single process\n" \
+               "- D2: Docs come last. Reason: they describe code\n" in text
+    assert "Assumptions:\n- Verified: one process (app/main.py)\n" in one
+    assert "Notes:\n- Keep counts per address.\n" in one and "Docs note." not in one
+    assert "Outcomes:\n- O1 the sixth failed login answers 429 Check: test client posts /login six times\n" in one
+    assert one.count("- O1 ") == 1
+    assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" \
+           "; the test proves: p\n" in one
+    assert "Assumptions:\nnone\n" in two and "Notes:\n- Docs note.\n" in two and "Keep counts" not in two
+    assert "Outcomes:\nnone\n" in two
+
+
 def test_split_stage_order(tmp_path):
     def change(f):
         work_phase(f)

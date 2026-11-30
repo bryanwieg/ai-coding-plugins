@@ -21,8 +21,11 @@ ones; --phase NN limits them to that phase. A brief that changed since an
 attempt built it needs a higher `revision`.
 
 --packet prints the stage packet, the only plan text a builder is given: the
-phase's role, why, how, before, after and test budget, then the stage's
-brief as phase.md shows it. It checks and renders nothing; exit 2 for an unknown stage.
+phase's role, why, how, before, after and test budget; then Decisions
+(every decision of plan.json), Assumptions and Notes (the phase's), and
+Outcomes (each outcome the stage's outcome tests name, with its check); then
+the stage's brief as phase.md shows it, except that an outcome test's line
+adds the test's own proves text after the outcome's observable. It checks and renders nothing; exit 2 for an unknown stage.
 
 --spec and --design default to the paths plan.json names in `docs`, relative
 to --repo, which defaults to the current directory.
@@ -615,9 +618,19 @@ def packet(plan_dir, sid):
         if sid in found:
             d = pj["brief"]
             outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
-            proves = {t["test"]: outcomes.get(t["outcome"], t["outcome"]) for t in phase_rows(found, stages)}
+            own = {t["test"].strip("`"): t["proves"] for t in found[sid]["brief"]["tests"] if t["kind"] == "outcome"}
+            named = {t["test"]: t["outcome"] for t in phase_rows(found, stages) if t["test"] in own}
+            # only the packet adds the test's own proves text, so phase.md keeps the observable alone
+            proves = {t: f"{outcomes.get(o, o)}; the test proves: {own[t]}" for t, o in named.items()}
             head = [f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}",
                     f"Before: {d['before']}", f"After: {d['after']}", f"Test budget: {d['test_budget']}"]
+            head += ["", "Decisions:"] + bullets(plan["decisions"], lambda x:
+                     f"{x['id']}: {x['text']} Reason: {x['reason']}")
+            head += ["", "Assumptions:"] + bullets(d["assumptions"], lambda a:
+                     f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
+            head += ["", "Notes:"] + bullets(d["notes"], str)
+            head += ["", "Outcomes:"] + bullets([x for x in plan["outcomes"] if x["id"] in named.values()],
+                                                lambda x: f"{x['id']} {x['observable']} Check: {x['how_to_check']}")
             return "\n".join(head + render_stage(sid, found[sid], plan, stages, proves)) + "\n"
     return None
 
