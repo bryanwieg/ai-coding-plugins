@@ -388,10 +388,15 @@ def stop_commands(folder, mark):
             os.killpg(g, signal.SIGTERM)
         except ProcessLookupError:
             pass
+    drain([g for _, g in groups], mark)
+
+
+def drain(groups, mark):
+    """Wait up to 10 s for this call's members of GROUPS to exit, then KILL what is left."""
     deadline = time.monotonic() + 10
-    while any(live_group(g, mark) for _, g in groups) and time.monotonic() < deadline:
+    while any(live_group(g, mark) for g in groups) and time.monotonic() < deadline:
         time.sleep(0.1)
-    for _, g in groups:
+    for g in groups:
         try:
             if live_group(g, mark):
                 os.killpg(g, signal.SIGKILL)
@@ -550,6 +555,7 @@ def call(out, argv):
             if folder is not None:
                 stop_commands(folder, mark)
         status = proc.wait()
+        drain([proc.pid], mark)  # shell-log.sh wrappers in claude's group outlive it to write their end lines
     if stopped is not None:
         of_log = {n: k for k in tasks for n, x in logs.items() if x.tool and x.tool == links.get(k)}
         open_logs = [(of_log.get(n), short((calls[logs[n].tool].description if logs[n].tool else "") or logs[n].command, 160),
