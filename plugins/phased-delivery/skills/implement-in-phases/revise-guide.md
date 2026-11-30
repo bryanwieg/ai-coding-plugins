@@ -52,6 +52,10 @@ code fix.
 - `model_basis`: re-score the measures when the brief or the code it
   touches changed (model-selection.md, "Pick the tier").
 
+Settle each `Review round <n>, at build:` line in the phase's `notes`: a
+plan review left it to this run. Fix the brief it names, then
+replace the line with what you changed, or why nothing needed changing.
+
 Check each open assumption of the phase against the code now: mark it
 verified with where it was checked. A wrong assumption is a problem to
 revise for, like any other.
