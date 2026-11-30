@@ -10,11 +10,12 @@ answer its halts, and build a `session_only` stage. The routing rules are in
 run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
 ```
 
-The project's instructions, commit subject suffix and trailers come from
-the plan's `build.json`: `{"instructions": [repo-relative paths],
-"subject_suffix": str, "trailers": [str]}`, every key required. A missing
-or invalid `build.json` exits 2 naming the file and the key, before any
-step.
+The project's instructions, commit subject suffix, trailers and suite come
+from the plan's `build.json`: `{"instructions": [repo-relative paths],
+"subject_suffix": str, "trailers": [str], "suite": str}`, every key
+required. `suite` is the command that runs the project's whole test suite
+from the repository root, or `""` for none. A missing or invalid
+`build.json` exits 2 naming the file and the key, before any step.
 
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run

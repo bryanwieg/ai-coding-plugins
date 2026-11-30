@@ -6,8 +6,9 @@ Usage:
 
 PHASE_DIR is a plan's phase folder NN-name, holding phase.json and one stage
 file per stage. The plan's build.json gives the project's instructions, the
-commit subject suffix and the trailers:
-  {"instructions": [repo-relative paths], "subject_suffix": str, "trailers": [str]}
+commit subject suffix, the trailers and the command that runs the whole test
+suite from the repository root ('' for none):
+  {"instructions": [repo-relative paths], "subject_suffix": str, "trailers": [str], "suite": str}
 
 The driver's feed goes to stderr and to feed.log in its work folder, whose
 path is the first stderr line. The work folder, holding feed.log and a folder
@@ -97,7 +98,7 @@ PHASE_REVIEWER = os.path.join(SKILLS, "implement-in-phases", "phase-reviewer.md"
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 
 
-BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list}
+BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list, "suite": str}
 
 
 class Tee:

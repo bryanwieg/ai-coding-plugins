@@ -272,7 +272,7 @@ class Report:
 
 # ---- the whole plan: plan.json and what the stage files say to each other
 
-def check_plan(plan, stages, repo, docs, scope, outline, r):
+def check_plan(plan, stages, repo, docs, scope, outline, suite, r):
     F = "plan.json"
     pos = build_positions(stages)
     for group, prefix in (("outcomes", "O"), ("decisions", "D")):
@@ -346,6 +346,9 @@ def check_plan(plan, stages, repo, docs, scope, outline, r):
             weight = sum(WEIGHTS[f["lines"]] / (1 if f["action"] == "edit" else 2) for f in b["files"])
             if weight > STAGE_BUDGET:
                 r.add(G, sid, "size", f"stage {sid} weighs {weight:g} > the budget {STAGE_BUDGET}; split it")
+            if suite and suite in b["checks"]:
+                r.add(G, sid, "checks", f"stage {sid} checks run build.json's suite, which runs once per phase; "
+                      "run only the stage's tests")
         m = re.match(r"(?:after|parallel with) (\d\d\.\d+)", b["order"])
         if m and m.group(1) not in stages:
             r.add(G, sid, "order", f"order names {m.group(1)}, which is not a stage")
@@ -892,7 +895,9 @@ def main(argv):
         stage_schema = schema_for("stage.schema.json", outline)
         phases = [(ph, *load_phase(plan_dir, ph, outline, stage_schema, r)) for ph in plan["phases"]]
         stages = flatten(phases)
-        check_plan(plan, stages, repo, docs, scope, outline, r)
+        build_path = os.path.join(plan_dir, "build.json")
+        suite = read_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
+        check_plan(plan, stages, repo, docs, scope, outline, suite, r)
         ids = {x["id"] for x in plan["decisions"]}
         for sid, s in stages.items():
             check_revision(sid, s, r)

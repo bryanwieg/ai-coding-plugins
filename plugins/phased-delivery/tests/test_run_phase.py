@@ -28,7 +28,7 @@ PLAN = {"format": 2, "description": "Demo", "goal": "one and two exist.", "why":
         "decisions": [], "existing": [],
         "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
 
-BUILD = {"instructions": [], "subject_suffix": "", "trailers": []}
+BUILD = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""}
 
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.",
                         "after": "one and two exist.", "assumptions": [], "test_budget": "1 s", "notes": []},
@@ -220,7 +220,8 @@ def test_build_json_sets_trailers(repo):
         result = drive(repo, [], options=option)
         assert result.returncode == 2 and "unrecognized arguments" in result.stderr, result.stderr
     build.write_text(json.dumps({"instructions": ["CLAUDE.md"], "subject_suffix": "(demo)",
-                                 "trailers": ["Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"]}))
+                                 "trailers": ["Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"],
+                                 "suite": ""}))
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
     assert result.returncode == 0, result.stdout + result.stderr
     prompts = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
@@ -230,6 +231,16 @@ def test_build_json_sets_trailers(repo):
     assert all(s.strip().splitlines()[0].endswith(" (demo)") for s in stages), stages
     assert all("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" in s for s in stages), stages
     assert (repo.parent / "work" / "feed.log").read_text().endswith(result.stderr)
+
+
+def test_build_json_needs_suite(repo):
+    build = repo / PLAN_DIR / "build.json"
+    for data, said in [({k: v for k, v in BUILD.items() if k != "suite"}, "missing key suite"),
+                       ({**BUILD, "suite": ["pytest"]}, "suite must be a string")]:
+        build.write_text(json.dumps(data))
+        result = drive(repo, [])
+        assert result.returncode == 2 and said in result.stderr, result.stderr
+        assert calls(repo) == 0
 
 
 def test_feed_reaches_stderr(repo):
