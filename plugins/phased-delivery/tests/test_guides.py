@@ -99,3 +99,17 @@ def test_guides_ask_for_process_line():
     assert texts["revise-guide.md"].index("`Process:") < texts["revise-guide.md"].index(result_last[1])
     reviewer = texts["phase-reviewer.md"]
     assert reviewer.index("`**Handoff**`") < reviewer.index("`Process:") < reviewer.index("end your reply with one line: `Verdict:")
+
+
+def test_assess_skill():
+    skill = (ROOT / "skills" / "assess-delivery" / "SKILL.md").read_text()
+    text = " ".join(skill.split())
+    assert re.search(r"^---\nname: assess-delivery\n", skill)
+    assert "scripts/assess-run.py" in text and (ROOT / "scripts" / "assess-run.py").exists()
+    assert "${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/<plan>-<YYYY-MM-DD>.md" in text
+    readings = ("Effectiveness", "Efficiency", "Time", "Failures", "Agent concerns", "Revisions", "Improvements")
+    assert all(f"### {h}" in text for h in readings)
+    assert "never commits the assessment" in text
+    implement = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
+    after_last = implement[implement.index("After the last phase is committed"):]
+    assert "assess-delivery" in after_last
