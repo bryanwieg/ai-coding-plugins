@@ -36,8 +36,10 @@ def test_coding_direction_only_for_builders():
     rules = ["standard library", "installed dependency", "abstraction, wrapper, option or config",
              "shortest", "at its root", "error handling", "`shortcut: <the limit>, <when to upgrade>`",
              "validation, data-loss handling, security or accessibility", "Comment only the why",
-             "no closing lines", "no choices for the user", "no tests beyond the brief's"]
+             "minimum readable code", "fallbacks or retries", "once where they enter", "immutable internals"]
     assert [r for r in rules if r not in section] == []
+    report = builder.split("## Report", 1)[1].split("## ", 1)[0]
+    assert [r for r in ["no closing lines", "no choices for the user"] if r not in report] == []
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md")] + \
              [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
                                                       "stage-kinds.md", "plan-reviewer.md")]

@@ -46,14 +46,6 @@ beyond it only where the work needs code it does not hold.
 
 - Change only the brief's files, and only for the brief's goal. A listed
   file is not permission to tidy the rest of it.
-- Write the minimum readable code. Check only the brief's external inputs,
-  once where they enter, failing clearly. No speculative options, fallbacks
-  or retries without a stated requirement. Prefer tools that fail on their
-  own.
-- Code style: prefer immutable internals. Assign a value once, give a new
-  value a new name, produce new values instead of modifying existing ones,
-  and keep side effects visible. This is a coding style only; releases,
-  artifacts, branches and procedures follow their own requirements.
 - Write the tests the brief's Tests line names, and remove the
   expected-fail marks it says to. Add no others: if the goal seems to need
   another test, stop and report. Keep tests deterministic, fast and
@@ -75,9 +67,17 @@ beyond it only where the work needs code it does not hold.
   of the brief the goal touches. Smallest means nothing beyond that, not
   less than that.
 - Reuse in this order: the codebase, the standard library or platform, an
-  installed dependency; then write the minimum new code for what is left.
-- Add no abstraction, wrapper, option or config nobody asked for. Keep the
-  codebase's structure, names and patterns.
+  installed dependency; then write the minimum readable code for what is
+  left.
+- Add no abstraction, wrapper, option or config nobody asked for, and no
+  fallbacks or retries without a stated requirement. Keep the codebase's
+  structure, names and patterns.
+- Check only the brief's external inputs, once where they enter, failing
+  clearly. Prefer tools that fail on their own.
+- Prefer immutable internals: assign a value once, give a new value a new
+  name, produce new values instead of modifying existing ones, and keep side
+  effects visible. This is a coding style only; releases, artifacts,
+  branches and procedures follow their own requirements.
 - Of the complete diffs, take the shortest.
 - Fix a bug once, at its root, after checking every caller of the code you
   change, not at each place it shows.
@@ -86,8 +86,6 @@ beyond it only where the work needs code it does not hold.
   upgrade>`. Never cut validation, data-loss handling, security or
   accessibility.
 - Comment only the why, never what the code does.
-- End with the report: no closing lines after its result line, no choices
-  for the user outside a stop, and no tests beyond the brief's.
 
 ## Stop and report instead of proceeding when
 
@@ -96,7 +94,9 @@ beyond it only where the work needs code it does not hold.
 - the brief seems wrong, contradicts the code, or needs a design choice it
   does not make;
 - a project limit would be exceeded (simplify, do not compress);
-- something new is needed: a dependency, tool, component or custom helper;
+- something the brief does not name is needed: a dependency, a tool, a new
+  file, or a shared component or helper. A private function inside one of
+  the brief's files is ordinary new code;
 - a command was stopped with a `[build watchdog] stopped` line on its
   stderr and you cannot find the cause: the line means the command printed
   nothing for the limit. Do not rerun it unchanged; find why it hung or
@@ -106,6 +106,9 @@ Describe the problem, give options and a recommendation. Do not work around
 it.
 
 ## Report
+
+End with this report: no closing lines after its result line, and no
+choices for the user outside a stop.
 
 - Files changed, one line each on what changed.
 - Each "Done when" item: met or not, and how you know.
@@ -146,7 +149,6 @@ Everything above applies, with these changes:
 - The findings are your whole assignment; the packet says what the code is
   for and which files are the stage's.
 - Change each finding only as it names, and only inside the stage's files.
-- Write no test the brief does not name.
 - If a finding is wrong, or cannot be fixed inside the stage's files,
   stop and report.
 - Report as above, with each finding's action in place of the "Done when"
