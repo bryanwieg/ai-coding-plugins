@@ -27,8 +27,10 @@ import re
 import subprocess
 import sys
 
-# plan-check.py's TESTY, copied: build-check's test stub execs this file away from plan-check.py
-TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
+_plan_spec = importlib.util.spec_from_file_location("plan_check", os.path.join(os.path.dirname(__file__), "plan-check.py"))
+plan_check = importlib.util.module_from_spec(_plan_spec)
+_plan_spec.loader.exec_module(plan_check)
+TESTY = plan_check.TESTY
 TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 LIMITS = {"statements": 25, "nesting": 3, "branches": 8, "params": 5, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params")
