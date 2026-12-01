@@ -45,6 +45,18 @@ def test_fact_sheet_of_built_phase(tmp_path):
     assert found["Process feedback"] == "- 01.1 build (gpt-9-sol high): the packet missed the test helper"
     assert "| build | 4 |" in found["Tokens by role"] and "| review | 1 |" in found["Tokens by role"]
     assert found["Work by model"].startswith("Range `") and "2 accepted stages" in found["Work by model"]
+    # records from before feedback and halts: no feedback keys, only the single record.halt
+    for name in ("01.1.json", "01.2.json", "phase.json"):
+        doc = read(repo, name)
+        rec = {k: v for k, v in doc["record"].items() if k != "halts"}
+        legacy = {**rec, **{key: [{k: v for k, v in x.items() if k != "feedback"} for x in rec[key]]
+                            for key in ("attempts", "runs") if key in rec}}
+        if name == "phase.json":
+            legacy["halt"] = {"step": "build", "stage": "01.1", "reason": "build-error", "detail": "x", "next": None}
+        (repo / PHASE / name).write_text(json.dumps({**doc, "record": legacy}))
+    old = sections(assess(repo, tmp_path / "transcripts"))
+    assert old["Halts"] == "- 01 build 01.1: build-error, wait unknown: x"
+    assert old["Process feedback"] == "None."
 
 
 def test_fact_sheet_of_unbuilt_plan(tmp_path):

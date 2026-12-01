@@ -116,7 +116,7 @@ def token_table(head, rows):
     for key, entries in rows.items():
         tokens = sum(x["tokens"] for x in entries if x["tokens"] is not None)
         cost = sum(x["cost"] for x in entries if x["cost"] is not None)
-        lines.append(f"| {' | '.join(key)} | {len(entries)} | {tokens:g} | ${cost:.2f} | "
+        lines.append(f"| {' | '.join(key)} | {len(entries)} | {tokens:.0f} | ${cost:.2f} | "
                      f"{sum(x['tokens'] is None for x in entries)} | {sum(x['cost'] is None for x in entries)} |")
     return lines
 
