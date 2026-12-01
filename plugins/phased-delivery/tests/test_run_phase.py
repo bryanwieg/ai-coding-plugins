@@ -551,6 +551,39 @@ def test_resume_after_halt(repo):
     assert git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["src/one.txt"]
 
 
+def test_process_feedback_recorded(repo):
+    prepare = {"report": "Nothing to change.\nProcess: None\nResult: unchanged"}
+    one = {**BUILD_ONE, "report": "Wrote one.\nProcess: an earlier concern\n"
+                                  "Process: the packet missed the test helper\nResult: done"}
+    two = {**BUILD_TWO, "report": "Wrote two.\nResult: done\nProcess: after the result"}
+    review = {**REVIEW, "report": "Reviewed.\nProcess: the diff was long\nVerdict: ready"}
+    result = drive(repo, [prepare, one, two, review])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert read(repo, "01.1.json")["record"]["attempts"][-1]["feedback"] == "the packet missed the test helper"
+    assert read(repo, "01.2.json")["record"]["attempts"][-1]["feedback"] == "after the result"
+    runs = {r["stage"]: r for r in read(repo, "phase.json")["record"]["runs"]}
+    assert "feedback" not in runs["prepare"]
+    assert runs["prepare"]["why"] == "Result: unchanged"
+    assert runs["review"]["feedback"] == "the diff was long"
+    assert runs["review"]["why"] == "Verdict: ready"
+
+
+def test_halt_history(repo):
+    stamp = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+    assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
+    [first] = read(repo, "phase.json")["record"]["halts"]
+    assert {k: first[k] for k in ("step", "stage", "reason", "cleared")} == \
+        {"step": "build", "stage": "01.1", "reason": "build-error", "cleared": None}
+    assert re.fullmatch(stamp, first["raised"])
+    assert drive(repo, [BUILD_ONE, {**BUILD_TWO, "exit": 3}]).returncode == 10
+    cleared, second = read(repo, "phase.json")["record"]["halts"]
+    assert {**cleared, "cleared": None} == first and re.fullmatch(stamp, cleared["cleared"])
+    assert (second["stage"], second["cleared"]) == ("01.2", None)
+    result = drive(repo, [BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [h["cleared"] is not None for h in read(repo, "phase.json")["record"]["halts"]] == [True, True]
+
+
 def test_refused_commit_rejects_attempt(repo):
     # 01.1 edits a committed one.txt to what it already holds, so the commit finds no changed files
     (repo / "src/one.txt").write_text("one\n")
