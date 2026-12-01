@@ -362,9 +362,6 @@ def cmd_record(a):
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
         print(json.dumps({"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": []}))
         return 0
-    if a.why is not None:
-        print("--why is for review, prepare and revise only: a stage's why comes from its checks", file=sys.stderr)
-        return 2
     if a.model == "orchestrator" and not stage_of(stages, a.stage)["brief"].get("session_only"):
         print(f"stage {a.stage} is not session_only: the orchestrator may not build it", file=sys.stderr)
         return 2
