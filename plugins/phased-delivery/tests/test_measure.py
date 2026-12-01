@@ -125,7 +125,6 @@ def test_tests_and_other_languages(tmp_path):
     # shortcut: forbid has no settings format until 02.2; that stage adds its finding's case here
 
 
-@xfail
 def test_residue_findings(tmp_path):
     code = ("def get(url):\n    return url\n\n\n"
             "def unused_local():\n    spare = 1\n    return 2\n\n\n"

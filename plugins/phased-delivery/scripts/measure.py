@@ -19,12 +19,15 @@ edited whether the code existed at the base.
 import argparse
 import ast
 import collections
+import io
 import itertools
 import json
 import os
 import re
 import subprocess
 import sys
+import textwrap
+import tokenize
 
 # plan-check.py's TESTY, copied: build-check's test stub execs this file away from plan-check.py
 TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
@@ -35,6 +38,10 @@ LEVELS = ["low", "medium", "high"]
 NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
 BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
+RESIDUE_NAME = re.compile(r"(^|_)(old|legacy|deprecated|v\d+)(_|$)", re.I)
+CHANGE_NOTE = re.compile(r"\b(previously|used to|no longer|now uses)\b", re.I)
+RESIDUE_LEVELS = {"unused_local": "high", "unreachable": "high", "change_comment": "low"}
 
 
 def measure(top, base, paths, settings, scope):
@@ -47,7 +54,7 @@ def measure(top, base, paths, settings, scope):
     at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *python).split("\0")) if python else set()
     olds = {p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}
     news = {p: python_counts(read_text(os.path.join(top, p))) for p in python if os.path.isfile(os.path.join(top, p))}
-    findings = python_findings(olds, news) + reference_findings(top, olds, news)
+    findings = python_findings(olds, news) + reference_findings(top, olds, news) + residue_findings(top, olds, news)
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])],
             "not_measured": [p for p in kept if not p.endswith(".py") and os.path.isfile(os.path.join(top, p))]}
 
@@ -66,11 +73,13 @@ def read_text(path):
 
 
 def python_counts(text):
-    """{functions: {qualname: counts}, names: bindings, refs: Counter of referenced names, lines} of a Python
-    source."""
+    """{functions: {qualname: counts}, names: bindings, refs: Counter of referenced names, lines, residue,
+    calls} of a Python source."""
     tree = ast.parse(text)
+    names = bindings(tree)
     return {"functions": {q: function_counts(f) for q, f in defs(tree.body, "") if not isinstance(f, ast.ClassDef)},
-            "names": bindings(tree),
+            "names": names, "residue": residue(tree, text, names),
+            "calls": [call_shape(n) for n in ast.walk(tree) if isinstance(n, ast.Call)],
             "refs": collections.Counter(n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(tree)
                                         if isinstance(n, (ast.Name, ast.Attribute))),
             "lines": len(text.splitlines())}
@@ -115,7 +124,112 @@ def function_counts(f):
             "nesting": block_depth(body, 0),
             "branches": sum(isinstance(n, BRANCHES) for n in nodes),
             "params": len(params) - (params[:1] in (["self"], ["cls"])),
-            "kwargs": a.kwarg is not None, "dense": dense}
+            "kwargs": a.kwarg is not None, "dense": dense, "defaults": default_params(f)}
+
+
+def default_params(f):
+    """{name: index among a call's positional arguments, None for keyword-only} of f's defaulted parameters."""
+    a = f.args
+    positional = a.posonlyargs + a.args
+    first = len(positional) - len(a.defaults)
+    skip = [x.arg for x in positional[:1]] in (["self"], ["cls"])
+    return {**{x.arg: i - skip for i, x in enumerate(positional) if i >= first},
+            **{x.arg: None for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None}}
+
+
+def call_shape(call):
+    """(callee name, positional count, keyword names) of a call; a starred argument passes every position, a
+    ** argument (keyword None) every keyword."""
+    f = call.func
+    count = float("inf") if any(isinstance(x, ast.Starred) for x in call.args) else len(call.args)
+    return f.id if isinstance(f, ast.Name) else getattr(f, "attr", ""), count, {k.arg for k in call.keywords}
+
+
+def residue(tree, text, names):
+    """(rule, qualname, detail, line) of the source's residue; the first three identify it apart from its line.
+    names are the source's bindings."""
+    functions = [(q, f) for q, f in defs(tree.body, "") if not isinstance(f, ast.ClassDef)]
+    aliases = [("alias", n.targets[0].id, "", n.lineno) for n in tree.body
+               if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+               and isinstance(n.value, ast.Name) and n.value.id in names]
+    old_names = [("old_name", q, "", n.lineno) for q, n in defs(tree.body, "") if RESIDUE_NAME.search(n.name)]
+    return (list(itertools.chain.from_iterable(function_residue(q, f) for q, f in functions))
+            + comment_residue(text, functions) + aliases + old_names)
+
+
+def function_residue(qual, f):
+    """Residue items of one function, its nested functions included; an unused parameter only of a module-level
+    undecorated function."""
+    nodes = list(ast.walk(f))
+    loaded = {n.id for n in nodes if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Store)}
+    declared = set(itertools.chain.from_iterable(n.names for n in nodes if isinstance(n, (ast.Global, ast.Nonlocal))))
+    stored = {t.id: t.lineno for t in sorted(assigned(nodes), key=lambda t: t.lineno, reverse=True)}
+    a = f.args
+    params = [x.arg for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg] if x]
+    plain = "." not in qual and not f.decorator_list
+    return ([("unused_local", qual, name, line) for name, line in stored.items()
+             if name not in loaded | declared and not name.startswith("_")]
+            + [("unreachable", qual, ast.dump(s), s.lineno) for s in unreachable(nodes)]
+            + [("unused_default", qual, p, f.lineno) for p in default_params(f)]
+            + [("unused_param", qual, p, f.lineno) for p in params if plain and p not in loaded and p[0] != "_"]
+            + ([("forwarding", qual, "", f.lineno)] if not f.decorator_list and forwards(f, params) else []))
+
+
+def assigned(nodes):
+    """The Name targets of the nodes' assignments; a tuple's names and an except's name are not among them."""
+    targets = itertools.chain.from_iterable(
+        n.targets if isinstance(n, ast.Assign) else [n.target] for n in nodes
+        if isinstance(n, (ast.Assign, ast.NamedExpr)) or (isinstance(n, ast.AnnAssign) and n.value is not None))
+    return [t for t in targets if isinstance(t, ast.Name)]
+
+
+def unreachable(nodes):
+    """The first statement after a return, raise, continue or break in each of the nodes' blocks, and each
+    `if False:`."""
+    blocks = itertools.chain.from_iterable(
+        [getattr(n, field, None) for field in ("body", "orelse", "finalbody")] for n in nodes)
+    after = [next((b[i] for i in range(1, len(b)) if isinstance(b[i - 1], EXITS)), None)
+             for b in blocks if isinstance(b, list)]
+    never = [n for n in nodes if isinstance(n, ast.If) and isinstance(n.test, ast.Constant) and n.test.value is False]
+    return [s for s in after if s] + never
+
+
+def forwards(f, params):
+    """Whether f's whole body passes its parameters, and only them, to one call."""
+    body = f.body[1:] if ast.get_docstring(f) is not None else f.body
+    if len(body) != 1 or not isinstance(body[0], (ast.Return, ast.Expr)) or not isinstance(body[0].value, ast.Call):
+        return False
+    call = body[0].value
+    passed = [x.value if isinstance(x, ast.Starred) else x for x in call.args] + [k.value for k in call.keywords]
+    return all(isinstance(x, ast.Name) for x in passed) and sorted(x.id for x in passed) == sorted(params)
+
+
+def comment_residue(text, functions):
+    """Commented-out code, the first of two consecutive comment lines that together parse to a call or an
+    assignment in each run, and change notes; functions are the source's (qualname, node)."""
+    comments = [(t.start[0], t.string, t.line.lstrip().startswith("#"))
+                for t in tokenize.generate_tokens(io.StringIO(text).readline) if t.type == tokenize.COMMENT]
+    alone = {line: string for line, string, whole in comments if whole}
+    code = {line for line in alone if line + 1 in alone and is_code([alone[line], alone[line + 1]])}
+    return ([("commented_code", scope_of(functions, line), alone[line] + alone[line + 1], line)
+             for line in sorted(code) if line - 1 not in code]
+            + [("change_comment", scope_of(functions, line), string, line)
+               for line, string, _ in comments if CHANGE_NOTE.search(string)])
+
+
+def is_code(comments):
+    """Whether the comments, '#' removed and dedented, parse to a call or an assignment."""
+    try:
+        tree = ast.parse(textwrap.dedent("\n".join(c[1:] for c in comments)))
+    except SyntaxError:
+        return False
+    return any(isinstance(n, (ast.Call, ast.Assign, ast.AugAssign))
+               or (isinstance(n, ast.AnnAssign) and n.value is not None) for n in ast.walk(tree))
+
+
+def scope_of(functions, line):
+    """The qualname of the function holding line, "" outside every function."""
+    return next((q for q, f in functions if f.lineno <= line <= f.end_lineno), "")
 
 
 def block_depth(stmts, depth):
@@ -185,6 +299,28 @@ def reference_findings(top, olds, news):
                                    now_files[p]["refs"]] if d["local"] else totals)
                 for p, q, d in sites]
     return [f for f in findings if f]
+
+
+def residue_findings(top, olds, news):
+    """Residue of the items news hold and no file of olds holds, {path: python_counts}; a default parameter only
+    when no call in the working tree passes it."""
+    was = {r[:3] for r in itertools.chain.from_iterable(c["residue"] for c in olds.values())}
+    added = list(itertools.chain.from_iterable(
+        ((p, r) for r in c["residue"] if r[:3] not in was) for p, c in news.items()))
+    defaulted = {r[1].rsplit(".", 1)[-1] for _, r in added if r[0] == "unused_default"}
+    calls = list(itertools.chain.from_iterable(c["calls"] for c in {**mentioning(top, defaulted), **news}.values()))
+    kept = [(p, r) for p, r in added if r[0] != "unused_default"
+            or not passed(calls, r[1], r[2], news[p]["functions"][r[1]]["defaults"][r[2]])]
+    return [{**rule_finding("residue", {"file": p, "line": r[3], "name": r[1],
+                                        "edited": p in olds and (not r[1] or r[1] in olds[p]["names"])}, r[0]),
+             "level": RESIDUE_LEVELS.get(r[0], "medium")} for p, r in kept]
+
+
+def passed(calls, qual, param, index):
+    """Whether a call of the function passes param, by keyword or, when index is not None, by position."""
+    name = qual.rsplit(".", 1)[-1]
+    return any(callee == name and (param in keys or None in keys or (index is not None and count > index))
+               for callee, count, keys in calls)
 
 
 def mentioning(top, names):
