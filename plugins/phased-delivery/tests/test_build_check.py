@@ -162,6 +162,20 @@ def test_record_times(repo):
     assert bc(repo, "spend", PHASE).returncode == 0
 
 
+def test_record_feedback(repo):
+    bc(repo, "start", PHASE)
+    assert record(repo, "01.1", "opus", "high", 3, "1200", "0.40", "--feedback", "x").returncode == 4
+    assert record(repo, "01.2").returncode == 0
+    assert record(repo, "review", "opus", "high", 0, "100", "0.10",
+                  "--feedback", "y", "--why", "Result: unchanged").returncode == 0
+    assert record(repo, "prepare").returncode == 0
+    assert stage_file(repo, "01.1")["record"]["attempts"][0]["feedback"] == "x"
+    assert "feedback" not in stage_file(repo, "01.2")["record"]["attempts"][0]
+    runs = json.loads((repo / PHASE / "phase.json").read_text())["record"]["runs"]
+    assert (runs[0]["feedback"], runs[0]["why"]) == ("y", "Result: unchanged")
+    assert "feedback" not in runs[1] and runs[1]["why"] == ""
+
+
 def counting_call(repo, tmp_path, monkeypatch, check):
     """Start the phase with 01.1's check CHECK, inside a call whose commands folder is set; the call's checks.json."""
     edit_brief(repo, "01.1", checks=[check])

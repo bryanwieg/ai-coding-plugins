@@ -1,6 +1,10 @@
 {
   "type": "object", "additionalProperties": false,
   "required": ["brief", "record"],
+  "definitions": {
+    "halt_reason": {"enum": ["revise-failed", "escalated", "revise-capped", "builder-stopped", "brief-changed",
+                             "record-changed", "models-stale", "session-only", "build-error", "stalled", "review-capped",
+                             "review-invalid", "plan-gap", "question", "fix-failed", "suite-failed"]}},
   "properties": {
     "brief": {"type": "object", "additionalProperties": false,
       "required": ["role", "why", "how", "before", "after", "assumptions", "test_budget", "notes"],
@@ -29,7 +33,8 @@
             "why": {"type": "string"}, "commit": {"type": "string"},
             "started": {"type": "string"}, "seconds": {"type": "integer", "minimum": 0},
             "beyond_pack": {"type": "integer", "minimum": 0}, "test_runs": {"type": "integer", "minimum": 0},
-            "output_tokens": {"type": "integer", "minimum": 0}, "model_seconds": {"type": "integer", "minimum": 0}}}},
+            "output_tokens": {"type": "integer", "minimum": 0}, "model_seconds": {"type": "integer", "minimum": 0},
+            "feedback": {"type": "string"}}}},
         "suite": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["started", "seconds", "exit", "head", "when"],
           "properties": {
@@ -43,10 +48,14 @@
           "required": ["step", "stage", "reason", "detail", "next"],
           "properties": {
             "step": {"type": "string"}, "stage": {"type": ["string", "null"]},
-            "reason": {"enum": ["revise-failed", "escalated", "revise-capped", "builder-stopped", "brief-changed",
-                                "record-changed", "models-stale", "session-only", "build-error", "stalled", "review-capped",
-                                "review-invalid", "plan-gap", "question", "fix-failed", "suite-failed"]},
+            "reason": {"$ref": "#/definitions/halt_reason"},
             "detail": {"type": "string"}, "next": {"type": "string"}}},
+        "halts": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["step", "stage", "reason", "detail", "raised", "cleared"],
+          "properties": {
+            "step": {"type": "string"}, "stage": {"type": ["string", "null"]},
+            "reason": {"$ref": "#/definitions/halt_reason"}, "detail": {"type": "string"},
+            "raised": {"type": "string"}, "cleared": {"type": ["string", "null"]}}}},
         "built": {"type": ["string", "null"]}}}
   }
 }

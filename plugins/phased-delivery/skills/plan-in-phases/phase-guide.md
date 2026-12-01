@@ -253,8 +253,12 @@ reader of a built plan knows them.
   `preexisting`, the paths with edits present before the build or added
   between runs; `runs`, the prepare, revise and review attempts; `findings`, the
   review's findings by `index` with a `status` (`open`, `fixed`, `asked`, `answered`,
-  `noted`); `halt`, why the build stopped, or null; `built`, the commit
-  that finished the phase, or null.
+  `noted`); `halt`, why the build stopped, or null; `halts`, every halt
+  oldest first with its `step`, `stage`, `reason`, `detail`, `raised` time
+  and `cleared` time (null until a rerun clears it); `built`, the commit
+  that finished the phase, or null. A run's `why` is its outcome line.
+- Attempts and runs: `feedback`, the call's process concern from its
+  `Process:` line, absent when it reported none.
 - Stage file: `revisions`, the hash of the brief at each revision that was
   built; `attempts`, one entry per build attempt with its `revision`, its
   number `n`, whether it was a `fix`, the `tool`, `model` and `effort`,

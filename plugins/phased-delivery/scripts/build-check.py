@@ -354,13 +354,17 @@ def cmd_record(a):
             "tool_calls": a.tool_calls, "premium": a.premium, "why": "", "commit": "",
             **{k: v for k, v in (("started", a.started), ("seconds", a.seconds),
                                  ("beyond_pack", a.beyond_pack), ("test_runs", a.test_runs),
-                                 ("output_tokens", a.output_tokens), ("model_seconds", a.model_seconds))
+                                 ("output_tokens", a.output_tokens), ("model_seconds", a.model_seconds),
+                                 ("feedback", a.feedback))
                if v is not None}}
     if a.stage in ("review", "prepare", "revise"):
-        run = {"stage": a.stage, **base, "result": a.stage}
+        run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
         print(json.dumps({"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": []}))
         return 0
+    if a.why is not None:
+        print("--why is for review, prepare and revise only: a stage's why comes from its checks", file=sys.stderr)
+        return 2
     if a.model == "orchestrator" and not stage_of(stages, a.stage)["brief"].get("session_only"):
         print(f"stage {a.stage} is not session_only: the orchestrator may not build it", file=sys.stderr)
         return 2
@@ -564,6 +568,8 @@ def parse_args(argv):
     s.add_argument("--output-tokens", type=whole)
     s.add_argument("--model-seconds", type=whole)
     s.add_argument("--reuse")
+    s.add_argument("--feedback")
+    s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
     s.add_argument("--repo", default=".")
     s = sub.add_parser("checks")
     s.add_argument("phase_dir")
