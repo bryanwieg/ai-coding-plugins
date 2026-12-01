@@ -54,7 +54,9 @@ def measure(top, base, paths, settings, scope):
     at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *python).split("\0")) if python else set()
     olds = {p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}
     news = {p: python_counts(read_text(os.path.join(top, p))) for p in python if os.path.isfile(os.path.join(top, p))}
-    findings = python_findings(olds, news) + reference_findings(top, olds, news) + residue_findings(top, olds, news)
+    exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings.get("helpers", [])}
+    findings = (python_findings(olds, news) + reference_findings(top, olds, news) + residue_findings(top, olds, news)
+                + boundary_findings(top, olds, news, paths, exempt))
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])],
             "not_measured": [p for p in kept if not p.endswith(".py") and os.path.isfile(os.path.join(top, p))]}
 
@@ -78,7 +80,7 @@ def python_counts(text):
     tree = ast.parse(text)
     names = bindings(tree)
     return {"functions": {q: function_counts(f) for q, f in defs(tree.body, "") if not isinstance(f, ast.ClassDef)},
-            "names": names, "residue": residue(tree, text, names),
+            "names": names, "residue": residue(tree, text, names), "boundary": boundary(tree),
             "calls": [call_shape(n) for n in ast.walk(tree) if isinstance(n, ast.Call)],
             "refs": collections.Counter(n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(tree)
                                         if isinstance(n, (ast.Name, ast.Attribute))),
@@ -155,6 +157,30 @@ def residue(tree, text, names):
     old_names = [("old_name", q, "", n.lineno) for q, n in defs(tree.body, "") if RESIDUE_NAME.search(n.name)]
     return (list(itertools.chain.from_iterable(function_residue(q, f) for q, f in functions))
             + comment_residue(text, functions) + aliases + old_names)
+
+
+def boundary(tree):
+    """(rule, qualname, detail, line) of the source's imports, detail the module with a dot per relative level, and
+    of its use of another module's `_` names by import or as an attribute of an imported name, detail module.name."""
+    functions = [(q, f) for q, f in defs(tree.body, "") if not isinstance(f, ast.ClassDef)]
+    nodes = list(ast.walk(tree))
+    imports = [n for n in nodes if isinstance(n, (ast.Import, ast.ImportFrom))]
+    bound = set(itertools.chain.from_iterable((a.asname or a.name.split(".")[0] for a in n.names) for n in imports))
+    modules = itertools.chain.from_iterable(
+        [("import", a.name, n) for a in n.names] if isinstance(n, ast.Import)
+        else [("import", "." * n.level + (n.module or ""), n)] for n in imports)
+    names = itertools.chain.from_iterable(
+        (("private_import", f"{'.' * n.level}{n.module or ''}.{a.name}", n) for a in n.names if is_private(a.name))
+        for n in imports if isinstance(n, ast.ImportFrom))
+    attributes = [("private_attribute", f"{n.value.id}.{n.attr}", n) for n in nodes
+                  if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in bound
+                  and is_private(n.attr)]
+    return [(rule, scope_of(functions, n.lineno), detail, n.lineno)
+            for rule, detail, n in itertools.chain(modules, names, attributes)]
+
+
+def is_private(name):
+    return name.startswith("_") and not name.endswith("__")
 
 
 def function_residue(qual, f):
@@ -314,6 +340,41 @@ def residue_findings(top, olds, news):
     return [{**rule_finding("residue", {"file": p, "line": r[3], "name": r[1],
                                         "edited": p in olds and (not r[1] or r[1] in olds[p]["names"])}, r[0]),
              "level": RESIDUE_LEVELS.get(r[0], "medium")} for p, r in kept]
+
+
+def boundary_findings(top, olds, news, paths, exempt):
+    """Boundary findings of the items a file of news holds and the same file of olds does not, {path:
+    python_counts}: another module's `_` name (high), the first import of a module that is not standard library and
+    has no file in the paths' directories or among the exempt files (medium)."""
+    was = {p: {(r[0], r[2]) for r in c["boundary"]} for p, c in olds.items()}
+    added = itertools.chain.from_iterable(
+        ((p, r) for r in c["boundary"] if (r[0], r[2]) not in was.get(p, set())) for p, c in news.items())
+    first = {(p, r[0], r[2]): (p, r) for p, r in reversed(list(added))}
+    imports = [(p, r) for p, r in first.values() if r[0] == "import"
+               and (r[2].startswith(".") or r[2].split(".")[0] not in sys.stdlib_module_names)]
+    listed = git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.py") if imports else ""
+    files = listed.split("\0")
+    dirs = {os.path.dirname(p) for p in paths}
+    outside = [(p, ("outside_import", *r[1:])) for p, r in imports
+               if not any(os.path.dirname(f) in dirs or f in exempt for f in module_files(p, r[2], files))]
+    private = [(p, r) for p, r in first.values() if r[0] != "import"]
+    return [{**rule_finding("boundary", {"file": p, "line": r[3], "name": r[1],
+                                         "edited": p in olds and (not r[1] or r[1] in olds[p]["names"])}, r[0]),
+             "level": "medium" if r[0] == "outside_import" else "high", "detail": r[2]} for p, r in outside + private]
+
+
+def module_files(path, module, files):
+    """The files module, imported in path, may be: rooted at path's package when relative, else at any directory."""
+    name = module.lstrip(".")
+    level = len(module) - len(name)
+    parts = [os.path.dirname(path), *[".."] * (level - 1)] if level else []
+    stem = os.path.normpath(os.path.join(*parts, name.replace(".", "/")))
+    # shortcut: a namespace package (no __init__.py) does not resolve and reads as outside; resolve its submodules
+    # when a measured repository imports from one
+    shapes = (os.path.normpath(stem + ".py"), os.path.normpath(stem + "/__init__.py"))
+    if level:
+        return [f for f in files if f in shapes]
+    return [f for f in files if ("/" + f).endswith(tuple("/" + s for s in shapes))]
 
 
 def passed(calls, qual, param, index):

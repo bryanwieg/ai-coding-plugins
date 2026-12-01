@@ -137,6 +137,24 @@ def test_residue_findings(tmp_path):
     assert {"unused_local", "after_return", "commented", "fetch", "load_old"} <= residue
 
 
+def test_boundary_findings(tmp_path):
+    base = {"lib/store.py": "def _secret():\n    return 1\n\n\ndef load():\n    return _secret()\n",
+            "lib/contract.py": "def api():\n    return 1\n", "lib/helper.py": "def fmt(x):\n    return str(x)\n"}
+    app = ("import json\nimport store\nfrom contract import api\nfrom helper import fmt\nfrom store import _secret\n\n\n"
+           "def _local():\n    return store._cache\n\n\n"
+           "def main():\n    return json.dumps([api(), fmt(1), _secret(), _local()])\n")
+    code, findings, _ = gate(tmp_path, base, {"src/app.py": app})
+    assert code == 1
+    assert sorted((f["metric"], f["detail"], f["level"]) for f in findings if f["kind"] == "boundary") == [
+        ("outside_import", "contract", "medium"), ("outside_import", "helper", "medium"),
+        ("outside_import", "store", "medium"), ("private_attribute", "store._cache", "high"),
+        ("private_import", "store._secret", "high")]
+    declared = measure.measure(str(tmp_path), "HEAD", ["src/app.py"],
+                               {"helpers": [{"name": "fmt", "interface": {"where": "lib/helper.py:1"}}]},
+                               {"allow": [], "contract_paths": ["lib/contract.py"]})
+    assert [f["detail"] for f in declared["findings"] if f["metric"] == "outside_import"] == ["store"]
+
+
 def test_counting_rules():
     source = ("class K:\n"
               "    def branchy(self, a, *rest, b=1, **more):\n"
