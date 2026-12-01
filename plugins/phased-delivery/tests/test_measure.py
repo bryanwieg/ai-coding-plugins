@@ -4,8 +4,6 @@ import os
 from pathlib import Path
 import subprocess
 
-import pytest
-
 
 _spec = importlib.util.spec_from_file_location("measure", Path(__file__).resolve().parents[1] / "scripts" / "measure.py")
 measure = importlib.util.module_from_spec(_spec)
@@ -23,8 +21,6 @@ PLAN = {"format": 2, "description": "Demo", "goal": "g", "why": "w", "size": {"v
         "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "code", "depends_on": []}]}
 PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "b", "after": "a", "assumptions": [],
                         "test_budget": "1 s", "notes": []}, "record": {}}
-
-xfail = pytest.mark.xfail(strict=True, reason="measure() finds nothing until 01.2-01.7 and 02.2")
 
 
 def brief(files, allow):
@@ -112,7 +108,6 @@ def test_allow_removes_finding(tmp_path):
     assert gate(commented, {}, {"src/m.py": noted})[1] == without
 
 
-@xfail
 def test_tests_and_other_languages(tmp_path):
     py_test, go_test, php = repos(tmp_path, 3)
     assert gate(py_test, {}, {"tests/test_x.py": function("test_long", 40)}) == (0, [], [])
@@ -180,3 +175,38 @@ def test_counting_rules():
         "statements": 8, "nesting": 3, "branches": 5, "params": 2,
         "dense": [("nested_conditional", 19), ("comprehension_fors", 20)]}
     assert [measure.level_of(n / 25) for n in (31, 32, 38)] == ["low", "medium", "high"]
+
+
+def chain(name, local, n, start=0):
+    steps = "".join(f"    {local}{i} = rows.step{i}({local}{i - 1}, {start + i})\n" for i in range(1, n - 1))
+    return f"def {name}(rows):\n    {local}0 = rows.first({start})\n{steps}    return {local}{n - 2}\n"
+
+
+def test_duplicate_and_candidates(tmp_path):
+    twelve, thirty, untracked, called, short, brackets, php, candidate = repos(tmp_path, 8)
+
+    def duplicates(repo, base, change):
+        code, findings, _ = gate(repo, base, change)
+        return code, [(f["file"], f["line"], f["value"], f["level"], f["detail"])
+                      for f in findings if f["kind"] == "duplicate"]
+
+    assert duplicates(twelve, {"src/a.py": chain("tally", "t", 12)}, {"src/b.py": chain("count", "u", 12, 100)}) == (
+        0, [("src/b.py", 2, 12, "medium", "same as src/a.py:2")])
+    assert duplicates(thirty, {"src/a.py": chain("tally", "t", 30)}, {"src/b.py": chain("count", "u", 30, 100)}) == (
+        0, [("src/b.py", 2, 30, "medium", "same as src/a.py:2")])
+    assert duplicates(untracked, {}, {"src/x.py": chain("one", "a", 12), "src/y.py": chain("two", "b", 12, 50)}) == (
+        0, [("src/y.py", 2, 12, "medium", "same as src/x.py:2")])
+    options = ["repo", "base", "stage", "out", "mode", "level", "limit", "depth"]
+    block = "def options(p):\n" + "".join(f"    p.add_{o}(required=True)\n" for o in options)
+    other = block.replace("add_", "set_")
+    assert duplicates(called, {"src/a.py": block}, {"src/b.py": other}) == (0, [])
+    assert duplicates(short, {"src/a.py": chain("tally", "t", 5)}, {"src/b.py": chain("count", "u", 5, 100)}) == (0, [])
+    marks = "import os\nimport re\nfrom ast import parse\n(\n)\n\n[\n],\n{\n};\n" * 3
+    assert duplicates(brackets, {"web/a.txt": marks}, {"web/b.txt": marks}) == (0, [])
+    page = "".join(f"echo $row{i} . ' ' . $col{i};\n" for i in range(8))
+    assert duplicates(php, {"web/a.php": f"<?php\n{page}"}, {"web/b.php": "<?php\n" + page.replace(" . ", ".  ")}) == (
+        0, [("web/b.php", 1, 9, "low", "same as web/a.php:1")])
+    _, findings, _ = gate(candidate, {"src/conf.py": "def read_config(path):\n    return open(path).read()\n"},
+                          {"src/load.py": "def load_config(path):\n    return path.strip()\n"})
+    assert [(f["name"], f["level"], f["detail"]) for f in findings if f["kind"] == "candidate"] == [
+        ("load_config", "low", "src/conf.py:read_config")]

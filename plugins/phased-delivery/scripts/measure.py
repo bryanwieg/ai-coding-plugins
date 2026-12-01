@@ -19,9 +19,11 @@ edited whether the code existed at the base.
 import argparse
 import ast
 import collections
+import difflib
 import io
 import itertools
 import json
+import keyword
 import os
 import re
 import subprocess
@@ -42,6 +44,10 @@ EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 RESIDUE_NAME = re.compile(r"(^|_)(old|legacy|deprecated|v\d+)(_|$)", re.I)
 CHANGE_NOTE = re.compile(r"\b(previously|used to|no longer|now uses)\b", re.I)
 RESIDUE_LEVELS = {"unused_local": "high", "unreachable": "high", "change_comment": "low"}
+DUPLICATE = 6
+TOKEN = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\$?[A-Za-z_]\w*|\d[\w.]*|\S")
+IMPORT_LINE = re.compile(r"\s*(from\s+\S+\s+)?import\s")
+BRACKETS = set("()[]{},;: ")
 
 
 def measure(top, base, paths, settings, scope):
@@ -51,12 +57,15 @@ def measure(top, base, paths, settings, scope):
     """
     kept = [p for p in paths if not is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
-    at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *python).split("\0")) if python else set()
+    at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *kept).split("\0")) if kept else set()
     olds = {p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}
     news = {p: python_counts(read_text(os.path.join(top, p))) for p in python if os.path.isfile(os.path.join(top, p))}
+    listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+              if p and not is_test(p)]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings.get("helpers", [])}
     findings = (python_findings(olds, news) + reference_findings(top, olds, news) + residue_findings(top, olds, news)
-                + boundary_findings(top, olds, news, paths, exempt))
+                + boundary_findings(top, olds, news, paths, exempt) + duplicate_findings(top, base, kept, at_base, listed)
+                + candidate_findings(top, listed, olds, news))
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])],
             "not_measured": [p for p in kept if not p.endswith(".py") and os.path.isfile(os.path.join(top, p))]}
 
@@ -375,6 +384,123 @@ def module_files(path, module, files):
     if level:
         return [f for f in files if f in shapes]
     return [f for f in files if ("/" + f).endswith(tuple("/" + s for s in shapes))]
+
+
+def duplicate_findings(top, base, paths, at_base, listed):
+    """Duplicate findings of the paths' runs of 6 or more added significant lines whose normalized text matches
+    another place in the listed files: low up to 9 lines, medium from 10."""
+    texts = {p: t for p, t in ((p, text_of(os.path.join(top, p))) for p in listed) if t is not None}
+    lines = {p: significant_lines(t) for p, t in texts.items()}
+    added = {p: added_lines(git(top, "show", f"{base}:{p}") if p in at_base else "", texts[p])
+             for p in paths if p in texts}
+    index = collections.defaultdict(list)
+    for p, seq in lines.items():
+        for i in range(len(seq) - DUPLICATE + 1):
+            index[window(seq, i)].append((p, i))
+    runs = itertools.chain.from_iterable(((p, *r) for r in duplicate_runs(p, added, lines, index)) for p in added)
+    return [{"kind": "duplicate", "file": p, "line": lines[p][i][0], "name": "", "edited": p in at_base,
+             "metric": "duplicate_lines", "value": n, "limit": DUPLICATE, "level": "low" if n < 10 else "medium",
+             "detail": f"same as {mp}:{lines[mp][mi][0]}"} for p, i, n, (mp, mi) in runs]
+
+
+def text_of(path):
+    """The file's text; None when it is no file, holds a NUL byte or is not UTF-8."""
+    if not os.path.isfile(path):
+        return None
+    with open(path, "rb") as f:
+        data = f.read()
+    try:
+        return None if b"\0" in data else data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def significant_lines(text):
+    """(line number, normalized text) of the text's lines holding more than brackets, separators and blanks, imports
+    left out."""
+    shaped = ((n, normalized(line)) for n, line in enumerate(text.splitlines(), 1) if not IMPORT_LINE.match(line))
+    return [(n, s) for n, s in shaped if set(s) - BRACKETS]
+
+
+def normalized(line):
+    """The line's tokens joined by spaces, each literal as L and each name but a keyword, a called name or an
+    attribute as _."""
+    tokens = TOKEN.findall(line)
+    return " ".join(token_shape(tokens, k) for k in range(len(tokens)))
+
+
+def token_shape(tokens, k):
+    t = tokens[k]
+    if t[0] in "\"'" or t[0].isdigit():
+        return "L"
+    if not (t[0].isalpha() or t[0] in "_$") or keyword.iskeyword(t):
+        return t
+    called = tokens[k + 1:k + 2] == ["("]
+    attribute = tokens[k - 1:k] == ["."] or tokens[max(k - 2, 0):k] == ["-", ">"]
+    return t if called or attribute else "_"
+
+
+def added_lines(old, new):
+    """The line numbers of new's lines that no line of old matches."""
+    ops = difflib.SequenceMatcher(None, old.splitlines(), new.splitlines(), autojunk=False).get_opcodes()
+    return set(itertools.chain.from_iterable(range(j1 + 1, j2 + 1) for tag, _, _, j1, j2 in ops if tag != "equal"))
+
+
+def window(seq, i):
+    return tuple(s for _, s in seq[i:i + DUPLICATE])
+
+
+def duplicate_runs(path, added, lines, index):
+    """(start, length, (path, start)) of path's longest runs of added significant lines matching another place, first
+    lines first; an added place after the run is left to report it."""
+    seq = lines[path]
+    is_added = [n in added[path] for n, _ in seq]
+    found, i = [], 0
+    while i <= len(seq) - DUPLICATE:
+        fresh = all(is_added[i:i + DUPLICATE])
+        matches = [m for m in index[window(seq, i)] if other_place(path, i, m, added, lines)] if fresh else []
+        best = max(((match_length(path, i, m, lines, is_added), m) for m in matches), default=None)
+        found = found + [(i, *best)] if best else found
+        i += best[0] if best else 1
+    return found
+
+
+def other_place(path, i, place, added, lines):
+    """Whether place, a (path, start) of the window at path's start i, lies 6 or more lines apart from it and is no
+    added run after it."""
+    mp, mi = place
+    if mp == path and abs(mi - i) < DUPLICATE:
+        return False
+    return not (place > (path, i) and lines[mp][mi][0] in added.get(mp, ()))
+
+
+def match_length(path, i, place, lines, is_added):
+    """How many significant lines from path's start i on are added and equal place's, the two copies kept apart."""
+    mp, mi = place
+    mine = lines[path][:mi] if mp == path and mi > i else lines[path]
+    theirs = lines[mp][:i] if mp == path and mi < i else lines[mp]
+    return next(n for n in itertools.count(DUPLICATE) if i + n >= len(mine) or mi + n >= len(theirs)
+                or not is_added[i + n] or mine[i + n][1] != theirs[mi + n][1])
+
+
+def candidate_findings(top, listed, olds, news):
+    """Candidates (low) naming, for each new function but a dunder, each function of its directory's listed Python
+    files at base with the same last name word and parameter count."""
+    was_at, now_at = places(olds), places(news)
+    bodies = {c["body"] for c in was_at.values()}
+    new = [(p, q, c) for (p, q), c in now_at.items()
+           if (p, q) not in was_at and c["body"] not in bodies and not q.endswith("__")]
+    dirs = {os.path.dirname(p) for p, _, _ in new}
+    others = {p: python_counts(read_text(os.path.join(top, p))) for p in listed if p.endswith(".py")
+              and p not in news and os.path.dirname(p) in dirs and os.path.isfile(os.path.join(top, p))}
+    pairs = itertools.product(new, places({**others, **olds}).items())
+    return [{**rule_finding("candidate", {"file": p, "line": c["line"], "name": q, "edited": False}, "candidate"),
+             "level": "low", "detail": f"{ep}:{eq}"} for (p, q, c), ((ep, eq), e) in pairs
+            if os.path.dirname(ep) == os.path.dirname(p) and last_word(eq) == last_word(q) and e["params"] == c["params"]]
+
+
+def last_word(qual):
+    return qual.rsplit(".", 1)[-1].strip("_").rsplit("_", 1)[-1].lower()
 
 
 def passed(calls, qual, param, index):
