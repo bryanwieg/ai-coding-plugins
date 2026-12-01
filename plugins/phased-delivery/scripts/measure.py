@@ -42,13 +42,18 @@ def measure(top, base, paths, settings, scope):
 
     settings is build.json's object; scope is {allow: the brief's allow list, contract_paths: [path]}.
     """
-    kept = [p for p in paths if not (TESTY.search(p) or p.endswith(TEST_ENDINGS))]
+    kept = [p for p in paths if not is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
     at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *python).split("\0")) if python else set()
     olds = {p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}
     news = {p: python_counts(read_text(os.path.join(top, p))) for p in python if os.path.isfile(os.path.join(top, p))}
-    return {"findings": [f for f in python_findings(olds, news) if not allowed(f, scope["allow"])],
+    findings = python_findings(olds, news) + reference_findings(top, olds, news)
+    return {"findings": [f for f in findings if not allowed(f, scope["allow"])],
             "not_measured": [p for p in kept if not p.endswith(".py") and os.path.isfile(os.path.join(top, p))]}
+
+
+def is_test(path):
+    return TESTY.search(path) is not None or path.endswith(TEST_ENDINGS)
 
 
 def git(top, *args):
@@ -61,21 +66,38 @@ def read_text(path):
 
 
 def python_counts(text):
-    """{functions: {qualname: counts}, refs: Counter of referenced names, lines} of a Python source."""
+    """{functions: {qualname: counts}, names: bindings, refs: Counter of referenced names, lines} of a Python
+    source."""
     tree = ast.parse(text)
-    return {"functions": {q: function_counts(f) for q, f in defs(tree.body, "")},
+    return {"functions": {q: function_counts(f) for q, f in defs(tree.body, "") if not isinstance(f, ast.ClassDef)},
+            "names": bindings(tree),
             "refs": collections.Counter(n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(tree)
                                         if isinstance(n, (ast.Name, ast.Attribute))),
             "lines": len(text.splitlines())}
 
 
 def defs(nodes, prefix):
-    """(qualname, node) of the module's and classes' functions; a nested function belongs to its parent."""
+    """(qualname, node) of the module's and classes' classes and functions; a nested function belongs to its
+    parent."""
     for n in nodes:
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             yield prefix + n.name, n
-        elif isinstance(n, ast.ClassDef):
+        if isinstance(n, ast.ClassDef):
             yield from defs(n.body, f"{prefix}{n.name}.")
+
+
+def bindings(tree):
+    """{qualname: {name, line, local, exempt}} of the source's imports and its module's and classes' classes and
+    functions; local when only references in this file count, exempt when no unreferenced finding names it."""
+    imported = itertools.chain.from_iterable(
+        ((a.asname or a.name.split(".")[0], n) for a in n.names if a.name != "*")
+        for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)))
+    imports = {name: {"name": name, "line": n.lineno, "local": True,
+                      "exempt": getattr(n, "module", None) == "__future__"} for name, n in imported}
+    return {**imports, **{q: {"name": n.name, "line": n.lineno, "local": "." not in q and n.name.startswith("_"),
+                              "exempt": bool(n.decorator_list) or n.name == "main"
+                              or (n.name.startswith("__") and n.name.endswith("__"))}
+                          for q, n in defs(tree.body, "")}}
 
 
 def function_counts(f):
@@ -144,6 +166,46 @@ def split_rules(qual, now, refs):
         return []
     return [rule for rule, hit in (("private_params", now["params"] >= 4), ("private_kwargs", now["kwargs"]),
                                    ("numbered_name", re.search(r"\d$", name) is not None)) if hit]
+
+
+def reference_findings(top, olds, news):
+    """Orphan (high) of a definition whose non-test references the change took from some to none, unreferenced
+    (low) of a new one with none; olds and news are {path: python_counts}."""
+    added = set(itertools.chain.from_iterable(
+        ((p, q) for q in c["names"] if p not in olds or q not in olds[p]["names"]) for p, c in news.items()))
+    dropped = set().union(*(c["refs"] - news.get(p, {"refs": collections.Counter()})["refs"] for p, c in olds.items()))
+    now_files = {**mentioning(top, dropped | {news[p]["names"][q]["name"] for p, q in added}), **news}
+    base_files = {**{p: c for p, c in now_files.items() if p not in news}, **olds}
+    totals = [sum((c["refs"] for c in files.values()), collections.Counter()) for files in (base_files, now_files)]
+    sites = itertools.chain.from_iterable(
+        ((p, q, d) for q, d in c["names"].items() if d["name"] in dropped or (p, q) in added)
+        for p, c in now_files.items())
+    findings = [reference_finding({"file": p, "line": d["line"], "name": q, "edited": (p, q) not in added}, d,
+                                  [base_files.get(p, {"refs": collections.Counter()})["refs"],
+                                   now_files[p]["refs"]] if d["local"] else totals)
+                for p, q, d in sites]
+    return [f for f in findings if f]
+
+
+def mentioning(top, names):
+    """{path: python_counts} of the working tree's non-test Python files holding any of names as a word."""
+    if not names:
+        return {}
+    run = subprocess.run(["git", "-C", top, "grep", "--untracked", "-lzwFf", "-", "--", "*.py"],
+                         input="\n".join(names), capture_output=True, text=True)
+    if run.returncode > 1:  # 1 is no match
+        raise subprocess.CalledProcessError(run.returncode, run.args, run.stdout, run.stderr)
+    return {p: python_counts(read_text(os.path.join(top, p))) for p in run.stdout.split("\0") if p and not is_test(p)}
+
+
+def reference_finding(site, binding, refs):
+    """refs is the [base, now] Counter of references that count for the binding."""
+    was, now = (r[binding["name"]] for r in refs)
+    if now or (not was and (site["edited"] or binding["exempt"])):
+        return None
+    orphan = was > 0
+    return {"kind": "orphan" if orphan else "unreferenced", **site, "metric": "references", "value": 0, "limit": 1,
+            "level": "high" if orphan else "low", "detail": f"was {was}" if orphan else ""}
 
 
 def size_finding(site, metric, value, was):

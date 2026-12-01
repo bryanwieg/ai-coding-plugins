@@ -80,7 +80,6 @@ def test_long_function_fails_gate(tmp_path):
         f for f in findings if f["metric"] == "statements").items()
 
 
-@xfail
 def test_orphan_fails_gate(tmp_path):
     base = {"src/helpers.py": "def fmt(x):\n    return str(x)\n",
             "src/app.py": "from helpers import fmt\n\n\ndef main():\n    return fmt(1)\n",
