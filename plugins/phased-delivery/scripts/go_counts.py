@@ -53,7 +53,7 @@ def file_counts(out, key, text):
     functions = [f for f in out["functions"] if f["file"] == key]
     names = {d["name"]: {"name": d["name"].rsplit(".", 1)[-1], "line": d["line"], "local": False,
                          "exempt": d["method"] or d["name"] in ("main", "init")} for d in out["definitions"][key]}
-    return {"functions": {f["name"]: {"line": f["line"], "body": f["signature"], **{m: f[m] for m in METRICS},
+    return {"functions": {f["name"]: {"line": f["line"], "body": f["body"], **{m: f[m] for m in METRICS},
                                       "kwargs": False, "dense": [], "defaults": {},
                                       "private": f["name"].rsplit(".", 1)[-1][:1].islower()} for f in functions},
             "names": names, "residue": residue(functions, names, text), "boundary": [], "calls": [],

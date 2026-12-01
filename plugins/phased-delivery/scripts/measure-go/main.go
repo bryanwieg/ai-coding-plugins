@@ -26,6 +26,7 @@ type function struct {
 	Branches   int    `json:"branches"`
 	Params     int    `json:"params"`
 	Signature  string `json:"signature"`
+	Body       string `json:"body"`
 }
 
 type definition struct {
@@ -139,13 +140,20 @@ func count(fset *token.FileSet, path string, d *ast.FuncDecl) function {
 	for _, field := range d.Type.Params.List {
 		params += max(1, len(field.Names))
 	}
-	var body bytes.Buffer
-	if err := format.Node(&body, fset, d.Body); err != nil {
+	signature := *d
+	signature.Doc, signature.Body = nil, nil
+	return function{path, qualname(d), fset.Position(d.Pos()).Line, fset.Position(d.End()).Line,
+		statements, depth(d.Body, 0), branches, params, render(fset, &signature), render(fset, d.Body)}
+}
+
+// render is the node's source as gofmt prints it.
+func render(fset *token.FileSet, node ast.Node) string {
+	var text bytes.Buffer
+	if err := format.Node(&text, fset, node); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	return function{path, qualname(d), fset.Position(d.Pos()).Line, fset.Position(d.End()).Line,
-		statements, depth(d.Body, 0), branches, params, body.String()}
+	return text.String()
 }
 
 // errReturn reports whether n is `if err != nil` whose body is one return: neither a branch nor statements.
