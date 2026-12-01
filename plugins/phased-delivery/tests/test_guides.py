@@ -87,3 +87,15 @@ def test_guides_ask_for_handoff():
     assert all("`**Handoff**`" in t and "at most 50 lines" in t for t in texts.values())
     assert "pruned summary" in texts["phase-reviewer.md"]
     assert "not checked facts" in texts["phase-reviewer.md"]
+
+
+def test_guides_ask_for_process_line():
+    guides = ROOT / "skills" / "implement-in-phases"
+    texts = {n: " ".join((guides / n).read_text().split())
+             for n in ("stage-builder.md", "revise-guide.md", "phase-reviewer.md")}
+    assert all("`Process: <one sentence>`" in t and "`Process: none`" in t for t in texts.values())
+    result_last = ("Last line, exactly one of", "End the report with exactly one of these as its last line")
+    assert texts["stage-builder.md"].index("`Process:") < texts["stage-builder.md"].index(result_last[0])
+    assert texts["revise-guide.md"].index("`Process:") < texts["revise-guide.md"].index(result_last[1])
+    reviewer = texts["phase-reviewer.md"]
+    assert reviewer.index("`**Handoff**`") < reviewer.index("`Process:") < reviewer.index("end your reply with one line: `Verdict:")
