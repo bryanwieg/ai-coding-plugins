@@ -45,7 +45,8 @@ def run_go(texts):
                                        if p in run.stderr).strip() or run.stderr.strip()
     out = json.loads(run.stdout)
     return 0, {"functions": [{**f, "file": paths[f["file"]]} for f in out["functions"]],
-               **{part: {paths[p]: v for p, v in out[part].items()} for part in ("definitions", "identifiers", "lines")}}
+               **{part: {paths[p]: v for p, v in out[part].items()}
+                  for part in ("definitions", "identifiers", "lines", "residue")}}
 
 
 def file_counts(out, key, text):
@@ -56,20 +57,18 @@ def file_counts(out, key, text):
     return {"functions": {f["name"]: {"line": f["line"], "body": f["body"], **{m: f[m] for m in METRICS},
                                       "kwargs": False, "dense": [], "defaults": {},
                                       "private": f["name"].rsplit(".", 1)[-1][:1].islower()} for f in functions},
-            "names": names, "residue": residue(functions, names, text), "boundary": [], "calls": [],
+            "names": names, "residue": residue(functions, out["residue"][key], names, text),
+            "boundary": [], "calls": [],
             "refs": collections.Counter(out["identifiers"][key]), "lines": out["lines"][key]}
 
 
-def residue(functions, names, text):
-    """(rule, qualname, detail, line) of the file's old names and change comments.
-
-    shortcut: Go residue is only old_name and change_comment; add unreachable, commented_code and forwarding when a
-    Go project needs them.
-    """
+def residue(functions, items, names, text):
+    """(rule, qualname, detail, line) of measure-go's residue items, the file's change comments and old names."""
     notes = [("change_comment", enclosing(functions, i), line.strip(), i)
              for i, line in enumerate(text.splitlines(), 1) if CHANGE_NOTE.search(line)]
-    return notes + [("old_name", q, "", d["line"]) for q, d in names.items()
-                    if any(OLD_WORDS.fullmatch(w.lower()) for w in re.split(r"_|(?<=[a-z0-9])(?=[A-Z])", d["name"]))]
+    return ([(r["rule"], r["name"], r["detail"], r["line"]) for r in items] + notes
+            + [("old_name", q, "", d["line"]) for q, d in names.items()
+               if any(OLD_WORDS.fullmatch(w.lower()) for w in re.split(r"_|(?<=[a-z0-9])(?=[A-Z])", d["name"]))])
 
 
 def enclosing(functions, line):

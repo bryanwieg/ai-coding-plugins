@@ -91,6 +91,20 @@ def test_go_function_over_limit(tmp_path):
         f for f in findings if f["metric"] == "statements").items()
 
 
+@pytest.mark.skipif(shutil.which("go") is None, reason="go not found")
+def test_go_residue(tmp_path):
+    code = ("package r\n\nfunc get(url string) string {\n\treturn url\n}\n\n"
+            "func afterReturn() int {\n\treturn 1\n\tprintln(2)\n}\n\n"
+            "func commented() int {\n\t// total := count(rows)\n\t// return total\n\treturn 0\n}\n\n"
+            "func fetch(url string) string {\n\treturn get(url)\n}\n\nvar Fetch = fetch\n\n"
+            "func unusedParam(a int, b int) int {\n\treturn a\n}\n")
+    code_exit, findings, _ = gate(tmp_path, {}, {"src/r.go": code})
+    assert code_exit == 1
+    assert {(f["name"], f["metric"], f["level"]) for f in findings if f["kind"] == "residue"} == {
+        ("afterReturn", "unreachable", "high"), ("commented", "commented_code", "medium"),
+        ("fetch", "forwarding", "medium"), ("Fetch", "alias", "medium"), ("unusedParam", "unused_param", "medium")}
+
+
 def test_orphan_fails_gate(tmp_path):
     base = {"src/helpers.py": "def fmt(x):\n    return str(x)\n",
             "src/app.py": "from helpers import fmt\n\n\ndef main():\n    return fmt(1)\n",
