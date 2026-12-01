@@ -287,6 +287,63 @@ def test_record_measures(repo):
     assert "Seconds: unknown\nBeyond-Pack: unknown\nTest-Runs: unknown" in message(repo)
 
 
+STUB_MEASURE = """
+import json, os
+_real = {real!r}
+exec(compile(open(_real).read(), _real, "exec"))
+
+def measure(top, base, paths, settings, scope):
+    with open(os.environ["MEASURE_ARGS"], "w") as f:
+        json.dump([base, paths, settings, scope], f)
+    return {{"findings": json.loads(os.environ["MEASURE_FINDINGS"]), "not_measured": []}}
+"""
+
+
+def finding(level):
+    return {"kind": "limit", "file": "src/a.txt", "line": 1, "name": "f", "metric": "statements", "value": 40,
+            "limit": 25, "level": level, "edited": False, "detail": ""}
+
+
+def test_record_saves_measured(repo, tmp_path, monkeypatch):
+    scripts = tmp_path / "stub/scripts"
+    scripts.mkdir(parents=True)
+    (tmp_path / "stub/skills").symlink_to(SCRIPTS.parent / "skills")
+    for name in ("build-check.py", "plan-check.py"):
+        (scripts / name).symlink_to(SCRIPTS / name)
+    (scripts / "measure.py").write_text(STUB_MEASURE.format(real=str(SCRIPTS / "measure.py")))
+    build = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": "pytest"}
+    write_json(repo / PLAN_DIR / "build.json", build)
+    write_json(repo / PLAN_DIR / "plan.json", {**PLAN, "existing": [
+        {"kind": "function", "name": "run", "shape": "run()", "path": "src/mod.py:40"}]})
+    allow = [{"where": "src/a.txt:f", "metric": "params", "value": 8, "why": "w",
+              "cites": {"where": "src/mod.py:40", "shows": "s"}}]
+    edit_brief(repo, "01.1", allow=allow, uses=["run"])
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "measured brief")
+    assert bc(repo, "start", PHASE).returncode == 0
+    build_a(repo)
+    monkeypatch.setenv("MEASURE_ARGS", str(tmp_path / "args.json"))
+
+    def stub_record(*findings):
+        monkeypatch.setenv("MEASURE_FINDINGS", json.dumps(list(findings)))
+        return subprocess.run(["python3", str(scripts / "build-check.py"), "record", PHASE, "01.1",
+                               "--tool", "t", "--model", "opus", "--effort", "high", "--exit", "0",
+                               "--tokens", "1", "--cost", "0.1"],
+                              cwd=repo, env={**os.environ, **GIT_ENV}, capture_output=True, text=True)
+
+    failed = stub_record(finding("high"), finding("low"))
+    assert failed.returncode == 1, failed.stdout + failed.stderr
+    assert json.loads(failed.stdout)["measured"] == [finding("high"), finding("low")]
+    assert json.loads((tmp_path / "args.json").read_text()) == [
+        "HEAD", ["src/a.txt", "src/done.txt"], build, {"allow": allow, "contract_paths": ["src/mod.py"]}]
+    accepted = stub_record(finding("medium"))
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+    first, second = stage_file(repo, "01.1")["record"]["attempts"]
+    assert (first["result"], first["why"], first["measured"]) == ("failed", "measured",
+                                                                 [finding("high"), finding("low")])
+    assert (second["result"], second["measured"]) == ("accepted", [finding("medium")])
+
+
 def test_outside_change_fails(repo):
     bc(repo, "start", PHASE)
     build_a(repo)

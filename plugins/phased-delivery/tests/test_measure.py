@@ -1,0 +1,136 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build-check.py"
+PHASE = "docs/plan/01-demo"
+TAG = "[measure-01.1] "
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+PLAN = {"format": 2, "description": "Demo", "goal": "g", "why": "w", "size": {"verdict": "full", "evidence": ["e"]},
+        "outcomes": [], "decisions": [], "existing": [],
+        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "code", "depends_on": []}]}
+PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "b", "after": "a", "assumptions": [],
+                        "test_budget": "1 s", "notes": []}, "record": {}}
+
+xfail = pytest.mark.xfail(strict=True, reason="measure() finds nothing until 01.2-01.7 and 02.2")
+
+
+def brief(files, allow):
+    return {"revision": 1, "title": "t", "kind": "internals", "order": "first",
+            "files": [{"path": p, "action": "edit", "role": "r", "lines": "under 30"} for p in files],
+            "provides": [], "uses": [], "goal": "g", "context": {"builds_on": [], "code_read": [], "design": []},
+            "behaviour": [], "external_inputs": [], "tests": [], "done_when": ["d"], "checks": [],
+            "out_of_scope": [], "model_basis": dict.fromkeys("JRCKPVS", 0), **({"allow": allow} if allow else {})}
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], env={**os.environ, **GIT_ENV}, capture_output=True, check=True)
+
+
+def gate(repo, base, change, allow=()):
+    """Commit BASE {path: text} with a one-stage plan over CHANGE's paths, apply CHANGE (None deletes), run checks.
+
+    (exit code, findings, paths not measured).
+    """
+    for path, text in {**base, f"{PHASE}/phase.json": json.dumps(PHASE_JSON),
+                       "docs/plan/plan.json": json.dumps(PLAN),
+                       f"{PHASE}/01.1.json": json.dumps({"brief": brief(change, list(allow)), "record": {}})}.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+    git(repo, "init", "-q")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "base")
+    env = {k: v for k, v in {**os.environ, **GIT_ENV}.items() if k != "CLAUDE_BUILD_COMMANDS"}
+    assert subprocess.run(["python3", str(SCRIPT), "start", PHASE], cwd=repo, env=env).returncode == 0
+    for path, text in change.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).unlink() if text is None else (repo / path).write_text(text)
+    run = subprocess.run(["python3", str(SCRIPT), "checks", PHASE, "01.1"], cwd=repo, env=env,
+                         capture_output=True, text=True)
+    lines = [x[len(TAG):] for x in run.stderr.splitlines() if x.startswith(TAG)]
+    return (run.returncode, [json.loads(x) for x in lines if x.startswith("{")],
+            [x[len("not measured: "):] for x in lines if x.startswith("not measured: ")])
+
+
+def function(name, statements, params="", indent="    "):
+    return f"def {name}({params}):\n" + "".join(f"{indent}print({i})\n" for i in range(statements))
+
+
+def repos(tmp_path, n):
+    return [tmp_path / f"r{i}" for i in range(n)]
+
+
+@xfail
+def test_long_function_fails_gate(tmp_path):
+    code, findings, _ = gate(tmp_path, {}, {"src/report.py": function("build_report", 40)})
+    assert code == 1
+    assert {"kind": "limit", "file": "src/report.py", "name": "build_report", "metric": "statements",
+            "value": 40, "limit": 25, "level": "high"}.items() <= next(
+        f for f in findings if f["metric"] == "statements").items()
+
+
+@xfail
+def test_orphan_fails_gate(tmp_path):
+    base = {"src/helpers.py": "def fmt(x):\n    return str(x)\n",
+            "src/app.py": "from helpers import fmt\n\n\ndef main():\n    return fmt(1)\n",
+            "tests/test_helpers.py": "from helpers import fmt\n\n\ndef test_fmt():\n    assert fmt(1) == '1'\n"}
+    code, findings, _ = gate(tmp_path, base, {"src/app.py": "def main():\n    return str(1)\n"})
+    assert code == 1
+    assert any(f["kind"] == "orphan" and f["name"] == "fmt" and f["file"] == "src/helpers.py" for f in findings)
+
+
+@xfail
+def test_growth_of_over_limit_function(tmp_path):
+    grown, changed, shrunk = repos(tmp_path, 3)
+    base = function("tally", 30)
+    code, findings, _ = gate(grown, {"src/t.py": base}, {"src/t.py": function("tally", 32)})
+    assert code == 1
+    assert any(f["kind"] == "growth" and f["name"] == "tally" and f["level"] in ("medium", "high")
+               and f["detail"] == "was 30" for f in findings)
+    assert gate(changed, {"src/t.py": base}, {"src/t.py": base.replace("print(3)", "print(-3)")})[0] == 0
+    assert gate(shrunk, {"src/t.py": base}, {"src/t.py": function("tally", 27)})[0] == 0
+
+
+@xfail
+def test_allow_removes_finding(tmp_path):
+    plain, allowed, commented = repos(tmp_path, 3)
+    code = "def mix(a, b, c, d, e, f, g, h):\n    return a + b + c + d + e + f + g + h\n"
+    allow = {"where": "src/m.py:mix", "metric": "params", "value": 8, "why": "w",
+             "cites": {"where": "src/m.py:1", "shows": "s"}}
+    without = gate(plain, {}, {"src/m.py": code})[1]
+    assert any(f["metric"] == "params" and f["name"] == "mix" for f in without)
+    assert not [f for f in gate(allowed, {}, {"src/m.py": code}, [allow])[1] if f["metric"] == "params"]
+    noted = code.replace("):\n", "):  # measure: allow params 8\n", 1)
+    assert gate(commented, {}, {"src/m.py": noted})[1] == without
+
+
+@xfail
+def test_tests_and_other_languages(tmp_path):
+    py_test, go_test, php = repos(tmp_path, 3)
+    assert gate(py_test, {}, {"tests/test_x.py": function("test_long", 40)}) == (0, [], [])
+    go = "package x\n\nfunc TestLong(t *testing.T) {\n" + "".join(f"\tt.Log({i})\n" for i in range(40)) + "}\n"
+    assert gate(go_test, {}, {"x_test.go": go}) == (0, [], [])
+    block = "".join(f"echo $row{i} . ' ' . $col{i};\n" for i in range(8))
+    _, findings, not_measured = gate(php, {}, {"web/page.php": f"<?php\n{block}\n{block}"})
+    assert not_measured == ["web/page.php"]
+    assert any(f["kind"] == "duplicate" and f["file"] == "web/page.php" for f in findings)
+    # shortcut: forbid has no settings format until 02.2; that stage adds its finding's case here
+
+
+@xfail
+def test_residue_findings(tmp_path):
+    code = ("def get(url):\n    return url\n\n\n"
+            "def unused_local():\n    spare = 1\n    return 2\n\n\n"
+            "def after_return():\n    return 1\n    print(2)\n\n\n"
+            "def commented():\n    # total = count(rows)\n    # return total\n    return 0\n\n\n"
+            "def fetch(url):\n    return get(url)\n\n\n"
+            "def load_old():\n    return 3\n")
+    _, findings, _ = gate(tmp_path, {}, {"src/r.py": code})
+    residue = {f["name"] for f in findings if f["kind"] == "residue"}
+    assert {"unused_local", "after_return", "commented", "fetch", "load_old"} <= residue
