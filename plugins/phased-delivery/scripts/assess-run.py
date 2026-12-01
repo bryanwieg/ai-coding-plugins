@@ -319,7 +319,7 @@ def planning_section(phases, plan_dir, repo, folder):
         lines += [f"- Sessions: {len({u[1] for u in group})}, subagent files: {sum(bool(u[2]) for u in group)}",
                   f"- From {stamps[0]} to {stamps[-1]}", "", "| Source | Model | Effort | Tokens |", "|---|---|---|---|"]
         lines += [f"| {s} | {m} | {f} | {n} |" for (s, m, f), n in rows.items()]
-    reviews = sorted((first_stamp(u[4]), plan_review(u[2], u[4], names)) for u in units if u[2])
+    reviews = sorted(((first_stamp(u[4]), plan_review(u[2], u[4], names)) for u in units if u[2]), key=lambda r: r[0])
     found = [r for _, r in reviews if r]
     lines += ["", f"Plan reviews: {len(found)} rounds"] + [f"{i}. {r}" for i, r in enumerate(found, 1)]
     return lines[1:] + ([f"skipped lines: {skipped}"] if skipped else [])
