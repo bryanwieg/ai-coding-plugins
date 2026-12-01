@@ -122,7 +122,7 @@ def test_permissions_setting(tmp_path):
 
 
 def test_stall_stops_the_call(tmp_path):
-    result = run(tmp_path, [{"type": "system"}], pause=30, stall="2")
+    result = run(tmp_path, [{"type": "system"}], pause=30, stall="0.5")
     assert result.returncode == 7
     assert "Tokens: unknown" in result.stdout and "stalled" in result.stderr
     other = tmp_path / "other"
@@ -130,7 +130,7 @@ def test_stall_stops_the_call(tmp_path):
     assert run(other, [BUILT], stall="soon").returncode == 2
 
 
-@pytest.mark.parametrize("pause, stall, code", [(30, "2", 7), (0, None, 0)])
+@pytest.mark.parametrize("pause, stall, code", [(30, "0.5", 7), (0, None, 0)])
 def test_processes_left_by_the_call_are_stopped(tmp_path, pause, stall, code):
     # stalled or finished, nothing the call started outlives it
     assert run(tmp_path, [BUILT], pause=pause, stall=stall, child=True).returncode == code

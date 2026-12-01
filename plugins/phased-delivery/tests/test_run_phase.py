@@ -577,7 +577,7 @@ def test_build_adding_plan_file_is_undone(repo):
 
 
 def test_stalled_call_is_undone_and_run_again(repo):
-    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW], stall=2)
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW], stall=1)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == 5
     # the stall is recorded as an error, not a try of the pair, at its cap for the premium spend
@@ -597,7 +597,7 @@ BACKGROUND = [{"type": "system", "subtype": "background_tasks_changed",
 
 
 def test_background_stall_halts_at_once(repo):
-    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": BACKGROUND, "sleep": 6}], stall=30, task_stall=2)
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": BACKGROUND, "sleep": 6}], stall=30, task_stall=1)
     assert result.returncode == 10, result.stdout + result.stderr
     assert calls(repo) == 2  # no second call
     assert halt(repo) == ("stalled", "01.1")
@@ -609,7 +609,7 @@ def test_background_stall_halts_at_once(repo):
     detail = read(repo, "phase.json")["record"]["halt"]["detail"]
     assert verdict in detail and str(stall) in detail
     # exit 7 reruns once instead, keeping the stalled try's folder beside the rerun's
-    result = drive(repo, [{**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW], stall=2)
+    result = drive(repo, [{**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW], stall=1)
     assert result.returncode == 0, result.stdout + result.stderr
     stalled = next((repo.parent / "work").glob("*-build-01.1.stalled-1"))
     assert (stalled / "stall.md").exists()
@@ -618,7 +618,7 @@ def test_background_stall_halts_at_once(repo):
 
 def test_second_stall_halts(repo):
     stalled = {**BUILD_ONE, "sleep": 6}
-    result = drive(repo, [REVISED_NOTHING, stalled, stalled], stall=2)
+    result = drive(repo, [REVISED_NOTHING, stalled, stalled], stall=1)
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("stalled", "01.1")
     assert not (repo / "src/one.txt").exists()
@@ -627,7 +627,7 @@ def test_second_stall_halts(repo):
 
 def test_stalled_prepare_runs_again(repo):
     stalled = {**REVISED_NOTHING, "sleep": 6}
-    assert drive(repo, [stalled, stalled], stall=2).returncode == 10
+    assert drive(repo, [stalled, stalled], stall=1).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 7), ("prepare", 7)]
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
@@ -637,7 +637,7 @@ def test_stalled_prepare_runs_again(repo):
 
 def test_background_stalled_prepare_runs_again(repo):
     stalled = {**REVISED_NOTHING, "events": BACKGROUND, "sleep": 6}
-    assert drive(repo, [stalled], stall=30, task_stall=2).returncode == 10
+    assert drive(repo, [stalled], stall=30, task_stall=1).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 10)]
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
