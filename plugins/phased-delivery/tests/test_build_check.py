@@ -308,8 +308,9 @@ def test_record_saves_measured(repo, tmp_path, monkeypatch):
     scripts = tmp_path / "stub/scripts"
     scripts.mkdir(parents=True)
     (tmp_path / "stub/skills").symlink_to(SCRIPTS.parent / "skills")
-    for name in ("build-check.py", "plan-check.py"):
-        (scripts / name).symlink_to(SCRIPTS / name)
+    for path in SCRIPTS.iterdir():
+        if path.name != "measure.py":
+            (scripts / path.name).symlink_to(path)
     (scripts / "measure.py").write_text(STUB_MEASURE.format(real=str(SCRIPTS / "measure.py")))
     build = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": "pytest"}
     write_json(repo / PLAN_DIR / "build.json", build)
