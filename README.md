@@ -21,7 +21,7 @@ in Codex.
 
 | Plugin | Skills |
 | --- | --- |
-| `phased-delivery` | `plan-in-phases`, `implement-in-phases` |
+| `phased-delivery` | `plan-in-phases`, `implement-in-phases`, `assess-delivery` |
 
 ### Automatic use of phased-delivery
 
@@ -215,7 +215,11 @@ that cannot be built, a review question or plan gap, a suite that still
 fails after the fixes (`suite-failed`), a sign-in or service failure) the
 driver writes a halt into `phase.json` and exits 10; the session does what
 the halt's `next` says, asking you where the skill says to, and reruns it,
-which resumes from the records. The session itself builds only a stage
+which resumes from the records. The rerun clears the halt, but each halt is
+also kept in `phase.json`'s `record.halts` list, oldest first, with its
+`step`, `stage`, `reason`, `detail`, `raised` and `cleared` times (`cleared`
+is null while the halt is open), so the history survives deleting `runs/`.
+The session itself builds only a stage
 marked `session_only`. Version 1 builds with Claude only: Codex routing
 (below) is not used by the driver yet.
 
@@ -232,6 +236,12 @@ fixes and runs read beyond their context pack and their test runs (`Reads: N
 lines beyond the pack, M test runs in K calls`, with `(U unknown)` for
 entries recorded without them, or `none`). A finished phase's report ends
 with the stage-stats table, see below.
+
+Every call (builder, fixer, reviewer, preparer, reviser) reports how the
+process served it in a `Process: <one sentence>` line, or `Process: none`,
+just before its last `Result:` or `Verdict:` line and never in its handoff.
+The driver stores the last such line as `feedback` on the stage's attempt or
+the phase's run, and stores nothing for `none`.
 
 Each call's report may end with a `Handoff` section of at most 50 lines for
 later sessions. The driver keeps it as `handoff.md` in the call's folder and
@@ -329,6 +339,29 @@ The tables come from a script you can run on any range yourself:
 ```
 sh plugins/phased-delivery/scripts/stage-stats.sh [rev-range]
 ```
+
+### Assessing a plan
+
+The `assess-delivery` skill assesses how a plan's planning and build went:
+ask to assess, evaluate or review a plan's delivery. implement-in-phases runs
+it itself after the last phase's work report. It starts from a fact sheet
+that a script prints as Markdown on stdout, writing nothing:
+
+```
+python3 plugins/phased-delivery/scripts/assess-run.py PLAN_DIR [--repo R] [--transcripts DIR]
+```
+
+The sheet covers time, tokens by role, failures, halts (from `record.halts`),
+revisions, review findings, the calls' `Process:` feedback, the planning and
+build sessions found in the Claude transcripts (`--transcripts`, default
+`~/.claude/projects`) and the stage-stats tables. A session counts when its
+transcript names the plan directory; other work in the same session inside
+the plan's time windows is counted too, and a plan planned on another
+machine shows `unknown`. The skill adds its reading and saves the report to
+`${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/<plan>-<YYYY-MM-DD>.md`
+(`-2`, `-3` when the name exists), outside git, since a merged plan's
+directory and records are deleted. It never commits the report or edits the
+plan.
 
 ## Use
 
