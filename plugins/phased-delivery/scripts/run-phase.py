@@ -92,7 +92,13 @@ def set_halt(pdir, plan_dir, halt):
     """Write the halt (None clears it) into phase.json's record and re-render the plan."""
     path = os.path.join(pdir, "phase.json")
     pj = plan_check.read_json(path)
-    build_check.save(path, {**pj, "record": {**pj["record"], "halt": halt}})
+    old = pj["record"].get("halts", [])
+    if halt:
+        halts = [*old, {**{k: halt[k] for k in ("step", "stage", "reason", "detail")},
+                        "raised": build_check.utc_now(), "cleared": None}]
+    else:  # the rerun that clears the halt closes its entry
+        halts = [*old[:-1], {**old[-1], "cleared": old[-1]["cleared"] or build_check.utc_now()}] if old else []
+    build_check.save(path, {**pj, "record": {**pj["record"], "halt": halt, **({"halts": halts} if halts else {})}})
     plan_check.render_plan(plan_dir)
 
 
@@ -165,6 +171,15 @@ def follow(label, path, done):
 def last(text):
     lines = [x for x in text.splitlines() if x.strip()]
     return lines[-1].strip() if lines else ""
+
+
+PROCESS = re.compile(r"^Process: (.*)$", re.MULTILINE)
+
+
+def process_feedback(text):
+    """The report's last Process line, trimmed: {} for none, any case, or no line."""
+    found = [x.strip() for x in PROCESS.findall(text)]
+    return {"feedback": found[-1]} if found and found[-1] and found[-1].lower() != "none" else {}
 
 
 def must(r, what, ok=(0,)):
@@ -287,7 +302,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     report_path = os.path.join(out, "report.md")
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
-            "line": last(text), "stderr": last(r.stderr), "edited": briefs or bool(added), "folder": out, **timed, **measures(c, out), **speed}
+            "line": last(PROCESS.sub("", text)), **process_feedback(text), "stderr": last(r.stderr), "edited": briefs or bool(added), "folder": out, **timed, **measures(c, out), **speed}
 
 
 OPS = set(";&|<>()\n")
@@ -407,9 +422,12 @@ def read_by(words):
 def record(c, what, pair, res, *flags):
     """build-check.py record --live: its [check-] lines go to stderr as it writes them; the result keeps the rest."""
     stage = what not in ("review", "prepare", "revise")
+    line = res.get("line", "")
+    why = "" if stage else line if what != "review" or line.startswith("Verdict:") else ""
     cmd = [sys.executable, os.path.join(HERE, "build-check.py"), "record", c.pdir, what, "--tool", "claude-code",
            "--model", pair["model"], "--effort", pair["effort"], "--exit", res["exit"], "--tokens", res["tokens"],
            "--cost", res["cost"], "--cap", pair["cap_usd"], *(["--premium"] if pair["premium"] else []), *flags,
+           *(["--feedback", res["feedback"]] if "feedback" in res else []), *(["--why", why] if why else []),
            *(x for k in ("beyond_pack", "test_runs", "output_tokens", "model_seconds") if k in res for x in (f"--{k.replace('_', '-')}", res[k])),
            "--started", res["started"], "--seconds", res["seconds"],
            *(["--reuse", os.path.join(res["folder"], "checks.json")] if "folder" in res else []),
@@ -496,8 +514,9 @@ def keep_handoff(res, failed=False):
     marks = [i for i, x in enumerate(lines) if x.strip() == "**Handoff**"]
     if not marks:
         return
-    end = len(lines) - 1 if re.match(r"(Result|Verdict):", lines[-1]) else len(lines)
-    section = "\n".join(lines[marks[0] + 1:end]).strip("\n").splitlines()
+    body = "\n".join(x for x in lines[marks[0] + 1:] if not PROCESS.match(x)).rstrip().splitlines()
+    end = len(body) - 1 if body and re.match(r"(Result|Verdict):", body[-1]) else len(body)
+    section = "\n".join(body[:end]).strip("\n").splitlines()
     cut = len(section) - HANDOFF_CAP
     label = os.path.basename(res["folder"]).split("-", 1)[1] + (" (failed try)" if failed else "")
     kept = [f"Handoff from {label}:", *section[:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])]

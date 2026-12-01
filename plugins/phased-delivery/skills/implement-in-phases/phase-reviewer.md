@@ -118,6 +118,10 @@ The handoffs in your inputs are earlier sessions' claims, not checked
 facts: check them against the code, and never cite a handoff alone as a
 finding's evidence. Judge the code, not the handoff.
 
+Then, outside the Handoff section, one line `Process: <one sentence>`
+naming a concern with the plugin's instructions, packet, tools or checks
+(how the plugin worked, not the project's code), or `Process: none`.
+
 Then end your reply with one line: `Verdict: ready` or `Verdict: not
 ready`, with the count of blocking findings.
 

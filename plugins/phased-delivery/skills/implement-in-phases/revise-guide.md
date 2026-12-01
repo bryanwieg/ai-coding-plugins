@@ -136,6 +136,11 @@ resume, `start` keeps the existing record.
   and tests you needed live. Not a summary of the diff. The driver keeps
   it; leave the section out when there is nothing to hand off.
 
+Just before the last line, outside the Handoff section, write one line
+`Process: <one sentence>` naming a concern with the plugin's instructions,
+packet, tools or checks (how the plugin worked, not the project's code), or
+`Process: none`.
+
 End the report with exactly one of these as its last line; a missing line
 counts as escalate:
 

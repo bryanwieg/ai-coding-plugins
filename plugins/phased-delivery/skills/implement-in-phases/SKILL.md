@@ -154,6 +154,9 @@ ignores the plan directory or it is outside the repository), and give the user i
      should change, citing the counts. Too few stages to judge is a valid
      answer; say how many.
 3. List any "unknown" token counts and why they are unknown.
+4. After work-report.md is written and committed, run the assess-delivery
+   skill on the plan directory, before the plan's records can be deleted,
+   and give the user the assessment's path.
 
 ## Corrections
 

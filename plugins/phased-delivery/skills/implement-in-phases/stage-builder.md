@@ -118,6 +118,10 @@ it.
   that are not obvious, decisions made inside the brief, where the helpers
   and tests you needed live. Not a summary of the diff. The driver keeps
   it; leave the section out when there is nothing to hand off.
+- Just before the last line, outside the Handoff section, one line
+  `Process: <one sentence>` naming a concern with the plugin's
+  instructions, packet, tools or checks (how the plugin worked, not the
+  project's code), or `Process: none`.
 - Last line, exactly one of:
   - `Result: done`
   - `Result: stopped: <why>` when you stopped and reported instead of
