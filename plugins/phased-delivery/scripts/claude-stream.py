@@ -25,7 +25,7 @@ last result's text). Prints "Tokens: N", "Cost: X.XX", "Output-Tokens: N" and
 A watchdog (the WATCHDOG table below) stops a call that makes no progress
 for its state's limit: the model working, CLAUDE_BUILD_STALL; a foreground
 command running, 600 s more; a background task listed,
-CLAUDE_BUILD_TASK_STALL (both whole seconds, both required), unless every
+CLAUDE_BUILD_TASK_STALL (both seconds, decimals allowed, both required), unless every
 listed task is a logged command still running. A logged command whose log is not written
 for CLAUDE_BUILD_TASK_STALL is stopped alone (exit 124, the reason on its
 stderr) and the call goes on; the third such stop ends the call. It leaves
@@ -215,7 +215,7 @@ def stall_text(why, limit, tasks, changes, heard, now, said, logs, stops):
     row = WATCHDOG[why]
     names = (f"`{stops[-1][1]}`" if why == "hung" else
              ", ".join(f"`{t.description}`" for t in tasks.values() if t.where == row.where))
-    verdict = f"Stopped: no progress for {limit} s while {row.doing} {names}".rstrip() + f" ({row.limit[-1]})"
+    verdict = f"Stopped: no progress for {limit:g} s while {row.doing} {names}".rstrip() + f" ({row.limit[-1]})"
     earlier = stops[:-1] if why == "hung" else stops
     timeline = [f"- {at:.0f} s: {text}" for at, text in sorted(
         [(at, f"{'entered' if n else 'the call started in'} state `{name}`") for n, (at, name) in enumerate(changes)]
@@ -231,12 +231,12 @@ def stall_text(why, limit, tasks, changes, heard, now, said, logs, stops):
                       "## Last output", "", *tails, said.strip() or "None.", "", "## What to check", "", row.check, ""])
 
 
-def lines_of(proc):
-    """Yield each line PROC prints, and None after each second it prints nothing, until it ends."""
+def lines_of(proc, tick):
+    """Yield each line PROC prints, and None after each TICK seconds it prints nothing, until it ends."""
     fd = proc.stdout.fileno()
     rest = b""
     while True:
-        if select.select([fd], [], [], 1)[0]:
+        if select.select([fd], [], [], tick)[0]:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
@@ -250,7 +250,7 @@ def lines_of(proc):
         yield rest
     while True:  # stdout closed: claude ends now, or hangs
         try:
-            proc.wait(timeout=1)
+            proc.wait(timeout=tick)
             return
         except subprocess.TimeoutExpired:
             yield None
@@ -408,7 +408,8 @@ def drain(groups, mark):
 def call(out, argv):
     # CLAUDE_BUILD_BASH_MAX is a test hook: tests cannot wait 600 s
     env = {"CLAUDE_BUILD_BASH_MAX": "600", **os.environ}
-    limits = {name: sum(int(env[v]) for v in row.limit) for name, row in WATCHDOG.items()}
+    limits = {name: sum(float(env[v]) for v in row.limit) for name, row in WATCHDOG.items()}
+    tick = min(1, min(limits.values()) / 4)  # checks often enough for the short limits tests use
     every = heartbeat()
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
         print("claude-stream.py: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written",
@@ -448,7 +449,7 @@ def call(out, argv):
         began = time.monotonic()
         started_at = time.time()
         try:
-            for line in lines_of(proc):
+            for line in lines_of(proc, tick):
                 now = time.monotonic() - began
                 event = {}
                 if line is None:
@@ -515,12 +516,12 @@ def call(out, argv):
                 room = 2 - len(stops)  # the third stop ends the call
                 for n, g in quiet[:room]:
                     (folder / f"{n}.stop").write_text(
-                        f"[build watchdog] stopped: no output for {limits['hung']} s (CLAUDE_BUILD_TASK_STALL)\n")
+                        f"[build watchdog] stopped: no output for {limits['hung']:g} s (CLAUDE_BUILD_TASK_STALL)\n")
                     try:
                         os.killpg(g, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
-                    progress_log.write(f"command: {names[n]} stopped: no output for {limits['hung']} s\n")
+                    progress_log.write(f"command: {names[n]} stopped: no output for {limits['hung']:g} s\n")
                 killing = {**killing, **{n: (g, wall + 10) for n, g in quiet[:room]}}
                 stops = stops + [(now, names[n]) for n, _ in quiet[:room + 1]]
                 for n, (g, at) in killing.items():

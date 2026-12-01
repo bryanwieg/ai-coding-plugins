@@ -31,7 +31,8 @@
 # limit while a background task is listed, and also each command's limit
 # without output: a hung command is stopped on its own (exit 124, with a
 # "[build watchdog] stopped" line on its stderr) and the call goes on; the
-# third hung command ends the call. A stopped call leaves OUTDIR/stall.md,
+# third hung command ends the call. Both limits may have decimals (tests
+# use short ones). A stopped call leaves OUTDIR/stall.md,
 # which says what hung and what to check. Claude runs in its own process
 # group (with setsid), so whatever it started is stopped with it, stalled
 # or not.
@@ -53,12 +54,16 @@ case "$MODE" in
 esac
 STALL=${CLAUDE_BUILD_STALL:-300}
 case "$STALL" in
-  ''|*[!0-9]*|0) echo "CLAUDE_BUILD_STALL must be a whole number of seconds, not '$STALL'" >&2; exit 2 ;;
+  *[1-9]*) case "$STALL" in *[!0-9.]*|*.*.*|*.) ok=false ;; *) ok=true ;; esac ;;
+  *) ok=false ;;
 esac
+$ok || { echo "CLAUDE_BUILD_STALL must be a positive number of seconds, not '$STALL'" >&2; exit 2; }
 TASK_STALL=${CLAUDE_BUILD_TASK_STALL-1800}
 case "$TASK_STALL" in
-  ''|*[!0-9]*|0) echo "CLAUDE_BUILD_TASK_STALL must be a whole number of seconds, not '$TASK_STALL'" >&2; exit 2 ;;
+  *[1-9]*) case "$TASK_STALL" in *[!0-9.]*|*.*.*|*.) ok=false ;; *) ok=true ;; esac ;;
+  *) ok=false ;;
 esac
+$ok || { echo "CLAUDE_BUILD_TASK_STALL must be a positive number of seconds, not '$TASK_STALL'" >&2; exit 2; }
 mkdir -p "$OUT"
 HERE=$(cd "$(dirname "$0")" && pwd) && OUT=$(cd "$OUT" && pwd) || exit 1
 SETTINGS=$(python3 "$HERE/claude-stream.py" settings) || exit 1

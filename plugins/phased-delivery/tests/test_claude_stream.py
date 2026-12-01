@@ -61,7 +61,7 @@ json.dump([(*p.communicate(), p.returncode) for p in started], open({str(tmp_pat
 
 def test_background_wait_survives(tmp_path):
     # the first result is line 6 of the fixture; the task is cleared, and the call goes on, after the silence
-    call = start(tmp_path, "background-wait.jsonl", {6: 4}, stall="2", task_stall="10")
+    call = start(tmp_path, "background-wait.jsonl", {6: 2}, stall="1", task_stall="4")
     stdout, _ = call.communicate()
     assert call.returncode == 0
     assert (tmp_path / "out" / "report.md").read_text() == "done"
@@ -248,31 +248,33 @@ def background(key, command, description, task):
 
 
 def test_hung_command_stopped_call_goes_on(tmp_path):
-    stop = "[build watchdog] stopped: no output for 2 s (CLAUDE_BUILD_TASK_STALL)\n"
-    # a listed background command printing past the cap, then a silent one; the stream is silent 6 s from line 4
-    printer = "for i in $(seq 1 40); do echo line $i; sleep 0.2; done"
+    stop = "[build watchdog] stopped: no output for 1 s (CLAUDE_BUILD_TASK_STALL)\n"
+    # a listed background command printing past the cap, then a silent one; the stream is silent 3 s from line 4
+    printer = "for i in $(seq 1 40); do echo line $i; sleep 0.05; done"
     events = [*background("toolu_1", printer, "Print past the cap", "b1"), bash_use("toolu_2", "sleep 30", "Hang once"), RESULT]
-    call = start(tmp_path, fixture_of(tmp_path, events), {4: 6}, stall="1", task_stall="2",
+    call = start(tmp_path, fixture_of(tmp_path, events), {4: 3}, stall="1", task_stall="1",
                  runs={1: [bash_tool(printer)], 4: [bash_tool("sleep 30")]}, CLAUDE_BUILD_LOG_CAP="100")
     _, stderr = call.communicate()
     assert call.returncode == 0, stderr
     printed = "".join(f"line {i}\n" for i in range(1, 41))
     assert json.loads((tmp_path / "results.json").read_text()) == [[printed, "", 0], ["", stop, 124]]
-    commands = tmp_path / "out" / "commands"
-    assert "-- truncated at the cap" in (commands / "01.log").read_text()
-    assert (commands / "02.log").read_text().endswith(" exit 124 (stopped)\n")
+    # the two commands start together, so either may take 01.log: find each by its command
+    logs = {x.read_text().splitlines()[0].endswith(" sleep 30"): x.read_text()
+            for x in (tmp_path / "out" / "commands").glob("*.log")}
+    assert "-- truncated at the cap" in logs[False]
+    assert logs[True].endswith(" exit 124 (stopped)\n")
     progress = (tmp_path / "out" / "progress.log").read_text().splitlines()
-    assert [x for x in progress if " stopped: " in x] == ["command: Hang once stopped: no output for 2 s"]
+    assert [x for x in progress if " stopped: " in x] == ["command: Hang once stopped: no output for 1 s"]
 
     # two silent commands stopped, then a third, a listed background task, ends the call
     other = tmp_path / "third"
     other.mkdir()
     events = [bash_use("toolu_1", "sleep 30", "Hang one"), bash_use("toolu_2", "sleep 31", "Hang two"),
               *background("toolu_3", "echo third; sleep 30", "Hang third", "b3"), RESULT]
-    call = start(other, fixture_of(other, events), {2: 5, 5: 30}, stall="30", task_stall="2",
+    call = start(other, fixture_of(other, events), {2: 2.5, 5: 30}, stall="30", task_stall="1",
                  runs={1: [bash_tool("sleep 30")], 2: [bash_tool("sleep 31")], 3: [bash_tool("echo third; sleep 30")]})
     stdout, stderr = call.communicate()
-    verdict = "Stopped: no progress for 2 s while running the third hung command `Hang third` (CLAUDE_BUILD_TASK_STALL)"
+    verdict = "Stopped: no progress for 1 s while running the third hung command `Hang third` (CLAUDE_BUILD_TASK_STALL)"
     assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown\n" and verdict + "\n" in stderr
     explained = (other / "out" / "stall.md").read_text().splitlines()
     assert explained[0] == verdict
@@ -290,7 +292,7 @@ def test_hung_command_stopped_call_goes_on(tmp_path):
     ended = tmp_path / "ended"
     ended.mkdir()
     events = [*background("toolu_1", "echo hi", "Say hi", "b1"), RESULT]
-    call = start(ended, fixture_of(ended, events), {3: 12}, stall="30", task_stall="2", runs={1: [bash_tool("echo hi")]})
+    call = start(ended, fixture_of(ended, events), {3: 12}, stall="30", task_stall="1", runs={1: [bash_tool("echo hi")]})
     stdout, stderr = call.communicate()
-    verdict = "Stopped: no progress for 2 s while waiting on background task `Say hi` (CLAUDE_BUILD_TASK_STALL)"
+    verdict = "Stopped: no progress for 1 s while waiting on background task `Say hi` (CLAUDE_BUILD_TASK_STALL)"
     assert call.returncode == 10 and stdout == "Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown\n" and verdict + "\n" in stderr
