@@ -17,10 +17,24 @@ edited whether the code existed at the base.
 """
 
 import argparse
+import ast
+import collections
+import itertools
 import json
 import os
+import re
 import subprocess
 import sys
+
+# plan-check.py's TESTY, copied: build-check's test stub execs this file away from plan-check.py
+TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
+TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
+LIMITS = {"statements": 25, "nesting": 3, "branches": 8, "params": 5, "file_lines": 500}
+METRICS = ("statements", "nesting", "branches", "params")
+LEVELS = ["low", "medium", "high"]
+NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
+BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
 def measure(top, base, paths, settings, scope):
@@ -28,7 +42,137 @@ def measure(top, base, paths, settings, scope):
 
     settings is build.json's object; scope is {allow: the brief's allow list, contract_paths: [path]}.
     """
-    return {"findings": [], "not_measured": []}
+    kept = [p for p in paths if not (TESTY.search(p) or p.endswith(TEST_ENDINGS))]
+    python = [p for p in kept if p.endswith(".py")]
+    at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *python).split("\0")) if python else set()
+    olds = {p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}
+    news = {p: python_counts(read_text(os.path.join(top, p))) for p in python if os.path.isfile(os.path.join(top, p))}
+    return {"findings": [f for f in python_findings(olds, news) if not allowed(f, scope["allow"])],
+            "not_measured": [p for p in kept if not p.endswith(".py") and os.path.isfile(os.path.join(top, p))]}
+
+
+def git(top, *args):
+    return subprocess.run(["git", "-C", top, *args], capture_output=True, text=True, check=True).stdout
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def python_counts(text):
+    """{functions: {qualname: counts}, refs: Counter of referenced names, lines} of a Python source."""
+    tree = ast.parse(text)
+    return {"functions": {q: function_counts(f) for q, f in defs(tree.body, "")},
+            "refs": collections.Counter(n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(tree)
+                                        if isinstance(n, (ast.Name, ast.Attribute))),
+            "lines": len(text.splitlines())}
+
+
+def defs(nodes, prefix):
+    """(qualname, node) of the module's and classes' functions; a nested function belongs to its parent."""
+    for n in nodes:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield prefix + n.name, n
+        elif isinstance(n, ast.ClassDef):
+            yield from defs(n.body, f"{prefix}{n.name}.")
+
+
+def function_counts(f):
+    body = f.body[1:] if ast.get_docstring(f) is not None else f.body
+    module = ast.Module(body=body, type_ignores=[])
+    nodes = list(ast.walk(module))[1:]
+    a = f.args
+    params = [x.arg for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg] if x]
+    dense = ([("nested_conditional", n.lineno) for n in nodes
+              if isinstance(n, ast.IfExp) and sum(isinstance(m, ast.IfExp) for m in ast.walk(n)) > 1]
+             + [("comprehension_fors", n.lineno) for n in nodes
+                if isinstance(n, COMPREHENSIONS) and len(n.generators) > 1])
+    return {"line": f.lineno, "body": ast.dump(module),
+            "statements": sum(isinstance(n, ast.stmt) for n in nodes),
+            "nesting": block_depth(body, 0),
+            "branches": sum(isinstance(n, BRANCHES) for n in nodes),
+            "params": len(params) - (params[:1] in (["self"], ["cls"])),
+            "kwargs": a.kwarg is not None, "dense": dense}
+
+
+def block_depth(stmts, depth):
+    return max((stmt_depth(s, depth) for s in stmts), default=depth)
+
+
+def stmt_depth(s, depth):
+    """The deepest block under s; with, def and class add no level, an elif none beyond its if."""
+    inner = depth + 1 if isinstance(s, NESTS) else depth
+    if isinstance(s, ast.If) and len(s.orelse) == 1 and isinstance(s.orelse[0], ast.If):
+        return max(block_depth(s.body, inner), stmt_depth(s.orelse[0], depth))
+    blocks = ([getattr(s, f, []) for f in ("body", "orelse", "finalbody")]
+              + [h.body for h in getattr(s, "handlers", [])] + [c.body for c in getattr(s, "cases", [])])
+    return max([depth] + [block_depth(b, inner) for b in blocks if b])
+
+
+def places(files):
+    """{(path, qualname): counts} of every function in files {path: python_counts}."""
+    return dict(itertools.chain.from_iterable(
+        (((path, q), c) for q, c in counts["functions"].items()) for path, counts in files.items()))
+
+
+def python_findings(olds, news):
+    """Findings of the change from olds to news, {path: python_counts}; a function whose body matches a
+    removed function's body is moved, and measured as an edit of it."""
+    was_at, now_at = places(olds), places(news)
+    moved = {c["body"]: c for k, c in was_at.items() if k not in now_at}
+    functions = [function_findings(p, q, c, was_at.get((p, q)) or moved.get(c["body"]), news[p]["refs"])
+                 for (p, q), c in now_at.items()]
+    files = [size_finding({"file": p, "line": 1, "name": "", "edited": p in olds}, "file_lines",
+                          news[p]["lines"], olds[p]["lines"] if p in olds else None) for p in news]
+    return list(itertools.chain.from_iterable(functions)) + [f for f in files if f]
+
+
+def function_findings(path, qual, now, was, refs):
+    site = {"file": path, "line": now["line"], "name": qual, "edited": was is not None}
+    sizes = [size_finding(site, m, now[m], was and was[m]) for m in METRICS]
+    changed = was is None or was["body"] != now["body"]
+    dense = [rule_finding("dense", {**site, "line": line}, rule) for rule, line in now["dense"]] if changed else []
+    split = [rule_finding("split", site, rule) for rule in split_rules(qual, now, refs)] if was is None else []
+    return [f for f in sizes if f] + dense + split
+
+
+def split_rules(qual, now, refs):
+    """The split rules a new private function with one call site breaks."""
+    name = qual.rsplit(".", 1)[-1]
+    if not name.startswith("_") or name.endswith("__") or refs[name] != 1:
+        return []
+    return [rule for rule, hit in (("private_params", now["params"] >= 4), ("private_kwargs", now["kwargs"]),
+                                   ("numbered_name", re.search(r"\d$", name) is not None)) if hit]
+
+
+def size_finding(site, metric, value, was):
+    """A limit finding, or growth when an over-limit value at base grew; None within the limit or not grown."""
+    limit = LIMITS[metric]
+    if value <= limit or (was is not None and was > limit and value <= was):
+        return None
+    level = level_of(value / limit)
+    grown = was is not None and was > limit
+    return {"kind": "growth" if grown else "limit", **site, "metric": metric, "value": value, "limit": limit,
+            "level": LEVELS[min(LEVELS.index(level) + 1, 2)] if grown else level,
+            "detail": f"was {was}" if grown else ""}
+
+
+def level_of(ratio):
+    if ratio <= 1.25:
+        return "low"
+    return "medium" if ratio <= 1.5 else "high"
+
+
+def rule_finding(kind, site, rule):
+    return {"kind": kind, **site, "metric": rule, "value": 1, "limit": 0, "level": "medium", "detail": ""}
+
+
+def allowed(finding, allow):
+    """Whether a brief allow entry covers the finding's metric up to its value."""
+    where = f"{finding['file']}:{finding['name']}" if finding["name"] else finding["file"]
+    return any(a["where"] == where and a["metric"] == finding["metric"] and finding["value"] <= a["value"]
+               for a in allow)
 
 
 def is_high(result):

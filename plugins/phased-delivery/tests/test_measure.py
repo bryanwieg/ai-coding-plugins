@@ -1,9 +1,15 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
 import subprocess
 
 import pytest
+
+
+_spec = importlib.util.spec_from_file_location("measure", Path(__file__).resolve().parents[1] / "scripts" / "measure.py")
+measure = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(measure)
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build-check.py"
@@ -66,7 +72,6 @@ def repos(tmp_path, n):
     return [tmp_path / f"r{i}" for i in range(n)]
 
 
-@xfail
 def test_long_function_fails_gate(tmp_path):
     code, findings, _ = gate(tmp_path, {}, {"src/report.py": function("build_report", 40)})
     assert code == 1
@@ -85,7 +90,6 @@ def test_orphan_fails_gate(tmp_path):
     assert any(f["kind"] == "orphan" and f["name"] == "fmt" and f["file"] == "src/helpers.py" for f in findings)
 
 
-@xfail
 def test_growth_of_over_limit_function(tmp_path):
     grown, changed, shrunk = repos(tmp_path, 3)
     base = function("tally", 30)
@@ -97,7 +101,6 @@ def test_growth_of_over_limit_function(tmp_path):
     assert gate(shrunk, {"src/t.py": base}, {"src/t.py": function("tally", 27)})[0] == 0
 
 
-@xfail
 def test_allow_removes_finding(tmp_path):
     plain, allowed, commented = repos(tmp_path, 3)
     code = "def mix(a, b, c, d, e, f, g, h):\n    return a + b + c + d + e + f + g + h\n"
@@ -134,3 +137,30 @@ def test_residue_findings(tmp_path):
     _, findings, _ = gate(tmp_path, {}, {"src/r.py": code})
     residue = {f["name"] for f in findings if f["kind"] == "residue"}
     assert {"unused_local", "after_return", "commented", "fetch", "load_old"} <= residue
+
+
+def test_counting_rules():
+    source = ("class K:\n"
+              "    def branchy(self, a, *rest, b=1, **more):\n"
+              "        \"\"\"Doc.\"\"\"\n"
+              "        with open(a) as f:\n"
+              "            if a:\n                x = 1\n"
+              "            elif b:\n                x = 2\n"
+              "            elif f:\n                x = 3\n"
+              "            elif rest:\n                x = 4\n"
+              "        def inner():\n            return x\n"
+              "        return inner\n\n\n"
+              "def dense(a, b):\n"
+              "    pick = 1 if a else 2 if b else 3\n"
+              "    pairs = [(x, y) for x in a for y in b]\n"
+              "    for x in a:\n        while x:\n            try:\n                x -= 1\n"
+              "            except ValueError:\n                pass\n"
+              "    return pick, pairs\n")
+    counts = measure.python_counts(source)["functions"]
+    branchy, dense = counts["K.branchy"], counts["dense"]
+    assert {k: branchy[k] for k in ("statements", "nesting", "branches", "params", "dense")} == {
+        "statements": 12, "nesting": 1, "branches": 4, "params": 4, "dense": []}
+    assert {k: dense[k] for k in ("statements", "nesting", "branches", "params", "dense")} == {
+        "statements": 8, "nesting": 3, "branches": 5, "params": 2,
+        "dense": [("nested_conditional", 19), ("comprehension_fors", 20)]}
+    assert [measure.level_of(n / 25) for n in (31, 32, 38)] == ["low", "medium", "high"]
