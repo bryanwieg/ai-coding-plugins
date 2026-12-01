@@ -7,8 +7,11 @@ recorded says None., not built or unknown. Exits 2 when plan.json is missing or 
 import argparse
 import calendar
 from collections import Counter
+import glob
 import importlib.util
+import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -22,6 +25,8 @@ _spec = importlib.util.spec_from_file_location("build_check", os.path.join(HERE,
 build_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_check)
 
+TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+WINDOWS = ("Planning", "Build session")
 SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings",
             "Process feedback", "Planning sessions", "Work by model")
 
@@ -195,6 +200,131 @@ def work_section(phases, repo):
                           capture_output=True, text=True, check=True).stdout.rstrip()
 
 
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def parse_line(line):
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return None
+    return entry if isinstance(entry, dict) else None
+
+
+def read_transcript(path):
+    """(raw line, entry or None when the line is not a JSON object) of each non-empty line."""
+    return [(line, parse_line(line)) for line in read_text(path).splitlines() if line.strip()]
+
+
+def session_of(path):
+    """The main transcript of PATH: itself, or <session>.jsonl for <session>/subagents/*.jsonl."""
+    parent = os.path.dirname(path)
+    return os.path.dirname(parent) + ".jsonl" if os.path.basename(parent) == "subagents" else path
+
+
+def first_stamp(lines):
+    return next((e["timestamp"] for _, e in lines if e and e.get("timestamp")), None)
+
+
+def requests(lines):
+    """Assistant entries with usage and timestamp, one per API request: its other entries repeat the usage."""
+    seen, kept = set(), []
+    for _, e in lines:
+        message = (e or {}).get("message")
+        if not (e and e.get("type") == "assistant" and e.get("timestamp") and isinstance(message, dict)
+                and isinstance(message.get("usage"), dict)):
+            continue
+        key = e.get("requestId") or message.get("id")
+        if key is None or key not in seen:
+            seen.add(key)
+            kept.append(e)
+    return kept
+
+
+def tokens_of(e):
+    return sum(e["message"]["usage"].get(k) or 0 for k in TOKEN_KEYS)
+
+
+def final_verdict(lines):
+    texts = [b.get("text", "") for _, e in lines if e and e.get("type") == "assistant" and isinstance(e.get("message"), dict)
+             for b in e["message"].get("content") or [] if isinstance(b, dict) and b.get("type") == "text"]
+    found = re.findall(r"^Verdict:.*$", texts[-1], re.M) if texts else []
+    return found[-1] if found else "unknown"
+
+
+def plan_review(path, lines, names):
+    """'path: description, model effort, tokens N, Verdict: ...' when PATH reviews this plan, else None."""
+    asked = next((raw for raw, e in lines if e and e.get("type") == "user"), "")
+    if not (("Plan reviewer directions" in asked or "plan-reviewer.md" in asked)
+            and any(names.search(raw) for raw, _ in lines)):
+        return None
+    meta_path = path[:-len(".jsonl")] + ".meta.json"
+    meta = json.loads(read_text(meta_path)) if os.path.isfile(meta_path) else {}
+    kept = requests(lines)
+    model = meta.get("model") or (kept[0]["message"].get("model") if kept else None) or "unknown"
+    effort = meta.get("effort") or (kept[0].get("effort") if kept else None) or "default"
+    return (f"{path}: {meta.get('description', 'unknown')}, {model} {effort}, "
+            f"tokens {sum(map(tokens_of, kept))}, {final_verdict(lines)}")
+
+
+def planning_section(phases, plan_dir, repo, folder):
+    """Tokens and times of the Claude Code sessions naming the plan: planning before its first recorded start,
+    the build session up to its last recorded end, each from the session's first mention of the plan."""
+    absolute = os.path.abspath(plan_dir)
+    paths = sorted({absolute, os.path.relpath(absolute, os.path.abspath(repo))}, key=len, reverse=True)
+    names = re.compile("(?:" + "|".join(map(re.escape, paths)) + ")(?![A-Za-z0-9_-])")
+    files = glob.glob(os.path.join(folder, "**", "*.jsonl"), recursive=True)
+    sessions = sorted({session_of(p) for p in files if names.search(read_text(p))})
+    if not sessions:
+        return [f"unknown: no transcript under {folder} names {absolute}"]
+    timed = [x for _, _, x in calls(phases) if "started" in x]
+    start = min((seconds_of(x["started"]) for x in timed), default=None)
+    end = max((seconds_of(x["started"]) + x["seconds"] for x in timed if "seconds" in x), default=start)
+
+    def window(stamp):
+        t = seconds_of(stamp[:19] + "Z")
+        return "Planning" if start is None or t < start else "Build session" if t <= end else None
+
+    units, skipped = [], 0  # (window, session, subagent path or None, requests, lines)
+    for session in sessions:
+        subs = sorted(glob.glob(os.path.join(session[:-len(".jsonl")], "subagents", "*.jsonl")))
+        read = {p: read_transcript(p) for p in [session, *subs] if os.path.isfile(p)}
+        skipped += sum(e is None for lines in read.values() for _, e in lines)
+        mentions = [e["timestamp"] for lines in read.values() for raw, e in lines
+                    if e and e.get("timestamp") and names.search(raw)]
+        if not mentions:
+            continue
+        first = min(mentions)
+        for path, lines in read.items():
+            if path == session:
+                kept = [e for e in requests(lines) if e["timestamp"] >= first]
+                units += [(w, session, None, [e for e in kept if window(e["timestamp"]) == w], lines) for w in WINDOWS]
+            elif (stamp := first_stamp(lines)) and stamp >= first and window(stamp):
+                units.append((window(stamp), session, path, requests(lines), lines))
+    lines = []
+    for w in WINDOWS:
+        group = [u for u in units if u[0] == w and (u[2] or u[3])]
+        lines += ["", f"### {w}", ""]
+        if not group:
+            lines.append("None.")
+            continue
+        stamps = sorted([e["timestamp"] for u in group for e in u[3]] + [first_stamp(u[4]) for u in group if u[2]])
+        rows = Counter()
+        for _, _, sub, kept, _ in group:
+            source = "session" if sub is None else "subagent " + os.path.basename(sub)[:-len(".jsonl")]
+            for e in kept:
+                rows[(source, e["message"].get("model") or "unknown", e.get("effort") or "default")] += tokens_of(e)
+        lines += [f"- Sessions: {len({u[1] for u in group})}, subagent files: {sum(bool(u[2]) for u in group)}",
+                  f"- From {stamps[0]} to {stamps[-1]}", "", "| Source | Model | Effort | Tokens |", "|---|---|---|---|"]
+        lines += [f"| {s} | {m} | {f} | {n} |" for (s, m, f), n in rows.items()]
+    reviews = sorted((first_stamp(u[4]), plan_review(u[2], u[4], names)) for u in units if u[2])
+    found = [r for _, r in reviews if r]
+    lines += ["", f"Plan reviews: {len(found)} rounds"] + [f"{i}. {r}" for i, r in enumerate(found, 1)]
+    return lines[1:] + ([f"skipped lines: {skipped}"] if skipped else [])
+
+
 def section(title, lines):
     return f"## {title}\n\n" + ("\n".join(lines) if lines else "None.")
 
@@ -213,7 +343,7 @@ def main():
     phases = [read_phase(args.plan_dir, entry) for entry in plan["phases"]]
     bodies = [plan_section(plan, phases), time_section(phases), tokens_section(phases), failures_section(phases),
               halts_section(phases), revisions_section(phases), findings_section(phases), feedback_section(phases),
-              ["unknown: transcripts are not read yet"]]
+              planning_section(phases, args.plan_dir, args.repo, args.transcripts)]
     work = work_section(phases, args.repo)
     print(f"# Assessment facts: {plan['description']}\n")
     print("\n\n".join([*(section(t, b) for t, b in zip(SECTIONS, bodies)), work or section(SECTIONS[-1], [])]))
