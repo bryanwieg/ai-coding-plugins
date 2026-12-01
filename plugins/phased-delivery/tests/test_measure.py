@@ -2,7 +2,10 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+
+import pytest
 
 
 _spec = importlib.util.spec_from_file_location("measure", Path(__file__).resolve().parents[1] / "scripts" / "measure.py")
@@ -72,6 +75,18 @@ def test_long_function_fails_gate(tmp_path):
     code, findings, _ = gate(tmp_path, {}, {"src/report.py": function("build_report", 40)})
     assert code == 1
     assert {"kind": "limit", "file": "src/report.py", "name": "build_report", "metric": "statements",
+            "value": 40, "limit": 25, "level": "high"}.items() <= next(
+        f for f in findings if f["metric"] == "statements").items()
+
+
+@pytest.mark.skipif(shutil.which("go") is None, reason="go not found")
+def test_go_function_over_limit(tmp_path):
+    body = "".join(f"\tfmt.Println({i})\n" for i in range(39))
+    check = "\tif err != nil {\n\t\treturn err\n\t}\n"
+    code, findings, _ = gate(tmp_path, {}, {"src/report.go": f"package report\n\nfunc BuildReport(err error) error {{\n"
+                                                             f"{body}{check}\treturn nil\n}}\n"})
+    assert code == 1
+    assert {"kind": "limit", "file": "src/report.go", "name": "BuildReport", "metric": "statements",
             "value": 40, "limit": 25, "level": "high"}.items() <= next(
         f for f in findings if f["metric"] == "statements").items()
 

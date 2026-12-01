@@ -44,6 +44,9 @@ _items_spec = importlib.util.spec_from_file_location(
     "python_items", os.path.join(os.path.dirname(__file__), "python_items.py"))
 python_items = importlib.util.module_from_spec(_items_spec)
 _items_spec.loader.exec_module(python_items)
+_go_spec = importlib.util.spec_from_file_location("go_counts", os.path.join(os.path.dirname(__file__), "go_counts.py"))
+go_counts = importlib.util.module_from_spec(_go_spec)
+_go_spec.loader.exec_module(go_counts)
 
 
 def measure(top, base, paths, settings, scope):
@@ -54,8 +57,13 @@ def measure(top, base, paths, settings, scope):
     kept = [p for p in paths if not is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
     at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *kept).split("\0")) if kept else set()
-    olds = {p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}
-    news = {p: python_counts(read_text(os.path.join(top, p))) for p in python if os.path.isfile(os.path.join(top, p))}
+    go = [p for p in kept if p.endswith(".go")]
+    go_news, unparsed = go_counts.counts({p: read_text(os.path.join(top, p)) for p in go
+                                          if os.path.isfile(os.path.join(top, p))})
+    go_olds = go_counts.counts({p: git(top, "show", f"{base}:{p}") for p in go if p in at_base and p not in unparsed})[0]
+    olds = {**go_olds, **{p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}}
+    news = {**go_news, **{p: python_counts(read_text(os.path.join(top, p))) for p in python
+                          if os.path.isfile(os.path.join(top, p))}}
     listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
               if p and not is_test(p)]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings.get("helpers", [])}
@@ -64,7 +72,8 @@ def measure(top, base, paths, settings, scope):
                     top, kept, listed, lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None)
                 + candidate_findings(top, listed, olds, news))
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])],
-            "not_measured": [p for p in kept if not p.endswith(".py") and os.path.isfile(os.path.join(top, p))]}
+            "not_measured": [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
+            + [f"{p}: {why}" for p, why in unparsed.items()]}
 
 
 def is_test(path):
@@ -124,7 +133,7 @@ def function_counts(f):
             "nesting": block_depth(body, 0),
             "branches": sum(isinstance(n, BRANCHES) for n in nodes),
             "params": len(params) - (params[:1] in (["self"], ["cls"])),
-            "kwargs": a.kwarg is not None, "dense": dense, "defaults": python_items.default_params(f)}
+            "kwargs": a.kwarg is not None, "private": python_items.is_private(f.name), "dense": dense, "defaults": python_items.default_params(f)}
 
 
 def call_shape(call):
@@ -181,7 +190,7 @@ def function_findings(path, qual, now, was, refs):
 def split_rules(qual, now, refs):
     """The split rules a new private function with one call site breaks."""
     name = qual.rsplit(".", 1)[-1]
-    if not name.startswith("_") or name.endswith("__") or refs[name] != 1:
+    if not now["private"] or refs[name] != 1:
         return []
     return [rule for rule, hit in (("private_params", now["params"] >= 4), ("private_kwargs", now["kwargs"]),
                                    ("numbered_name", re.search(r"\d$", name) is not None)) if hit]
@@ -284,14 +293,16 @@ def passed(calls, qual, param, index):
 
 
 def mentioning(top, names):
-    """{path: python_counts} of the working tree's non-test Python files holding any of names as a word."""
+    """{path: counts} of the working tree's non-test Python and Go files holding any of names as a word."""
     if not names:
         return {}
-    run = subprocess.run(["git", "-C", top, "grep", "--untracked", "-lzwFf", "-", "--", "*.py"],
+    run = subprocess.run(["git", "-C", top, "grep", "--untracked", "-lzwFf", "-", "--", "*.py", "*.go"],
                          input="\n".join(names), capture_output=True, text=True)
     if run.returncode > 1:  # 1 is no match
         raise subprocess.CalledProcessError(run.returncode, run.args, run.stdout, run.stderr)
-    return {p: python_counts(read_text(os.path.join(top, p))) for p in run.stdout.split("\0") if p and not is_test(p)}
+    found = [p for p in run.stdout.split("\0") if p and not is_test(p)]
+    go = go_counts.counts({p: read_text(os.path.join(top, p)) for p in found if p.endswith(".go")})[0]
+    return {**go, **{p: python_counts(read_text(os.path.join(top, p))) for p in found if p.endswith(".py")}}
 
 
 def reference_finding(site, binding, refs):
