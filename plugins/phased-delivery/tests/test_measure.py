@@ -128,6 +128,23 @@ def test_growth_of_over_limit_function(tmp_path):
     assert gate(shrunk, {"src/t.py": base}, {"src/t.py": function("tally", 27)})[0] == 0
 
 
+def test_spec_defaults(tmp_path):
+    def branchy(name, n):
+        return f"def {name}(x):\n" + "".join(f"    if x == {i}:\n        x = x.step{i}()\n" for i in range(n))
+
+    def padded(text, lines):
+        return text + "".join(f"P{i} = {i}\n" for i in range(lines - text.count("\n")))
+
+    base = padded(function("tally", 30) + "\n\n", 620)
+    grown = padded(function("tally", 32) + "\n\n" + branchy("eleven", 11) + "\n\n" + branchy("nine", 9) + "\n\n", 640)
+    _, findings, _ = gate(tmp_path, {"src/t.py": base}, {"src/t.py": grown})
+    sizes = {(f["kind"], f["name"], f["metric"]): (f["value"], f["limit"], f["level"]) for f in findings
+             if f["kind"] in ("limit", "growth")}
+    assert sizes == {("limit", "eleven", "branches"): (11, 10, "low"),
+                     ("growth", "", "file_lines"): (640, 500, "medium"),
+                     ("growth", "tally", "statements"): (32, 25, "high")}, findings
+
+
 def test_allow_removes_finding(tmp_path):
     plain, allowed, commented = repos(tmp_path, 3)
     code = "def mix(a, b, c, d, e, f, g, h):\n    return a + b + c + d + e + f + g + h\n"

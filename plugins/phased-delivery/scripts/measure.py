@@ -38,7 +38,7 @@ _settings_spec = importlib.util.spec_from_file_location(
 practice_settings = importlib.util.module_from_spec(_settings_spec)
 _settings_spec.loader.exec_module(practice_settings)
 TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
-LIMITS = {"statements": 25, "nesting": 3, "branches": 8, "params": 5, "file_lines": 500}
+LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params")
 LEVELS = ["low", "medium", "high"]
 NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
@@ -372,8 +372,12 @@ def size_finding(site, metric, value, was, limit):
     level = level_of(value / limit)
     grown = was is not None and was > limit
     return {"kind": "growth" if grown else "limit", **site, "metric": metric, "value": value, "limit": limit,
-            "level": LEVELS[min(LEVELS.index(level) + 1, 2)] if grown else level,
+            "level": growth_level(metric, level) if grown else level,
             "detail": f"was {was}" if grown else ""}
+
+
+def growth_level(metric, level):
+    return "medium" if metric == "file_lines" else LEVELS[min(LEVELS.index(level) + 1, 2)]
 
 
 def level_of(ratio):
