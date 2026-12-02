@@ -312,7 +312,7 @@ def test_record_saves_measured(repo, tmp_path, monkeypatch):
         if path.name != "measure.py":
             (scripts / path.name).symlink_to(path)
     (scripts / "measure.py").write_text(STUB_MEASURE.format(real=str(SCRIPTS / "measure.py")))
-    build = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": "pytest"}
+    build = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": "pytest", "limits": {"params": 9}}
     write_json(repo / PLAN_DIR / "build.json", build)
     write_json(repo / PLAN_DIR / "plan.json", {**PLAN, "existing": [
         {"kind": "function", "name": "run", "shape": "run()", "path": "src/mod.py:40"}]})
@@ -336,7 +336,8 @@ def test_record_saves_measured(repo, tmp_path, monkeypatch):
     assert failed.returncode == 1, failed.stdout + failed.stderr
     assert json.loads(failed.stdout)["measured"] == [finding("high"), finding("low")]
     assert json.loads((tmp_path / "args.json").read_text()) == [
-        "HEAD", ["src/a.txt", "src/done.txt"], build, {"allow": allow, "contract_paths": ["src/mod.py"]}]
+        "HEAD", ["src/a.txt", "src/done.txt"], {"helpers": [], "limits": {"params": 9}, "premium_reviser": True},
+        {"allow": allow, "contract_paths": ["src/mod.py"]}]
     accepted = stub_record(finding("medium"))
     assert accepted.returncode == 0, accepted.stdout + accepted.stderr
     first, second = stage_file(repo, "01.1")["record"]["attempts"]
