@@ -447,9 +447,9 @@ def check_quote(file, where, src, docs, r):
               "mark the words as a paraphrase without quoting them")
 
 
-def check_cite(file, where, x, s, repo, r):
+def check_cite(where, x, s, repo, r):
     # the line numbers are hints: a citation fails only when its shows words are found nowhere
-    cite, shows = x["where"], x["shows"]
+    cite, shows, file = x["where"], x["shows"], s["file"]
     m = WHERE.fullmatch(cite.strip().strip("`"))
     if not m:
         r.add(file, where, "cite", f"{cite!r} is not path:line or path:start-end")
@@ -514,7 +514,7 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
         check_quote(F, f"{sid}/context/design", x, docs, r)
     if stage_status(s) != "done" and scope in (None, s["phase"]):
         for x in b["context"]["code_read"]:
-            check_cite(F, f"{sid}/context/code_read", x, s, repo, r)
+            check_cite(f"{sid}/context/code_read", x, s, repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
         check_scope(F, sid, b, repo, r)
@@ -663,14 +663,13 @@ def widened(path, lines, first, size):
 
 
 def relocated(repo, base, where, shows, paths):
-    """(path, first, last, lines, as_of) of a citation: by excerpt in the cited file, then in paths and the cited
-    file's directory, the first in sorted order, as_of None; else in the cited file at base, as_of base; None when
-    found nowhere. A None base skips the base step."""
+    """(path, first, last, lines, as_of) by excerpt in the cited file, then paths and its directory sorted; else at a
+    non-None base, as_of base; None when found nowhere. Names WHERE cannot parse cannot be cited, so are skipped."""
     m = WHERE.fullmatch(where.strip().strip("`"))
     path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
     folder = os.path.dirname(path)
     near = os.listdir(os.path.join(repo, folder)) if os.path.isdir(os.path.join(repo, folder)) else []
-    others = sorted((set(paths) | {os.path.join(folder, n) for n in near}) - {path})
+    others = sorted(p for p in (set(paths) | {os.path.join(folder, n) for n in near}) - {path} if WHERE.fullmatch(f"{p}:1"))
     now = next(filter(None, (excerpt(repo, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
     if now or not base:
         return (*now, None) if now else None
