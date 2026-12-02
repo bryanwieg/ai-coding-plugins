@@ -24,11 +24,16 @@ def sections(plan_dir, repo, base, files):
     """{helpers, definitions, headroom}: each a list of lines, ["none"] when empty; files are the briefs'."""
     settings = measure.practice_settings.load_settings(repo, plan_dir)
     paths = sorted({f["path"] for f in files if not measure.is_test(f["path"])})
-    edits = sorted(p for p in {f["path"] for f in files if f["action"] == "edit"} & set(paths)
-                   if os.path.isfile(os.path.join(repo, p)))
     return {"helpers": helper_lines(repo, base, settings["helpers"]) or ["none"],
             "definitions": definition_lines(repo, paths) or ["none"],
-            "headroom": headroom_lines(repo, edits, {**measure.LIMITS, **settings["limits"]}) or ["none"]}
+            "headroom": headroom_lines(repo, edit_paths(repo, files), {**measure.LIMITS, **settings["limits"]})
+            or ["none"]}
+
+
+def edit_paths(repo, files):
+    """The existing, non-test paths of the files whose action is edit, sorted; files are the briefs'."""
+    return sorted({f["path"] for f in files if f["action"] == "edit" and not measure.is_test(f["path"])
+                   and os.path.isfile(os.path.join(repo, f["path"]))})
 
 
 def helper_lines(repo, base, helpers):

@@ -28,7 +28,8 @@ def add_problems(sid, s, repo, r):
     does not cover, and a cite error per allow entry whose citation is not found."""
     brief = s["brief"]
     allow = brief.get("allow", [])
-    over = [f for f in over_limits(repo, edit_paths(repo, brief), s["limits"]) if not measure.allowed(f, allow)]
+    edits = pack_sections.edit_paths(repo, brief["files"])
+    over = [f for f in over_limits(repo, edits, s["limits"]) if not measure.allowed(f, allow)]
     rows = [(f"{sid}/files", "over-limit",
              f"{f['file']}{':' + f['name'] if f['name'] else ''} {f['metric']} {f['value']}/{f['limit']} "
              "before the stage") for f in over] + \
@@ -36,11 +37,6 @@ def add_problems(sid, s, repo, r):
          for i, a in enumerate(allow) if not cited(repo, a["cites"])]
     for where, kind, msg in rows:
         r.add(s["file"], where, kind, msg)
-
-
-def edit_paths(repo, brief):
-    return sorted({f["path"] for f in brief["files"] if f["action"] == "edit" and not measure.is_test(f["path"])
-                   and os.path.isfile(os.path.join(repo, f["path"]))})
 
 
 def over_limits(repo, paths, limits):
