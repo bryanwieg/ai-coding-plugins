@@ -68,7 +68,7 @@ TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
-WARNINGS = {"code", "length", "other", "order-hint"}
+WARNINGS = {"code", "length", "other", "order-hint", "over-limit"}
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
 OMITTED = ["omitted (over the cap)"]
@@ -509,6 +509,8 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
             check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
+        for where, kind, msg in sibling("over_limit").problems(sid, b, repo):
+            r.add(F, where, kind, msg)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
             r.add(F, sid + path, "code", CODEY.search(text).group(0)[:80])

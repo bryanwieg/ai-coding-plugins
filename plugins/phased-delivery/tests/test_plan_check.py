@@ -573,6 +573,32 @@ def test_pack_shows_helpers_and_definitions(tmp_path):
     assert "\nHelpers:\nnone\n" in plan_check.pack(plan, ["01.2"], repo, base)
 
 
+def test_over_limit_reported(tmp_path):
+    (tmp_path / "app").mkdir()
+    body = "".join(f"    x{i} = {i}\n" for i in range(39))
+    pad = "".join(f"P{i} = {i}\n" for i in range(620 - 43))
+    (tmp_path / "app" / "legacy.py").write_text(f"def slow():\n{body}    return x0\n\n\n{pad}")
+    legacy = {"path": "app/legacy.py", "action": "edit", "role": "r", "lines": "under 30"}
+    files = changed(lambda f: brief(f, "01.2")["files"].append(legacy))
+    code, rows, _ = run(tmp_path, files)
+    warned = {x["msg"] for x in rows if x["kind"] == "over-limit" and x["where"] == "01.2/files"}
+    assert code == 0 and warned == {"app/legacy.py:slow statements 40/25 before the stage",
+                                    "app/legacy.py file_lines 620/500 before the stage"}, rows
+    allow = [{"where": "app/legacy.py:slow", "metric": "statements", "value": 40, "why": "w",
+              "cites": {"where": "app/views.py:1", "shows": "def login"}},
+             {"where": "app/legacy.py", "metric": "file_lines", "value": 620, "why": "w",
+              "cites": {"where": "app/views.py:1", "shows": "def nowhere"}}]
+    code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2").update(
+        files=[*brief(f, "01.2")["files"], legacy], allow=allow)))
+    assert not [x for x in rows if x["kind"] == "over-limit"], rows
+    assert code == 1 and [(x["where"], x["level"]) for x in rows if x["kind"] == "cite"] == [
+        ("01.2/allow/1", "error")], rows
+    _, base = commit_base(tmp_path)
+    text = plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
+    assert "\nHeadroom:\n- app/legacy.py: file_lines 620/500\n" in text
+    assert "- app/legacy.py:1 slow: statements 40/25, nesting 0/3, branches 0/8, params 0/5\n" in text
+
+
 def test_pack_function_context_over_cap(tmp_path):
     code, rows, _ = run(tmp_path)
     assert code == 0, rows
