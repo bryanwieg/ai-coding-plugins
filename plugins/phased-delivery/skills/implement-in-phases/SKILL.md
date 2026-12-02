@@ -72,7 +72,7 @@ works this way is in
 
 "Revise" below means: follow [revise-guide.md](revise-guide.md) yourself,
 with the halt's detail as the problem; edit the briefs, raise the
-`revision` of each changed brief and run `plan-check.py` until clean. A
+`revision` of each changed brief and run `plan-check.py` until it reports no error. A
 change that guide does not allow (another phase, `plan.json`, the
 specification or the design) is settled with the user first, except on
 `practice-unresolved`: there the revision covers the whole plan, every
@@ -80,7 +80,7 @@ phase not yet built and `plan.json`, once.
 
 | Reason | What happened | What the session does, then reruns |
 | --- | --- | --- |
-| `revise-failed` | The revised plan fails `plan-check.py`, or `build-check.py start` refused (a stage's file was already modified). | Revise to clear the errors in the detail, or clean the working tree. |
+| `revise-failed` | The revised plan fails `plan-check.py`, or `build-check.py start` refused (a stage's file was already modified). | Revise until the detail's errors are gone, or remove the uncommitted changes from the working tree. |
 | `escalated` | The reviser says the problem is above this phase. | **Ask the user**; settle it in the specification, the design or the plan, then revise the stage files to match. |
 | `revise-capped` | A stage was revised twice for failures in this run, or its model pairs are used up and the reviser changed nothing. | **Ask the user**: go through the stage's attempts and brief with them, then revise the brief and raise its revision. |
 | `builder-stopped` | The builder reported the brief cannot be built, and the reviser changed nothing. | Read the detail; revise the brief and raise its revision. |
@@ -88,7 +88,7 @@ phase not yet built and `plan.json`, once.
 | `record-changed` | A model call changed a record; the driver restored it. | Check the directions named in the detail with the user. |
 | `models-stale` | `models.md` no longer matches the model profiles. | Refresh as [model-selection.md](../plan-in-phases/model-selection.md) says ("Handle what the script reports"). |
 | `session-only` | The stage's brief sets `session_only`. | Build, record and commit it yourself ("A session-only stage", below). |
-| `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Clear the cause in the detail yourself; ask the user only when you cannot. |
+| `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Remove the cause in the detail yourself; ask the user only when you cannot. |
 | `stalled` | A model call made no progress for `CLAUDE_BUILD_STALL` seconds (default 300) while the model worked or a command ran, twice, or for `CLAUDE_BUILD_TASK_STALL` seconds (default 1800) while a background task was listed (`claude-build.sh` exit 10), which halts at once; the driver undid its edits and kept each stalled try's folder. | Read the try's `stall.md` and follow [build-guide.md](build-guide.md) "When a call stalls"; check that `claude` works (sign-in, service), then rerun. |
 | `review-capped` | The review stopped at its cost cap; there is no review. | Tell the user; rerun when they agree. |
 | `review-invalid` | `review.json` is missing or does not match `review.schema.json`. | Delete `review.json`. |
@@ -143,14 +143,14 @@ directory, commit it with the trailer `Phase: <plan directory>` (unless git
 ignores the plan directory or it is outside the repository), and give the user its tables and Reading.
 
 1. Generate it, never by hand: `sh scripts/stage-stats.sh <plan start>..HEAD`.
-   Per model and effort it gives stages, first-try and clean counts, failed
+   Per model and effort it gives stages, first-try and `Clean` counts, failed
    tries, fixes needed, tokens spent and wasted, and tokens per stage, with
    every rerun and fix listed.
 2. Add a short **Reading** section judging each candidate by those numbers:
-   - **Effectiveness** is the clean rate: stages accepted on the first
+   - **Effectiveness** is the `Clean` rate: stages accepted on the first
      dispatch and never fixed afterwards. Failed tries and fixes needed
      count against it, and so do review findings on its stages.
-   - **Cost** is tokens per clean stage, counting wasted tokens and the
+   - **Cost** is tokens per `Clean` stage, counting wasted tokens and the
      tokens others spent fixing its work.
    - Name what the reruns and fixes had in common (the measure that was
      under-scored, or the kind of mistake), and whether a tier's candidate

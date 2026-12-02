@@ -107,7 +107,7 @@ Write the review file named in the inputs as JSON in
   - `evidence`: what is wrong and how you know: the run and its output, or
     the brief's words and the code that disagrees; then the better
     alternative;
-  - `action`: `remove` (delete or simplify, nothing added), `fix` (a bug
+  - `action`: `remove` (delete or shorten, nothing added), `fix` (a bug
     inside the brief's scope), `plan-gap` (the plan does not cover it; it
     goes back through plan-in-phases' revision rules,
     [revising.md](../plan-in-phases/revising.md)), `question` (anything
@@ -117,7 +117,7 @@ Write the review file named in the inputs as JSON in
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`
-    fix is built on the small model first.
+    fix is built on the `small` model first.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
 Then, in your reply, a line `**Handoff**` on its own, followed by at most 50

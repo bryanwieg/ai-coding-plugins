@@ -196,7 +196,8 @@ higher revision (exit 5 of any `build-check.py` call) halts
 `brief-changed`.
 
 A halt during a build restores every uncommitted path but the plan's and
-the preexisting ones, so a rerun starts from a clean tree. Any build puts
+the preexisting ones, so a rerun starts with no uncommitted
+change left by the halted build. Any build puts
 every review file present aside as `<name>-N.json` and clears the
 findings, so the phase is reviewed again; the restart (below) puts aside
 only the files of the passes whose fix failed.
@@ -228,13 +229,13 @@ What `route` does, in this order:
 | Frontier | Only pairs on the score/cost frontier: a pair another beats on both score and cost is never chosen. |
 | Tier | The tier from the scores with the overrides in "Pick the tier" in [model-selection.md](../plan-in-phases/model-selection.md), and `top+` for the hardest `top` stages; `--review` uses `top`, or `top+` when its scores are a `top+` stage's. The pick is the cheapest frontier pair meeting the tier's floor, then any cheaper pair within 3 points; `middle+` is the next frontier pair above the `middle` pick; `top` is the frontier pair one below the `top+` pick, never below `middle+`'s standard pick. |
 | Premium budget | With `--premium-spent` at or above $10, builds leave premium pairs out. |
-| Mechanical (J, P and V all 0, tier above `small`) | Thinking at `medium` or below. `small` stages keep the small model's higher levels. |
+| Mechanical (J, P and V all 0, tier above `small`) | Thinking at `medium` or below. `small` stages keep the `small` model's higher levels. |
 | Long or wide (S or R = 2, tier above `small`) | Thinking at `high` or below. |
-| Plain `middle` (K = 0, not mechanical) | Starts at the best standard pair at `medium` thinking or below, when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
+| `middle` with K = 0, not mechanical | Starts at the best standard pair at `medium` thinking or below, when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
 | Risk (K of 1 or more) | One frontier pair up, below `top` only: K = 2 makes a `top` stage `top+`. |
 | Design or contract (J = 2 or C = 2) | Among pairs meeting the floor that score at least the pick and cost at most 1.5 times it, the lowest thinking level: a larger model at lower thinking. This and the speed preference never move a standard pick onto a premium pair. |
 | Long or wide (S or R = 2, tier above `small`) | Among pairs meeting the floor within 3 points of the pick (with K of 1 or more, at least the risk step's score) and costing at most 1.5 times it, the fastest, if at least 1.2 times the pick's speed (thinking levels of one model differ by a few percent). |
-| Premium below `top` | A premium pick below `top` (and `top+`) is routed again without premium pairs, and the standard pick is taken: a premium pair's benchmark run cost understates its real spend. Only a `--up` retry after a failed build, when the standard pairs run out before the step, takes the cheapest pair scoring above the standard pick (the next model up at low thinking, not more thinking on a smaller model). |
+| Premium below `top` | A premium pick below `top` (and `top+`) is routed again without premium pairs, and the standard pick is taken: a premium pair's benchmark run cost understates its real spend. Only a `--up` retry after a failed build, when the standard pairs run out before the step, takes the cheapest pair scoring above the standard pick (the next model up at low thinking, not more thinking on a less capable model). |
 | `--down N`, `--up N` | Move N frontier pairs cheaper or dearer from the pick, stopping at either end. N is 0 or more; not both at once. |
 | `--review` | `top`, or `top+` when `--scores` are a `top+` stage's (the driver passes the phase's hardest stage); premium spend and the scores' other signals do not shape it (no caps, risk step or preferences). |
 

@@ -44,8 +44,8 @@ A merged stage follows the part for each of its levels.
   makes pass, and any other test it needs under
   [test-planning.md](test-planning.md).
 - Read: the contract and mock it replaces, the code it calls, existing
-  helpers that already do part of the job, and the tests nearby.
-- Assumptions to check: that the contract is sufficient for the real logic,
+  helpers that already do part of the job, and the tests of that code.
+- Assumptions to check: that the contract covers everything the real logic needs,
   that existing helpers behave as their names suggest, performance or data
   size limits that matter.
 - Done when: the mock is replaced, the outcome tests it names have their

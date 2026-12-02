@@ -128,7 +128,7 @@ Then:
    a raised one lets every model pair be tried again.
 2. Record each change and its reason in `phase.json`'s `notes`.
 3. Run `scripts/plan-check.py <plan dir> --repo <repo> --phase NN` and fix
-   every error, until it is clean. A headless reviser runs it when the
+   every error, until it reports no error. A headless reviser runs it when the
    project's rules allow it to; the driver runs it after the reviser anyway,
    and a revision that fails it is not built.
 
@@ -160,7 +160,7 @@ resume, `start` keeps the existing record.
 - Whether `plan-check.py` ran, and its summary line.
 - A line `**Handoff**` on its own, then at most 50 lines for the later
   sessions of this phase and of the phases that depend on it: findings
-  that are not obvious, decisions made in the revision, where the helpers
+  the diff does not show, decisions made in the revision, where the helpers
   and tests you needed live. Not a summary of the diff. The driver keeps
   it; leave the section out when there is nothing to hand off.
 
@@ -173,7 +173,7 @@ End the report with exactly one of these as its last line; a missing line
 counts as escalate:
 
 - `Result: revised`: stage files edited, revisions raised, `plan-check.py`
-  clean (or not run, and said so above).
+  reports no error (or not run, and said so above).
 - `Result: unchanged`: nothing needed to change.
 - `Result: escalate <phase|spec|design>: <why>`: nothing was changed;
   `phase` means the fix is above this phase.
