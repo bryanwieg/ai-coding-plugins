@@ -101,10 +101,10 @@ def test_renders_layout(tmp_path):
     md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "# Phase 01: rate limit" in md
     assert "## 01.1 limiter" in md and "## 01.2 wire it in" in md
-    assert "| 01.2 | g | middle | after 01.1 | planned |" in md
+    assert "| 01.2 | g | coding:0,comprehension:1,context:0,thinking:1 | after 01.1 | planned |" in md
     assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" in md
     assert "- Counts live in memory. Reason: single process" in md
-    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
+    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md
     assert [p.name for p in decoy.parent.iterdir()] == ["plan.json"] and decoy.read_text() == "not json"
 
 
@@ -114,7 +114,7 @@ def test_format_two_renders(tmp_path):
     md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "- `app/ratelimit.py` (create, 30-150): holds check_rate" in md
     assert "- `app/views.py` (edit, under 30): login calls check_rate" in md
-    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
+    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md
 
 
 def test_old_format_one_error(tmp_path):
@@ -193,7 +193,8 @@ def test_code_in_prose_is_a_warning(tmp_path):
         {"given": "five failures", "when": "a sixth", "then": "`if n == 5 return False`"}))
     code, rows, summary = run(tmp_path, files)
     assert code == 0
-    assert [x["kind"] for x in rows] == ["code"] and rows[0]["level"] == "warning"
+    # the fixture's old-form briefs add load warnings
+    assert [(x["kind"], x["level"]) for x in rows if x["kind"] != "load"] == [("code", "warning")]
 
 
 def test_valid_citation_passes(tmp_path):
@@ -295,11 +296,36 @@ def test_score_minimums(tmp_path):
     (tmp_path / "app").mkdir()
     for i in range(3):
         (tmp_path / "app" / f"v{i}.py").write_text("")
-    assert scores(below) == [("01.1", "C is 1, below the minimum 2"), ("01.2", "K is 0, below the minimum 1"),
-                             ("01.2", "R is 0, below the minimum 1"), ("01.2", "V is 0, below the minimum 2")]
-    assert ("01.2", "R is 1, below the minimum 2") in scores(below, eleven_paths)
-    assert scores(deletes_test) == [("01.2", "K is 0, below the minimum 1")]
-    assert scores(below, built) == []
+    # the score minimums are gone
+    assert scores(below) == scores(below, eleven_paths) == scores(deletes_test) == scores(below, built) == []
+
+
+def test_load_rendered_and_checked(tmp_path):
+    def new_form(f):
+        brief(f, "01.1")["load"] = {"pattern": {"where": "app/views.py:1-2", "shows": "def login"},
+                                    "choices": ["algorithm"], "relies_on": [], "semantics": [], "after_run": False,
+                                    "retires": []}
+        brief(f, "01.1")["behaviour"] = [{"given": "g", "when": "w", "then": "t", "target": "check_rate"}]
+        brief(f, "01.1").pop("model_basis")
+
+    def broken(f):
+        new_form(f)
+        brief(f, "01.1")["behaviour"].append({"given": "g", "when": "w", "then": "t"})
+        brief(f, "01.1")["load"]["relies_on"] = [{"where": "app/views.py:1", "shows": "def logout", "fact": "f"}]
+        brief(f, "01.2").pop("model_basis")
+
+    code, rows, _ = run(tmp_path, changed(new_form))
+    assert code == 0, rows
+    assert [(x["where"], x["level"]) for x in rows if x["kind"] == "load"] == [("01.2", "warning")]
+    md = (tmp_path / "plan" / P1 / "phase.md").read_text()
+    assert "Load: reasoning 1, span 2, context lines 0, thinking 0, change lines 90; " \
+           "needs coding:1,comprehension:0,context:0,thinking:0" in md
+    assert "| 01.1 | g | coding:1,comprehension:0,context:0,thinking:0 | first | planned |" in md
+    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md and "Model basis" not in md and "tier" not in md
+    code, rows, _ = run(tmp_path, changed(broken))
+    assert code == 1
+    assert sorted((x["where"], x["kind"]) for x in rows if x["level"] == "error") == [
+        ("01.1/behaviour/2", "load"), ("01.1/load", "cite"), ("01.2", "load")], rows
 
 
 def test_stage_checks_exclude_suite(tmp_path):

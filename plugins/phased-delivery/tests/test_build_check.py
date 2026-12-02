@@ -153,7 +153,7 @@ def test_accepted_stage_commit(repo):
         assert line in msg
     assert "| opus | high | claude-code | 1 | 1/1 |" in stats(repo)
     text = phase_md(repo)
-    assert "| 01.1 | Write a | middle | first | done |" in text
+    assert "| 01.1 | Write a | coding:0,comprehension:0,context:0,thinking:0 | first | done |" in text
     assert "Status: in progress (stages done: 01.1)" in text
 
 
@@ -477,7 +477,8 @@ def test_finish_phase(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     text = phase_md(repo)
     assert f"Status: built {stage_commit}" in text
-    assert "| 01.1 | Write a | middle | first | done |" in text and "| 01.2 | Write b | middle+ | after 01.1 | done |" in text
+    assert "| 01.1 | Write a | coding:0,comprehension:0,context:0,thinking:0 | first | done |" in text and \
+        "| 01.2 | Write b | coding:0,comprehension:0,context:0,thinking:0 | after 01.1 | done |" in text
     assert f"Phase: {PHASE}" in message(repo)
     assert set(changed(repo)) >= {PHASE_MD, f"{PHASE}/phase.json", f"{PHASE}/01.1.json", f"{PHASE}/review.json",
                                    f"{PLAN_DIR}/plan.md"}
@@ -527,7 +528,7 @@ def test_fix_commit(repo):
         assert bc(repo, "commit", PHASE, "01.1").returncode == 0
         assert "Fixes-Stage: 01.1" in message(repo)
         assert changed(repo) == (["src/a.txt"] if content else [])
-        assert f"| 01.1 | Write a, revision {revision} | middle | first | done |" in phase_md(repo)
+        assert f"| 01.1 | Write a, revision {revision} | coding:0,comprehension:0,context:0,thinking:0 | first | done |" in phase_md(repo)
 
 
 def test_fix_may_change_tests(repo):

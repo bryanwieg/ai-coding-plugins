@@ -17,8 +17,8 @@ whose JSON is clean, NN-name/phase.md. --outline checks plan.json and the
 outline fields of the stage files only, and renders nothing.
 
 The checks that compare a brief with the repository apply to stages still to
-build: file actions to stages with no commit, code citations and score
-minimums also to reopened ones; --phase NN limits them to that phase. A brief that changed since an
+build: file actions to stages with no commit, code and load citations
+also to reopened ones; --phase NN limits them to that phase. A brief that changed since an
 attempt built it needs a higher `revision`.
 
 --packet prints the stage packet, the only plan text a builder is given: the
@@ -273,9 +273,9 @@ class Report:
     def __init__(self):
         self.items = []
 
-    def add(self, file, where, kind, msg):
+    def add(self, file, where, kind, msg, level=None):
         self.items.append({"file": file, "where": where, "kind": kind, "msg": msg,
-                           "level": "warning" if kind in WARNINGS else "error"})
+                           "level": level or ("warning" if kind in WARNINGS else "error")})
 
     def errors(self, prefix=""):
         return [x for x in self.items if x["level"] == "error" and x["file"].startswith(prefix)]
@@ -495,7 +495,7 @@ def check_phase(F, brief, ids, r):
             r.add(F, k, "length", f"{k} has {n} sentences > {SENTENCES_MAX}")
 
 
-def check_stage(sid, s, ids, repo, docs, scope, shared, r):
+def check_stage(sid, s, ids, repo, docs, scope, r):
     b, F = s["brief"], s["file"]
     if len(b["goal"]) > GOAL_MAX:
         r.add(F, sid, "length", f"goal is {len(b['goal'])} chars > {GOAL_MAX}")
@@ -514,13 +514,12 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
     if stage_status(s) != "done" and scope in (None, s["phase"]):
         for x in b["context"]["code_read"]:
             check_cite(f"{sid}/context/code_read", x, s, repo, r)
-        # a built stage's score is not checked: raising it would need a new revision and a rebuild
-        check_score(F, sid, b, sid in shared, r)
         check_scope(F, sid, b, repo, r)
         sibling("over_limit").add_problems(sid, s, repo, r)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
             r.add(F, sid + path, "code", CODEY.search(text).group(0)[:80])
+    check_load(sid, s, repo, scope, r)
     check_standalone(F, sid, b, ids, r)
 
 
@@ -570,18 +569,21 @@ def read_docs(paths):
     return raw
 
 
-def check_score(F, sid, b, shared, r):
-    # the minimums model-selection.md "Score the task" names
-    paths = {f["path"] for f in b["files"]} | {x["where"].strip().strip("`").split(":")[0]
-                                             for x in b["context"]["code_read"]}
-    deletes = any(f["action"] == "delete" for f in b["files"]) or any(t["action"] == "deletes" for t in b["tests"])
-    minimums = [("C", 2, "it provides a contract another stage uses", shared),
-                ("V", 2, "it has no checks", not b["checks"]),
-                ("R", 2 if len(paths) > 10 else 1, f"its files and citations name {len(paths)} paths", len(paths) > 3),
-                ("K", 1, "it deletes a file or a test", deletes)]
-    for m, least, why, applies in minimums:
-        if applies and b["model_basis"][m] < least:
-            r.add(F, sid, "score", f"{m} is {b['model_basis'][m]}, below the minimum {least}: {why}")
+def check_load(sid, s, repo, scope, r):
+    b, F = s["brief"], s["file"]
+    live = stage_status(s) != "done" and scope in (None, s["phase"])
+    if "load" not in b:
+        if "model_basis" not in b:
+            r.add(F, sid, "load", "the brief has neither load nor model_basis")
+        elif live:
+            r.add(F, sid, "load", "model_basis is converted to load; write load facts instead", "warning")
+        return
+    for i, x in enumerate(b["behaviour"], 1):
+        if "target" not in x:
+            r.add(F, f"{sid}/behaviour/{i}", "load", f"behaviour item {i} needs a target when the brief has load")
+    # a built stage's citations are not checked: fixing one would need a new revision and a rebuild
+    for x in [c for c in [b["load"]["pattern"], *b["load"]["relies_on"]] if c and live]:
+        check_cite(f"{sid}/load", x, s, repo, r)
 
 
 def read_plan(plan_dir):
@@ -596,9 +598,10 @@ def packet(plan_dir, sid):
     """The stage packet, the only plan text a builder is given (a docs stage's holds every outcome), or None if unknown."""
     plan, phases = read_plan(plan_dir)
     stages = flatten(phases)
-    for _, pj, found in phases:
+    render = sibling("plan_render")
+    for _, pj, found in render.with_loads(plan_dir, phases, [sid[:2]]):
         if sid in found:
-            d, render, docs = pj["brief"], sibling("plan_render"), found[sid]["brief"].get("kind") == "docs"
+            d, docs = pj["brief"], found[sid]["brief"].get("kind") == "docs"
             outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
             own = {t["test"].strip("`"): t["proves"] for t in found[sid]["brief"]["tests"] if t["kind"] == "outcome"}
             named = {t["test"]: t["outcome"] for t in outcome_rows(stages) if t["test"] in own}
@@ -908,13 +911,12 @@ def main(argv):
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
         check_spec_numbers(raw.get("spec", ""), stages, outline, r)
         ids = {x["id"] for x in plan["decisions"]}
-        # the limits and bases load with shared so main keeps its statement count; each stage carries them to check_stage
-        shared, limits, bases = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},
-                                 sibling("over_limit").plan_limits(repo, plan_dir, r), phase_bases(repo, phases))
+        # each stage carries the limits and its phase's base to check_stage
+        limits, bases = sibling("over_limit").plan_limits(repo, plan_dir, r), phase_bases(repo, phases)
         for sid, s in stages.items():
             check_revision(sid, s, r)
             if not outline:
-                check_stage(sid, {**s, "limits": limits, "base": bases[s["phase"]]}, ids, repo, docs, scope, shared, r)
+                check_stage(sid, {**s, "limits": limits, "base": bases[s["phase"]]}, ids, repo, docs, scope, r)
         for ph, pj, _ in phases:
             if pj:
                 check_phase(f"{ph['dir']}/phase.json", pj["brief"], ids, r)
