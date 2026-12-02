@@ -67,3 +67,14 @@ def test_bad_source(tmp_path):
     assert result.returncode == 2
     assert "frontiercode.json" in result.stderr and "score" in result.stderr
     assert not (tmp_path / "routing-table.json").exists()
+
+
+def test_workflow_commits_only_the_table():
+    workflow = (PLUGIN.parents[1] / ".github" / "workflows" / "model-report.yml").read_text()
+    adds = [line.strip() for line in workflow.splitlines() if line.strip().startswith("git add")]
+    assert adds == ['git add "$DIR/routing-table.json"']
+    assert "cp " not in workflow
+    for fetcher in ("fetch-model-report.py", "fetch-frontiercode.py"):
+        assert f'python3 -I "$DIR/scripts/{fetcher}" "$RUNNER_TEMP/report"' in workflow
+    assert ('routing-table.py" "$RUNNER_TEMP/report/model-report.json" '
+            '"$RUNNER_TEMP/report/frontiercode.json" "$DIR"') in workflow

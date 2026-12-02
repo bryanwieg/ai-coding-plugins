@@ -7,8 +7,8 @@ Usage:
   fetch-model-report.py OUT_DIR --input saved-response.json   (offline)
 
 Keeps Anthropic and OpenAI models, one row per model and thinking level.
-`select-models.py profiles` builds model-profiles.json from the JSON; the
-Markdown is for people.
+`routing-table.py` builds routing-table.json from the JSON and
+frontiercode.json; the Markdown is for people.
 Fails without writing anything if the API call or the response is wrong.
 """
 

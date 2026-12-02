@@ -1,9 +1,10 @@
 name: Model report
 
-# Fetch the Artificial Analysis report once a week and rebuild
-# plugins/phased-delivery/model-profiles.json (read by scripts/select-models.py).
-# Commits model-report.json, model-report.md (for people) and the profiles only
-# when the model list or a price changed, as the profiles fingerprint shows.
+# Fetch the Artificial Analysis report and Cognition's FrontierCode page once a
+# week into the runner's temp folder and rebuild
+# plugins/phased-delivery/routing-table.json from them. Only the table is
+# committed, and only when its fingerprint changed; the sources' terms allow
+# personal use, so their raw values stay out of the repository.
 
 on:
   schedule:
@@ -33,24 +34,26 @@ jobs:
           mkdir -p "$RUNNER_TEMP/report"
           python3 -I "$DIR/scripts/fetch-model-report.py" "$RUNNER_TEMP/report"
 
-      - name: Rebuild profiles
-        id: profiles
+      - name: Fetch FrontierCode
+        run: python3 -I "$DIR/scripts/fetch-frontiercode.py" "$RUNNER_TEMP/report"
+
+      - name: Rebuild routing table
+        id: table
         run: |
           rc=0
-          python3 -I "$DIR/scripts/select-models.py" profiles "$RUNNER_TEMP/report/model-report.json" "$DIR" || rc=$?
-          # 0 changed (profiles written), 1 unchanged, anything else is an error
+          python3 -I "$DIR/scripts/routing-table.py" "$RUNNER_TEMP/report/model-report.json" "$RUNNER_TEMP/report/frontiercode.json" "$DIR" || rc=$?
+          # 0 changed (table written), 1 unchanged, anything else is an error
           case $rc in
-            0) echo "changed=true" >> "$GITHUB_OUTPUT"
-               cp "$RUNNER_TEMP/report/model-report.json" "$RUNNER_TEMP/report/model-report.md" "$DIR/" ;;
+            0) echo "changed=true" >> "$GITHUB_OUTPUT" ;;
             1) ;;
             *) exit "$rc" ;;
           esac
 
       - name: Commit
-        if: steps.profiles.outputs.changed == 'true'
+        if: steps.table.outputs.changed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$DIR/model-report.json" "$DIR/model-report.md" "$DIR/model-profiles.json"
-          git commit -m "model-report: refresh (models or prices changed)"
+          git add "$DIR/routing-table.json"
+          git commit -m "routing-table: refresh (models, prices or levels changed)"
           git push
