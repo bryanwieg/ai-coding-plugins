@@ -697,26 +697,27 @@ def merged(spans):
 def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     """The context pack of those stages; ValueError for a stage not in the plan."""
     _, phases = read_plan(plan_dir)
-    stages = {sid: s for _, _, found in phases for sid, s in found.items()}
+    stages = dict(itertools.chain.from_iterable(found.items() for _, _, found in phases))
     unknown = [sid for sid in sids if sid not in stages]
     if unknown:
         raise ValueError(f"{', '.join(unknown)}: not a stage of the plan")
-    cites = {(x["where"], x["shows"]): None for sid in sids for x in stages[sid]["brief"]["context"]["code_read"]}
-    tests = {f["path"] for sid in sids for f in stages[sid]["brief"]["files"]
-             if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
+    brief_files = list(itertools.chain.from_iterable(stages[sid]["brief"]["files"] for sid in sids))
+    cites = dict.fromkeys((x["where"], x["shows"]) for x in
+                          itertools.chain.from_iterable(stages[sid]["brief"]["context"]["code_read"] for sid in sids))
+    tests = {f["path"] for f in brief_files if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
     found = {**{c: excerpt(repo, base, *c) for c in cites},
-             **{k: e for path in sorted(tests) for k, e in helpers(repo, path).items()}}
+             **dict(itertools.chain.from_iterable(helpers(repo, path).items() for path in sorted(tests)))}
     files = {e[0]: e[3] for e in found.values() if e}
-    spans = [(path, a, b, lines) for path, lines in files.items()
-             for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
+    spans = itertools.chain.from_iterable(
+        [(path, a, b, lines) for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
+        for path, lines in files.items())
     shown = [(f"### {path}:{a}-{b}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
               [c[0] for c, e in found.items() if e and e[0] == path and a <= e[1] and e[2] <= b])
              for path, a, b, lines in spans]
-    paths = sorted({f["path"] for sid in sids for f in stages[sid]["brief"]["files"]}
-                   | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites})
-    changes = changes_since(repo, base, paths, cap, function_context)
-    bullets, extra = sibling("plan_render").bullets, sibling("pack_sections").sections(
-        plan_dir, repo, base, [f for sid in sids for f in stages[sid]["brief"]["files"]])
+    changes = changes_since(repo, base, sorted({f["path"] for f in brief_files}
+                                               | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}),
+                            cap, function_context)
+    bullets, extra = sibling("plan_render").bullets, sibling("pack_sections").sections(plan_dir, repo, base, brief_files)
     not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
 
     def render(kept, left, definitions):
@@ -724,7 +725,7 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
                          + ["", "Definitions:"] + definitions + ["", "Headroom:"] + extra["headroom"]
                          + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
                          + ["", f"Changes since {base}:", changes or "none", "", "Left out (over the cap):"]
-                         + bullets([w for _, ws in left for w in ws], lambda w: f"`{w}`")) + "\n"
+                         + bullets(list(itertools.chain.from_iterable(ws for _, ws in left)), lambda w: f"`{w}`")) + "\n"
 
     def fit(kept, left, definitions):
         # leaves Definitions out, then the largest excerpt, until the pack fits or no excerpt is left
