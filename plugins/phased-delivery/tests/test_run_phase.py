@@ -564,12 +564,14 @@ def test_three_review_passes(tmp_path):
 
 def test_review_rounds_bounded(repo):
     local = practice_finding("reuse", "duplicate", "low", action="fix", size="local")
+    no_stage = practice_finding("reuse", "duplicate", "low", action="fix", size="local", stage="phase",
+                                evidence="no brief")
     wide = practice_finding("reuse", "duplicate", "low", action="fix", size="stage", evidence="all over")
     one = {**BUILD_ONE, "report": "Wrote one.\nReuse: one: searched one; considered none found\nResult: done"}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
     second = {"files": {PHASE + "/review-reuse-r2.json": json.dumps({"findings": [wide], "verdict": "ready"})},
               "report": "Reviewed.\nVerdict: ready"}
-    result = drive(repo, [REVISED_NOTHING, one, BUILD_TWO, REVIEW, *practice(reuse=[local]), fixed, second])
+    result = drive(repo, [REVISED_NOTHING, one, BUILD_TWO, REVIEW, *practice(reuse=[local, no_stage]), fixed, second])
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == 8  # no structure round 2, no round 3
     work = repo.parent / "work"
@@ -580,8 +582,10 @@ def test_review_rounds_bounded(repo):
     assert "- Round: 2\n" in again and f"git diff --function-context {start}`" in again, again
     assert read(repo, "phase.json")["record"]["findings"] == [
         {"index": 0, "status": "fixed", "pass": "reuse", "round": 1},
+        {"index": 1, "status": "noted", "pass": "reuse", "round": 1},
         {"index": 0, "status": "noted", "pass": "reuse", "round": 2}]
     assert "noted: fix `reuse` in 01.1 at src/one.txt:1: all over" in result.stdout
+    assert "noted: fix `reuse` in phase at src/one.txt:1: no brief" in result.stdout
 
 
 def chained(name, n):

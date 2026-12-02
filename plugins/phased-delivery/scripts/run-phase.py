@@ -76,8 +76,8 @@ NEXT = {
                    "cause in the detail, then rerun.",
     "stalled": "A model call was stopped as stalled and its edits were undone: read the stall.md named in "
                "the detail first, then act on its What to check section, then rerun.",
-    "review-capped": "The review call stopped at its cost cap, so there is no usable review.json: tell the "
-                     "user, and rerun when they agree; the review runs again.",
+    "review-capped": "The review call stopped at its cost cap, so there is no usable review file for that "
+                     "pass: tell the user, and rerun when they agree; the review runs again.",
     "review-invalid": "A review file does not match review.schema.json or the practice finding rules: delete "
                       "it, then rerun so its pass reviews the phase again.",
     "plan-gap": "A review finding is a gap in the plan: revise the stage files by revising.md to cover it, "
@@ -860,7 +860,7 @@ def review(c, stages, kind, rnd):
         raise Halt("build-error", res["stderr"])
     must(record(c, "review", pair, res), "record")
     if res["exit"] == 8:
-        raise Halt("review-capped", "the review call reached its cost cap")
+        raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
 
 
 def load_review(c, name):
@@ -1039,7 +1039,9 @@ def review_and_fix(c):
         if entry["exit"]:
             raise Halt("suite-failed", suite_result(entry, lines), "review")
     marks = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["findings"]
-    ask = [entry_key(x) for x in marks if x["status"] == "open"]
+    # no round 3 follows a practice pass's round 2, so what it left open is only reported
+    mark(c, [entry_key(x) for x in marks if x["status"] == "open" and entry_key(x)[0] in again], "noted")
+    ask = [entry_key(x) for x in marks if x["status"] == "open" and entry_key(x)[0] not in again]
     if ask:
         mark(c, ask, "asked")
         say(f"review: asked {len(ask)} findings")
