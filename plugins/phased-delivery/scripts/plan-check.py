@@ -667,8 +667,8 @@ def relocated(repo, base, where, shows, paths):
     m = WHERE.fullmatch(where.strip().strip("`"))
     path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
     folder = os.path.dirname(path)
-    near = os.listdir(os.path.join(repo, folder)) if os.path.isdir(os.path.join(repo, folder)) else []
-    others = sorted(p for p in (set(paths) | {os.path.join(folder, n) for n in near}) - {path} if WHERE.fullmatch(f"{p}:1"))
+    near = {os.path.join(folder, n) for n in os.listdir(here)} if os.path.isdir(here := os.path.join(repo, folder)) else set()
+    others = sorted(p for p in (set(paths) | near) - {path} if WHERE.fullmatch(f"{p}:1"))
     now = next(filter(None, (excerpt(repo, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
     if now or not base:
         return (*now, None) if now else None
@@ -710,7 +710,7 @@ def helpers(repo, path):
     # a fixture's decorator is part of it
     spans = [(min([n.lineno] + [d.lineno for d in n.decorator_list]), n.end_lineno) for n in tree.body
              if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("test_")]
-    return {(f"{path}:{a}-{b}", None): (path, a, b, lines) for a, b in spans if b - a < UNIT_MAX}
+    return {(f"{path}:{a}-{b}", None): (path, a, b, lines, None) for a, b in spans if b - a < UNIT_MAX}
 
 
 def merged(spans):
@@ -732,8 +732,7 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     tests = {f["path"] for f in brief_files if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
     paths = [f["path"] for f in brief_files]
     found = {**{c: relocated(repo, base, *c, paths) for c in cites},
-             **{c: (*e, None) for c, e in itertools.chain.from_iterable(helpers(repo, path).items()
-                                                                       for path in sorted(tests))}}
+             **dict(itertools.chain.from_iterable(helpers(repo, path).items() for path in sorted(tests)))}
     # a base excerpt is its own block, keyed apart from the file as it is now
     files = {(e[0], e[4]): e[3] for e in found.values() if e}
     spans = itertools.chain.from_iterable(
