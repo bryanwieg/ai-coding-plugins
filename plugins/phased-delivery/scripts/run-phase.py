@@ -651,10 +651,9 @@ def read_stages(pdir):
 
 
 def failed(c, sid, times, unchanged, why, high=(), practiced=0):
-    """A stage that cannot be built on its revision: clean the tree and revise the phase for it.
-
-    An unchanged answer halts with the reason UNCHANGED, or with None is a 'retry' down the ladder. HIGH, the
-    latest attempt's high measured findings, takes the practice route instead."""
+    """A stage that cannot be built on its revision: clean the tree and revise the phase for it. An unchanged answer
+    halts with the reason UNCHANGED, or with None is a 'retry' down the ladder. HIGH, the latest attempt's high
+    measured findings, takes the practice route instead."""
     restore(c)
     if high:
         return practice_failed(c, sid, practiced, [practice_line(f) for f in high])
@@ -741,10 +740,8 @@ def build(c, sid, s, times, practiced):
         return failed(c, sid, times, "revise-capped", high=high, practiced=practiced,
                       why=f"every model pair of its ladder was tried; the last attempt: {tried[-1]['why'] if tried else ''}")
     fix = bool(rec.get("commit"))  # reopened: rebuilt against the new brief as a fix
-    earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
-               "against the brief in the packet"] if fix else []
-    previous = high_of(rec["attempts"][-1]) if rec.get("attempts") else []
-    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *failed_lines(tried), *previous_lines(previous),
+    earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it against the brief in the packet"] if fix else []
+    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(high_of(rec["attempts"][-1]) if rec.get("attempts") else [], tried),
               check_command(c, sid), "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
@@ -891,19 +888,12 @@ def finding_line(f):
             f"{f['value']}/{f['limit']}: {f['detail']}")
 
 
-def previous_lines(high):
-    """The builder's input naming the previous attempt's HIGH measured findings, or none."""
-    return ["- Previous attempt measured:", *map(finding_line, high)] if high else []
-
-
-def failed_lines(tried):
-    """The builder's input naming why the last try at this revision failed, with each failed check's command and
-    output tail, or none."""
-    if not tried or tried[-1]["result"] != "failed":
-        return []
-    bad = [c for c in tried[-1].get("checks", []) if c["exit"]]
-    return [f"- Previous try failed: {tried[-1]['why']}",
-            *(line for c in bad for line in [f"  - {c['cmd']}", *(f"    {t}" for t in c["tail"].splitlines())])]
+def previous_lines(high, tried=()):
+    """The builder's inputs naming why the last of TRIED, this revision's tries, failed, with each failed check's
+    command and output tail, then the previous attempt's HIGH measured findings; each or none."""
+    last = tried[-1] if tried and tried[-1]["result"] == "failed" else {}
+    tails = ["\n".join([f"  - {c['cmd']}", *(f"    {t}" for t in c["tail"].splitlines())]) for c in last.get("checks", []) if c["exit"]]
+    return ([f"- Previous try failed: {last['why']}", *tails] if last else []) + (["- Previous attempt measured:", *map(finding_line, high)] if high else [])
 
 
 def measured(c, stages, rec, kind):

@@ -90,9 +90,9 @@ invalid JSON); 2 bad usage, a missing file, or start has not run.
 """
 
 import argparse
-import collections
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -293,33 +293,23 @@ def measured(top, plan_dir, pj, brief):
     return measurer.measure_stage(top, "HEAD", plan_dir, pj["record"]["preexisting"], brief, existing)
 
 
-def run_live(top, stage, cmd):
-    tag = f"[check-{stage}]"
-    print(f"{tag} $ {cmd}", file=sys.stderr, flush=True)
-    kept = collections.deque(maxlen=TAIL)
-    with subprocess.Popen(["sh", "-c", cmd], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
-        for raw in p.stdout:
-            line = raw.decode(errors="replace").rstrip("\r\n")
-            kept.append(line)
-            print(f"{tag} {line}", file=sys.stderr, flush=True)
-    print(f"{tag} exit {p.returncode}", file=sys.stderr, flush=True)
-    return p.returncode, list(kept)
-
-
 def utc_now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def run_check(top, cmd, live_stage):
-    """One check's entry: its command, exit, seconds and, when it failed, its last TAIL output lines."""
-    begun = time.monotonic()
-    if live_stage:
-        code, lines = run_live(top, live_stage, cmd)
-    else:
-        done = subprocess.run(["sh", "-c", cmd], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        code, lines = done.returncode, done.stdout.decode(errors="replace").splitlines()
-    return {"cmd": cmd, "exit": code, "seconds": round(time.monotonic() - begun),
-            "tail": "\n".join(lines[-TAIL:]) if code else ""}
+    """One check's entry: its command, exit, seconds and, when it failed, its last TAIL output lines; with
+    LIVE_STAGE, its output streams to stderr as it runs."""
+    begun, tag, echo = time.monotonic(), f"[check-{live_stage}]", sys.stderr if live_stage else io.StringIO()
+    print(f"{tag} $ {cmd}", file=echo, flush=True)
+    lines = []
+    with subprocess.Popen(["sh", "-c", cmd], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
+        for raw in p.stdout:
+            lines.append(raw.decode(errors="replace").rstrip("\r\n"))
+            print(f"{tag} {lines[-1]}", file=echo, flush=True)
+    print(f"{tag} exit {p.returncode}", file=echo, flush=True)
+    return {"cmd": cmd, "exit": p.returncode, "seconds": round(time.monotonic() - begun),
+            "tail": "\n".join(lines[-TAIL:]) if p.returncode else ""}
 
 
 def run_checks(top, commands, live_stage=None):
