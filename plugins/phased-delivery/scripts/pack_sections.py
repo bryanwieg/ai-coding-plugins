@@ -152,7 +152,7 @@ def read(repo, path):
 
 def render_pack(sections, kept, left, definitions):
     """The pack text from its sections: not_found, helpers, headroom and changes, the last with its heading."""
-    left_out = [f"- `{w}`" for w in itertools.chain.from_iterable(ws for _, ws in left)] or ["none"]
+    left_out = [f"- `{w}`" for w in left] or ["none"]
     return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"] + ["", "Helpers:"] + sections["helpers"]
                      + ["", "Definitions:"] + definitions + ["", "Headroom:"] + sections["headroom"]
                      + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
@@ -167,4 +167,4 @@ def fit_pack(sections, kept, left, definitions, cap):
     if definitions != OMITTED:
         return fit_pack(sections, kept, left, OMITTED, cap)
     largest = max(kept, key=lambda k: len(k[0]))
-    return fit_pack(sections, [k for k in kept if k is not largest], left + [largest], definitions, cap)
+    return fit_pack(sections, [k for k in kept if k is not largest], left + largest[1], definitions, cap)
