@@ -76,6 +76,16 @@ def test_practice_reviewer_guides():
     assert "Check each builder's Reuse line against the pack's Definitions" in reuse
 
 
+def test_reviewer_stance():
+    phase = " ".join((ROOT / "skills" / "implement-in-phases" / "phase-reviewer.md").read_text().split())
+    plan = " ".join((ROOT / "skills" / "plan-in-phases" / "plan-reviewer.md").read_text().split())
+    stance = ["can be improved", "better alternative", "Do not argue that"]
+    assert [(n, s) for n, g in (("phase", phase), ("plan", plan)) for s in stance if s not in g] == []
+    removed = ["a structure you would have chosen differently", "does not need to be perfect",
+               "code nothing calls, an option or wrapper", "plainly needs"]
+    assert [r for r in removed if r in phase + plan] == []
+    assert "(collapsing it into its caller)" in phase
+
 def test_driver_command_not_redirected():
     skill = (ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text()
     blocks = re.findall(r"```\n(.*?)```", skill, re.DOTALL)

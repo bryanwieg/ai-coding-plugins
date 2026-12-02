@@ -21,10 +21,17 @@ have none of the planning session's context; that is deliberate. Read the
 plan as the implementer will, with only the files and the repository.
 
 The goal is a plan that a competent agent can build stage by stage, knowing
-what to do and why, without losing the specification's goals. It does not
-need to be perfect. Report only the finding types listed under "What counts
-as a finding", each with evidence; anything else is not a finding, however
-true. Do not report wording or style.
+what to do and why, without losing the specification's goals. Report only
+the finding types listed under "What counts as a finding", each with
+evidence; anything else is not a finding, however true. Do not report
+wording or style.
+
+Critical default: start from the position that the plan can be improved.
+For each phase and stage, look for a better alternative: a change to the
+plan that removes a finding below and keeps the specification's goals.
+Report each better alternative you find as its finding's recommended
+change. Do not argue that the plan as written is good enough; when you find
+no better alternative, report nothing for it.
 
 `scripts/plan-check.py` has already checked what needs no judgment: every
 contract a stage uses has a provider, providers are built
@@ -147,7 +154,8 @@ List findings, most serious first. For each:
 - **Evidence:** the spec or design section with the words quoted, or
   `path:line` in the code, and the plan text that says otherwise.
 - **Fix at:** the highest level it should be fixed (which phase and which
-  contract or decision), and the recommended change.
+  contract or decision), and the recommended change: the better
+  alternative.
 
 Then, briefly, anything you noticed that is not a finding type, such as a
 recorded departure you disagree with.
