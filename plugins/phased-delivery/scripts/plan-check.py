@@ -555,8 +555,8 @@ def check_spec_numbers(spec, stages, r):
     """Warn a number of the spec's tables or inline code that no brief's behaviour, tests or done_when holds."""
     cells = [line for line in spec.splitlines() if line.lstrip().startswith("|")]
     wanted = set(NUMBER.findall(" ".join(cells + re.findall(r"`([^`\n]+)`", spec))))
-    fields = [[s["brief"].get(k) for k in ("behaviour", "tests", "done_when")] for s in stages.values()]
-    held = set(NUMBER.findall(" ".join(t for _, t in strings(fields))))
+    briefs = [s["brief"] for s in stages.values()]
+    held = set(NUMBER.findall(" ".join(t for p, t in strings(briefs) if p.split("/")[2] in ("behaviour", "tests", "done_when"))))
     for n in sorted(wanted - held, key=float):
         r.add("plan.json", "spec", "spec-numbers", f"the spec's {n} is in no brief's behaviour, tests or done_when")
 
