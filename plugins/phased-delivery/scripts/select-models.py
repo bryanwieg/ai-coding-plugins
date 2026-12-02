@@ -570,10 +570,12 @@ def pick_pair(allowed, tier, best, scores, signals, up, down):
         return None, f"no selectable pair at {cap} thinking or below", False, []
     front = frontier(capped)
     pick = frontier_pick(front, tier, best)
-    if signals and tier == "middle" and scores["K"] == 0 and not cap:
-        # A middle stage without risk starts at medium thinking; --up and --down step from there.
+    if signals and scores["K"] == 0 and not cap and (
+            tier == "middle" or tier == "middle+" and list(scores.values()).count(2) == 1):
+        # A middle stage without risk, or a middle+ one raised only by a single 2, starts at
+        # medium thinking as a middle stage would; --up and --down step from there.
         medium = [c for c in allowed if not c["row"]["premium"] and not effort_denial(c["effort"], "medium")]
-        start = frontier_pick(frontier(medium), tier, best)["score"] if medium else pick["score"]
+        start = frontier_pick(frontier(medium), "middle", best)["score"] if medium else pick["score"]
         lower = min([pick] + [c for c in front if c["score"] >= start], key=lambda c: c["cost"])
         if lower is not pick:
             why.append(f"middle stage: starts at medium thinking, {lower['label']}")

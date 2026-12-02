@@ -231,7 +231,7 @@ What `route` does, in this order:
 | Premium budget | With `--premium-spent` at or above $10, builds leave premium pairs out. |
 | Mechanical (J, P and V all 0, tier above `small`) | Thinking at `medium` or below. `small` stages keep the `small` model's higher levels. |
 | Long or wide (S or R = 2, tier above `small`) | Thinking at `high` or below. |
-| `middle` with K = 0, not mechanical | Starts at the best standard pair at `medium` thinking or below, when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
+| `middle` with K = 0, not mechanical, or `middle+` with K = 0 whose only 2 is one score | Starts at the best standard pair at `medium` thinking or below (the `middle` tier's pair at that level for both), when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
 | Risk (K of 1 or more) | One frontier pair up, below `top` only: K = 2 makes a `top` stage `top+`. |
 | Design or contract (J = 2 or C = 2) | Among pairs meeting the floor that score at least the pick and cost at most 1.5 times it, the lowest thinking level: a larger model at lower thinking. This and the speed preference never move a standard pick onto a premium pair. |
 | Long or wide (S or R = 2, tier above `small`) | Among pairs meeting the floor within 3 points of the pick (with K of 1 or more, at least the risk step's score) and costing at most 1.5 times it, the fastest, if at least 1.2 times the pick's speed (thinking levels of one model differ by a few percent). |
