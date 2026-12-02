@@ -68,7 +68,8 @@ TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
-WARNINGS = {"code", "length", "other", "order-hint", "over-limit"}
+WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit"}
+TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
 OMITTED = ["omitted (over the cap)"]
@@ -509,11 +510,20 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
             check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
+        check_scope(F, sid, b, r)
         sibling("over_limit").add_problems(sid, s, repo, r)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
             r.add(F, sid + path, "code", CODEY.search(text).group(0)[:80])
     check_standalone(F, sid, b, ids, r)
+
+
+def check_scope(F, sid, b, r):
+    """Warn a check that runs pytest on whole test files: a stage runs its own tests, the suite the rest."""
+    for cmd in b["checks"]:
+        whole = TEST_FILE.findall(cmd) if "pytest" in cmd and " -k " not in f"{cmd} " else []
+        if whole:
+            r.add(F, sid, "checks-scope", f"check runs all of {', '.join(whole)}; select the stage's tests with ::name or -k")
 
 
 def check_score(F, sid, b, shared, r):

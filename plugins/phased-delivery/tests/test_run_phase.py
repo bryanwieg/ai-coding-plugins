@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -15,7 +16,10 @@ PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
-           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+           # no background maintenance: its lock file vanishes while make_repo copies .git
+           "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",
+           "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0"}
 
 # One pair only, so a stage's ladder is used up by its first failed build.
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
@@ -84,9 +88,25 @@ def git(repo, *args):
                           capture_output=True, text=True, check=True).stdout
 
 
+BUILT = {}  # (plan, stages) as JSON: the repository make_repo built for them first in this session
+
+
 def make_repo(tmp_path, plan, stages):
-    """A git repository with one commit: PLAN with its phase 01 of STAGES and any other phase files."""
+    """A git repository with one commit: PLAN with its phase 01 of STAGES and any other phase files.
+    Each distinct PLAN and STAGES is built once per session and copied after that."""
     r = tmp_path / "repo"
+    key = json.dumps([plan, stages], sort_keys=True)
+    if key in BUILT and not r.exists():
+        shutil.copytree(BUILT[key], r, symlinks=True)
+        return r
+    if r.exists():  # a test that put its own files in src first gets its own build
+        return build_repo(r, plan, stages)
+    BUILT[key] = tmp_path.parent / "built-repos" / str(len(BUILT)) / "repo"
+    shutil.copytree(build_repo(r, plan, stages), BUILT[key], symlinks=True)
+    return r
+
+
+def build_repo(r, plan, stages):
     (r / "src").mkdir(parents=True, exist_ok=True)  # a test may put its own files in src first
     (r / PHASE).mkdir(parents=True)
     (r / "src/base.txt").write_text("base\n")
@@ -110,6 +130,17 @@ def make_repo(tmp_path, plan, stages):
 def repo(tmp_path):
     """A plan with one phase of two stages, each creating a file."""
     return make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+
+
+def test_make_repo_cached(tmp_path, monkeypatch):
+    stages = {f"01-demo/{sid}.json": s for sid, s in STAGES.items()}
+    first = make_repo(tmp_path / "a", PLAN, stages)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("a cached build ran a subprocess"))
+    second = make_repo(tmp_path / "b", PLAN, stages)
+    monkeypatch.undo()
+    (first / "src/base.txt").write_text("edited\n")
+    assert (second / "src/base.txt").read_text() == "base\n"
+    assert git(second, "log", "--format=%s") == "base\n" and not git(second, "status", "--porcelain")
 
 
 def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), work=True):
@@ -370,6 +401,30 @@ def test_phase_suite_before_review(tmp_path):
     assert re.search(r"^- Suite: passed in \d+s$", review_inputs(repo), re.MULTILINE), review_inputs(repo)
     time_line = next(x for x in result.stdout.splitlines() if x.startswith("Time: "))
     assert re.search(r"\bsuite \d+m \d+s", time_line), time_line
+
+
+def test_review_reuses_passing_suite(tmp_path):
+    def halted_review(folder, suite):
+        two = stage("Write two", "after 01.1", "src/two.txt", check="cat src/two.txt")
+        repo = make_repo(folder, PLAN, {"01-demo/01.1.json": STAGES["01.1"], "01-demo/01.2.json": two})
+        set_suite(repo, f"echo ran >> ../suite.log; {suite}")  # the log sits beside the repository, outside git
+        first = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, {**REVIEW, "exit": 3}])
+        assert first.returncode == 10, first.stdout + first.stderr
+        return repo
+    # a passing run on the same commit is reused by the review after the halt
+    repo = halted_review(tmp_path / "pass", "true")
+    second = drive(repo, [REVIEW, *PRACTICE])
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "[driver] suite: reused" in second.stderr
+    assert (repo.parent / "suite.log").read_text() == "ran\n"
+    assert [x["when"] for x in read(repo, "phase.json")["record"]["suite"]] == ["review"]
+    # a failed run is not reused: the review runs the suite again
+    repo = halted_review(tmp_path / "fail", "false")
+    second = drive(repo, [REVIEW, *PRACTICE])
+    assert "[driver] suite: reused" not in second.stderr
+    assert halt(repo) == ("suite-failed", None)
+    assert [(x["when"], x["exit"]) for x in read(repo, "phase.json")["record"]["suite"]] == [
+        ("review", 1), ("review", 1), ("fixes", 1)]
 
 
 def test_suite_failing_after_fixes_halts(repo):
@@ -870,7 +925,7 @@ def test_build_adding_plan_file_is_undone(repo):
 
 
 def test_stalled_call_is_undone_and_run_again(repo):
-    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=1)
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 2}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=0.5)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == 7
     # the stall is recorded as an error, not a try of the pair, at its cap for the premium spend
@@ -890,7 +945,7 @@ BACKGROUND = [{"type": "system", "subtype": "background_tasks_changed",
 
 
 def test_background_stall_halts_at_once(repo):
-    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": BACKGROUND, "sleep": 6}], stall=30, task_stall=1)
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": BACKGROUND, "sleep": 2}], stall=30, task_stall=0.5)
     assert result.returncode == 10, result.stdout + result.stderr
     assert calls(repo) == 2  # no second call
     assert halt(repo) == ("stalled", "01.1")
@@ -902,7 +957,7 @@ def test_background_stall_halts_at_once(repo):
     detail = read(repo, "phase.json")["record"]["halt"]["detail"]
     assert verdict in detail and str(stall) in detail
     # exit 7 reruns once instead, keeping the stalled try's folder beside the rerun's
-    result = drive(repo, [{**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=1)
+    result = drive(repo, [{**BUILD_ONE, "sleep": 2}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=0.5)
     assert result.returncode == 0, result.stdout + result.stderr
     stalled = next((repo.parent / "work").glob("*-build-01.1.stalled-1"))
     assert (stalled / "stall.md").exists()
@@ -910,8 +965,8 @@ def test_background_stall_halts_at_once(repo):
 
 
 def test_second_stall_halts(repo):
-    stalled = {**BUILD_ONE, "sleep": 6}
-    result = drive(repo, [REVISED_NOTHING, stalled, stalled], stall=1)
+    stalled = {**BUILD_ONE, "sleep": 2}
+    result = drive(repo, [REVISED_NOTHING, stalled, stalled], stall=0.5)
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("stalled", "01.1")
     assert not (repo / "src/one.txt").exists()
@@ -919,8 +974,8 @@ def test_second_stall_halts(repo):
 
 
 def test_stalled_prepare_runs_again(repo):
-    stalled = {**REVISED_NOTHING, "sleep": 6}
-    assert drive(repo, [stalled, stalled], stall=1).returncode == 10
+    stalled = {**REVISED_NOTHING, "sleep": 2}
+    assert drive(repo, [stalled, stalled], stall=0.5).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 7), ("prepare", 7)]
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
@@ -929,8 +984,8 @@ def test_stalled_prepare_runs_again(repo):
 
 
 def test_background_stalled_prepare_runs_again(repo):
-    stalled = {**REVISED_NOTHING, "events": BACKGROUND, "sleep": 6}
-    assert drive(repo, [stalled], stall=30, task_stall=1).returncode == 10
+    stalled = {**REVISED_NOTHING, "events": BACKGROUND, "sleep": 2}
+    assert drive(repo, [stalled], stall=30, task_stall=0.5).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 10)]
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])

@@ -226,7 +226,10 @@ make target, a script in the package file); cite where it is defined in
 Checks run the stage's own tests, within the stage's test budget (see
 [test-planning.md](test-planning.md)), not the whole suite: the whole suite
 is `build.json`'s `suite`, which the driver runs once per phase, and
-plan-check rejects a stage check equal to it. A check on guide or document
+plan-check rejects a stage check equal to it. Select the tests the stage
+writes or changes (`file::test`, `-k`), not whole test files: plan-check
+warns `checks-scope` for a pytest check that names a test file without
+selecting tests in it. A check on guide or document
 text tests that key terms are present or absent, never exact wording.
 
 ## out_of_scope

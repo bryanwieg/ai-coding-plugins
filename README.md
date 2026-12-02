@@ -177,7 +177,8 @@ its trailers. The builder runs the stage's checks with `build-check.py
 checks` as its last step, and the gate reuses that run instead of running
 the checks again when it passed, for the brief's commands, on the same tree
 (a fingerprint of HEAD and the uncommitted paths). A stage's checks run
-only its own tests; the project's whole test suite runs once per phase
+only its own tests (plan-check warns `checks-scope` for a pytest check
+that runs a whole test file); the project's whole test suite runs once per phase
 (see the phase driver). Every attempt goes into the stage file's
 `record`, with its seconds where they were timed, and `phase.md`'s status
 is rendered from the records, so a resumed session picks up where it
@@ -265,9 +266,11 @@ plan's `build.json` has four required keys, `instructions`,
 project's whole test suite from the repository root (`''` for none), and
 the optional practice settings `helpers`, `limits` and `premium_reviser`
 (see Measuring practice).
-The driver runs it once per phase, before the review, which sees its result,
-and again after the review's fixes when a fix was committed or its last run
-failed. The review's findings for a stage are fixed in one call per stage.
+The driver runs it once per phase, before the review, which sees its result
+(a run that passed on the same commit is reused, so a review restarted after
+a halt does not run it again), and again after the review's fixes when a fix
+was committed or its last run failed. For a pytest suite with pytest-xdist,
+add `-n auto` to run it in parallel. The review's findings for a stage are fixed in one call per stage.
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
 does not halt the phase. A
 builder sees its own stage's packet, the only plan text it is given, and a

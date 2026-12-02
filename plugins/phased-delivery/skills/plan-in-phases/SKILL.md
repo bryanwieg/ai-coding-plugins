@@ -158,8 +158,10 @@ hand. The shared files are `models.md`, the plan's model table, and the
    files], "subject_suffix": "the required commit subject annotation, or
    empty", "trailers": ["each required commit trailer line"], "suite": "the
    command that runs the whole test suite from the repository root, or
-   empty for none"}`, every key present. The driver runs `suite` once per
-   phase; stage checks never run it. The driver reads it for every phase and stops without it.
+   empty for none"}`, every key present. When the project's pytest has
+   pytest-xdist, add `-n auto` to `suite` so it runs in parallel. The driver
+   runs `suite` once per phase, and the review reuses a run that passed on the
+   same commit; stage checks never run it. The driver reads it for every phase and stops without it.
    `build.json` may also hold `helpers`, `limits` and `premium_reviser`
    (format `practice settings`). The registry is the repository's
    `.phased-delivery/helpers.json`, in the same format; `build.json`
