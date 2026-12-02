@@ -82,6 +82,7 @@
             "output_tokens": {"type": "integer", "minimum": 0}, "model_seconds": {"type": "integer", "minimum": 0},
             "check_started": {"type": "string"}, "check_seconds": {"type": "integer", "minimum": 0},
             "checks_reused": {"type": "boolean"}, "feedback": {"type": "string"},
+            "tests_outside": {"type": "array", "items": {"type": "string"}},
             "measured": {"type": "array", "items": {"type": "object", "additionalProperties": false,
               "required": ["kind", "file", "line", "name", "metric", "value", "limit", "level", "edited", "detail"],
               "properties": {"kind": {"enum": ["limit", "growth", "split", "dense", "boundary", "duplicate", "orphan",

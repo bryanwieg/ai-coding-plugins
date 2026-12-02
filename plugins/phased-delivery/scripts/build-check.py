@@ -6,7 +6,7 @@ Usage:
   build-check.py can-try PHASE_DIR STAGE MODEL EFFORT
   build-check.py record PHASE_DIR STAGE|review|prepare|revise --tool T --model M
                  --effort E --exit N --tokens X --cost Y [--cap USD]
-                 [--tool-calls N] [--premium] [--fix] [--started ISO8601]
+                 [--tool-calls N] [--premium] [--fix [--fix-tests]] [--started ISO8601]
                  [--seconds N] [--reuse FILE] [--repo DIR]
   build-check.py checks PHASE_DIR STAGE [--repo DIR]
   build-check.py reject PHASE_DIR STAGE WHY
@@ -81,7 +81,9 @@ since its revision was stored or the revision is lower than a stored one:
 raise the revision. Every subcommand validates phase.json and the stage
 files as start does; but for start, another problem is exit 2, one JSON
 line each.
-record exits 2, nothing logged, for a stage with a commit without --fix.
+record exits 2, nothing logged, for a stage with a commit without --fix,
+and for --fix-tests without --fix. --fix-tests: changed test paths outside
+the brief are the attempt's tests_outside, not outside; commit takes them.
 
 Exit codes not listed: 0 done; 1 refused (one JSON line per problem for
 invalid JSON); 2 bad usage, a missing file, or start has not run.
@@ -277,6 +279,12 @@ def outside_paths(top, plan_dir, pj, stages, sid):
             if p not in allowed and not is_cache(p) and not in_dir(p, rel(top, plan_dir))]
 
 
+def split_tests(outside, fix_tests):
+    """(outside paths, tests_outside): with FIX_TESTS the test paths among OUTSIDE are a fix's, not outside."""
+    tests = [p for p in outside if plan_check.is_test(p)] if fix_tests else []
+    return [p for p in outside if p not in tests], tests
+
+
 def measured(top, plan_dir, pj, brief):
     """measure.py's result for the stage's uncommitted change against HEAD."""
     existing = plan_check.read_json(os.path.join(plan_dir, "plan.json"))["existing"]
@@ -408,7 +416,7 @@ def cmd_record(a):
     s = pinned(pdir, a.stage, stages[a.stage])
     top = toplevel(a.repo)
     same = [x for x in attempts_of(s) if x["fix"] == a.fix and x["result"] != "error" and not x["commit"]]
-    outside = outside_paths(top, plan_dir, pj, stages, a.stage)
+    outside, tests_outside = split_tests(outside_paths(top, plan_dir, pj, stages, a.stage), a.fix_tests)
     gated = not a.exit_code and not outside
     reused = reused_checks(a.reuse, a.stage, s["brief"]["checks"], top, plan_dir) if gated else []
     for c in (reused if a.live else []):
@@ -432,7 +440,7 @@ def cmd_record(a):
     else:
         outcome, code = {"result": "accepted"}, 0
     attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome, **check_times,
-               "measured": found["findings"]}
+               "measured": found["findings"], "tests_outside": tests_outside}
     save(os.path.join(pdir, f"{a.stage}.json"), with_record(s, attempts=attempts_of(s) + [attempt]))
     print(json.dumps({"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"],
                       "outside": outside, "checks": checks, "measured": found["findings"]}))
@@ -505,7 +513,7 @@ def cmd_commit(a):
         return 1
     top = toplevel(a.repo)
     now = set(changed_paths(top)) - set(pj["record"]["preexisting"])
-    files = [p for p in brief_files(s) if p in now]
+    files = [p for p in brief_files(s) + x.get("tests_outside", []) if p in now]
     if not files and not (s["brief"].get("session_only") or plan_check.stage_status(s) == "reopened"):
         print(f"no changed files for {a.stage}", file=sys.stderr)
         return 1
@@ -603,9 +611,8 @@ def parse_args(argv):
     s.add_argument("--cost", type=number, required=True)
     s.add_argument("--cap", type=number)
     s.add_argument("--tool-calls", type=number)
-    s.add_argument("--premium", action="store_true")
-    s.add_argument("--fix", action="store_true")
-    s.add_argument("--live", action="store_true")
+    for k in ("--premium", "--fix", "--fix-tests", "--live"):
+        s.add_argument(k, action="store_true")
     s.add_argument("--started")
     s.add_argument("--seconds", type=int)
     s.add_argument("--beyond-pack", type=whole)
@@ -645,6 +652,9 @@ COMMANDS = {"start": cmd_start, "can-try": cmd_can_try, "record": cmd_record, "c
 
 def main(argv):
     a = parse_args(argv)
+    if getattr(a, "fix_tests", False) and not a.fix:
+        print("--fix-tests is valid only with --fix", file=sys.stderr)
+        return 2
     try:
         return COMMANDS[a.cmd](a)
     except Invalid as e:

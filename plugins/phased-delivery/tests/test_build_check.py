@@ -518,6 +518,34 @@ def test_fix_commit(repo):
         assert f"| 01.1 | Write a, revision {revision} | middle | first | done |" in phase_md(repo)
 
 
+def test_fix_may_change_tests(repo):
+    assert plan_check.is_test("src/foo_test.go") and plan_check.is_test("conftest.py")
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    (repo / "tests").mkdir()
+    (repo / "tests/test_x.py").write_text("x\n")
+    first = record(repo, "01.1")  # a build stays limited
+    assert (first.returncode, json.loads(first.stdout)["outside"]) == (1, ["tests/test_x.py"])
+    (repo / "tests/test_x.py").unlink()
+    assert record(repo, "01.1").returncode == 0
+    bc(repo, "commit", PHASE, "01.1")
+    (repo / "src/a.txt").write_text("a3\n")
+    (repo / "tests/test_x.py").write_text("x\n")
+    (repo / "src/foo_test.go").write_text("package src\n")
+    tests = ["src/foo_test.go", "tests/test_x.py"]
+    fix = ("sonnet", "medium", 0, "300", "0.05", "--fix")
+    alone = record(repo, "01.1", *fix)
+    assert (alone.returncode, sorted(json.loads(alone.stdout)["outside"])) == (1, tests)
+    assert "changed files outside the stage" == stage_file(repo, "01.1")["record"]["attempts"][-1]["why"]
+    no_fix = record(repo, "01.1", *fix[:-1], "--fix-tests")
+    assert no_fix.returncode == 2 and "--fix-tests" in no_fix.stderr
+    assert record(repo, "01.1", *fix, "--fix-tests").returncode == 0
+    attempts = stage_file(repo, "01.1")["record"]["attempts"]
+    assert [sorted(x["tests_outside"]) for x in attempts] == [[], [], [], tests]
+    assert bc(repo, "commit", PHASE, "01.1").returncode == 0
+    assert sorted(changed(repo)) == ["src/a.txt", *tests]
+
+
 def test_rename_from_outside_fails(repo):
     bc(repo, "start", PHASE)
     (repo / "src/a.txt").write_text("a2\n")

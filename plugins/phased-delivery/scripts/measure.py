@@ -32,12 +32,11 @@ import sys
 _plan_spec = importlib.util.spec_from_file_location("plan_check", os.path.join(os.path.dirname(__file__), "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_plan_spec)
 _plan_spec.loader.exec_module(plan_check)
-TESTY = plan_check.TESTY
+is_test = plan_check.is_test
 _settings_spec = importlib.util.spec_from_file_location(
     "practice_settings", os.path.join(os.path.dirname(__file__), "practice_settings.py"))
 practice_settings = importlib.util.module_from_spec(_settings_spec)
 _settings_spec.loader.exec_module(practice_settings)
-TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params")
 LEVELS = ["low", "medium", "high"]
@@ -92,10 +91,6 @@ def measure(top, base, paths, settings, scope):
             + forbidden.forbidden_findings(top, kept, settings["helpers"], base_text),
             "not_measured": [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
             + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()]}
-
-
-def is_test(path):
-    return TESTY.search(path) is not None or path.endswith(TEST_ENDINGS)
 
 
 def git(top, *args):

@@ -65,6 +65,7 @@ FORMAT = 2
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
+TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
@@ -85,6 +86,10 @@ TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": 
 def is_type(data, name):
     # a bool is an int in Python, not in JSON
     return isinstance(data, TYPES[name]) and (name == "boolean" or not isinstance(data, bool))
+
+
+def is_test(path):
+    return TESTY.search(path) is not None or path.endswith(TEST_ENDINGS)
 
 
 def validate(data, schema, root=None, path=""):
