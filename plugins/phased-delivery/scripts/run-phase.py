@@ -43,23 +43,12 @@ import time
 from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# set by the driver that re-executed this snapshot of the repo's plugin; removed so no check, suite or builder sees it
-SNAPSHOT = os.environ.pop("PHASED_DELIVERY_SNAPSHOT", None)
+SNAPSHOT = os.environ.pop("PHASED_DELIVERY_SNAPSHOT", None)  # popped so no check, suite or builder sees it
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
-_spec = importlib.util.spec_from_file_location("build_check", os.path.join(HERE, "build-check.py"))
-build_check = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(build_check)
-_spec = importlib.util.spec_from_file_location("practice_settings", os.path.join(HERE, "practice_settings.py"))
-practice_settings = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(practice_settings)
-_spec = importlib.util.spec_from_file_location("select_models", os.path.join(HERE, "select-models.py"))
-select_models = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(select_models)
-_spec = importlib.util.spec_from_file_location("plugin_snapshot", os.path.join(HERE, "plugin_snapshot.py"))
-plugin_snapshot = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(plugin_snapshot)
+build_check, practice_settings, select_models, plugin_snapshot = map(plan_check.sibling, (
+    "build-check", "practice_settings", "select-models", "plugin_snapshot"))
 
 # What the session does about each halt before rerunning the driver.
 NEXT = {
@@ -654,8 +643,7 @@ def pre_phase(c, stages):
         current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.profiles)
         if current.returncode:
             raise Halt("models-stale", last(current.stdout + current.stderr))
-        why = prepare_reason(c, stages)
-        if why is None:
+        if (why := prepare_reason(c, stages)) is None:
             say("prepare: skipped (nothing changed since planning)")
             return
         say(f"prepare: {why}")
@@ -817,15 +805,13 @@ def stage_loop(c, restarted=None):
     revisions = {(restarted, "practiced"): 1} if restarted else {}
     while True:
         stages = read_stages(c.pdir)
-        todo = [sid for sid in plan_check.build_order(stages) if plan_check.stage_status(stages[sid]) != "done"]
-        if not todo:
+        sid = next((x for x in plan_check.build_order(stages) if plan_check.stage_status(stages[x]) != "done"), None)
+        if sid is None:
             return
-        sid = todo[0]
         if not restarted:
             shelve_review(c)
         try:
-            result = build(c, sid, stages[sid], revisions.get((sid, "revised"), 0),
-                           revisions.get((sid, "practiced"), 0))
+            result = build(c, sid, stages[sid], revisions.get((sid, "revised"), 0), revisions.get((sid, "practiced"), 0))
         except Halt as h:
             restore(c)  # a rerun starts from a clean tree
             raise Halt(h.reason, h.detail, "build", sid) from None
@@ -1276,7 +1262,6 @@ def reads_line(rec, stages):
 
 
 def open_feed(work):
-    """Copy stderr to WORK's feed.log, then say the work folder and the snapshot's commit if this is one."""
     sys.stderr = Tee(sys.stderr, open(os.path.join(work, "feed.log"), "a"))
     say(f"work: {work}")
     if SNAPSHOT:
@@ -1284,14 +1269,12 @@ def open_feed(work):
 
 
 def open_work(a):
-    """(pdir, plan_dir, work) of the run, with the work folder made and stderr copied to its feed."""
     pdir = os.path.realpath(a.phase_dir)
     plan_dir = os.path.dirname(pdir)
-    runs = os.path.join(plan_dir, "runs")
-    work = a.work or os.path.join(runs, os.path.basename(pdir), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    work = a.work or os.path.join(plan_dir, "runs", os.path.basename(pdir), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
     os.makedirs(work, exist_ok=True)
     if not a.work:
-        plugin_snapshot.ignore_runs(runs)
+        plugin_snapshot.ignore_runs(os.path.join(plan_dir, "runs"))
     open_feed(work)
     return pdir, plan_dir, work
 
@@ -1305,12 +1288,10 @@ def run(a):
     top = build_check.toplevel(a.repo)
     c = SimpleNamespace(
         a=a, pdir=pdir, plan_dir=plan_dir, top=top, work=work,
-        available=os.path.join(plan_dir, "models-available.json"),
-        profiles=["--profiles", a.profiles] if a.profiles else [],
+        available=os.path.join(plan_dir, "models-available.json"), profiles=["--profiles", a.profiles] if a.profiles else [],
         subject_suffix=a.build["subject_suffix"], suite=a.build["suite"],
         trailers=sum((["--extra-trailer", line] for line in a.build["trailers"]), []),
-        instructions="- Project instructions: "
-                     + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))
+        instructions="- Project instructions: " + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))
     if rec.get("built"):  # already built: report it and write nothing
         print("\n".join(report(c, None)))
         return 0
@@ -1342,8 +1323,7 @@ def parse_args(argv):
         p.error(f"not a phase folder (no phase.json): {a.phase_dir}")
     path = os.path.join(os.path.dirname(os.path.realpath(a.phase_dir)), "build.json")
     try:
-        with open(path) as f:
-            build = json.load(f)
+        build = plan_check.read_json(path)
     except (OSError, ValueError) as e:
         p.error(f"{path}: {e}")
     if not isinstance(build, dict):
@@ -1351,8 +1331,7 @@ def parse_args(argv):
     for key, kind in BUILD_KEYS.items():
         if key not in build:
             p.error(f"{path}: missing key {key}")
-        value = build[key]
-        if not isinstance(value, kind) or (kind is list and not all(isinstance(x, str) for x in value)):
+        if not isinstance(build[key], kind) or (kind is list and not all(isinstance(x, str) for x in build[key])):
             p.error(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
     try:
         practice_settings.load_settings(build_check.toplevel(a.repo), os.path.dirname(path))
@@ -1364,7 +1343,6 @@ def parse_args(argv):
 if __name__ == "__main__":
     args = parse_args(sys.argv[1:])
     if not SNAPSHOT:
-        phase = os.path.realpath(args.phase_dir)
-        plugin_snapshot.reexec_repo_plugin(build_check.toplevel(args.repo), plan_check.read_json(
-            os.path.join(phase, "phase.json"))["record"].get("start_commit") or "HEAD", phase)
+        plugin_snapshot.reexec_repo_plugin(build_check.toplevel(args.repo), plan_check.read_json(os.path.join(
+            args.phase_dir, "phase.json"))["record"].get("start_commit") or "HEAD", os.path.realpath(args.phase_dir))
     sys.exit(run(args))

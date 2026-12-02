@@ -14,8 +14,8 @@ import tarfile
 import tempfile
 
 
-def git(top, *args):
-    return subprocess.run(["git", "-C", top, *args], capture_output=True, text=True)
+def git(top, *args, text=True):
+    return subprocess.run(["git", "-C", top, *args], capture_output=True, text=text)
 
 
 def ignore_runs(runs):
@@ -39,7 +39,7 @@ def is_plugin(top, commit, path):
 def extract(top, tree, runs, dest):
     """Extract git TREE into DEST, under RUNS, which git ignores first."""
     ignore_runs(runs)
-    out = subprocess.run(["git", "-C", top, "archive", "--format=tar", tree], capture_output=True)
+    out = git(top, "archive", "--format=tar", tree, text=False)
     if out.returncode:
         print(f"run-phase.py: git archive {tree}: {out.stderr.decode().strip()}", file=sys.stderr)
         sys.exit(2)
