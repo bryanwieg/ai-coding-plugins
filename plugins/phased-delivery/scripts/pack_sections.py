@@ -118,11 +118,17 @@ def signature(node):
     return f"{keyword} {node.name}({ast.unparse(node.args)}){returns}"
 
 
-def headroom_lines(repo, paths, limits):
+def counts(repo, paths):
+    """{path: counts} of the paths' Python and Go files that parse; the others are left out."""
     python, _ = measure.python_parsed([p for p in paths if p.endswith(".py")],
                                       lambda p: measure.read_text(os.path.join(repo, p)))
-    go, _ = measure.go_counts.counts({p: t for p in paths if p.endswith(".go") for t in [read(repo, p)] if t})
-    return [line for p, c in sorted({**python, **go}.items()) for line in
+    texts = {p: read(repo, p) for p in paths if p.endswith(".go")}
+    go, _ = measure.go_counts.counts({p: t for p, t in texts.items() if t})
+    return {**python, **go}
+
+
+def headroom_lines(repo, paths, limits):
+    return [line for p, c in sorted(counts(repo, paths).items()) for line in
             [f"- {p}: file_lines {c['lines']}/{limits['file_lines']}"]
             + [f"- {p}:{f['line']} {q}: " + ", ".join(f"{m} {f[m]}/{limits[m]}" for m in measure.METRICS)
                for q, f in c["functions"].items()]]

@@ -45,11 +45,7 @@ def edit_paths(repo, brief):
 
 def over_limits(repo, paths, limits):
     """{file, name, metric, value, limit} of each value of the paths' files and functions past its limit."""
-    python, _ = measure.python_parsed([p for p in paths if p.endswith(".py")],
-                                      lambda p: measure.read_text(os.path.join(repo, p)))
-    texts = {p: pack_sections.read(repo, p) for p in paths if p.endswith(".go")}
-    go, _ = measure.go_counts.counts({p: t for p, t in texts.items() if t})
-    values = itertools.chain.from_iterable(file_values(p, c) for p, c in {**python, **go}.items())
+    values = itertools.chain.from_iterable(file_values(p, c) for p, c in pack_sections.counts(repo, paths).items())
     return [{**v, "limit": limits[v["metric"]]} for v in values if v["value"] > limits[v["metric"]]]
 
 
