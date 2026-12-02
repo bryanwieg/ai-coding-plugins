@@ -543,12 +543,8 @@ def script_tests(repo, b):
     named = {f["path"] for f in b["files"]}
     checks = "\0".join(b["checks"])
     candidates = [t for t in tracked if names and is_test(t) and t not in named and t not in checks]
-    return sorted(t for t in candidates if os.path.isfile(os.path.join(repo, t)) and mentions(os.path.join(repo, t), names))
-
-
-def mentions(path, names):
-    text = open(path, errors="replace").read()
-    return any(n in text for n in names)
+    return sorted(t for t in candidates if os.path.isfile(os.path.join(repo, t))
+                  and any(n in open(os.path.join(repo, t), errors="replace").read() for n in names))
 
 
 def check_spec_numbers(spec, stages, r):
