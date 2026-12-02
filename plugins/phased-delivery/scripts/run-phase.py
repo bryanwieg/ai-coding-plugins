@@ -1037,8 +1037,12 @@ def fix_try(c, sid, pair, found, high):
     tests = any(f["type"] in ("bug", "test") for f in found)
     logged = must(record(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
-    why = (stopped and (stopped.group(1) or "the builder stopped") or res["edited"] and "edited the plan"
-           or {0: "", 4: res["stderr"]}.get(logged.returncode, last(logged.stdout)))
+    if stopped:
+        why = stopped.group(1) or "the builder stopped"
+    elif res["edited"]:
+        why = "edited the plan"
+    else:
+        why = {0: "", 4: res["stderr"]}.get(logged.returncode, last(logged.stdout))
     if not why and commit(c, sid).returncode:
         why = "the fix changed none of the stage's files"
     keep_handoff(res, bool(why))
@@ -1216,15 +1220,25 @@ def report(c, halt):
     lines += listed(f"{sid}: {plan_check.stage_status(s)}" for sid, s in stages.items())
     lines += ["Review findings:"] + listed(describe(found(x)[x["index"]], x["status"]) for x in marks)
     # commit also marks the same fix's earlier failed attempts, whose edits were undone
-    kept = sum(([(sid, x) for x in build_check.attempts_of(s) if x["result"] == "accepted" and x.get("commit")]
-                for sid, s in stages.items()), [])
-    lines += ["Fix test files:"] + listed(sum(([f"{sid}: {p}" for p in x.get("tests_outside", [])] for sid, x in kept), []))
-    lines += halt and [f"Halt: {halt['reason']} at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else ""),
-                       f"  {halt['detail']}", f"  Next: {halt['next']}"] or ["Halt: none"]
+    fixed = []
+    for sid, s in stages.items():
+        for x in build_check.attempts_of(s):
+            if x["result"] == "accepted" and x.get("commit"):
+                fixed += [f"{sid}: {p}" for p in x.get("tests_outside", [])]
+    lines += ["Fix test files:"] + listed(fixed)
+    if halt:
+        lines += [f"Halt: {halt['reason']} at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else ""),
+                  f"  {halt['detail']}", f"  Next: {halt['next']}"]
+    else:
+        lines += ["Halt: none"]
     stats = [] if halt else ["", subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{rec['start_commit']}..HEAD"],
                                                 cwd=c.top, capture_output=True, text=True).stdout]
-    prep = (prepared(rec.get("runs", [])) and "run" or halt and halt["step"] == "prepare" and "not run (halted)"
-            or "skipped (nothing changed since planning)")
+    if prepared(rec.get("runs", [])):
+        prep = "run"
+    elif halt and halt["step"] == "prepare":
+        prep = "not run (halted)"
+    else:
+        prep = "skipped (nothing changed since planning)"
     return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, stages), reads_line(rec, stages)] + stats
 
 
