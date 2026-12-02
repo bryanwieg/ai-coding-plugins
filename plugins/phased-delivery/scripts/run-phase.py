@@ -78,8 +78,8 @@ NEXT = {
                "the detail first, then act on its What to check section, then rerun.",
     "review-capped": "The review call stopped at its cost cap, so there is no usable review.json: tell the "
                      "user, and rerun when they agree; the review runs again.",
-    "review-invalid": "review.json does not match review.schema.json: delete it, then rerun so the phase is "
-                      "reviewed again.",
+    "review-invalid": "A review file does not match review.schema.json or the practice finding rules: delete "
+                      "it, then rerun so its pass reviews the phase again.",
     "plan-gap": "A review finding is a gap in the plan: revise the stage files by revising.md to cover it, "
                 "then rerun.",
     "question": "A review finding is a question: answer it with the user, revise the plan by revising.md "
@@ -109,6 +109,12 @@ SKILLS = os.path.join(os.path.dirname(HERE), "skills")
 REVISE_GUIDE = os.path.join(SKILLS, "implement-in-phases", "revise-guide.md")
 STAGE_BUILDER = os.path.join(SKILLS, "implement-in-phases", "stage-builder.md")
 PHASE_REVIEWER = os.path.join(SKILLS, "implement-in-phases", "phase-reviewer.md")
+GUIDES = {"conformance": PHASE_REVIEWER,
+          "structure": os.path.join(SKILLS, "implement-in-phases", "structure-reviewer.md"),
+          "reuse": os.path.join(SKILLS, "implement-in-phases", "reuse-reviewer.md")}
+PRACTICE_PASSES = ("structure", "reuse")
+STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
+MIDDLE_SCORES = "J1R1C1K1P1V1S1"  # a total of 7 with no 2: the practice passes run on the middle pair
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 
 
@@ -473,10 +479,15 @@ def set_findings(c, findings):
     build_check.save(path, build_check.with_record(plan_check.read_json(path), findings=findings))
 
 
-def mark(c, indexes, status):
-    """Give the findings at INDEXES a new status in phase.json's record."""
+def entry_key(x):
+    """(pass, round, index) of a findings record entry; one without pass is conformance round 1."""
+    return x.get("pass", "conformance"), x.get("round", 1), x["index"]
+
+
+def mark(c, keys, status):
+    """Give the findings at KEYS, each (pass, round, index), a new status in phase.json's record."""
     old = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["findings"]
-    set_findings(c, [{**x, "status": status} if x["index"] in indexes else x for x in old])
+    set_findings(c, [{**x, "status": status} if entry_key(x) in keys else x for x in old])
 
 
 def step(name, stage, fn, *args):
@@ -534,9 +545,10 @@ def call_order(path):
     return os.path.basename(os.path.dirname(folder)), len(name.split("-")[0]), name
 
 
-def handoff_paths(works):
-    return sorted((os.path.join(w, n, "handoff.md") for w in works if os.path.isdir(w) for n in os.listdir(w)
-                   if os.path.isfile(os.path.join(w, n, "handoff.md"))), key=call_order)
+def call_files(works, name):
+    """The file NAME of every call folder in WORKS that has one, in call order."""
+    return sorted((os.path.join(w, n, name) for w in works if os.path.isdir(w) for n in os.listdir(w)
+                   if os.path.isfile(os.path.join(w, n, name))), key=call_order)
 
 
 def run_folders(c, phase_dir):
@@ -551,11 +563,11 @@ def handoffs(c):
     mine = next(p for p in phases if p["dir"] == os.path.basename(c.pdir))
     others = []
     for d in mine["depends_on"]:
-        paths = handoff_paths(run_folders(c, dirs[d]))
+        paths = call_files(run_folders(c, dirs[d]), "handoff.md")
         reviews = [i for i, p in enumerate(paths) if os.path.basename(os.path.dirname(p)).endswith("-review")]
         others += paths[reviews[-1] if reviews else 0:]
     works = run_folders(c, os.path.basename(c.pdir))
-    own = handoff_paths(works if c.work in works else [*works, c.work])
+    own = call_files(works if c.work in works else [*works, c.work], "handoff.md")
     texts = [open(p).read().rstrip("\n") for p in sorted(others, key=call_order) + own]
     sizes = [len(t.splitlines()) for t in texts]
     # the oldest of other phases go first, as they come first
@@ -710,11 +722,14 @@ def build(c, sid, s, times):
 
 
 def shelve_review(c):
-    """Before a build: put an earlier review aside, so the phase is reviewed again after it."""
-    path = os.path.join(c.pdir, "review.json")
-    if os.path.isfile(path):
-        n = len([x for x in os.listdir(c.pdir) if re.fullmatch(r"review-\d+\.json", x)]) + 1
-        os.rename(path, os.path.join(c.pdir, f"review-{n}.json"))
+    """Before a build: put every earlier review file aside, so the phase is reviewed again after it."""
+    present = [n for n in build_check.REVIEW_FILES.values() if os.path.isfile(os.path.join(c.pdir, n))]
+    if present:
+        # the highest number so far, so a shelving that lacked some file never overwrites an older one
+        n = 1 + max((int(m.group(1)) for m in (re.fullmatch(r"review(?:-[a-z0-9]+)*-(\d+)\.json", x)
+                                               for x in os.listdir(c.pdir)) if m), default=0)
+        for name in present:
+            os.rename(os.path.join(c.pdir, name), os.path.join(c.pdir, f"{name[:-5]}-{n}.json"))
         set_findings(c, [])
 
 
@@ -764,11 +779,9 @@ def suite_result(entry, lines):
     return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])
 
 
-def review(c, stages):
-    """Run the suite, then the reviewer, which writes review.json."""
+def conformance_inputs(c, stages, rec, path):
+    """(pair, inputs) of the conformance pass: the suite runs first; top, or top+ for the hardest phases."""
     suite = suite_result(*run_suite(c, "review")) if c.suite else "Suite: none"
-    path = os.path.join(c.pdir, "review.json")
-    rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = {part for s in stages.values() for part in (s["brief"].get("kind") or "").split("+") if part}
     kinds = [k for k in plan_check.LEVELS if k in named]
@@ -784,7 +797,55 @@ def review(c, stages):
               "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
               "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), f"- {suite}", "",
               context_pack(c, sorted(stages), function_context=True)]
-    res = call(c, "review", PHASE_REVIEWER, inputs, pair, False, "review")
+    return pair, inputs
+
+
+def measured(c, stages, rec, kind):
+    """The Measured input of practice pass KIND: measure() of the phase's brief files from the start commit."""
+    plan_rel = os.path.relpath(os.path.realpath(c.plan_dir), c.top)
+    briefs = [s["brief"] for s in stages.values()]
+    paths = list(dict.fromkeys(f["path"] for b in briefs for f in b["files"] if f["path"] not in rec["preexisting"]
+                               and not (f["path"] + "/").startswith(plan_rel + "/")))
+    existing = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["existing"]
+    scopes = [build_check.measurer.stage_scope(b, existing) for b in briefs]
+    scope = {"allow": sum((s["allow"] for s in scopes), []),
+             "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), [])))}
+    result = build_check.measurer.measure(c.top, rec["start_commit"], paths,
+                                          practice_settings.load_settings(c.top, c.plan_dir), scope)
+    mine = [f for f in result["findings"] if (f["kind"] in STRUCTURE_MEASURED) == (kind == "structure")]
+    listed = [f"  - {f['level']} {f['kind']} {f['file']}:{f['line']} {f['name']} {f['metric']} "
+              f"{f['value']}/{f['limit']}: {f['detail']}" for f in mine]
+    return ["- Measured:" + ("" if listed else " none"), *listed,
+            "- Not measured: " + (", ".join(result["not_measured"]) or "none")]
+
+
+def reuse_lines(c):
+    """The Reuse input: every `Reuse:` line of the phase's call reports, in call order."""
+    works = run_folders(c, os.path.basename(c.pdir))
+    reports = call_files(works if c.work in works else [*works, c.work], "report.md")
+    found = sum((re.findall(r"^Reuse: .*$", open(p).read(), re.MULTILINE) for p in reports), [])
+    return ["- Reuse lines:" + ("" if found else " none"), *(f"  - {x}" for x in found)]
+
+
+def practice_inputs(c, stages, rec, path, kind, rnd):
+    """(pair, inputs) of a practice pass, on the middle pair."""
+    inputs = [f"- Phase folder: `{c.pdir}`",
+              f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`",
+              c.instructions, f"- Round: {rnd}", *measured(c, stages, rec, kind),
+              *(reuse_lines(c) if kind == "reuse" else []), f"- Review file to write: `{path}`", "",
+              context_pack(c, sorted(stages), function_context=True)]
+    return route(c, "--scores", MIDDLE_SCORES), inputs
+
+
+def review(c, stages, kind, rnd):
+    """Run one review pass, which writes its review file."""
+    name = build_check.REVIEW_FILES[(kind, rnd)]
+    path = os.path.join(c.pdir, name)
+    rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
+    pair, inputs = (conformance_inputs(c, stages, rec, path) if kind == "conformance"
+                    else practice_inputs(c, stages, rec, path, kind, rnd))
+    # the conformance file's label stays "review", by which handoffs find a phase's review
+    res = call(c, name[:-5], GUIDES[kind], inputs, pair, False, "review")
     keep_handoff(res)
     if res["exit"] and os.path.isfile(path):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again
@@ -795,12 +856,12 @@ def review(c, stages):
         raise Halt("review-capped", "the review call reached its cost cap")
 
 
-def load_review(c):
-    """review.json's findings, checked against its schema."""
-    path = os.path.join(c.pdir, "review.json")
+def load_review(c, name):
+    """The findings of review file NAME, checked against its schema and the practice finding rules."""
+    path = os.path.join(c.pdir, name)
     if not os.path.isfile(path):
-        raise Halt("review-invalid", "the review wrote no review.json")
-    doc, problems = build_check.load_checked(path, "review.schema.json", "review")
+        raise Halt("review-invalid", f"the review wrote no {name}")
+    doc, problems = build_check.load_review(path)
     if problems:
         raise Halt("review-invalid", "; ".join(f"{p['where']}: {p['msg']}" for p in problems))
     return doc["findings"]
@@ -851,33 +912,56 @@ def describe(f, status):
     return f"{status}: {f['action']} `{f['type']}` in {f['stage']} at {f['file']}:{f['line']}: {f['evidence']}"
 
 
-def review_and_fix(c):
-    """With every stage committed: review, fix what the review says to fix, ask the rest; returns when all is settled."""
-    stages = read_stages(c.pdir)
-    if not os.path.isfile(os.path.join(c.pdir, "review.json")):
-        say("review: start")
-        step("review", None, review, c, stages)
-    findings = step("review", None, load_review, c)
-    say(f"review: {len(findings)} findings")
-    known = {x["index"]: x["status"]
-             for x in plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])}
-    # asked on an earlier run: the session has handled them since; a note needs no change and is only reported
-    states = [known.get(i, "noted" if f["action"] == "note" else "open").replace("asked", "answered")
-              for i, f in enumerate(findings)]
-    set_findings(c, [{"index": i, "status": x} for i, x in enumerate(states)])
+def first_state(key, f):
+    """A new finding's status: a note is only reported, and so is anything in a practice pass's round 2 but a
+    local fix or remove, as no round 3 follows."""
+    late = key[0] != "conformance" and key[1] == 2 and not (f.get("size") == "local" and f["action"] in ("remove", "fix"))
+    return "noted" if f["action"] == "note" or late else "open"
+
+
+def review_round(c, stages, rnd, passes):
+    """Run round RND of PASSES not yet written, record their findings and fix the fix and remove ones;
+    returns {(pass, round, index): finding}."""
+    names = {p: build_check.REVIEW_FILES[(p, rnd)] for p in passes}
+    for p, name in names.items():
+        if not os.path.isfile(os.path.join(c.pdir, name)):
+            say(f"{name[:-5]}: start")
+            step("review", None, review, c, stages, p, rnd)
+    loaded = {p: step("review", None, load_review, c, name) for p, name in names.items()}
+    found = {(p, rnd, i): f for p, fs in loaded.items() for i, f in enumerate(fs)}
+    say(f"review round {rnd}: {len(found)} findings")
+    old = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])
+    known = {entry_key(x): x["status"] for x in old}
+    # asked on an earlier run: the session has handled them since
+    states = {k: known.get(k, first_state(k, f)).replace("asked", "answered") for k, f in found.items()}
+    entries = [x for x in old if entry_key(x) not in states] + [{"index": k[2], "status": x, "pass": k[0], "round": k[1]}
+                                                                for k, x in states.items()]
+    set_findings(c, sorted(entries, key=lambda x: (entry_key(x)[1], entry_key(x)[0], x["index"])))
     is_fix = lambda f: f["action"] in ("remove", "fix") and f["stage"] in stages
-    to_fix = [i for i, f in enumerate(findings) if states[i] == "open" and is_fix(f)]
+    to_fix = [k for k, f in found.items() if states[k] == "open" and is_fix(f)]
     # dict keeps each stage in the order of its first finding
-    by_stage = {findings[i]["stage"]: [j for j in to_fix if findings[j]["stage"] == findings[i]["stage"]]
-                for i in to_fix}
-    for sid, indexes in by_stage.items():
-        say(f"fix {sid}: findings {', '.join(map(str, indexes))}")
+    by_stage = {found[k]["stage"]: [j for j in to_fix if found[j]["stage"] == found[k]["stage"]] for k in to_fix}
+    for sid, keys in by_stage.items():
+        say(f"fix {sid}: findings {', '.join(f'{p} {i}' for p, _, i in keys)}")
         try:
-            fix(c, sid, stages[sid], [findings[i] for i in indexes])
+            fix(c, sid, stages[sid], [found[k] for k in keys])
+            mark(c, keys, "fixed")
         except Halt as h:
             restore(c)  # a rerun starts from a clean tree
-            raise Halt(h.reason, h.detail, "fix", sid) from None
-        mark(c, indexes, "fixed")
+            if rnd == 1 or h.reason != "fix-failed":
+                raise Halt(h.reason, h.detail, "fix", sid) from None
+            mark(c, keys, "noted")  # round 2 is the last: its failed fix is only reported
+            say(f"fix {sid}: failed in round 2, noted")
+    return found
+
+
+def review_and_fix(c):
+    """With every stage committed: review in three passes, fix what they say to fix, review again the practice
+    passes that had findings, ask the rest; returns when all is settled."""
+    stages = read_stages(c.pdir)
+    first = review_round(c, stages, 1, ("conformance", *PRACTICE_PASSES))
+    again = [p for p in PRACTICE_PASSES if any(k[0] == p for k in first)]
+    found = {**first, **(review_round(c, stages, 2, again) if again else {})}
     ran = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("suite", [])
     head = sh("git", "-C", c.top, "rev-parse", "HEAD").stdout.strip()
     # a failing suite no fix repaired must not let the phase finish
@@ -886,12 +970,13 @@ def review_and_fix(c):
         entry, lines = run_suite(c, "fixes")
         if entry["exit"]:
             raise Halt("suite-failed", suite_result(entry, lines), "review")
-    ask = [i for i, f in enumerate(findings) if states[i] == "open" and not is_fix(f)]
+    marks = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["findings"]
+    ask = [entry_key(x) for x in marks if x["status"] == "open"]
     if ask:
         mark(c, ask, "asked")
         say(f"review: asked {len(ask)} findings")
-        gap = any(findings[i]["action"] == "plan-gap" for i in ask)
-        raise Halt("plan-gap" if gap else "question", "\n".join(describe(findings[i], "asked") for i in ask), "review")
+        gap = any(found[k]["action"] == "plan-gap" for k in ask)
+        raise Halt("plan-gap" if gap else "question", "\n".join(describe(found[k], "asked") for k in ask), "review")
 
 
 def finish(c):
@@ -903,11 +988,13 @@ def report(c, halt):
     listed = lambda items: [f"- {x}" for x in items] or ["none"]
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     marks = rec.get("findings", [])
-    # the record has findings only for a review.json that passed its schema
-    findings = plan_check.read_json(os.path.join(c.pdir, "review.json"))["findings"] if marks else []
+    # the record has findings only for review files that passed their checks; each entry is read from its own
+    names = {build_check.REVIEW_FILES[entry_key(x)[:2]] for x in marks}
+    files = {n: plan_check.read_json(os.path.join(c.pdir, n))["findings"] for n in names}
     lines = [f"Phase {os.path.basename(c.pdir)}", "Stages:"]
     lines += listed(f"{sid}: {plan_check.stage_status(s)}" for sid, s in read_stages(c.pdir).items())
-    lines += ["Review findings:"] + listed(describe(findings[x["index"]], x["status"]) for x in marks)
+    lines += ["Review findings:"] + listed(describe(files[build_check.REVIEW_FILES[entry_key(x)[:2]]][x["index"]],
+                                                    x["status"]) for x in marks)
     if halt:
         lines += [f"Halt: {halt['reason']} at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else ""),
                   f"  {halt['detail']}", f"  Next: {halt['next']}"]
