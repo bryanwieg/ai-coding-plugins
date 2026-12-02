@@ -903,20 +903,27 @@ def driver_findings(c, stages, kind, reviewed):
     return sorted(made, key=lambda f: (f["file"], f["line"], f["kind"]))
 
 
-def ruled(c, stages, kind, rnd, old):
-    """The findings of pass KIND's round RND file; a practice file gets the driver's after the reviewer's, written
-    once: when the findings record OLD has no entry for that pass and round."""
+def recorded(old, kind, rnd):
+    """Whether the findings record OLD has an entry for pass KIND's round RND: its file was loaded before."""
+    return any(entry_key(x)[:2] == (kind, rnd) for x in old)
+
+
+def checked(c, kind, rnd, old):
+    """The findings of pass KIND's round RND file, checked; `by` entries only in a file the record OLD knows."""
     name = build_check.REVIEW_FILES[(kind, rnd)]
     findings = load_review(c, name)
-    if kind == "conformance" or any(entry_key(x)[:2] == (kind, rnd) for x in old):
-        return findings
-    if any("by" in f for f in findings):
+    if kind != "conformance" and not recorded(old, kind, rnd) and any("by" in f for f in findings):
         raise Halt("review-invalid", f"{name} has `by` entries the findings record does not know: only the "
                                      "driver writes `by`")
-    added = findings + driver_findings(c, stages, kind, findings)
-    path = os.path.join(c.pdir, name)
-    build_check.save(path, {**plan_check.read_json(path), "findings": added})
-    return added
+    return findings
+
+
+def ruled(c, stages, kind, rnd, old, findings):
+    """The checked FINDINGS of pass KIND's round RND file; a practice file gets the driver's after the reviewer's,
+    once: when the findings record OLD has no entry for that pass and round."""
+    if kind == "conformance" or recorded(old, kind, rnd):
+        return findings
+    return findings + driver_findings(c, stages, kind, findings)
 
 
 def commit(c, sid):
@@ -983,7 +990,9 @@ def review_round(c, stages, rnd, passes):
             say(f"{name[:-5]}: start")
             step("review", None, review, c, stages, p, rnd)
     old = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])
-    loaded = {p: step("review", None, ruled, c, stages, p, rnd, old) for p in names}
+    # every file is checked and ruled before the driver writes into any, so a halt leaves none unrecorded
+    reviewed = {p: step("review", None, checked, c, p, rnd, old) for p in names}
+    loaded = {p: step("review", None, ruled, c, stages, p, rnd, old, fs) for p, fs in reviewed.items()}
     found = {(p, rnd, i): f for p, fs in loaded.items() for i, f in enumerate(fs)}
     say(f"review round {rnd}: {len(found)} findings")
     known = {entry_key(x): x["status"] for x in old}
@@ -991,6 +1000,10 @@ def review_round(c, stages, rnd, passes):
     states = {k: known.get(k, first_state(k, f)).replace("asked", "answered") for k, f in found.items()}
     entries = [x for x in old if entry_key(x) not in states] + [{"index": k[2], "status": x, "pass": k[0], "round": k[1]}
                                                                 for k, x in states.items()]
+    for p, name in names.items():
+        if loaded[p] is not reviewed[p]:
+            path = os.path.join(c.pdir, name)
+            build_check.save(path, {**plan_check.read_json(path), "findings": loaded[p]})
     set_findings(c, sorted(entries, key=lambda x: (entry_key(x)[1], entry_key(x)[0], x["index"])))
     is_fix = lambda f: f["action"] in ("remove", "fix") and f["stage"] in stages
     to_fix = [k for k, f in found.items() if states[k] == "open" and is_fix(f)]
