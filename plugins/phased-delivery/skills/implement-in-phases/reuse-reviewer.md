@@ -15,6 +15,24 @@ Inputs the orchestrator fills in:
 - Review file to write: `<plan>/NN-name/review-reuse.json` in round 1, `review-reuse-r2.json` in round 2
 - The context pack of every stage of the phase, with its Definitions, Helpers and Headroom sections
 
+
+In an audit (the audit-practice skill's `audit.py --review`), there is no
+plan and no phase diff; the inputs are instead:
+
+- Audit hotspot: `<file>:<line> <name>`, a function, or a whole file when no name is given, in a copy of the repository
+- Round: `1`
+- Measured findings: the measurer's findings on the hotspot, each with level, kind, line, name, metric, value and limit
+- Review file to write: `<path>`
+
+In an audit, review the hotspot's code in place of the phase's code: every
+rule below that names the phase's code applies to the hotspot. Give every
+finding `stage` `phase`. Name the metric, its value now and the value the
+alternative reaches in `evidence`. The driver's decision table does not
+apply: the report lists every finding as a refactor suggestion for the
+user, and nothing is fixed.
+There are no Reuse lines, no Definitions and no measured `candidate` findings: search the
+repository for an `existing` function instead.
+
 ---
 
 You review what the phase left behind and what it wrote again that already

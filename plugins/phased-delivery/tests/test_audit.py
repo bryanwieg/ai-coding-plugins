@@ -1,10 +1,12 @@
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
 
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+TESTS = Path(__file__).resolve().parent
+SCRIPTS = TESTS.parent / "scripts"
 _spec = importlib.util.spec_from_file_location("audit", SCRIPTS / "audit.py")
 audit = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(audit)
@@ -78,4 +80,64 @@ def test_audit_report(tmp_path):
     inside = run(repo, "--out", str(repo / "report.md"))
     assert inside.returncode == 2
     assert not (repo / "report.md").exists()
+    assert git(repo, "status", "--porcelain", "--ignored") == status
+
+
+def test_audit_review(tmp_path):
+    repo = tmp_path / "r"
+    for path, text in {**FILES, "src/many.py": "".join(f"def f{i:02d}(x):\n    return x * {i}\n\n\n"
+                                                       for i in range(12))}.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+    git(repo, "init", "-q")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "base")
+    status = git(repo, "status", "--porcelain", "--ignored")
+    spots = audit.measure_all(str(repo), audit.practice_settings.load_settings(str(repo), None))["hotspots"]
+    assert len(spots) >= 12
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "claude").write_text(f'#!/bin/sh\nexec sh "{TESTS / "fake-claude.sh"}" "$@"\n')
+    (bin_dir / "claude").chmod(0o755)
+    review = {"findings": [{"type": "structure", "kind": "split", "level": "medium", "severity": "should-fix",
+                            "stage": "phase", "file": "src/report.py", "line": 4, "action": "fix", "size": "stage",
+                            "evidence": "statements 60; moving steps 30-59 out reaches 30"}], "verdict": "ready"}
+    empty = json.dumps({"findings": [], "verdict": "ready"})
+    steps = [{"files": {".audit-reviews/01-structure.json": json.dumps(review)},
+              "run": [f"pwd > {tmp_path / 'cwd.txt'}"]}, {"exit": 1},
+             {"files": {".audit-reviews/02-structure.json": "not json"}},
+             *({"files": {f".audit-reviews/{i // 2 + 1:02d}-{('structure', 'reuse')[i % 2]}.json": empty}}
+               for i in range(3, 20))]
+
+    available = tmp_path / "available.json"  # the model profiles.json holds for the middle pair
+    available.write_text(json.dumps({"tool": "claude-code", "subagent_model_choice": "allowed",
+                                     "models": [{"id": "gpt-9-sol", "efforts": ["high"]}]}))
+
+    def review_run(*args):
+        plan = tmp_path / "steps.json"
+        plan.write_text(json.dumps(steps))
+        Path(f"{plan}.calls").unlink(missing_ok=True)
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CLAUDE_PLAN": str(plan)}
+        r = subprocess.run(["python3", str(SCRIPTS / "audit.py"), "--repo", str(repo), "--review", "--available",
+                            str(available), "--profiles",
+                            str(TESTS / "fixtures" / "profiles.json"), *args], capture_output=True, text=True, env=env)
+        assert r.returncode == 0, r.stderr
+        return r.stdout, len(Path(f"{plan}.calls").read_text().splitlines())
+
+    text, calls = review_run()
+    assert calls == 20
+    listed = text[text.index("## Hotspots"):text.index("## Findings")].split("\n")
+    assert listed[2].startswith("1. `src/report.py:4` build_report score ")
+    first = listed[2:listed.index(next(line for line in listed if line.startswith("2. ")))]
+    assert "   - structure suggestion: medium split line 4: statements 60; moving steps 30-59 out reaches 30" in first
+    assert first[-1].startswith("   - reuse: not reviewed (exit 1")
+    assert "   - structure: not reviewed (no valid review file" in text
+    assert text.count("not reviewed") == 2
+    assert [line for line in listed if line.startswith("11. ")] == [] and "## Findings" in text
+    cwd = Path((tmp_path / "cwd.txt").read_text().strip())
+    assert not cwd.exists() and repo not in cwd.parents
+
+    three, calls = review_run("--hotspots", "3")
+    assert calls == 6
+    assert three.count("structure suggestion") == 1 and "\n4. " not in three
     assert git(repo, "status", "--porcelain", "--ignored") == status

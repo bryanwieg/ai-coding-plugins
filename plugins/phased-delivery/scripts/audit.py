@@ -2,23 +2,31 @@
 """Measure a whole repository against the practice limits and rank its hotspots.
 
 Usage:
-  audit.py --repo DIR [--hotspots N] [--out PATH]
+  audit.py --repo DIR [--hotspots N] [--review --available PATH [--profiles PATH]] [--out PATH]
 
 Prints a Markdown report: ## Hotspots (the N files and functions with the
 highest score, default 10), ## Findings (every finding, by file) and
 ## Not measured. Every listed non-test .py and .go file is measured as new,
 so no finding compares with a base. A score sums 1 per low, 3 per medium
 and 9 per high finding. --out also writes the report to PATH, which must be
-outside DIR. Settings come from DIR's .phased-delivery/helpers.json. Never
+outside DIR. --review runs the structure and reuse reviewer guides headless
+(claude-build.sh, on the middle pair select-models.py routes from the
+--available models) on each of the top N hotspots, in a temporary copy of
+DIR's listed files, and adds their findings under each hotspot as refactor
+suggestions; a pass that exits non-zero or writes no valid review file is
+noted as not reviewed. Settings come from DIR's .phased-delivery/helpers.json. Never
 writes in DIR. Exit 2 on an invalid settings file or an --out inside DIR.
 """
 
 import argparse
 import importlib.util
 import itertools
+import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 _measure_spec = importlib.util.spec_from_file_location("measure", os.path.join(os.path.dirname(__file__), "measure.py"))
 measure = importlib.util.module_from_spec(_measure_spec)
@@ -30,13 +38,21 @@ _settings_spec.loader.exec_module(practice_settings)
 WEIGHTS = {"low": 1, "medium": 3, "high": 9}
 # Every first import of a third-party package would be an outside_import: nothing is added in an audit.
 DROPPED_METRICS = {"outside_import"}
+HERE = os.path.dirname(os.path.abspath(__file__))
+GUIDES = os.path.join(HERE, "..", "skills", "implement-in-phases")
+MIDDLE_SCORES = "J1R1C1K1P1V1S1"  # the practice passes' pair, as run-phase.py routes them
+PASSES = ("structure", "reuse")
+
+
+def listed(top):
+    """The repository's listed files: tracked, and untracked but not ignored."""
+    names = measure.git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+    return [p for p in names if os.path.isfile(os.path.join(top, p))]
 
 
 def measure_all(top, settings):
     """{findings, not_measured, hotspots}: every listed non-test .py and .go file under top measured as new."""
-    listed = measure.git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-    paths = [p for p in listed if p.endswith((".py", ".go")) and not measure.is_test(p)
-             and os.path.isfile(os.path.join(top, p))]
+    paths = [p for p in listed(top) if p.endswith((".py", ".go")) and not measure.is_test(p)]
     # The empty tree: every path is absent at the base, so each file is measured as new.
     empty = measure.git(top, "hash-object", "-t", "tree", os.devnull).strip()
     result = measure.measure(top, empty, paths, settings, {"allow": [], "contract_paths": []})
@@ -60,11 +76,57 @@ def finding_line(f):
     return f"- {f['level']} {f['kind']} {site}: {f['metric']} {f['value']}/{f['limit']}{detail}"
 
 
-def report(result, count):
-    """The Markdown report: hotspots first, then every finding by file, then what was not measured."""
+def route(available, profiles):
+    """The middle pair {model, effort, cap_usd} of the AVAILABLE models."""
+    r = subprocess.run([sys.executable, os.path.join(HERE, "select-models.py"), "route", available,
+                        *(["--profiles", profiles] if profiles else []), "--scores", MIDDLE_SCORES],
+                       capture_output=True, text=True, check=True)
+    return json.loads(r.stdout)
+
+
+def review_pass(copy, out, spot, kind, pair):
+    """The report lines of one reviewer pass on SPOT, run in COPY with its inputs and output in OUT."""
+    os.makedirs(out)
+    # Inside the copy, where the call may write; the copy is removed with the temporary folder.
+    path = os.path.join(copy, ".audit-reviews", f"{os.path.basename(out)}.json")
+    inputs = os.path.join(out, "inputs.md")
+    with open(inputs, "w") as f:
+        f.write("\n".join(["", "## Inputs", "", f"- Audit hotspot: `{spot['file']}:{spot['line']}` {spot['name']}",
+                           "- Round: 1", "- Measured findings:", *("  " + finding_line(x) for x in spot["findings"]),
+                           f"- Review file to write: `{path}`", ""]))
+    r = subprocess.run(["sh", os.path.join(HERE, "claude-build.sh"), copy, inputs, pair["model"], pair["effort"],
+                        str(pair["cap_usd"]), out, os.path.join(GUIDES, f"{kind}-reviewer.md")],
+                       capture_output=True, text=True)
+    if r.returncode:
+        return [f"- {kind}: not reviewed (exit {r.returncode}; see {out})"]
+    try:
+        with open(path) as f:
+            found = json.load(f)["findings"]
+        return [f"- {kind} suggestion: {x['level']} {x['kind']} line {x['line']}: {x['evidence']}" for x in found]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [f"- {kind}: not reviewed (no valid review file: {type(e).__name__} {e})"]
+
+
+def review(top, spots, pair):
+    """Per hotspot, the lines of its structure and reuse passes, run in one temporary copy of top's listed files."""
+    with tempfile.TemporaryDirectory(prefix="audit-") as tmp:
+        copy = os.path.join(tmp, "repo")
+        for p in listed(top):
+            os.makedirs(os.path.dirname(os.path.join(copy, p)), exist_ok=True)
+            shutil.copy2(os.path.join(top, p), os.path.join(copy, p))
+        return [list(itertools.chain.from_iterable(
+                    review_pass(copy, os.path.join(tmp, "calls", f"{i:02d}-{kind}"), spot, kind, pair)
+                    for kind in PASSES))
+                for i, spot in enumerate(spots, 1)]
+
+
+def report(result, count, reviews=()):
+    """The Markdown report: hotspots first, with REVIEWS' lines under each, then every finding by file, then
+    what was not measured."""
+    ranked = itertools.zip_longest(result["hotspots"][:count], reviews, fillvalue=[])
     spots = [f"{i}. `{s['file']}:{s['line']}` {s['name'] or '(file)'} score {s['score']}\n"
-             + "\n".join("   " + finding_line(f) for f in s["findings"])
-             for i, s in enumerate(result["hotspots"][:count], 1)]
+             + "\n".join("   " + line for line in [*map(finding_line, s["findings"]), *lines])
+             for i, (s, lines) in enumerate(ranked, 1)]
     by_file = itertools.groupby(sorted(result["findings"], key=lambda f: (f["file"], f["line"])), lambda f: f["file"])
     files = [f"### {file}\n\n" + "\n".join(finding_line(f) for f in found) for file, found in by_file]
     missing = [f"- {p}" for p in result["not_measured"]]
@@ -81,8 +143,13 @@ def main(argv):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--repo", required=True)
     p.add_argument("--hotspots", type=int, default=10)
+    p.add_argument("--review", action="store_true")
+    p.add_argument("--available")
+    p.add_argument("--profiles")
     p.add_argument("--out")
     a = p.parse_args(argv)
+    if a.review and not a.available:
+        p.error("--review needs --available")
     top = os.path.realpath(subprocess.run(["git", "-C", a.repo, "rev-parse", "--show-toplevel"], capture_output=True,
                                           text=True, check=True).stdout.strip())
     if a.out and inside(a.out, top):
@@ -93,7 +160,9 @@ def main(argv):
     except ValueError as e:
         print(f"audit.py: {e}", file=sys.stderr)
         return 2
-    text = report(measure_all(top, settings), a.hotspots)
+    result = measure_all(top, settings)
+    reviews = review(top, result["hotspots"][:a.hotspots], route(a.available, a.profiles)) if a.review else ()
+    text = report(result, a.hotspots, reviews)
     print(text, end="")
     if a.out:
         with open(a.out, "w") as out:
