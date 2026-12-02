@@ -40,7 +40,7 @@ def stage(title, order, lines, files, provides, uses, tests=()):
                       "files": [{**x, "lines": lines} for x in files], "provides": provides, "uses": uses, "goal": "g",
                       "context": {"builds_on": [], "code_read": [], "design": []},
                       "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["pytest passes"],
-                      "checks": ["python -m pytest -q tests/test_limit.py"], "out_of_scope": [],
+                      "checks": ["python -m pytest -q tests/test_limit.py -k limit"], "out_of_scope": [],
                       "model_basis": {**BASIS, "C": 2} if provides else dict(BASIS)},
             "record": {}}
 
@@ -297,6 +297,18 @@ def test_stage_checks_exclude_suite(tmp_path):
     assert "01.2" in errors[0]["msg"] and "once per phase" in errors[0]["msg"]
     code, rows, _ = run(tmp_path, changed(lambda f: (change(f), f["build.json"].update(suite=""))))
     assert code == 0, rows
+
+
+def test_whole_file_check_warned(tmp_path):
+    def warned(*checks):
+        code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2").update(checks=list(checks))))
+        assert code == 0, rows
+        return [x["msg"] for x in rows if x["kind"] == "checks-scope"]
+    assert warned("python -m pytest -q tests/test_limit.py") == [
+        "check runs all of tests/test_limit.py; select the stage's tests with ::name or -k"]
+    assert warned("python -m pytest -q tests/test_limit.py::test_a tests/test_b.py::test_c") == []
+    assert warned("python -m pytest -q tests/test_limit.py -k 'limit'") == []
+    assert warned("python3 scripts/check.py", "test -f src/a.py") == []
 
 
 def test_outline_with_suite_and_no_checks(tmp_path):
