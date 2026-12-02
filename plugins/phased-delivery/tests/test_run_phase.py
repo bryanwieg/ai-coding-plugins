@@ -213,19 +213,7 @@ def test_builds_phase(repo):
 
 def test_prepare_only_when_unresolved(tmp_path):
     settled = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}
-    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
-                               {"phase": "02", "dir": "02-more", "name": "More", "kind": "work", "depends_on": []},
-                               {"phase": "03", "dir": "03-docs", "name": "Docs", "kind": "docs",
-                                "depends_on": ["01", "02"]}]}
-    cite = {"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}
-    three, four = stage("Write three", "first", "src/three.txt"), stage("Write four", "first", "src/four.txt")
-    three["brief"]["kind"] = "internals"
-    for s in (three, four):
-        s["brief"]["context"]["code_read"] = [cite]
-    r = make_repo(tmp_path, plan, {"01-demo/phase.json": settled, "02-more/phase.json": settled,
-                                   "02-more/02.1.json": three, "03-docs/phase.json": settled, "03-docs/03.1.json": four,
-                                   **{f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}}
-                                      for sid, s in STAGES.items()}})
+    r = three_phases(tmp_path, settled, [{"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}])
     r1 = drive(r, [BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert r1.returncode == 0, r1.stdout + r1.stderr
     assert "[driver] prepare: skipped (nothing unresolved)" in r1.stderr.splitlines(), r1.stderr
@@ -1076,7 +1064,8 @@ def test_budget_stop_goes_to_reviser(repo):
 
 
 def test_build_gets_current_excerpts(tmp_path):
-    # 01.1 drops `gone` and moves `target` down; 01.2 cites both as they were at the phase's start
+    # 01.1 drops `gone` and moves `target` down; 01.2 cites both as they were at the phase's start, and the pack
+    # shows `gone` from the start
     one = stage("Edit code", "first", "src/code.py", STAGES["01.1"]["brief"]["tests"])
     one["brief"]["files"][0]["action"] = "edit"
     # another file, so 01.1's excerpt is not merged into 01.2's in the prepare's pack
@@ -1095,9 +1084,10 @@ def test_build_gets_current_excerpts(tmp_path):
     # the pack ends the inputs, after the packet and a blank line, under its own heading only
     assert prompt.count("\nContext pack:\n") == 1 and "-> small\n\nContext pack:\n" in prompt
     pack = prompt.split("\nContext pack:\n")[1]
-    assert "- `src/code.py:1-2` (shows `def gone`)" in pack
-    assert "### src/code.py:1-5\n1: # a\n2: # b\n3: # c\n4: def target():\n5:     return 1\n" in pack
     start = read(repo, "phase.json")["record"]["start_commit"]
+    assert "Not found:\nnone\n" in pack
+    assert f"### src/code.py:1-4 as of {start} (changed by this phase)\n1: def gone():\n2:     pass\n" in pack
+    assert "### src/code.py:1-5\n1: # a\n2: # b\n3: # c\n4: def target():\n5:     return 1\n" in pack
     assert f"Changes since {start}:" in pack
     assert "-def gone():\n-    pass\n+# a\n+# b\n+# c\n" in pack
     # the prepare runs before any stage, so its pack holds both stages' excerpts as the files were at the start
@@ -1189,18 +1179,21 @@ def test_failed_try_handoff_marked(repo):
     assert "Handoff from build-01.2 (failed try):\ntwo.txt is missing" in retry
 
 
-def three_phases(tmp_path):
-    """Phases 01 and 02 of work, then 03 of docs depending on both; every phase prepares."""
+def three_phases(tmp_path, phase_json=PHASE_JSON, code_read=()):
+    """Phases 01 and 02 of work, then 03 of docs depending on both, each with PHASE_JSON; stages 02.1 and 03.1 cite
+    CODE_READ."""
     plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
                                {"phase": "02", "dir": "02-more", "name": "More", "kind": "work", "depends_on": []},
                                {"phase": "03", "dir": "03-docs", "name": "Docs", "kind": "docs",
                                 "depends_on": ["01", "02"]}]}
     work = {f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}} for sid, s in STAGES.items()}
-    three = stage("Write three", "first", "src/three.txt")
+    three, four = stage("Write three", "first", "src/three.txt"), stage("Write four", "first", "src/four.txt")
     three["brief"]["kind"] = "internals"
-    return make_repo(tmp_path, plan, {**work, "02-more/phase.json": PHASE_JSON, "02-more/02.1.json": three,
-                                      "03-docs/phase.json": PHASE_JSON,
-                                      "03-docs/03.1.json": stage("Write four", "first", "src/four.txt")})
+    for s in (three, four):
+        s["brief"]["context"]["code_read"] = list(code_read)
+    return make_repo(tmp_path, plan, {**work, "01-demo/phase.json": phase_json, "02-more/phase.json": phase_json,
+                                      "02-more/02.1.json": three, "03-docs/phase.json": phase_json,
+                                      "03-docs/03.1.json": four})
 
 
 def phase_steps(phase, path, *handoff):

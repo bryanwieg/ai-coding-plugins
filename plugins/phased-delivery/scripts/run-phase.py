@@ -15,8 +15,8 @@ path is the first stderr line. The work folder, holding feed.log and a folder
 per model call, is <plan dir>/runs/<phase dir>/<UTC start>/ (runs/ is ignored
 by git through its own .gitignore) unless --work names another. The driver
 prints a report: each stage and its result, the review findings and their
-outcome, the halt if any, whether prepare ran, was skipped (nothing changed
-since planning) or did not run (halted), that Codex is off, the phase's time by step (builds,
+outcome, the halt if any, whether prepare ran, was skipped (nothing
+unresolved) or did not run (halted), that Codex is off, the phase's time by step (builds,
 fixes, checks, suite, prepare, revise, review, from the records; entries
 recorded without times are counted as unknown) and, for a finished phase,
 stage-stats.sh's table. A Reads line after the time sums, over the calls'
