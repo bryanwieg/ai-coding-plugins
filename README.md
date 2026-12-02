@@ -119,6 +119,9 @@ stalled and what to check; [build-guide.md](plugins/phased-delivery/skills/imple
 installed plugin off, except language-server plugins and those named in
 `CLAUDE_BUILD_PLUGINS` (comma- or space-separated `name@marketplace`), which
 keep their `settings.json` setting; phased-delivery itself is always off.
+Each call also gets only the built-in tools Bash, Read, Edit, Write and LSP,
+no MCP servers, and no skills or slash commands, which saves about 20k tokens
+of setup on every turn.
 
 ### Planning mode
 

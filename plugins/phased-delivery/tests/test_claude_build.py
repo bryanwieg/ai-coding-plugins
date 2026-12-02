@@ -78,9 +78,13 @@ def test_outcomes(tmp_path, events, status, code, message):
                         ("--permission-mode", "acceptEdits"), ("--output-format", "stream-json"),
                         # no installed_plugins.json under the test HOME: phased-delivery off only
                         ("--settings", '{"enabledPlugins": {"phased-delivery@ai-coding-plugins": false}}'),
-                        ("--thinking-display", "summarized")]:
+                        ("--thinking-display", "summarized"),
+                        # only the tools builders use; no MCP servers, skills or slash commands
+                        ("--tools", "Bash,Read,Edit,Write,LSP")]:
         assert args[args.index(flag) + 1] == value
-    assert {"--no-session-persistence", "--include-partial-messages", "--forward-subagent-text"} <= set(args)
+    assert {"--no-session-persistence", "--include-partial-messages", "--forward-subagent-text",
+            "--strict-mcp-config", "--disable-slash-commands"} <= set(args)
+    assert "--mcp-config" not in args
     if events and events[-1] is BUILT:
         assert (tmp_path / "out" / "report.md").read_text() == "Built it."
 

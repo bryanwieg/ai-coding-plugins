@@ -11,7 +11,10 @@
 # this claude has it; headless runs otherwise leave it empty) and every
 # installed plugin off except language-server plugins and those named in
 # CLAUDE_BUILD_PLUGINS (comma- or space-separated name@marketplace);
-# phased-delivery is always off (claude-stream.py settings).
+# phased-delivery is always off (claude-stream.py settings). Each call gets
+# only the built-in tools it uses (Bash, Read, Edit, Write, LSP), no MCP
+# servers and no skills or slash commands: the rest of the setup cost about
+# 20k tokens a turn unused.
 # OUTDIR receives report.md (the final message), stream.jsonl (written as
 # the call runs), stderr.txt, live.log (thinking, text and tool calls as
 # they arrive: tail -f it to watch the call), progress.log (one line per
@@ -83,6 +86,7 @@ export CLAUDE_BUILD_STALL="$STALL" CLAUDE_BUILD_TASK_STALL="$TASK_STALL"
 exec python3 "$HERE/claude-stream.py" "$OUT" -- claude -p "$TEXT" --model "$MODEL" --effort "$EFFORT" \
   --max-budget-usd "$BUDGET" \
   --settings "$SETTINGS" \
+  --tools "Bash,Read,Edit,Write,LSP" --strict-mcp-config --disable-slash-commands \
   ${THINK:+--thinking-display "$THINK"} \
   ${GUIDE:+--append-system-prompt-file "$GUIDE"} --exclude-dynamic-system-prompt-sections \
   --permission-mode "$MODE" --no-session-persistence \
