@@ -159,7 +159,7 @@ def function_counts(f):
     params = [x.arg for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg] if x]
     dense = ([("nested_conditional", n.lineno) for n in nodes
               if isinstance(n, ast.IfExp) and sum(isinstance(m, ast.IfExp) for m in ast.walk(n)) > 1]
-             + [("comprehension_fors", n.lineno) for n in nodes
+             + [(comprehension_rule(n), n.lineno) for n in nodes
                 if isinstance(n, COMPREHENSIONS) and len(n.generators) > 1])
     return {"line": f.lineno, "body": ast.dump(module),
             "statements": sum(isinstance(n, ast.stmt) for n in nodes),
@@ -177,6 +177,15 @@ def call_shape(call):
     return f.id if isinstance(f, ast.Name) else getattr(f, "attr", ""), count, {k.arg for k in call.keywords}
 
 
+
+
+def comprehension_rule(n):
+    """flatten_fors when two for only flatten: the second iterates the first's target, no if, no conditional."""
+    bound = {m.id for m in ast.walk(n.generators[0].target) if isinstance(m, ast.Name)}
+    flat = (len(n.generators) == 2 and not any(g.ifs for g in n.generators)
+            and not any(isinstance(m, ast.IfExp) for m in ast.walk(n))
+            and any(isinstance(m, ast.Name) and m.id in bound for m in ast.walk(n.generators[1].iter)))
+    return "flatten_fors" if flat else "comprehension_fors"
 
 
 def block_depth(stmts, depth):
@@ -374,7 +383,8 @@ def level_of(ratio):
 
 
 def rule_finding(kind, site, rule):
-    return {"kind": kind, **site, "metric": rule, "value": 1, "limit": 0, "level": "medium", "detail": ""}
+    return {"kind": kind, **site, "metric": rule, "value": 1, "limit": 0, "level": "low" if rule == "flatten_fors" else "medium",
+            "detail": ""}
 
 
 def allowed(finding, allow):

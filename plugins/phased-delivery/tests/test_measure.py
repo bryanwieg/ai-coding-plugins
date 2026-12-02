@@ -228,6 +228,20 @@ def test_counting_rules():
     assert [measure.level_of(n / 25) for n in (31, 32, 38)] == ["low", "medium", "high"]
 
 
+def test_dense_levels(tmp_path):
+    source = ("def dense(phases, a, b, c):\n"
+              "    flat = [s for ph in phases for s in ph.stages]\n"
+              "    kept = [s for ph in phases for s in ph.stages if s]\n"
+              "    picked = [s if a else b for ph in phases for s in ph.stages]\n"
+              "    three = [s for ph in phases for st in ph.stages for s in st]\n"
+              "    pick = 1 if a else 2 if b else 3\n"
+              "    return flat, kept, picked, three, pick\n")
+    findings = gate(tmp_path, {}, {"src/d.py": source})[1]
+    assert sorted((f["line"], f["metric"], f["level"]) for f in findings if f["kind"] == "dense") == [
+        (2, "flatten_fors", "low"), (3, "comprehension_fors", "medium"), (4, "comprehension_fors", "medium"),
+        (5, "comprehension_fors", "medium"), (6, "nested_conditional", "medium")]
+
+
 def chain(name, local, n, start=0):
     steps = "".join(f"    {local}{i} = rows.step{i}({local}{i - 1}, {start + i})\n" for i in range(1, n - 1))
     return f"def {name}(rows):\n    {local}0 = rows.first({start})\n{steps}    return {local}{n - 2}\n"
