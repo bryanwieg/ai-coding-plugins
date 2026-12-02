@@ -1,6 +1,7 @@
 """Render plan.md, each phase.md and a stage's section of its packet from the plan's JSON; plan-check.py calls it."""
 
 import importlib.util
+import itertools
 import os
 
 _plan_spec = importlib.util.spec_from_file_location("plan_check", os.path.join(os.path.dirname(__file__), "plan-check.py"))
@@ -111,10 +112,11 @@ def render_overview(plan, phases, stages):
     reach = {}
     for ph, _, _ in phases:
         reach[ph["phase"]] = set(ph["depends_on"]).union(*(reach[d] for d in ph["depends_on"]))
-    files = {ph["phase"]: {f["path"] for s in found.values() for f in s["brief"]["files"]} for ph, _, found in phases}
+    files = {ph["phase"]: {f["path"] for f in itertools.chain.from_iterable(s["brief"]["files"] for s in found.values())}
+             for ph, _, found in phases}
     nums = [ph["phase"] for ph, _, _ in phases]
     L += ["", "## Independent phases"] + bullets(
-        [f"{a} and {b}" for i, a in enumerate(nums) for b in nums[i + 1:]
+        [f"{a} and {b}" for a, b in itertools.combinations(nums, 2)
          if a not in reach[b] and not files[a] & files[b]], str)
     return "\n".join(L) + "\n"
 
