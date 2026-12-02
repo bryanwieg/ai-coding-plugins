@@ -337,8 +337,9 @@ one line per event.
 ## Review and fix
 
 With every stage committed and no `review.json`, the driver first runs
-`build.json`'s `suite` from the repository root (when it is not `""`) and
-records the run in `record.suite` of `phase.json` (started, seconds, exit,
+`build.json`'s `suite` from the repository root (when it is not `""`),
+unless the last recorded run passed on the same commit, which it reuses
+(`suite: reused`), and records the run in `record.suite` of `phase.json` (started, seconds, exit,
 head, when); the reviewer is given its result, with the end of its output
 when it fails. After the fixes, the suite runs again when a fix was
 committed since its last run or that run failed; still failing, it halts
