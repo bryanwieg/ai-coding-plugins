@@ -625,6 +625,103 @@ def test_driver_rules_measured(tmp_path):
         {"index": 0, "status": "mismeasured", "pass": "structure", "round": 2}]
 
 
+def code_stage(order, name):
+    """A middle stage writing src/NAME.py, which provides the function NAME."""
+    s = stage(f"Write {name}", order, f"src/{name}.py", [
+        {"test": f"src/{name}.py", "kind": "outcome", "action": "writes", "proves": f"{name} exists", "outcome": "O1"}])
+    s["brief"]["provides"] = [{"kind": "function", "name": name, "shape": "()", "used_by": ["later"]}]
+    s["brief"]["model_basis"]["J"] = 1
+    return s
+
+
+def many_pairs(base, stages, **build):
+    """A repository of STAGES with five models of five efforts, so ladders have steps, and BUILD in build.json."""
+    repo = make_repo(base, PLAN, {f"01-demo/{sid}.json": s for sid, s in stages.items()})
+    plan = repo / PLAN_DIR
+    efforts = ["low", "medium", "high", "xhigh", "max"]
+    (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
+        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+    (plan / "build.json").write_text(json.dumps({**BUILD, **build}))
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
+        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "more pairs")
+    return repo
+
+
+def written(name, source, result="done"):
+    return {"files": {f"src/{name}.py": source}, "report": f"Wrote {name}.\nResult: {result}"}
+
+
+def raise_one(revision):
+    return {"brief": {PHASE + "/01.1.json": {"revision": revision}}, "report": "Revised 01.1.\nResult: revised"}
+
+
+def test_measured_failure_routing(tmp_path):
+    helper = {"name": "say", "rules": "Report through say.", "forbid": ["print\\("]}
+    repo = many_pairs(tmp_path / "ladder", {"01.1": code_stage("first", "fmt"), "01.2": code_stage("after 01.1", "big")},
+                      helpers=[helper])
+    big = written("big", chained("big", 40))  # 42 statements: high over 25
+    steps = [REVISED_NOTHING, written("fmt", "def fmt():\n    print(1)\n"), written("fmt", "def fmt():\n    return 1\n"),
+             big, big, REVISED_NOTHING]
+    result = drive(repo, steps)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    assert halt(repo) == ("practice-unresolved", "01.2")
+    # forbidden: up the ladder, the next build shown the findings
+    one = read(repo, "01.1.json")["record"]["attempts"]
+    assert [(x["result"], x["why"]) for x in one] == [("failed", "measured"), ("accepted", "")]
+    assert (one[0]["model"], one[0]["effort"]) != (one[1]["model"], one[1]["effort"])
+    first, second = call_inputs(tmp_path / "ladder/work", "build-01.1")
+    assert "Previous attempt measured" not in first
+    assert "- Previous attempt measured:\n  - high forbidden src/fmt.py:2 say forbid" in second, second
+    # statements: a second failure goes to the reviser with the practice problem
+    assert [x["result"] for x in read(repo, "01.2.json")["record"]["attempts"]] == ["failed", "failed"]
+    [problem] = call_inputs(tmp_path / "ladder/work", "revise")
+    assert "- Problem: practice: stage 01.2\n  - high limit src/big.py:1 big statements 42/25: " in problem, problem
+    assert "; base: new code\nCauses to check: " in problem
+    assert "stage 01.2: the reviser changed nothing" in read(repo, "phase.json")["record"]["halt"]["detail"]
+
+    # one pair: a used-up ladder goes to the reviser; a stopped builder with findings takes the practice route
+    repo = make_repo(tmp_path / "one", PLAN, {"01-demo/01.1.json": code_stage("first", "big")})
+    steps = [REVISED_NOTHING, big, raise_one(2), written("big", chained("big", 40), "stopped: too long"),
+             REVISED_NOTHING]
+    result = drive(repo, steps)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    assert halt(repo) == ("practice-unresolved", "01.1")
+    problems = call_inputs(tmp_path / "one/work", "revise")
+    assert [p.count("- Problem: practice: stage 01.1\n") for p in problems] == [1, 1]
+    assert "- Previous attempt measured:" in call_inputs(tmp_path / "one/work", "build-01.1")[1]
+
+
+def revise_pairs(repo):
+    return [(x["model"], x["effort"]) for x in read(repo, "phase.json")["record"]["runs"] if x["stage"] == "revise"]
+
+
+def review_pair(repo, scores):
+    out = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", repo / PLAN_DIR / "models-available.json",
+                          "--profiles", PROFILES, "--scores", scores, "--review"], check=True, capture_output=True, text=True)
+    pair = json.loads(out.stdout)
+    return pair["model"], pair["effort"]
+
+
+def test_top_plus_rationed(tmp_path):
+    big = written("big", chained("big", 40))
+    steps = [REVISED_NOTHING, big, big, raise_one(2), big, big, REVISED_NOTHING]
+    pairs = []
+    for name, build in (("on", {}), ("off", {"premium_reviser": False})):
+        repo = many_pairs(tmp_path / name, {"01.1": code_stage("first", "big")}, **build)
+        result = drive(repo, steps)
+        assert result.returncode == 10, result.stdout + result.stderr
+        assert halt(repo) == ("practice-unresolved", "01.1")
+        pairs.append(revise_pairs(repo))
+    top, top_plus = review_pair(repo, "J0R0C0K0P0V0S0"), review_pair(repo, "J2R2C2K2P2V2S2")
+    assert top != top_plus
+    assert pairs == [[top, top_plus], [top, top]]
+
+
 def test_rerun_of_built_phase(repo):
     drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     head = git(repo, "rev-parse", "HEAD")

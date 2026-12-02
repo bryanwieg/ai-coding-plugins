@@ -52,6 +52,9 @@ _spec.loader.exec_module(build_check)
 _spec = importlib.util.spec_from_file_location("practice_settings", os.path.join(HERE, "practice_settings.py"))
 practice_settings = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(practice_settings)
+_spec = importlib.util.spec_from_file_location("select_models", os.path.join(HERE, "select-models.py"))
+select_models = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(select_models)
 
 # What the session does about each halt before rerunning the driver.
 NEXT = {
@@ -86,6 +89,9 @@ NEXT = {
                 "if the answer needs it, then rerun; the driver marks the finding answered.",
     "fix-failed": "The fix for a review finding failed: revise the stage's brief and raise its revision so "
                   "the driver rebuilds it, or settle the finding with the user, then rerun.",
+    "practice-unresolved": "A stage's measured findings, named in the detail, were not resolved by its builds and "
+                           "revisions: revise the whole plan once by revising.md for them, then rerun; if it "
+                           "halts so again, stop: the user reviews the run and the skill.",
     "suite-failed": "build.json's suite still fails after the review's fixes: revise the brief of the stage at "
                     "fault and raise its revision, or with the user commit a repair or set suite to '', then rerun.",
 }
@@ -116,6 +122,11 @@ PRACTICE_PASSES = ("structure", "reuse")
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
 MIDDLE_SCORES = "J1R1C1K1P1V1S1"  # a total of 7 with no 2: the practice passes run on the middle pair
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
+SIZE_KINDS = ("limit", "growth", "split", "dense")  # measured kinds the reviser resolves before the ladder does
+TOP_PLUS = "J2R2C2K2P2V2S2"  # scores whose --review route is the top+ pair
+PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for its goal; the goal needs more "
+                   "stages or functions; a contract or helper of the plan forces the code; the code to change is "
+                   "outside the stage's files.")
 
 
 BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list, "suite": str}
@@ -576,11 +587,12 @@ def handoffs(c):
     return "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(note + texts[dropped:]) if texts else ""
 
 
-def revise(c, problem, what="revise", sid=None):
+def revise(c, problem, what="revise", sid=None, pair=None):
     """Run the reviser on the phase and check its plan: 'revised' or 'unchanged'.
 
-    WHAT is 'prepare' for the run before any stage, 'revise' for one after the stage SID failed."""
-    pair = route(c, "--scores", "J0R0C0K0P0V0S0", "--review")
+    WHAT is 'prepare' for the run before any stage, 'revise' for one after the stage SID failed; PAIR is the
+    top pair unless given."""
+    pair = pair or route(c, "--scores", "J0R0C0K0P0V0S0", "--review")
     scoped = ["- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])] if sid else \
         ["", context_pack(c, sorted(read_stages(c.pdir)))]
     inputs = [f"- Phase folder: `{c.pdir}`", f"- Problem: {problem}", c.instructions,
@@ -656,11 +668,14 @@ def read_stages(pdir):
     return {n[:-5]: plan_check.read_json(os.path.join(pdir, n)) for n in plan_check.stage_files(pdir)}
 
 
-def failed(c, sid, times, unchanged, why):
+def failed(c, sid, times, unchanged, why, high=(), practiced=0):
     """A stage that cannot be built on its revision: clean the tree and revise the phase for it.
 
-    An unchanged answer halts with the reason UNCHANGED, or with None is a 'retry' down the ladder."""
+    An unchanged answer halts with the reason UNCHANGED, or with None is a 'retry' down the ladder. HIGH, the
+    latest attempt's high measured findings, takes the practice route instead."""
     restore(c)
+    if high:
+        return practice_failed(c, sid, practiced, high)
     if times >= MAX_REVISIONS:
         raise Halt("revise-capped", f"stage {sid} was revised {times} times for failures in this run; then: {why}")
     say(f"stage {sid}: revising: {why}")
@@ -671,30 +686,87 @@ def failed(c, sid, times, unchanged, why):
     return "revised"
 
 
+def practice_line(f):
+    base = re.search(r"\bwas \d+", f["detail"])
+    return finding_line(f) + "; base: " + (base.group(0) if base else "within the limit" if f["edited"] else "new code")
+
+
+def premium_pair(c):
+    """The top+ pair when a stage's second practice revision may take it, else None: premium_reviser is on, the
+    phase's premium spend is under budget and no revise of the phase ran on that pair."""
+    if not practice_settings.load_settings(c.top, c.plan_dir)["premium_reviser"]:
+        return None
+    pair = route(c, "--scores", TOP_PLUS, "--review")
+    spent = float(must(py("build-check.py", "spend", c.pdir), "spend").stdout)
+    runs = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("runs", [])
+    used = any(x["stage"] == "revise" and (x["model"], x["effort"]) == (pair["model"], pair["effort"]) for x in runs)
+    return pair if spent < select_models.PREMIUM_BUDGET_USD and not used else None
+
+
+def practice_failed(c, sid, practiced, high):
+    """Revise the phase for the stage's HIGH measured findings: 'practiced', or a practice-unresolved halt when
+    the reviser answers unchanged or escalates, or the stage had MAX_REVISIONS practice revisions in this run."""
+    listed = "\n".join(practice_line(f) for f in high)
+    if practiced >= MAX_REVISIONS:
+        raise Halt("practice-unresolved", f"stage {sid} was revised {practiced} times for its findings:\n{listed}")
+    say(f"stage {sid}: revising for its measured findings")
+    pair = premium_pair(c) if practiced == 1 else None
+    try:
+        word = revise(c, f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}", "revise", sid, pair)
+    except Halt as h:
+        if h.reason != "escalated":
+            raise
+        raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {h.detail}\n{listed}") from None
+    if word == "unchanged":
+        raise Halt("practice-unresolved", f"stage {sid}: the reviser changed nothing for:\n{listed}")
+    return "practiced"
+
+
+def high_of(attempt):
+    return [f for f in attempt.get("measured", []) if f["level"] == "high"]
+
+
+def practice_now(brief, tried, high):
+    """Whether the reviser takes the stage before the rest of its ladder: a second failure on a size kind, or an
+    orphan defined outside the stage's files."""
+    sized = sum(any(f["kind"] in SIZE_KINDS for f in high_of(x)) for x in tried)
+    paths = {f["path"] for f in brief["files"]}
+    return sized >= 2 or any(f["kind"] == "orphan" and f["file"] not in paths for f in high)
+
+
 def check_command(c, sid):
     """The inputs' line naming the command that runs the stage's checks, which record reuses when it passed."""
     return f"- Check command: `python3 {os.path.join(HERE, 'build-check.py')} checks {c.pdir} {sid}`"
 
 
-def build(c, sid, s, times):
-    """One step on a stage, read from its record: a build ('built' or 'retry'), or a revision ('revised')."""
+def build(c, sid, s, times, practiced):
+    """One step on a stage, read from its record: a build ('built' or 'retry'), or a revision ('revised', or
+    'practiced' for its measured findings)."""
     brief, rec = s["brief"], s["record"]
     if brief.get("session_only"):
         raise Halt("session-only", f"stage {sid} is built in the session")
     tried = [x for x in rec.get("attempts", []) if x["revision"] == brief["revision"]]
     up = sum(x["result"] in ("failed", "rejected") for x in tried)
     down = sum(x["result"] == "stopped" for x in tried)
+    high = high_of(tried[-1]) if tried else []
     if up and down:
-        return failed(c, sid, times, "revise-capped", "its builds both failed and reached their budget")
+        return failed(c, sid, times, "revise-capped", "its builds both failed and reached their budget", high,
+                      practiced)
+    if practice_now(brief, tried, high):
+        return failed(c, sid, times, None, "measured", high, practiced)
     pair = stage_pair(c, brief, *(["--up", up] if up else ["--down", down] if down else []))
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]), "can-try", (0, 1)).returncode:
         return failed(c, sid, times, "revise-capped",
-                      f"every model pair of its ladder was tried; the last attempt: {tried[-1]['why'] if tried else ''}")
+                      f"every model pair of its ladder was tried; the last attempt: {tried[-1]['why'] if tried else ''}",
+                      high, practiced)
     fix = bool(rec.get("commit"))  # reopened: rebuilt against the new brief as a fix
     earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
                "against the brief in the packet"] if fix else []
-    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, check_command(c, sid), "- Stage packet:", "",
+    previous = high_of(rec["attempts"][-1]) if rec.get("attempts") else []
+    shown = ["- Previous attempt measured:", *map(finding_line, previous)] if previous else []
+    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *shown, check_command(c, sid),
+              "- Stage packet:", "",
               plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
@@ -709,7 +781,8 @@ def build(c, sid, s, times):
         why = "edited the plan" if not stopped else stopped.group(1) or "the builder stopped"
         if accepted:
             reject(c, sid, why)
-        return failed(c, sid, times, "builder-stopped", why) if stopped else "retry"
+        made = high_of(json.loads(last(logged.stdout))) if stopped else []
+        return failed(c, sid, times, "builder-stopped", why, made, practiced) if stopped else "retry"
     if accepted:
         if done.returncode:  # reject it first, so a rerun builds the stage again
             reject(c, sid, f"commit: {last(done.stderr) or last(done.stdout)}")
@@ -744,12 +817,12 @@ def stage_loop(c):
         sid = todo[0]
         shelve_review(c)
         try:
-            result = build(c, sid, stages[sid], revisions.get(sid, 0))
+            result = build(c, sid, stages[sid], revisions.get((sid, "revised"), 0),
+                           revisions.get((sid, "practiced"), 0))
         except Halt as h:
             restore(c)  # a rerun starts from a clean tree
             raise Halt(h.reason, h.detail, "build", sid) from None
-        if result == "revised":
-            revisions = {**revisions, sid: revisions.get(sid, 0) + 1}
+        revisions = {**revisions, (sid, result): revisions.get((sid, result), 0) + 1}
 
 
 def run_suite(c, when):
@@ -817,11 +890,15 @@ def phase_measure(c, stages, rec, kind):
             result["not_measured"])
 
 
+def finding_line(f):
+    return (f"  - {f['level']} {f['kind']} {f['file']}:{f['line']} {f['name']} {f['metric']} "
+            f"{f['value']}/{f['limit']}: {f['detail']}")
+
+
 def measured(c, stages, rec, kind):
     """The Measured input of practice pass KIND."""
     mine, unmeasured = phase_measure(c, stages, rec, kind)
-    listed = [f"  - {f['level']} {f['kind']} {f['file']}:{f['line']} {f['name']} {f['metric']} "
-              f"{f['value']}/{f['limit']}: {f['detail']}" for f in mine]
+    listed = [finding_line(f) for f in mine]
     return ["- Measured:" + ("" if listed else " none"), *listed,
             "- Not measured: " + (", ".join(unmeasured) or "none")]
 
