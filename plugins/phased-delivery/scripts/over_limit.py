@@ -1,7 +1,6 @@
 """The over-limit report of a stage's edit files before the stage, and the check of its allow citations.
 
-The limits are the measurer's merged with the repository's .phased-delivery/helpers.json; a plan's build.json
-limits are not read, as plan-check's stage checks do not know the plan directory.
+The limits are the measurer's merged with load_settings' for the repository and the plan directory.
 """
 
 import importlib.util
@@ -15,10 +14,18 @@ _sections_spec.loader.exec_module(pack_sections)
 measure = pack_sections.measure
 
 
-def problems(sid, brief, repo):
+def plan_limits(repo, plan_dir, r):
+    """The measurer's limits merged with the settings'; the measurer's alone, after an error row, when invalid."""
+    try:
+        return {**measure.LIMITS, **measure.practice_settings.load_settings(repo, plan_dir)["limits"]}
+    except ValueError as e:
+        r.add(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings", str(e))
+        return measure.LIMITS
+
+
+def problems(sid, brief, repo, limits):
     """(where, kind, message) rows: an over-limit warning per value of the brief's edit files past its limit that
     the brief's allow does not cover, and a cite error per allow entry whose citation is not found."""
-    limits = {**measure.LIMITS, **measure.practice_settings.load_settings(repo, None)["limits"]}
     allow = brief.get("allow", [])
     over = [f for f in over_limits(repo, edit_paths(repo, brief), limits) if not measure.allowed(f, allow)]
     return [(f"{sid}/files", "over-limit",

@@ -597,6 +597,12 @@ def test_over_limit_reported(tmp_path):
     text = plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
     assert "\nHeadroom:\n- app/legacy.py: file_lines 620/500\n" in text
     assert "- app/legacy.py:1 slow: statements 40/25, nesting 0/3, branches 0/8, params 0/5\n" in text
+    (tmp_path / ".phased-delivery").mkdir()
+    (tmp_path / ".phased-delivery" / "helpers.json").write_text(json.dumps({"limits": {"lines": 9}}))
+    code, rows, summary = run(tmp_path, files)
+    bad = [x for x in rows if x["kind"] == "settings"]
+    assert code == 1 and summary["errors"] == 1 and len(bad) == 1, rows
+    assert bad[0]["file"] == ".phased-delivery/helpers.json" and "limits.lines" in bad[0]["msg"], rows
 
 
 def test_pack_function_context_over_cap(tmp_path):

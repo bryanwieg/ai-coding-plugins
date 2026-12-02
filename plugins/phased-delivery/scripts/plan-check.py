@@ -488,7 +488,7 @@ def check_phase(F, brief, ids, r):
             r.add(F, k, "length", f"{k} has {n} sentences > {SENTENCES_MAX}")
 
 
-def check_stage(sid, s, ids, repo, docs, scope, shared, r):
+def check_stage(sid, s, ids, repo, docs, scope, shared, limits, r):
     b, F = s["brief"], s["file"]
     if len(b["goal"]) > GOAL_MAX:
         r.add(F, sid, "length", f"goal is {len(b['goal'])} chars > {GOAL_MAX}")
@@ -509,7 +509,7 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
             check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
-        for where, kind, msg in sibling("over_limit").problems(sid, b, repo):
+        for where, kind, msg in sibling("over_limit").problems(sid, b, repo, limits):
             r.add(F, where, kind, msg)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
@@ -985,10 +985,11 @@ def main(argv):
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
         ids = {x["id"] for x in plan["decisions"]}
         shared = {c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}}
+        limits = sibling("over_limit").plan_limits(repo, plan_dir, r)
         for sid, s in stages.items():
             check_revision(sid, s, r)
             if not outline:
-                check_stage(sid, s, ids, repo, docs, scope, shared, r)
+                check_stage(sid, s, ids, repo, docs, scope, shared, limits, r)
         for ph, pj, _ in phases:
             if pj:
                 check_phase(f"{ph['dir']}/phase.json", pj["brief"], ids, r)
