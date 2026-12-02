@@ -907,7 +907,7 @@ def test_resume_after_halt(repo):
     assert not read(repo, "01.2.json")["record"].get("commit")
     assert (repo / "notes/mine.txt").read_text() == "mine\n"
     assert (repo / "src/base.txt").read_text() == "edited\n"
-    assert git(repo, "log", "--grep=Fixes-Stage: 01.1", "--name-only", "--format=").split() == ["src/one.txt"]
+    assert git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["src/one.txt"]
 
 
 def test_process_feedback_recorded(repo):

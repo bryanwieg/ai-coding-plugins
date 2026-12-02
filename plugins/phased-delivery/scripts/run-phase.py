@@ -747,7 +747,7 @@ def build(c, sid, s, times, practiced):
                       practiced)
     if practice_now(brief, tried, high):
         return failed(c, sid, times, None, "measured", high, practiced)
-    pair = stage_pair(c, brief, *(["--up", up] if up else ["--down", down] if down else []))
+    pair = stage_pair(c, brief, *(["--up", up] if up else ["--down", down]))
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]), "can-try", (0, 1)).returncode:
         return failed(c, sid, times, "revise-capped",
@@ -1025,18 +1025,20 @@ def commit(c, sid):
     return done
 
 
-def fix_try(c, sid, pair, listed, high):
-    """One fix build on PAIR, committed: (why it failed or '', its high measured findings); a failed one is undone.
-    HIGH, the last try's high measured findings, are shown to it."""
+def fix_try(c, sid, pair, found, high):
+    """One fix build on PAIR for the FOUND findings, committed: (why it failed or '', its high measured findings); a
+    failed one is undone. HIGH, the last try's high measured findings, are shown to it."""
+    listed = [f"  - `{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
+              f"    - Action: {f['action']}" for f in found]
     inputs = [c.instructions, "- Findings:", *listed, *previous_lines(high), check_command(c, sid),
               "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
     # a bug or test finding may need a regression test or a test repair outside the brief
-    tests = any(re.match(r"  - `(bug|test)` at", x) for x in listed)
+    tests = any(f["type"] in ("bug", "test") for f in found)
     logged = must(record(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
-    why = ((stopped.group(1) or "the builder stopped") if stopped else "edited the plan" if res["edited"]
-           else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
+    why = (stopped and (stopped.group(1) or "the builder stopped") or res["edited"] and "edited the plan"
+           or {0: "", 4: res["stderr"]}.get(logged.returncode, last(logged.stdout)))
     if not why and commit(c, sid).returncode:
         why = "the fix changed none of the stage's files"
     keep_handoff(res, bool(why))
@@ -1059,13 +1061,10 @@ def fix(c, sid, s, found, routed=False):
         small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
         if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
             pairs.insert(0, small)
-    listed = [line for f in found for line in (
-        f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
-        f"    - Action: {f['action']}")]
     why, high = "", []
     for pair in pairs:
         # rebuilt for each try, so a failed try's handoff reaches the next one
-        why, high = fix_try(c, sid, pair, listed, high)
+        why, high = fix_try(c, sid, pair, found, high)
         if not why:
             return None
         if pair is not pairs[-1]:
@@ -1084,7 +1083,7 @@ def fix(c, sid, s, found, routed=False):
         if climb and not must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]),
                               "can-try", (0, 1)).returncode:
             say(f"fix {sid}: {why}; up the stage's ladder")
-            why, high = fix_try(c, sid, pair, listed, high)
+            why, high = fix_try(c, sid, pair, found, high)
             if not why:
                 return None
         below, up = pair, up + 1
@@ -1211,28 +1210,22 @@ def report(c, halt):
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     marks = rec.get("findings", [])
     # the record has findings only for review files that passed their checks; each entry is read from its own
-    names = {build_check.REVIEW_FILES[entry_key(x)[:2]] for x in marks}
-    files = {n: plan_check.read_json(os.path.join(c.pdir, n))["findings"] for n in names}
+    found = lambda x: plan_check.read_json(os.path.join(c.pdir, build_check.REVIEW_FILES[entry_key(x)[:2]]))["findings"]
+    stages = read_stages(c.pdir)
     lines = [f"Phase {os.path.basename(c.pdir)}", "Stages:"]
-    lines += listed(f"{sid}: {plan_check.stage_status(s)}" for sid, s in read_stages(c.pdir).items())
-    lines += ["Review findings:"] + listed(describe(files[build_check.REVIEW_FILES[entry_key(x)[:2]]][x["index"]],
-                                                    x["status"]) for x in marks)
+    lines += listed(f"{sid}: {plan_check.stage_status(s)}" for sid, s in stages.items())
+    lines += ["Review findings:"] + listed(describe(found(x)[x["index"]], x["status"]) for x in marks)
     # commit also marks the same fix's earlier failed attempts, whose edits were undone
-    lines += ["Fix test files:"] + listed(f"{sid}: {p}" for sid, s in read_stages(c.pdir).items()
-                                          for x in s["record"].get("attempts", [])
-                                          if x["result"] == "accepted" and x.get("commit")
-                                          for p in x.get("tests_outside", []))
-    if halt:
-        lines += [f"Halt: {halt['reason']} at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else ""),
-                  f"  {halt['detail']}", f"  Next: {halt['next']}"]
-    else:
-        lines += ["Halt: none"]
+    kept = sum(([(sid, x) for x in build_check.attempts_of(s) if x["result"] == "accepted" and x.get("commit")]
+                for sid, s in stages.items()), [])
+    lines += ["Fix test files:"] + listed(sum(([f"{sid}: {p}" for p in x.get("tests_outside", [])] for sid, x in kept), []))
+    lines += halt and [f"Halt: {halt['reason']} at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else ""),
+                       f"  {halt['detail']}", f"  Next: {halt['next']}"] or ["Halt: none"]
     stats = [] if halt else ["", subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{rec['start_commit']}..HEAD"],
                                                 cwd=c.top, capture_output=True, text=True).stdout]
-    prep = "run" if prepared(rec.get("runs", [])) else \
-        "not run (halted)" if halt and halt["step"] == "prepare" else "skipped (nothing changed since planning)"
-    return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, read_stages(c.pdir)),
-                    reads_line(rec, read_stages(c.pdir))] + stats
+    prep = (prepared(rec.get("runs", [])) and "run" or halt and halt["step"] == "prepare" and "not run (halted)"
+            or "skipped (nothing changed since planning)")
+    return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, stages), reads_line(rec, stages)] + stats
 
 
 def time_line(rec, stages):
