@@ -5,6 +5,7 @@ Definitions: the top-level signatures of the Python and Go files in the stage fi
 modules they import, up to DEFINITIONS_CAP lines. Headroom: each function of the stage's edit files against
 the limits. Test files are left out of Definitions and Headroom, as the measurer leaves them out.
 Design text: each spec or design section the briefs quote from, whole.
+Plan changes: for a docs stage, the paths changed since the plan's start.
 render_pack and fit_pack put the sections together into the pack text under its cap.
 """
 
@@ -174,13 +175,15 @@ def section_text(text, heading):
 
 
 def render_pack(sections, kept, left, definitions):
-    """The pack text from its sections: not_found, helpers, headroom, design and changes, the last with its heading."""
+    """The pack text from its sections: not_found, helpers, headroom, design, changes and plan changes."""
     left_out = [f"- `{w}`" for w in left] or ["none"]
     return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"] + ["", "Helpers:"] + sections["helpers"]
                      + ["", "Definitions:"] + definitions + ["", "Headroom:"] + sections["headroom"]
                      + ["", "Design text:"] + ([t for t, _ in sections["design"]] or ["none"])
                      + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
-                     + [""] + sections["changes"] + ["", "Left out (over the cap):"] + left_out) + "\n"
+                     + [""] + sections["changes"]
+                     + (["", "Plan changes:"] + sections["plan_changes"] if sections["plan_changes"] else [])
+                     + ["", "Left out (over the cap):"] + left_out) + "\n"
 
 
 def fit_pack(sections, kept, left, definitions, cap):

@@ -484,7 +484,42 @@ def test_packet_carries_plan_text(tmp_path):
     assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" \
            "; the test proves: p\n" in one
     assert "Assumptions:\nnone\n" in two and "Notes:\n- Docs note.\n" in two and "Keep counts" not in two
-    assert "Outcomes:\nnone\n" in two
+    assert "Outcomes:\n- O1 the sixth failed login answers 429 Check: test client posts /login six times\n" in two
+
+
+def test_docs_stage_context(tmp_path):
+    files = phased({"01": [], "02": ["01"]}, {"02.1": docs("02.1")})
+    files["plan.json"]["outcomes"].append({**files["plan.json"]["outcomes"][0], "id": "O2", "observable": "o2"})
+    run(tmp_path, files)
+    _, base = commit_base(tmp_path)
+    plan, repo = tmp_path / "plan", str(tmp_path)
+    (plan / P1 / "phase.json").write_text(json.dumps({**PHASE, "record": {"start_commit": base}}))
+    (tmp_path / "app" / "views.py").write_text("changed\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "new.md").write_text("new\n")
+    two, one = plan_check.packet(str(plan), "02.1"), plan_check.packet(str(plan), "01.2")
+    assert "\nOutcomes:\n- O1 " in two and "\n- O2 o2 Check: " in two
+    assert "\nOutcomes:\n- O1 " in one and "- O2 " not in one
+    assert "\nPlan changes:\n- app/views.py\n- docs/new.md\n- plan/01-rate-limit/phase.json\n" \
+        in plan_check.pack(str(plan), ["02.1"], repo, base)
+    assert "Plan changes:" not in plan_check.pack(str(plan), ["01.2"], repo, base)
+
+
+def test_packet_shows_check_times(tmp_path):
+    def change(f):
+        brief(f, "01.1")["checks"] = ["true"]
+        brief(f, "01.2")["checks"] = ["true", "false"]
+    run(tmp_path, changed(change))
+    commit_base(tmp_path)
+    build_check = [sys.executable, str(SCRIPT.parent / "build-check.py")]
+    phase = str(tmp_path / "plan" / P1)
+    for args in (["start", phase], ["record", phase, "01.1", "--tool", "claude-code", "--model", "opus",
+                                    "--effort", "high", "--exit", "0", "--tokens", "1", "--cost", "0"]):
+        p = subprocess.run(build_check + args + ["--repo", str(tmp_path)], capture_output=True, text=True)
+        assert p.returncode == 0, p.stdout + p.stderr
+    recorded = json.loads((tmp_path / "plan" / P1 / "01.1.json").read_text())["record"]["attempts"][-1]["checks"]
+    text = plan_check.packet(str(tmp_path / "plan"), "01.2")
+    assert f"\nCheck times:\n- true: {recorded[0]['seconds']} s\n- false: not yet run\n" in text
 
 
 def test_pack_finds_moved_citations(tmp_path):

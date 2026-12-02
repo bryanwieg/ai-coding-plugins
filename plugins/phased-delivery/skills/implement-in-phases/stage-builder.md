@@ -17,6 +17,13 @@ Inputs the orchestrator fills in:
   heading
 - Previous attempt measured: the high measured findings of the stage's last
   attempt, one per line; left out on a first attempt
+- Previous try failed: why the stage's last try failed, with the failing
+  checks' last output lines; left out unless the last try failed
+
+The packet ends with `Check times:`, each check command's last measured
+seconds or `not yet run`. The pack holds `Design text:`, the spec and design
+sections the brief quotes, whole, and for a `docs` stage `Plan changes:`, the
+files changed since the plan began.
 
 ---
 
@@ -60,8 +67,10 @@ of the pack hold what the gate measures against:
   collapse scope under "Build within the measured limits".
 - Write the tests the brief's Tests line names, and remove the
   expected-fail marks it says to. Add no others: if the goal seems to need
-  another test, stop and report. Keep tests deterministic, fast and
-  within the test budget the stage packet gives.
+  another test, stop and report. Keep tests deterministic and fast. The
+  test budget the stage packet gives limits the time the stage's
+  new tests add, not the checks' whole run; `Check times:` shows what
+  they take now.
 - When your inputs hold `Earlier commit:`, you rebuild a stage against a
   new brief: you may also repair the tests your brief's checks run that
   the new brief breaks, outside the brief's files only for that.
