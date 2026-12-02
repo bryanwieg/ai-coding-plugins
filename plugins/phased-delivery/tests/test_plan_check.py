@@ -633,6 +633,32 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     assert plan_check.PACK_CAP == 80000
 
 
+def test_pack_holds_quoted_sections(tmp_path):
+    (tmp_path / "design.md").write_text("# Design\n\n## Measurer\n\nCounts each function.\n\n### Detail\n\n"
+                                        "Nested lines stay.\n\n## Other\n\nNot this one.\n")
+    measurer = "### design: Measurer\nCounts each function.\n\n### Detail\n\nNested lines stay.\n"
+
+    def change(f):
+        f["plan.json"]["docs"] = {"design": "design.md"}
+        brief(f, "01.2")["context"]["design"].extend([
+            {"doc": "design", "section": "Measurer", "quote": "Counts each function"},
+            {"doc": "design", "section": "Measurer", "quote": "Nested lines stay"},
+            {"doc": "design", "section": "Nowhere", "quote": "Not this one"}])
+        brief(f, "01.2")["context"]["code_read"].append({"where": "app/views.py:1", "shows": "def login", "fact": "f"})
+    code, rows, _ = run(tmp_path, changed(change))
+    assert code == 0, rows
+    _, base = commit_base(tmp_path)
+    plan, repo = str(tmp_path / "plan"), str(tmp_path)
+    full = plan_check.pack(plan, ["01.2"], repo, base)
+    assert f"\nDesign text:\n{measurer}\nExcerpts:\n" in full and full.count("### design: Measurer") == 1
+    assert "Not found:\n- design: Nowhere\n" in full and "Not this one" not in full
+    # over the cap Definitions go first, then the design section, while the code excerpt stays
+    definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
+    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - len(definitions) - 20)
+    assert "\nDesign text:\nnone\n" in cut and "### app/views.py:1-2\n" in cut
+    assert "Left out (over the cap):\n- `design: Measurer`\n" in cut
+
+
 def test_pack_holds_test_helpers(tmp_path):
     (tmp_path / "tests").mkdir()
     long = "def long():\n" + "".join(f"    x{i} = {i}\n" for i in range(150))
@@ -674,7 +700,7 @@ def test_pack_shows_helpers_and_definitions(tmp_path):
     assert ("\nDefinitions:\n- app/models.py:1: class User(Base)\n- app/models.py:5: def find(name: str) -> User\n"
             "- app/views.py:4: def login(a, b=1)\n- lib/util.py:1: def shared(x, *rest)\n\nHeadroom:\n"
             "- app/views.py: file_lines 28/500\n"
-            "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/10, params 2/5\n\nExcerpts:\n") in text
+            "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/10, params 2/5\n\nDesign text:\n") in text
     small = plan_check.pack(plan, ["01.2"], repo, base, cap=len(text) - 1)
     assert "\nDefinitions:\nomitted (over the cap)\n" in small and "- finder: look users up with find\n" in small
     (tmp_path / ".phased-delivery" / "helpers.json").unlink()

@@ -4,6 +4,7 @@ Helpers: each registered helper's name, rules and, when it cites one, its interf
 Definitions: the top-level signatures of the Python and Go files in the stage files' directories and in the
 modules they import, up to DEFINITIONS_CAP lines. Headroom: each function of the stage's edit files against
 the limits. Test files are left out of Definitions and Headroom, as the measurer leaves them out.
+Design text: each spec or design section the briefs quote from, whole.
 render_pack and fit_pack put the sections together into the pack text under its cap.
 """
 
@@ -21,6 +22,7 @@ DEFINITIONS_CAP = 300  # signature lines; past it a pack spends its characters o
 GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
 OMITTED = ["omitted (over the cap)"]
+HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*")
 
 
 def sections(plan_dir, repo, base, files):
@@ -150,21 +152,52 @@ def read(repo, path):
         return None
 
 
+def design_sections(repo, docs, quoted):
+    """([(text, [name])] of each quoted section found, [names not found]); a name is `<doc>: <section>`."""
+    texts = {d["doc"]: read(repo, docs[d["doc"]]) if d["doc"] in docs else None for d in quoted}
+    found = {f"{d['doc']}: {d['section']}": section_text(texts[d["doc"]] or "", d["section"]) for d in quoted}
+    return ([(f"### {n}\n{t}", [n]) for n, t in found.items() if t is not None],
+            [n for n, t in found.items() if t is None])
+
+
+def section_text(text, heading):
+    """The lines under that Markdown heading up to the next heading of its level or higher, or None."""
+    # shortcut: a `#` line inside a code fence reads as a heading; parse fences when a doc quotes one
+    lines = text.splitlines()
+    marks = [(i, HEADING.fullmatch(line)) for i, line in enumerate(lines)]
+    heads = [(i, len(m.group(1))) for i, m in marks if m and m.group(2) == heading]
+    if not heads:
+        return None
+    start, level = heads[0]
+    end = next((i for i, m in marks[start + 1:] if m and len(m.group(1)) <= level), len(lines))
+    return "\n".join(lines[start + 1:end]).strip("\n")
+
+
 def render_pack(sections, kept, left, definitions):
-    """The pack text from its sections: not_found, helpers, headroom and changes, the last with its heading."""
+    """The pack text from its sections: not_found, helpers, headroom, design and changes, the last with its heading."""
     left_out = [f"- `{w}`" for w in left] or ["none"]
     return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"] + ["", "Helpers:"] + sections["helpers"]
                      + ["", "Definitions:"] + definitions + ["", "Headroom:"] + sections["headroom"]
+                     + ["", "Design text:"] + ([t for t, _ in sections["design"]] or ["none"])
                      + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
                      + [""] + sections["changes"] + ["", "Left out (over the cap):"] + left_out) + "\n"
 
 
 def fit_pack(sections, kept, left, definitions, cap):
-    """Leaves Definitions out, then the largest excerpt, until the pack fits or no excerpt is left."""
+    """Leaves Definitions out, then the largest design section, then the largest excerpt, until the pack fits."""
     text = render_pack(sections, kept, left, definitions)
-    if len(text) <= cap or (not kept and definitions == OMITTED):
+    if len(text) <= cap or (not kept and not sections["design"] and definitions == OMITTED):
         return text
     if definitions != OMITTED:
         return fit_pack(sections, kept, left, OMITTED, cap)
-    largest = max(kept, key=lambda k: len(k[0]))
-    return fit_pack(sections, [k for k in kept if k is not largest], left + largest[1], definitions, cap)
+    if sections["design"]:
+        rest, names = without_largest(sections["design"])
+        return fit_pack({**sections, "design": rest}, kept, left + names, definitions, cap)
+    rest, names = without_largest(kept)
+    return fit_pack(sections, rest, left + names, definitions, cap)
+
+
+def without_largest(blocks):
+    """The (text, names) blocks less the one with the longest text, and that one's names."""
+    largest = max(blocks, key=lambda k: len(k[0]))
+    return [k for k in blocks if k is not largest], largest[1]

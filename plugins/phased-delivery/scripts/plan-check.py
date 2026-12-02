@@ -711,7 +711,7 @@ def merged(spans):
 
 def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     """The context pack of those stages; ValueError for a stage not in the plan."""
-    _, phases = read_plan(plan_dir)
+    plan, phases = read_plan(plan_dir)
     stages = dict(itertools.chain.from_iterable(found.items() for _, _, found in phases))
     unknown = [sid for sid in sids if sid not in stages]
     if unknown:
@@ -734,8 +734,10 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
                             cap, function_context)
     bullets, pack_sections = sibling("plan_render").bullets, sibling("pack_sections")
     extra = pack_sections.sections(plan_dir, repo, base, brief_files)
-    sections = {"not_found": bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)"),
-                "helpers": extra["helpers"], "headroom": extra["headroom"],
+    design, missing = pack_sections.design_sections(
+        repo, plan.get("docs", {}), list(itertools.chain.from_iterable(stages[sid]["brief"]["context"]["design"] for sid in sids)))
+    sections = {"not_found": bullets([f"`{c[0]}` (shows `{c[1]}`)" for c, e in found.items() if e is None] + missing, str),
+                "helpers": extra["helpers"], "headroom": extra["headroom"], "design": design,
                 "changes": [f"Changes since {base}:", changes or "none"]}
     return pack_sections.fit_pack(sections, shown, [], extra["definitions"], cap)
 
