@@ -277,9 +277,10 @@ was committed or its last run failed. For a pytest suite with pytest-xdist,
 add `-n auto` to run it in parallel. The review's findings for a stage are fixed in one call per stage.
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
 does not halt the phase. A
-builder sees its own stage's packet, the only plan text it is given, ending
-with `Outcomes:` (every outcome for a docs stage) and `Check times:` (each
-check command's last recorded seconds), and a context pack of the current
+builder sees its own stage's packet, the only plan text it is given, holding
+`Outcomes:` (every outcome for a docs stage) before the stage's brief and
+ending with `Check times:` (each check command's last recorded seconds), and
+a context pack of the current
 lines of the code its brief cites, found by their shows words: in the cited
 file, then in its sibling files, else the lines at the phase's base headed
 `as of <base> (changed by this phase)`. Each is widened to its enclosing

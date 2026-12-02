@@ -122,10 +122,11 @@ parallel. For each:
    (below).
 4. **Dispatch.** [stage-builder.md](stage-builder.md) unchanged, then the
    project instructions, the stage packet (`plan-check.py --packet`), the
-   only plan text a builder is given, ending with `Outcomes:` (the outcomes
-   the stage names, or every outcome for a docs stage) and `Check times:`
-   (each check command's last recorded seconds), and the stage's context
-   pack: the current lines of the code its brief cites, found by their
+   only plan text a builder is given, holding `Outcomes:` (the outcomes the
+   stage names, or every outcome for a docs stage) before the stage's brief
+   and ending with `Check times:` (each check command's last recorded
+   seconds), and the stage's context pack: the current lines of the code its
+   brief cites, found by their
    shows words wherever the line numbers now point, in the cited file,
    then in its sibling files, else as the lines at the phase's base headed
    `as of <base> (changed by this phase)`, each widened to its enclosing
