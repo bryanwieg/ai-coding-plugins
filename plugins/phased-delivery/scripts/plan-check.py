@@ -593,12 +593,12 @@ def read_plan(plan_dir):
 
 
 def packet(plan_dir, sid):
-    """The stage packet, the only plan text a builder is given, or None for an unknown stage."""
+    """The stage packet, the only plan text a builder is given (a docs stage's holds every outcome), or None if unknown."""
     plan, phases = read_plan(plan_dir)
     stages = flatten(phases)
     for _, pj, found in phases:
         if sid in found:
-            d, render = pj["brief"], sibling("plan_render")
+            d, render, docs = pj["brief"], sibling("plan_render"), found[sid]["brief"].get("kind") == "docs"
             outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
             own = {t["test"].strip("`"): t["proves"] for t in found[sid]["brief"]["tests"] if t["kind"] == "outcome"}
             named = {t["test"]: t["outcome"] for t in outcome_rows(stages) if t["test"] in own}
@@ -611,9 +611,7 @@ def packet(plan_dir, sid):
             head += ["", "Assumptions:"] + render.bullets(d["assumptions"], lambda a:
                      f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
             head += ["", "Notes:"] + render.bullets(d["notes"], str)
-            # a docs stage describes the whole plan's result, so it is given every outcome
-            head += ["", "Outcomes:"] + render.bullets([x for x in plan["outcomes"] if found[sid]["brief"].get("kind") == "docs"
-                                                        or x["id"] in named.values()],
+            head += ["", "Outcomes:"] + render.bullets([x for x in plan["outcomes"] if docs or x["id"] in named.values()],
                                                 lambda x: f"{x['id']} {x['observable']} Check: {x['how_to_check']}")
             return "\n".join(head + render.render_stage(sid, found[sid], plan, stages, proves) + ["", "Check times:"]
                              + render.check_lines(stages, found[sid]["brief"]["checks"])) + "\n"
@@ -736,9 +734,8 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     extra = pack_sections.sections(plan_dir, repo, base, brief_files)
     design, missing = pack_sections.design_sections(
         repo, plan.get("docs", {}), list(itertools.chain.from_iterable(stages[sid]["brief"]["context"]["design"] for sid in sids)))
-    sections = {"not_found": bullets([f"`{c[0]}` (shows `{c[1]}`)" for c, e in found.items() if e is None] + missing, str),
-                "helpers": extra["helpers"], "headroom": extra["headroom"], "design": design,
-                "changes": [f"Changes since {base}:", changes or "none"],
+    sections = {**extra, "not_found": bullets([f"`{c[0]}` (shows `{c[1]}`)" for c, e in found.items() if e is None] + missing, str),
+                "design": design, "changes": [f"Changes since {base}:", changes or "none"],
                 "plan_changes": pack_sections.plan_changes(repo, phases, [stages[sid]["brief"] for sid in sids])}
     return pack_sections.fit_pack(sections, shown, [], extra["definitions"], cap)
 

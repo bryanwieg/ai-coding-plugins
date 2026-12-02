@@ -21,7 +21,7 @@ def check_lines(stages, commands):
     for s in stages.values():
         for a in s["record"].get("attempts", []):
             seen.update((c["cmd"], c["seconds"]) for c in a.get("checks", []))
-    return [f"- {c}: {seen[c]} s" if c in seen else f"- {c}: not yet run" for c in commands] or ["none"]
+    return bullets(commands, lambda c: f"{c}: {seen[c]} s" if c in seen else f"{c}: not yet run")
 
 
 def contract_lines(sid, brief, contracts, existing):
