@@ -627,54 +627,44 @@ def match_starts(lines, shows, width):
 def excerpt(repo, base, where, shows):
     """(path, first line, last line, the file's lines) of a citation as the file is now, or None when not found."""
     m = WHERE.fullmatch(where.strip().strip("`"))
-    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
     try:
-        lines = open(os.path.join(repo, path), errors="replace").read().splitlines()
+        lines = open(os.path.join(repo, m.group(1)), errors="replace").read().splitlines()
     except OSError:
         return None
+    return located(m, lines, lambda: base_lines(repo, base, m.group(1)), shows)
+
+
+def located(m, lines, old, shows):
+    """(path, first, last, lines) of citation m's shows words in lines, widened; None if not there. old() gives base's."""
+    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
     width = hi - lo + 5
     now = match_starts(lines, shows, width)
     if not now:
         return None
     start = max(0, lo - 3)
-    then = [start + j for j in match_starts(base_lines(repo, base, path)[start:hi + 2], shows, width)]
-    if then:
-        # the range shifts by as far as the shows line moved, so the line keeps its offset in it
-        was = min(then, key=lambda j: abs(j - lo + 1))
-        first = lo + min(now, key=lambda i: abs(i - was)) - was
-    else:
-        first = min(now, key=lambda i: abs(i - lo + 1)) + 1
-    return widened(path, lines, first, hi - lo)
+    then = [start + j for j in match_starts(old()[start:hi + 2], shows, width)]
+    # the range shifts by as far as the shows line moved, so the line keeps its offset in it; else the nearest
+    was = min(then, key=lambda j: abs(j - lo + 1), default=lo - 1)
+    first = lo + min(now, key=lambda i: abs(i - was)) - was
+    u = unit(path, lines, first) or (first, first)
+    return path, min(max(1, first - 3), u[0]), max(min(len(lines), first + hi - lo + 3), u[1]), lines
 
 
 def base_lines(repo, base, path):
     """The file's lines at base; none when it is not there."""
-    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
-                         capture_output=True, text=True, errors="replace")
+    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"], capture_output=True, text=True, errors="replace")
     return old.stdout.splitlines() if old.returncode == 0 else []
 
 
-def widened(path, lines, first, size):
-    """(path, first, last, lines) of the lines from first, size more and three around, widened to their unit."""
-    a, b = max(1, first - 3), min(len(lines), first + size + 3)
-    u = unit(path, lines, first) or (a, b)
-    return path, min(a, u[0]), max(b, u[1]), lines
-
-
 def relocated(repo, base, where, shows, paths):
-    """(path, first, last, lines, as_of) by excerpt in the cited file, then paths and its directory sorted; else at a
-    non-None base, as_of base; None when found nowhere. Names WHERE cannot parse cannot be cited, so are skipped."""
+    """(path, first, last, lines, as_of): excerpt's in the cited file, paths or its directory, else at base; or None."""
     m = WHERE.fullmatch(where.strip().strip("`"))
-    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
-    folder = os.path.dirname(path)
+    path, lo, hi, folder = m.group(1), m.group(2), m.group(3) or m.group(2), os.path.dirname(m.group(1))
     near = {os.path.join(folder, n) for n in os.listdir(here)} if os.path.isdir(here := os.path.join(repo, folder)) else set()
     others = sorted(p for p in (set(paths) | near) - {path} if WHERE.fullmatch(f"{p}:1"))
     now = next(filter(None, (excerpt(repo, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
-    if now or not base:
-        return (*now, None) if now else None
-    old = base_lines(repo, base, path)
-    then = match_starts(old, shows, hi - lo + 5)
-    return (*widened(path, old, min(then, key=lambda i: abs(i - lo + 1)) + 1, hi - lo), base) if then else None
+    then = None if now or not base else located(m, base_lines(repo, base, path), lambda: [], shows)
+    return (*now, None) if now else then and (*then, base)
 
 
 def unit(path, lines, line):
@@ -733,17 +723,14 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     paths = [f["path"] for f in brief_files]
     found = {**{c: relocated(repo, base, *c, paths) for c in cites},
              **dict(itertools.chain.from_iterable(helpers(repo, path).items() for path in sorted(tests)))}
-    # a base excerpt is its own block, keyed apart from the file as it is now
-    files = {(e[0], e[4]): e[3] for e in found.values() if e}
-    spans = itertools.chain.from_iterable(
-        [(key, a, b, lines) for a, b in merged([(e[1], e[2]) for e in found.values() if e and (e[0], e[4]) == key])]
-        for key, lines in files.items())
+    # a base excerpt is its own block, keyed by (path, as_of) apart from the file as it is now
     shown = [(f"### {path}:{a}-{b}" + (f" as of {as_of} (changed by this phase)" if as_of else "") + "\n"
               + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
-              [c[0] for c, e in found.items() if e and (e[0], e[4]) == (path, as_of) and a <= e[1] and e[2] <= b])
-             for (path, as_of), a, b, lines in spans]
-    changes = changes_since(repo, base, sorted(set(paths)
-                                               | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}),
+              [c[0] for c, e in found.items() if e and e[::4] == (path, as_of) and a <= e[1] and e[2] <= b])
+             for (path, as_of), a, b, lines in itertools.chain.from_iterable(
+                 [(k, a, b, ls) for a, b in merged([e[1:3] for e in found.values() if e and e[::4] == k])]
+                 for k, ls in {e[::4]: e[3] for e in found.values() if e}.items())]
+    changes = changes_since(repo, base, sorted(set(paths) | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}),
                             cap, function_context)
     bullets, pack_sections = sibling("plan_render").bullets, sibling("pack_sections")
     extra = pack_sections.sections(plan_dir, repo, base, brief_files)
