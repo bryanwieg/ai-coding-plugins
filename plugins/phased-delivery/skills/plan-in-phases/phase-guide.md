@@ -229,7 +229,10 @@ is `build.json`'s `suite`, which the driver runs once per phase, and
 plan-check rejects a stage check equal to it. Select the tests the stage
 writes or changes (`file::test`, `-k`), not whole test files: plan-check
 warns `checks-scope` for a pytest check that names a test file without
-selecting tests in it. A check on guide or document
+selecting tests in it. It warns `script-tests` when a stage edits a file
+whose name a tracked test file mentions and neither the stage's files nor
+its checks name that test file: add it to one or the other, so a change
+the test notices does not first fail the suite. A check on guide or document
 text tests that key terms are present or absent, never exact wording.
 
 ## out_of_scope

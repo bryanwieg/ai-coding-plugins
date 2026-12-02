@@ -327,6 +327,31 @@ def test_whole_file_check_warned(tmp_path):
     assert warned("python3 scripts/check.py", "test -f src/a.py") == []
 
 
+def test_script_tests_warned(tmp_path):
+    def warned(*files, checks=(), done=False):
+        def change(f):
+            brief(f, "01.2").update(files=[{"path": p, "action": a, "role": "r", "lines": "under 30"} for p, a in files])
+            brief(f, "01.2")["checks"] += list(checks)
+            f[P1 + "01.2.json"]["record"].update({"commit": "abc1234"} if done else {})
+        code, rows, _ = run(tmp_path, changed(change))
+        assert code == 0, rows
+        return [x["msg"] for x in rows if x["kind"] == "script-tests"]
+    for name, text in {"scripts/tool.py": "", "tests/test_tool.py": "import tool.py", "tests/test_more.py": "tool.py",
+                       "tests/test_none.py": "", "tests/test_ignored.py": "tool.py", ".gitignore": "test_ignored.py"}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    assert warned(("scripts/tool.py", "edit")) == []
+    commit_base(tmp_path)
+    (tmp_path / "tests" / "test_untracked.py").write_text("tool.py")
+    assert warned(("scripts/tool.py", "edit")) == [
+        "tests/test_more.py, tests/test_tool.py mention an edited file; add them to files or checks"]
+    assert warned(("scripts/tool.py", "edit"), ("tests/test_tool.py", "edit"),
+                  checks=["python -m pytest -q tests/test_more.py -k tool"]) == []
+    assert warned(("lib/tool.py", "create")) == []
+    assert warned(("tests/test_tool.py", "edit")) == []
+    assert warned(("scripts/tool.py", "edit"), done=True) == []
+
+
 def test_outline_with_suite_and_no_checks(tmp_path):
     # outline stage files have no checks yet; the suite check must not need them
     def change(f):

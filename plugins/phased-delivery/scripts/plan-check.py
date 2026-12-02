@@ -69,7 +69,7 @@ TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
-WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit"}
+WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests"}
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
@@ -515,7 +515,7 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
             check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
-        check_scope(F, sid, b, r)
+        check_scope(F, sid, b, repo, r)
         sibling("over_limit").add_problems(sid, s, repo, r)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
@@ -523,12 +523,31 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
     check_standalone(F, sid, b, ids, r)
 
 
-def check_scope(F, sid, b, r):
+def check_scope(F, sid, b, repo, r):
     """Warn a check that runs pytest on whole test files: a stage runs its own tests, the suite the rest."""
     for cmd in b["checks"]:
         whole = TEST_FILE.findall(cmd) if "pytest" in cmd and " -k " not in f"{cmd} " else []
         if whole:
             r.add(F, sid, "checks-scope", f"check runs all of {', '.join(whole)}; select the stage's tests with ::name or -k")
+    missed = script_tests(repo, b)
+    if missed:
+        r.add(F, sid, "script-tests", f"{', '.join(missed)} mention an edited file; add them to files or checks")
+
+
+def script_tests(repo, b):
+    """Tracked test files naming a non-test file the stage edits, named by neither its files nor its checks."""
+    names = {os.path.basename(f["path"]) for f in b["files"] if f["action"] == "edit" and not is_test(f["path"])}
+    # outside a git repository ls-files prints nothing, so there are no tracked tests
+    tracked = subprocess.run(["git", "-C", repo, "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0")
+    named = {f["path"] for f in b["files"]}
+    candidates = [t for t in tracked if names and is_test(t) and t not in named and not any(t in c for c in b["checks"])]
+    return sorted(t for t in candidates if os.path.isfile(os.path.join(repo, t)) and mentions(os.path.join(repo, t), names))
+
+
+def mentions(path, names):
+    with open(path, errors="replace") as fh:
+        text = fh.read()
+    return any(n in text for n in names)
 
 
 def check_score(F, sid, b, shared, r):
