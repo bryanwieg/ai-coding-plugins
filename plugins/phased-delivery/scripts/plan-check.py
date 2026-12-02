@@ -447,24 +447,25 @@ def check_quote(file, where, src, docs, r):
               "mark the words as a paraphrase without quoting them")
 
 
-def check_cite(file, where, cite, shows, repo, r):
+def check_cite(file, where, x, s, repo, r):
+    # the line numbers are hints: a citation fails only when its shows words are found nowhere
+    cite, shows = x["where"], x["shows"]
     m = WHERE.fullmatch(cite.strip().strip("`"))
     if not m:
         r.add(file, where, "cite", f"{cite!r} is not path:line or path:start-end")
-        return
-    try:
-        lines = open(os.path.join(repo, m.group(1)), errors="replace").read().splitlines()
-    except OSError:
-        r.add(file, where, "cite", f"{m.group(1)}: no such file")
-        return
-    lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
-    if lo < 1 or hi < lo or hi > len(lines):
-        r.add(file, where, "cite", f"{cite}: the file has {len(lines)} lines")
-    elif shows is not None and norm(shows) not in norm(" ".join(lines[max(0, lo - 3):hi + 2])):
-        r.add(file, where, "cite", f"{cite} does not show {shows!r}; cite the lines that do")
+    elif relocated(repo, s["base"], cite, shows, [f["path"] for f in s["brief"]["files"]]) is None:
+        r.add(file, where, "cite", f"{m.group(1)}: no such file" if not os.path.exists(os.path.join(repo, m.group(1)))
+              else f"{cite} does not show {shows!r}; cite the lines that do")
 
 
 # ---- phase.json and the stage files
+
+def phase_bases(repo, phases):
+    """Each phase number's start_commit, else HEAD; None for each without a git repository."""
+    head = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, text=True)
+    now = head.stdout.strip() if head.returncode == 0 else None
+    return {ph["phase"]: now and ((pj or {}).get("record", {}).get("start_commit") or now) for ph, pj, _ in phases}
+
 
 def check_revision(sid, s, r):
     revs, rev = s["record"].get("revisions", {}), s["brief"]["revision"]
@@ -513,7 +514,7 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
         check_quote(F, f"{sid}/context/design", x, docs, r)
     if stage_status(s) != "done" and scope in (None, s["phase"]):
         for x in b["context"]["code_read"]:
-            check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
+            check_cite(F, f"{sid}/context/code_read", x, s, repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
         check_scope(F, sid, b, repo, r)
@@ -636,20 +637,46 @@ def excerpt(repo, base, where, shows):
     now = match_starts(lines, shows, width)
     if not now:
         return None
-    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
-                         capture_output=True, text=True, errors="replace")
     start = max(0, lo - 3)
-    then = [start + j for j in match_starts(old.stdout.splitlines()[start:hi + 2], shows, width)] \
-        if old.returncode == 0 else []
+    then = [start + j for j in match_starts(base_lines(repo, base, path)[start:hi + 2], shows, width)]
     if then:
         # the range shifts by as far as the shows line moved, so the line keeps its offset in it
         was = min(then, key=lambda j: abs(j - lo + 1))
         first = lo + min(now, key=lambda i: abs(i - was)) - was
     else:
         first = min(now, key=lambda i: abs(i - lo + 1)) + 1
-    a, b = max(1, first - 3), min(len(lines), first + hi - lo + 3)
+    return widened(path, lines, first, hi - lo)
+
+
+def base_lines(repo, base, path):
+    """The file's lines at base; none when it is not there."""
+    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
+                         capture_output=True, text=True, errors="replace")
+    return old.stdout.splitlines() if old.returncode == 0 else []
+
+
+def widened(path, lines, first, size):
+    """(path, first, last, lines) of the lines from first, size more and three around, widened to their unit."""
+    a, b = max(1, first - 3), min(len(lines), first + size + 3)
     u = unit(path, lines, first) or (a, b)
     return path, min(a, u[0]), max(b, u[1]), lines
+
+
+def relocated(repo, base, where, shows, paths):
+    """(path, first, last, lines, as_of) of a citation: by excerpt in the cited file, then in paths and the cited
+    file's directory, the first in sorted order, as_of None; else in the cited file at base, as_of base; None when
+    found nowhere. A None base skips the base step."""
+    m = WHERE.fullmatch(where.strip().strip("`"))
+    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
+    folder = os.path.dirname(path)
+    near = os.listdir(os.path.join(repo, folder)) if os.path.isdir(os.path.join(repo, folder)) else []
+    others = sorted((set(paths) | {os.path.join(folder, n) for n in near}) - {path})
+    now = next(filter(None, (excerpt(repo, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
+    if now or not base:
+        return (*now, None) if now else None
+    old = base_lines(repo, base, path)
+    then = match_starts(old, shows, hi - lo + 5)
+    return (*widened(path, old, min(then, key=lambda i: abs(i - lo + 1)) + 1, hi - lo), base) if then else None
 
 
 def unit(path, lines, line):
@@ -705,16 +732,20 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     cites = dict.fromkeys((x["where"], x["shows"]) for x in
                           itertools.chain.from_iterable(stages[sid]["brief"]["context"]["code_read"] for sid in sids))
     tests = {f["path"] for f in brief_files if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
-    found = {**{c: excerpt(repo, base, *c) for c in cites},
-             **dict(itertools.chain.from_iterable(helpers(repo, path).items() for path in sorted(tests)))}
-    files = {e[0]: e[3] for e in found.values() if e}
+    paths = [f["path"] for f in brief_files]
+    found = {**{c: relocated(repo, base, *c, paths) for c in cites},
+             **{c: (*e, None) for c, e in itertools.chain.from_iterable(helpers(repo, path).items()
+                                                                       for path in sorted(tests))}}
+    # a base excerpt is its own block, keyed apart from the file as it is now
+    files = {(e[0], e[4]): e[3] for e in found.values() if e}
     spans = itertools.chain.from_iterable(
-        [(path, a, b, lines) for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
-        for path, lines in files.items())
-    shown = [(f"### {path}:{a}-{b}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
-              [c[0] for c, e in found.items() if e and e[0] == path and a <= e[1] and e[2] <= b])
-             for path, a, b, lines in spans]
-    changes = changes_since(repo, base, sorted({f["path"] for f in brief_files}
+        [(key, a, b, lines) for a, b in merged([(e[1], e[2]) for e in found.values() if e and (e[0], e[4]) == key])]
+        for key, lines in files.items())
+    shown = [(f"### {path}:{a}-{b}" + (f" as of {as_of} (changed by this phase)" if as_of else "") + "\n"
+              + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
+              [c[0] for c, e in found.items() if e and (e[0], e[4]) == (path, as_of) and a <= e[1] and e[2] <= b])
+             for (path, as_of), a, b, lines in spans]
+    changes = changes_since(repo, base, sorted(set(paths)
                                                | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}),
                             cap, function_context)
     bullets, extra = sibling("plan_render").bullets, sibling("pack_sections").sections(plan_dir, repo, base, brief_files)
@@ -912,13 +943,13 @@ def main(argv):
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
         check_spec_numbers(raw.get("spec", ""), stages, outline, r)
         ids = {x["id"] for x in plan["decisions"]}
-        # the limits load with shared so main keeps its statement count; each stage carries them to check_stage
-        shared, limits = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},
-                          sibling("over_limit").plan_limits(repo, plan_dir, r))
+        # the limits and bases load with shared so main keeps its statement count; each stage carries them to check_stage
+        shared, limits, bases = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},
+                                 sibling("over_limit").plan_limits(repo, plan_dir, r), phase_bases(repo, phases))
         for sid, s in stages.items():
             check_revision(sid, s, r)
             if not outline:
-                check_stage(sid, {**s, "limits": limits}, ids, repo, docs, scope, shared, r)
+                check_stage(sid, {**s, "limits": limits, "base": bases[s["phase"]]}, ids, repo, docs, scope, shared, r)
         for ph, pj, _ in phases:
             if pj:
                 check_phase(f"{ph['dir']}/phase.json", pj["brief"], ids, r)

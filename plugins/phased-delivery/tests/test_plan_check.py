@@ -507,12 +507,50 @@ def test_pack_finds_moved_citations(tmp_path):
     p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--pack", "01.2", "--base", base,
                         "--repo", str(tmp_path)], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
-    assert "Not found:\n- `app/limit.py:1` (shows `LIMIT = 5`)\n" in p.stdout
+    # LIMIT is gone from the work tree, so the base's line shows
+    assert "Not found:\nnone\n" in p.stdout
+    assert f"### app/limit.py:1-4 as of {base} (changed by this phase)\n1: LIMIT = 5\n" in p.stdout
     assert "### app/limit.py:9-14\n9: def other():\n" in p.stdout
     assert "13: def check_rate(addr):\n14:     return counts[addr] < 5\n" in p.stdout
     assert "### app/views.py:1-6\n1: import os\n2: def login():\n" in p.stdout
     changes = p.stdout.split(f"Changes since {base}:\n")[1]
     assert changes.startswith("diff --git a/app/limit.py") and "+def other():\n" in changes
+
+
+def test_pack_relocates_citations(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\n\n\ndef check_rate(addr):\n    return counts[addr] < LIMIT\n")
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return check_rate()\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend([
+        {"where": "app/limit.py:4-5", "shows": "def check_rate", "fact": "the limiter"},
+        {"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "the limit"}]))
+    assert run(tmp_path, files)[0] == 0
+    _, base = commit_base(tmp_path)
+    # an earlier stage moved check_rate to a sibling file and rewrote LIMIT
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 10\n")
+    (tmp_path / "app" / "rate.py").write_text("from app.limit import LIMIT\n\n\ndef check_rate(addr):\n"
+                                              "    return counts[addr] < LIMIT\n")
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--pack", "01.2", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert "Not found:\nnone\n" in p.stdout
+    assert "### app/rate.py:1-5\n1: from app.limit import LIMIT\n" in p.stdout
+    assert f"### app/limit.py:1-4 as of {base} (changed by this phase)\n1: LIMIT = 5\n" in p.stdout
+    assert "### app/limit.py:1-1\n" not in p.stdout
+
+
+def test_cite_resolves_by_shows(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\n\n\n\nLIMIT = 5\n")
+    kept = [{"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "shifted down"},
+            {"where": "app/limit.py:1", "shows": "def login", "fact": "moved to a sibling"}]
+    code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend(kept)))
+    assert code == 0, rows
+    lost = [{"where": "app/limit.py:9", "shows": "def gone", "fact": "lost"},
+            {"where": "app/missing.py:1", "shows": "def missing", "fact": "file gone"}]
+    code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend(kept + lost)))
+    assert code == 1 and [x["msg"] for x in rows if x["kind"] == "cite"] == [
+        "app/limit.py:9 does not show 'def gone'; cite the lines that do", "app/missing.py: no such file"], rows
 
 
 def test_pack_widens_to_unit(tmp_path):
