@@ -5,7 +5,7 @@ effort, and by `run-phase.py`, the driver, which routes each stage to a
 model and thinking level with `select-models.py route` from the scores its
 brief holds when it dispatches a builder. Scores change only when the brief
 is revised (see "Adjust while working"). Score from the brief and the code as read now, not
-from how small the task looks, from memory or from habit.
+from how much work the task looks like, from memory or from habit.
 
 ## Score the task
 
@@ -16,7 +16,7 @@ without guessing, you have not read enough: read the code, then score.
 | Measure | 0 | 1 | 2 |
 | --- | --- | --- | --- |
 | **J: Judgment left** | The brief names a near-identical example and every change follows it; the agent only writes it out | The agent chooses local details no other code sees: private helper names, loop structure | The agent chooses an approach, algorithm or data structure, or anything other code will see |
-| **R: Files to read** to change it safely (callers, callees, contracts, tests) | 3 or fewer | 4–10 | More than 10, spread across more than one component, or a data set too large to read whole |
+| **R: Files to read** to change it safely (callers, callees, contracts, tests) | 3 or fewer | 4–10 | More than 10, spread across more than one component, or a data set that cannot be read whole |
 | **C: Contracts** | Uses only settled contracts, unchanged | Implements a signature or format the plan already defines | Defines or changes a contract another stage or component uses |
 | **K: Risk items** (count from the list below) | None | One | Two or more |
 | **P: Pattern to follow** | A near-identical example exists; the brief names the file | Similar code exists but needs adapting | Nothing comparable in the repository |
@@ -57,7 +57,7 @@ more does. (Changed 2026-11-24: the old override, any of J, C or K at 2
 means `top`, sent 39% of stages to the most expensive pair.) A measure at 2
 raises `middle` to `middle+` (override 2).
 
-`top` has a step above it for the most extreme complexity: **`top+`** is a
+`top` has a step above it for the highest scores: **`top+`** is a
 `top` stage with a total of 12 or more, or with K = 2 (`plan-check.py`'s
 `hardest`). Only `top+` stages, and the reviews of phases that hold one,
 get the most capable pair (Fable low today); other `top` stages get the
@@ -151,8 +151,8 @@ What the code enforces, so the agent does not:
   data has no separate coding or reasoning score) and costed by the benchmark run cost, which counts
   the tokens a thinking level spends, not only the price per token.
 - Each tier takes the **cheapest candidate scoring close enough to the
-  best** (the floors are constants at the top of the script). So a large
-  model at low thinking beats a small model at high thinking when it scores
+  best** (the floors are constants at the top of the script). So a more capable
+  model at low thinking beats a less capable model at high thinking when it scores
   as well for less. `middle+` is the next more capable candidate above
   `middle`. Below `top` only standard-price candidates are picked. `top+`
   takes the floor of 97% of the best score; `top` is the frontier pair one
@@ -226,7 +226,7 @@ brief is revised; the driver routes from them (see "Adjust while working").
 - Replace the session store with a new one, migrating stored sessions and
   retiring the old path: J1 R2 C2 K2 P2 V1 S1 = 11 -> `top+`.
 
-Size is not scored: it picks no model but limits how big a stage may be,
+Size is not scored: it picks no model but limits a stage's weight,
 through the stage weight budget (phase-guide.md, "Budget"). A stage over
 the budget is split, not given a bigger model.
 

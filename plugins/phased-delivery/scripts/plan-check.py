@@ -45,6 +45,7 @@ missing or unreadable file.
 import ast
 import functools
 import hashlib
+import importlib.util
 import itertools
 import json
 import os
@@ -67,9 +68,10 @@ TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
-WARNINGS = {"code", "length", "other", "order-hint"}
+WARNINGS = {"code", "length", "other", "order-hint", "over-limit"}
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
+OMITTED = ["omitted (over the cap)"]
 UNIT_MAX = 150  # lines of a function, class or section an excerpt widens to; a longer one would crowd out the rest
 
 
@@ -507,6 +509,7 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
             check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
+        sibling("over_limit").add_problems(sid, s, repo, r)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
             r.add(F, sid + path, "code", CODEY.search(text).group(0)[:80])
@@ -780,6 +783,34 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
              for path, a, b, lines in spans]
     paths = sorted({f["path"] for sid in sids for f in stages[sid]["brief"]["files"]}
                    | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites})
+    changes = changes_since(repo, base, paths, cap, function_context)
+    extra = sibling("pack_sections").sections(plan_dir, repo, base,
+                                              [f for sid in sids for f in stages[sid]["brief"]["files"]])
+    not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
+
+    def render(kept, left, definitions):
+        return "\n".join(["Context pack:", "", "Not found:"] + not_found + ["", "Helpers:"] + extra["helpers"]
+                         + ["", "Definitions:"] + definitions + ["", "Headroom:"] + extra["headroom"]
+                         + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
+                         + ["", f"Changes since {base}:", changes or "none", "", "Left out (over the cap):"]
+                         + bullets([w for _, ws in left for w in ws], lambda w: f"`{w}`")) + "\n"
+
+    def fit(kept, left, definitions):
+        # leaves Definitions out, then the largest excerpt, until the pack fits or no excerpt is left
+        text = render(kept, left, definitions)
+        if len(text) <= cap or (not kept and definitions == OMITTED):
+            return text
+        if definitions != OMITTED:
+            return fit(kept, left, OMITTED)
+        largest = max(kept, key=lambda k: len(k[0]))
+        return fit([k for k in kept if k is not largest], left + [largest], definitions)
+
+    return fit(shown, [], extra["definitions"])
+
+
+def changes_since(repo, base, paths, cap, function_context):
+    """The diff of the paths from base to the working tree with files not yet added, or the command when over
+    the cap; ValueError when git fails."""
     option = ["--function-context"] if function_context else []
     command = ["git", "-C", repo, "diff", *option, base, "--", *paths]
     d = subprocess.run(command, capture_output=True, text=True, errors="replace")
@@ -794,25 +825,17 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     if failed:
         raise ValueError(f"git diff {base}: {failed[0].stderr.strip()}")
     diff = d.stdout + "".join(a.stdout for a in added)
-    changes = diff.rstrip("\n") if len(diff) <= cap else \
+    return diff.rstrip("\n") if len(diff) <= cap else \
         "over the cap; run: " + " ".join(["git", "diff", *option, base, "--", *paths])
-    not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
 
-    def render(kept, left):
-        return "\n".join(["Context pack:", "", "Not found:"] + not_found
-                         + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
-                         + ["", f"Changes since {base}:", changes or "none", "", "Left out (over the cap):"]
-                         + bullets([w for _, ws in left for w in ws], lambda w: f"`{w}`")) + "\n"
 
-    def fit(kept, left):
-        # leaves the largest excerpt out until the pack fits or no excerpt is left
-        text = render(kept, left)
-        if len(text) <= cap or not kept:
-            return text
-        largest = max(kept, key=lambda k: len(k[0]))
-        return fit([k for k in kept if k is not largest], left + [largest])
-
-    return fit(shown, [])
+def sibling(name):
+    """The module scripts/NAME.py, loaded on call: measure.py, which pack_sections.py loads, loads this file."""
+    spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                     f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def render_plan(plan_dir):
@@ -960,11 +983,13 @@ def main(argv):
         suite = read_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
         ids = {x["id"] for x in plan["decisions"]}
-        shared = {c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}}
+        # the limits load with shared so main keeps its statement count; each stage carries them to check_stage
+        shared, limits = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},
+                          sibling("over_limit").plan_limits(repo, plan_dir, r))
         for sid, s in stages.items():
             check_revision(sid, s, r)
             if not outline:
-                check_stage(sid, s, ids, repo, docs, scope, shared, r)
+                check_stage(sid, {**s, "limits": limits}, ids, repo, docs, scope, shared, r)
         for ph, pj, _ in phases:
             if pj:
                 check_phase(f"{ph['dir']}/phase.json", pj["brief"], ids, r)

@@ -2,7 +2,7 @@
 """assess-run.py PLAN_DIR [--repo R] [--transcripts DIR]: print a plan's fact sheet as Markdown; writes nothing.
 
 Gathers every fact about one plan's build from plan.json, each phase's phase.json, stage files and
-review.json, and stage-stats.sh over the plan's commits. Works on a partly built plan: what is not
+review files, and stage-stats.sh over the plan's commits. Works on a partly built plan: what is not
 recorded says None., not built or unknown. Exits 2 when plan.json is missing or unreadable."""
 import argparse
 import calendar
@@ -34,13 +34,14 @@ SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", 
 def read_phase(plan_dir, entry):
     """One phase of plan.json with its records; a missing phase folder or file reads as empty."""
     pdir = os.path.join(plan_dir, entry["dir"])
-    pj_path, review_path = os.path.join(pdir, "phase.json"), os.path.join(pdir, "review.json")
+    pj_path = os.path.join(pdir, "phase.json")
     pj = plan_check.read_json(pj_path) if os.path.isfile(pj_path) else {"brief": {}, "record": {}}
     stages = ({n[:-5]: plan_check.read_json(os.path.join(pdir, n)) for n in plan_check.stage_files(pdir)}
               if os.path.isdir(pdir) else {})
+    reviews = {key: plan_check.read_json(os.path.join(pdir, n)) for key, n in build_check.REVIEW_FILES.items()
+               if os.path.isfile(os.path.join(pdir, n))}
     return SimpleNamespace(id=entry["phase"], name=entry["name"], rec=pj["record"],
-                           notes=pj["brief"].get("notes", []), stages=stages,
-                           review=plan_check.read_json(review_path) if os.path.isfile(review_path) else None)
+                           notes=pj["brief"].get("notes", []), stages=stages, reviews=reviews)
 
 
 def attempts(ph):
@@ -172,14 +173,25 @@ def revisions_section(phases):
     return lines + ([f"Build-time review notes: {notes}"] if notes else [])
 
 
+def pass_counts(ph, key, review):
+    """'- 03 structure round 1 type, action, status: N' lines of one review file; record entries without pass
+    are conformance round 1."""
+    status = {f["index"]: f["status"] for f in ph.rec.get("findings", [])
+              if (f.get("pass", "conformance"), f.get("round", 1)) == key}
+    counts = Counter((f["type"], f["action"], status.get(i, "unknown")) for i, f in enumerate(review["findings"]))
+    return [f"- {ph.id} {key[0]} round {key[1]} {t}, {a}, {s}: {n}" for (t, a, s), n in sorted(counts.items())]
+
+
+def allow_lines(ph, sid, stage):
+    return [f"- {ph.id} {sid} allow {x['where']} {x['metric']} {x['value']}: {x['why']}"
+            for x in stage["brief"].get("allow", [])]
+
+
 def findings_section(phases):
     lines = []
     for ph in phases:
-        if ph.review is None:
-            continue
-        status = {f["index"]: f["status"] for f in ph.rec.get("findings", [])}
-        counts = Counter((f["type"], f["action"], status.get(i, "unknown")) for i, f in enumerate(ph.review["findings"]))
-        lines += [f"- {ph.id} {t}, {a}, {s}: {n}" for (t, a, s), n in sorted(counts.items())]
+        lines += sum((pass_counts(ph, key, review) for key, review in ph.reviews.items()), [])
+        lines += sum((allow_lines(ph, sid, s) for sid, s in ph.stages.items()), [])
     return lines
 
 

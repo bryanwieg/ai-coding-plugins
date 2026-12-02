@@ -46,10 +46,10 @@ Add a `## Reading` section after the fact sheet, with these headings in
 this order. Each cites the fact sheet's numbers or the feedback lines it
 rests on; where the data is too thin to judge, say so and how much there is.
 
-- `### Effectiveness`: the clean rate (stages accepted on the first
+- `### Effectiveness`: the `Clean` rate (stages accepted on the first
   dispatch and never fixed), against failed tries, fixes and review
   findings, per model as in Work by model.
-- `### Efficiency`: tokens per clean stage, counting wasted tokens and the
+- `### Efficiency`: tokens per `Clean` stage, counting wasted tokens and the
   tokens spent fixing; planning tokens against build tokens.
 - `### Time`: where the elapsed time went: planning, model calls, review,
   and waiting on halts.

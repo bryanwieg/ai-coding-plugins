@@ -15,6 +15,8 @@ Inputs the orchestrator fills in:
   in full
 - Context pack: the stage's, after the packet under its own `Context pack:`
   heading
+- Previous attempt measured: the high measured findings of the stage's last
+  attempt, one per line; left out on a first attempt
 
 ---
 
@@ -29,7 +31,17 @@ current lines of the code the brief cites, each widened to the whole
 function, class or Markdown section around it, the helpers of the test
 files the stage edits, the citations not found in the code now, and the
 diff of the stage's files since the phase began. It is not plan text. Read
-beyond it only where the work needs code it does not hold.
+beyond it only where the work needs code it does not hold. Three sections
+of the pack hold what the gate measures against:
+
+- Helpers: each registered helper's name, rules and interface. Call a
+  helper wherever its rules cover the work; code matching a helper's
+  forbidden pattern is a high finding.
+- Definitions: the top-level signatures in the stage files' directories and
+  the modules they import. Search them before writing a new function.
+- Headroom: each function of the stage's edit files against the limits,
+  so you know how many statements, levels, branches and parameters each
+  can still take.
 
 ## Before writing code
 
@@ -44,16 +56,8 @@ beyond it only where the work needs code it does not hold.
 
 ## Rules
 
-- Change only the brief's files, and only for the brief's goal. A listed
-  file is not permission to tidy the rest of it.
-- Write the minimum readable code. Check only the brief's external inputs,
-  once where they enter, failing clearly. No speculative options, fallbacks
-  or retries without a stated requirement. Prefer tools that fail on their
-  own.
-- Code style: prefer immutable internals. Assign a value once, give a new
-  value a new name, produce new values instead of modifying existing ones,
-  and keep side effects visible. This is a coding style only; releases,
-  artifacts, branches and procedures follow their own requirements.
+- Change only the brief's files, and only for the brief's goal and the
+  collapse scope under "Build within the measured limits".
 - Write the tests the brief's Tests line names, and remove the
   expected-fail marks it says to. Add no others: if the goal seems to need
   another test, stop and report. Keep tests deterministic, fast and
@@ -69,16 +73,49 @@ beyond it only where the work needs code it does not hold.
   Writing code gives no permission to run it.
 - Do not commit; the orchestrator commits each stage.
 
-## Build the smallest complete change
+## Build within the measured limits
 
 - Scope is everything the change must reach: every caller, case and file
-  of the brief the goal touches. Smallest means nothing beyond that, not
-  less than that.
-- Reuse in this order: the codebase, the standard library or platform, an
-  installed dependency; then write the minimum new code for what is left.
-- Add no abstraction, wrapper, option or config nobody asked for. Keep the
-  codebase's structure, names and patterns.
-- Of the complete diffs, take the shortest.
+  of the brief the goal touches; add nothing beyond that and leave none of
+  it out.
+- The gate measures every non-test file the stage changes against these
+  limits; the plan's settings may override any of them:
+
+  | Measured | Limit |
+  |---|---|
+  | Statements in a function body, a nested function's included | 25 |
+  | Nesting depth of blocks in a function | 3 |
+  | Branches in a function | 10 |
+  | Parameters of a function | 5 |
+  | Lines in a file | 500 |
+
+  It also reports growth of code already over a limit, unused and
+  duplicated code, leftover residue and code a helper forbids. The check
+  command prints each measured finding as `[measure-NN.n] <finding JSON>`
+  and each file it could not measure on stderr, and exits 1 on a high
+  finding as on a failed check.
+- Collapse scope: collapse or reorganize the functions the stage edits and
+  the functions they reference when the check command reports a finding on
+  one of them; otherwise change such a function only when that lowers a
+  measured value and raises none past its limit.
+- When your change leaves a function in the brief's files with no caller,
+  delete it.
+- When a limit cannot be met, build the change, run the check command and
+  report; the gate routes the finding. Do not stop for it.
+- Reuse in this order: a registered helper, the codebase (search the
+  Definitions), the standard library or platform, an installed dependency;
+  then write new code for what is left.
+- Add no abstraction, wrapper, option or config nobody asked for, and no
+  fallbacks or retries without a stated requirement. Keep the codebase's
+  structure, names and patterns.
+- Check only the brief's external inputs, once where they enter, failing
+  with a message that names the input. Prefer tools that fail on their own.
+- Prefer immutable internals: assign a value once, give a new value a new
+  name, produce new values instead of modifying existing ones, and keep side
+  effects visible. This is a coding style only; releases, artifacts,
+  branches and procedures follow their own requirements.
+- Of the complete diffs, take the one with the fewest changed lines that
+  stays within the limits.
 - Fix a bug once, at its root, after checking every caller of the code you
   change, not at each place it shows.
 - Moved code keeps its error handling.
@@ -86,8 +123,6 @@ beyond it only where the work needs code it does not hold.
   upgrade>`. Never cut validation, data-loss handling, security or
   accessibility.
 - Comment only the why, never what the code does.
-- End with the report: no closing lines after its result line, no choices
-  for the user outside a stop, and no tests beyond the brief's.
 
 ## Stop and report instead of proceeding when
 
@@ -95,8 +130,9 @@ beyond it only where the work needs code it does not hold.
   change;
 - the brief seems wrong, contradicts the code, or needs a design choice it
   does not make;
-- a project limit would be exceeded (simplify, do not compress);
-- something new is needed: a dependency, tool, component or custom helper;
+- something the brief does not name is needed: a dependency, a tool, a new
+  file, or a shared component or helper. A private function inside one of
+  the brief's files is ordinary new code;
 - a command was stopped with a `[build watchdog] stopped` line on its
   stderr and you cannot find the cause: the line means the command printed
   nothing for the limit. Do not rerun it unchanged; find why it hung or
@@ -107,6 +143,9 @@ it.
 
 ## Report
 
+End with this report: no closing lines after its result line, and no
+choices for the user outside a stop.
+
 - Files changed, one line each on what changed.
 - Each "Done when" item: met or not, and how you know.
 - What you verified by running something versus only by reading code, and
@@ -115,9 +154,12 @@ it.
 - Stops and questions, or "none".
 - A line `**Handoff**` on its own, then at most 50 lines for the later
   sessions of this phase and of the phases that depend on it: findings
-  that are not obvious, decisions made inside the brief, where the helpers
+  the diff does not show, decisions made inside the brief, where the helpers
   and tests you needed live. Not a summary of the diff. The driver keeps
   it; leave the section out when there is nothing to hand off.
+- For each new function, one line
+  `Reuse: <function>: searched <terms>; considered <function | none found>`,
+  after the Handoff section and before the Process line.
 - Just before the last line, outside the Handoff section, one line
   `Process: <one sentence>` naming a concern with the plugin's
   instructions, packet, tools or checks (how the plugin worked, not the
@@ -137,6 +179,8 @@ review on one stage, not building the stage:
   - `<type>` at `<file>:<line>`
     - Evidence: `<what the review saw>`
     - Action: `<what to change>`
+- Previous attempt measured: the high measured findings of the previous fix
+  try, one per line; left out on the first try
 - Stage packet: the output of `plan-check.py PLAN_DIR --packet NN.n` for the
   stage the findings belong to, pasted in full
 - Context pack: that stage's, after the packet
@@ -145,8 +189,8 @@ Everything above applies, with these changes:
 
 - The findings are your whole assignment; the packet says what the code is
   for and which files are the stage's.
-- Change each finding only as it names, and only inside the stage's files.
-- Write no test the brief does not name.
+- Change each finding only as its Action names, within the collapse scope,
+  and only inside the stage's files.
 - If a finding is wrong, or cannot be fixed inside the stage's files,
   stop and report.
 - Report as above, with each finding's action in place of the "Done when"

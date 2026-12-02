@@ -133,7 +133,22 @@ parallel. For each:
    commands are the brief's, every exit is 0 and its tree fingerprint is the
    tree's now (recorded `checks_reused`), and otherwise runs them:
    - accepted (no changed file outside the brief's `files`, every command
-     in its `checks` passed): `build-check.py commit`;
+     in its `checks` passed, no high measured finding): `build-check.py
+     commit`. `checks` measures the stage's files against the limits of
+     `build.json` and the registry (format `practice settings`), drops what
+     the brief's `allow` covers and records the findings on the attempt as
+     `measured`;
+   - a high measured finding routes as practice: after two attempts at the
+     revision with a size kind (`limit`, `growth`, `split`, `dense`), or an
+     `orphan` defined outside the brief's files, the reviser takes the
+     stage; any other kind first climbs the builder ladder. The reviser gets
+     a `practice: stage NN.n` problem with each finding and its base value;
+     the next builder gets the last attempt's high findings as `- Previous
+     attempt measured:`. On the stage's second practice revision the
+     reviser runs on the top+ pair, once per phase, only with
+     `premium_reviser` on and the premium spend under its budget. A reviser
+     answer of `unchanged` or `escalate`, or a third practice revision in
+     one run, halts `practice-unresolved`;
    - failed: the paths outside the stage are restored and the stage is
      routed again;
    - budget stop: the first of a stage at its revision runs the reviser,
@@ -181,9 +196,11 @@ higher revision (exit 5 of any `build-check.py` call) halts
 `brief-changed`.
 
 A halt during a build restores every uncommitted path but the plan's and
-the preexisting ones, so a rerun starts from a clean tree. Any build puts
-an earlier `review.json` aside as `review-N.json`, so the phase is reviewed
-again.
+the preexisting ones, so a rerun starts with no uncommitted
+change left by the halted build. Any build puts
+every review file present aside as `<name>-N.json` and clears the
+findings, so the phase is reviewed again; the restart (below) puts aside
+only the files of the passes whose fix failed.
 
 ## Route each stage
 
@@ -212,13 +229,13 @@ What `route` does, in this order:
 | Frontier | Only pairs on the score/cost frontier: a pair another beats on both score and cost is never chosen. |
 | Tier | The tier from the scores with the overrides in "Pick the tier" in [model-selection.md](../plan-in-phases/model-selection.md), and `top+` for the hardest `top` stages; `--review` uses `top`, or `top+` when its scores are a `top+` stage's. The pick is the cheapest frontier pair meeting the tier's floor, then any cheaper pair within 3 points; `middle+` is the next frontier pair above the `middle` pick; `top` is the frontier pair one below the `top+` pick, never below `middle+`'s standard pick. |
 | Premium budget | With `--premium-spent` at or above $10, builds leave premium pairs out. |
-| Mechanical (J, P and V all 0, tier above `small`) | Thinking at `medium` or below. `small` stages keep the small model's higher levels. |
+| Mechanical (J, P and V all 0, tier above `small`) | Thinking at `medium` or below. `small` stages keep the `small` model's higher levels. |
 | Long or wide (S or R = 2, tier above `small`) | Thinking at `high` or below. |
-| Plain `middle` (K = 0, not mechanical) | Starts at the best standard pair at `medium` thinking or below, when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
+| `middle` with K = 0, not mechanical | Starts at the best standard pair at `medium` thinking or below, when that costs no more than the pick; `--up` and `--down` step from there on the full frontier, so a failed build retries a level up (Opus medium, then Opus high). |
 | Risk (K of 1 or more) | One frontier pair up, below `top` only: K = 2 makes a `top` stage `top+`. |
 | Design or contract (J = 2 or C = 2) | Among pairs meeting the floor that score at least the pick and cost at most 1.5 times it, the lowest thinking level: a larger model at lower thinking. This and the speed preference never move a standard pick onto a premium pair. |
 | Long or wide (S or R = 2, tier above `small`) | Among pairs meeting the floor within 3 points of the pick (with K of 1 or more, at least the risk step's score) and costing at most 1.5 times it, the fastest, if at least 1.2 times the pick's speed (thinking levels of one model differ by a few percent). |
-| Premium below `top` | A premium pick below `top` (and `top+`) is routed again without premium pairs, and the standard pick is taken: a premium pair's benchmark run cost understates its real spend. Only a `--up` retry after a failed build, when the standard pairs run out before the step, takes the cheapest pair scoring above the standard pick (the next model up at low thinking, not more thinking on a smaller model). |
+| Premium below `top` | A premium pick below `top` (and `top+`) is routed again without premium pairs, and the standard pick is taken: a premium pair's benchmark run cost understates its real spend. Only a `--up` retry after a failed build, when the standard pairs run out before the step, takes the cheapest pair scoring above the standard pick (the next model up at low thinking, not more thinking on a less capable model). |
 | `--down N`, `--up N` | Move N frontier pairs cheaper or dearer from the pick, stopping at either end. N is 0 or more; not both at once. |
 | `--review` | `top`, or `top+` when `--scores` are a `top+` stage's (the driver passes the phase's hardest stage); premium spend and the scores' other signals do not shape it (no caps, risk step or preferences). |
 
@@ -327,34 +344,70 @@ when it fails. After the fixes, the suite runs again when a fix was
 committed since its last run or that run failed; still failing, it halts
 `suite-failed` with its exit and the end of its output.
 
-Then the driver gives
-[phase-reviewer.md](phase-reviewer.md) to a new headless reviewer at the
-review pair, with the phase's diff from `start_commit` (`git diff
---function-context`, so each change shows its whole function), the preexisting
-edits, the stages that have no check commands, a line naming the stage
-kinds present in the phase (each level of a joined kind once, in level
-order) and, last, the context pack of every stage of the phase, its diff
-also made with `--function-context`, and records
-the run. A
-review stopped at its cap halts `review-capped`; a missing `review.json` or
-one that does not match `review.schema.json` halts `review-invalid`.
+Then the driver runs round 1 of the review: three headless reviewers, each
+a new call, on the phase's diff from `start_commit` (every stage and fix
+commit, `git diff --function-context`, so each change shows its whole
+function):
 
-Each finding's status is kept in `record.findings` of `phase.json`:
+- conformance: [phase-reviewer.md](phase-reviewer.md) at the review pair,
+  with the preexisting edits, the stages that have no check commands, a
+  line naming the stage kinds present in the phase (each level of a joined
+  kind once, in level order) and, last, the context pack of every stage of
+  the phase, its diff also made with `--function-context`; it writes
+  `review.json`;
+- structure: [structure-reviewer.md](structure-reviewer.md), writing
+  `review-structure.json`;
+- leftovers and reuse: [reuse-reviewer.md](reuse-reviewer.md), writing
+  `review-reuse.json`, also given the builders' `Reuse:` lines.
+
+The two practice passes run on the pair `route` picks for the scores
+`J1R1C1K1P1V1S1` and get the `Measured input`: the phase's files measured
+from `start_commit`, as a bullet per finding of the pass's kinds, or
+`none`, and the files not measured. Each reviewer adds the findings the
+measurer cannot see, marks a measured one `mismeasured` with the line that
+shows the count, and looks for a better alternative: one that lowers a
+measured value, raises none past its limit and keeps behaviour. The driver
+rules on the measured findings by the reviewer guides' decision table and
+adds its own (`by: driver`). Every file must match `review.schema.json`;
+a review stopped at its cap halts `review-capped`, a missing or invalid
+file `review-invalid`.
+
+Round 2 reviews again only the practice passes whose round-1 file has an
+entry, into `review-structure-r2.json` and `review-reuse-r2.json`;
+conformance runs once. In round 2 only a `local` fix or remove is built:
+every other finding there is noted, and so is a round-2 fix that fails.
+
+Each finding's status is kept in `record.findings` of `phase.json`, keyed
+by its pass, round and index:
 
 - `remove` and `fix` on a stage of the phase: one fix build per stage, in
   the order of its first finding, with all its findings as the assignment
   (stage-builder.md, "Fixing review findings"), recorded with `--fix` and
   committed with `Fixes-Stage:`; all of them are then marked `fixed`. When
-  every one is `local` the small pick is tried first, then the stage's
-  routed pair; otherwise only the stage's. A fix that fails its gate,
-  stops, edits the plan or changes none of the stage's files halts
-  `fix-failed`, naming the stage and its findings.
+  every one is `local` the pick for zero scores is tried first, then the
+  stage's routed pair; otherwise only the stage's. In round 1 a fix that
+  fails with a practice finding or a high measured finding is routed by
+  kind: a size kind goes to the reviser at once, any other kind first
+  climbs the stage's ladder, a pair at a time, then goes to the reviser.
+  When the reviser revises, the review restarts: once per phase, only the
+  files of the passes whose fix failed are set aside, the stage is rebuilt
+  and the phase reviewed again. After that one restart a failed fix is
+  noted. A fix that fails with no such finding, stops, edits the plan or
+  changes none of the stage's files halts `fix-failed`, naming the stage
+  and its findings.
 - `note`: marked `noted`, listed in the reports, and the phase goes on;
   nothing is changed.
-- every other finding is marked `asked` and halts `plan-gap` (when one of
+- `mismeasured`: kept, never asked.
+- what a practice pass leaves open after round 2 is noted; every other
+  conformance finding is marked `asked` and halts `plan-gap` (when one of
   them is a plan gap) or `question`; on the rerun they count as answered.
   A stage the session reopened to answer one is rebuilt first, and the
   phase reviewed again.
+
+A practice revision the reviser cannot make, during a build or a restart,
+halts `practice-unresolved`, naming the stage and its findings: the session
+revises the whole plan once by [revise-guide.md](revise-guide.md) and
+reruns; a second such halt on the stage stops for the user.
 
 ## Handoffs
 

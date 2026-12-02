@@ -20,11 +20,11 @@ on what the user means, not on what the documents happen to say.
 
 Raise your own concerns too, not only questions. If you see a security
 problem, a fundamental architectural flaw, an approach that will not meet the
-spec's goals, or a much simpler way to meet them, say so plainly: what the
+spec's goals, or a way to meet them with fewer files, components or steps, say so directly: what the
 concern is and the evidence (code you read, a concrete failure case). Then
 ask why the user chose this approach. They may know something you do not, or
-you may see something they missed. Discuss it together until the reason is
-clear and you agree which way is better: theirs, yours, or a third option
+you may see something they missed. Discuss it together until you can both
+state the reason and you agree which way is better: theirs, yours, or a third option
 neither started with. Change your view when their reasons hold; keep making
 your case while they do not. The user makes the final call. Record the
 concern, the reasoning and the outcome in the affected phase's Notes. Do not
@@ -39,7 +39,7 @@ understood: keep asking. These outcomes drive the tests (see
 [test-planning.md](test-planning.md)).
 
 Stop when no question or concern is left whose answer would change the plan.
-A small change may need only a few questions; ask none just to fill the step.
+A change to 1 or 2 files may need only a few questions; ask none just to fill the step.
 
 Record each answer where planning will use it: as a decision in the Notes of
 the phase it affects, or, if it changes the specification or design, in that

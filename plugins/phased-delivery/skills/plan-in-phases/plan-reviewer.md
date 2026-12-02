@@ -21,10 +21,17 @@ have none of the planning session's context; that is deliberate. Read the
 plan as the implementer will, with only the files and the repository.
 
 The goal is a plan that a competent agent can build stage by stage, knowing
-what to do and why, without losing the specification's goals. It does not
-need to be perfect. Report only the finding types listed under "What counts
-as a finding", each with evidence; anything else is not a finding, however
-true. Do not report wording or style.
+what to do and why, without losing the specification's goals. Report only
+the finding types listed under "What counts as a finding", each with
+evidence; anything else is not a finding, however true. Do not report
+wording or style.
+
+Critical default: start from the position that the plan can be improved.
+For each phase and stage, look for a better alternative: a change to the
+plan that removes a finding below and keeps the specification's goals.
+Report each better alternative you find as its finding's recommended
+change. Do not argue that the plan as written is good enough; when you find
+no better alternative, report nothing for it.
 
 `scripts/plan-check.py` has already checked what needs no judgment: every
 contract a stage uses has a provider, providers are built
@@ -48,7 +55,7 @@ phase's diff once, so a slip inside one stage is caught there.
 3. For later rounds, first confirm each earlier `now` finding is actually
    fixed and each `build` finding is in its phase's `notes`, then review
    the phases that changed and what depends on them; fixes often break
-   something nearby.
+   something in the same phase or a phase that depends on it.
 
 ## Where to look
 
@@ -74,7 +81,7 @@ only if it is one of the finding types below.
 - **Tests:** the plan states the change's outcomes, and each has an
   outcome test that runs the real entry point, written in one stage and
   made to pass in one stage, all passing by the last phase. Report an
-  outcome only covered by small targeted tests, a unit test without a
+  outcome covered only by tests of single functions, a unit test without a
   reason a run-through cannot cover it, tests duplicating what an outcome
   test already proves, and tests likely to be slow or flaky against the
   budget in [test-planning.md](test-planning.md).
@@ -99,7 +106,7 @@ only if it is one of the finding types below.
 | Type | Report it when | Not this |
 | --- | --- | --- |
 | `approach-fails` | the planned approach cannot meet a spec goal or success item, shown from the spec and the code | an approach you would have chosen differently |
-| `simpler-approach` | a much simpler way meets the same requirements with existing code or tools, named concretely | a small simplification inside one stage |
+| `simpler-approach` | a way with fewer files, components or steps meets the same requirements with existing code or tools, named concretely | a reduction inside one stage |
 | `trust-boundary` | data from outside the code's control enters unchecked, or a security design (auth, secrets, permissions) has a flaw an attacker could use | a missing check on data this code produced |
 | `requirement-uncovered` | a spec requirement, design decision or success item no stage builds or tests | a test case missing inside a stage |
 | `departure-unrecorded` | the plan departs from the approved spec or design without recording it as a decision with the user's answer | a recorded departure you disagree with (say so after the findings) |
@@ -147,7 +154,8 @@ List findings, most serious first. For each:
 - **Evidence:** the spec or design section with the words quoted, or
   `path:line` in the code, and the plan text that says otherwise.
 - **Fix at:** the highest level it should be fixed (which phase and which
-  contract or decision), and the recommended change.
+  contract or decision), and the recommended change: the better
+  alternative.
 
 Then, briefly, anything you noticed that is not a finding type, such as a
 recorded departure you disagree with.

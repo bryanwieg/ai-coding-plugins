@@ -76,7 +76,7 @@ Budget: <the project's, or ~1 min per stage, a few minutes for the suite>
 | Stage | Goal | Tier | Order | Status | Kind |
 | --- | --- | --- | --- | --- | --- |
 | NN.1 | … | middle | first | planned | skeleton+interfaces |
-| NN.2 | … | small | parallel with NN.3 | planned | internals |
+| NN.2 | … | `small` | parallel with NN.3 | planned | internals |
 
 ## NN.1 <title>
 <stage brief>
@@ -102,8 +102,8 @@ file in common.
 ## Stage brief
 
 A stage is one focused piece of work that a fresh agent can complete with only
-`phase.md` and the documents it links. Keep it small enough that an agent
-holds all of it in mind: one purpose, a handful of files. Split a stage that
+`phase.md` and the documents it links. Keep it to what an agent
+holds in mind at once: one purpose, a handful of files. Split a stage that
 holds independent responsibilities.
 
 ```
@@ -127,7 +127,7 @@ Tests:           the outcome tests it writes or turns on, then any other
                  unit test also says why a run-through cannot cover it
 Done when:       observable properties of the changed files
 Checks:          the commands that show it is done
-Out of scope:    nearby things it must not change
+Out of scope:    code beside its files it must not change
 Model basis:     scores per model-selection.md, e.g.
                  J1 R1 C1 K0 P0 V1 S0 = 4 -> middle
 ```

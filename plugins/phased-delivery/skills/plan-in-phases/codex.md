@@ -88,7 +88,7 @@ hit the limit reports exit 7.
 | nearly out (2) | every build stage **and** the phase review to Codex | decided when Codex returns |
 
 Width caps what goes to Codex until Claude is nearly out, because Codex
-models lose track across many files and large amounts of data; only when
+models lose track across many files and much data; only when
 the session cannot continue does sparing its quota outweigh that.
 
 - A stage goes to Codex only when `models-codex.md` has a candidate for

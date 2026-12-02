@@ -54,7 +54,14 @@
             "R": {"type": "integer", "minimum": 0, "maximum": 2}, "C": {"type": "integer", "minimum": 0, "maximum": 2},
             "K": {"type": "integer", "minimum": 0, "maximum": 2}, "P": {"type": "integer", "minimum": 0, "maximum": 2},
             "V": {"type": "integer", "minimum": 0, "maximum": 2}, "S": {"type": "integer", "minimum": 0, "maximum": 2}}},
-        "session_only": {"type": "boolean"}}},
+        "session_only": {"type": "boolean"},
+        "allow": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["where", "metric", "value", "why", "cites"],
+          "properties": {"where": {"type": "string"},
+            "metric": {"enum": ["statements", "nesting", "branches", "params", "file_lines", "references"]},
+            "value": {"type": "integer", "minimum": 0}, "why": {"type": "string"},
+            "cites": {"type": "object", "additionalProperties": false, "required": ["where", "shows"],
+              "properties": {"where": {"type": "string"}, "shows": {"type": "string"}}}}}}}},
     "record": {"type": "object", "additionalProperties": false,
       "properties": {
         "revisions": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
@@ -74,7 +81,15 @@
             "beyond_pack": {"type": "integer", "minimum": 0}, "test_runs": {"type": "integer", "minimum": 0},
             "output_tokens": {"type": "integer", "minimum": 0}, "model_seconds": {"type": "integer", "minimum": 0},
             "check_started": {"type": "string"}, "check_seconds": {"type": "integer", "minimum": 0},
-            "checks_reused": {"type": "boolean"}, "feedback": {"type": "string"}}}},
+            "checks_reused": {"type": "boolean"}, "feedback": {"type": "string"},
+            "measured": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+              "required": ["kind", "file", "line", "name", "metric", "value", "limit", "level", "edited", "detail"],
+              "properties": {"kind": {"enum": ["limit", "growth", "split", "dense", "boundary", "duplicate", "orphan",
+                                               "unreferenced", "residue", "forbidden", "candidate"]},
+                "file": {"type": "string"}, "line": {"type": "integer"}, "name": {"type": "string"},
+                "metric": {"type": "string"}, "value": {"type": "integer"}, "limit": {"type": "integer"},
+                "level": {"enum": ["low", "medium", "high"]}, "edited": {"type": "boolean"},
+                "detail": {"type": "string"}}}}}}},
         "commit": {"type": "string"}}}
   }
 }

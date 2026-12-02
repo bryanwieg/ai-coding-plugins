@@ -20,13 +20,25 @@ Inputs the orchestrator fills in:
 
 ---
 
-You are reviewing the code a phase actually changed, against its plan. Read
-the diff and the code, not the builders' reports, and none of your own
-assumptions about the codebase: open the files.
+You review the conformance of the code a phase actually changed to its
+plan. Read the diff and the code, not the builders' reports, and none of
+your own assumptions about the codebase: open the files.
 
 Report only the finding types listed under "What counts as a finding", each
 with evidence; anything else is not a finding, however true. Do not report
-wording, style, or a structure you would have chosen differently.
+wording or style. The structure and reuse passes review the code's
+structure, code nothing calls, and duplicated logic, with the measurer's
+findings; do not report those here, and do not report again a kind the
+measurer reports.
+
+## Critical default
+
+Start from the position that the phase's code can be improved. For each
+change, look for a better alternative: a change that makes the code meet
+its brief's goal, contracts and behaviour rules where it does not, or
+removes what no brief asks for. Report each better alternative you find.
+Do not argue that the code as built is good enough; when you find no better
+alternative, report nothing for it.
 
 `scripts/build-check.py` has already checked, for every stage, that no file
 outside the stage's files changed and that the stage's check commands
@@ -52,8 +64,7 @@ again after the fixes and halts while it still fails.
   phase have no expected-fail mark left.
 - **Assumptions:** the phase's assumptions still hold in the built code.
 - **Rules:** project rules and limits are kept.
-- **Unneeded code:** code nothing calls, options and wrappers no brief asks
-  for, and logic duplicated from existing code.
+- **Unasked-for code:** options and wrappers no brief asks for.
 
 ## Focus per stage kind
 
@@ -73,14 +84,14 @@ types below are the same for every kind.
 
 | Type | Report it when | Not this |
 | --- | --- | --- |
-| `untraced-change` | a changed line maps to no stage brief, including a change in the plan directory that the phase's Notes do not record (revisions, re-scores and regenerated model files are recorded there; the `record` parts of the JSON, the rendered `plan.md` and `phase.md`, `review.json` and `work-report.md` need no note) | a line the brief's goal plainly needs |
+| `untraced-change` | a changed line maps to no stage brief, including a change in the plan directory that the phase's Notes do not record (revisions, re-scores and regenerated model files are recorded there; the `record` parts of the JSON, the rendered `plan.md` and `phase.md`, `review.json` and `work-report.md` need no note) | a line the brief's goal needs; a change that keeps behaviour to a function the stage edits, or to a function referenced only in the stage's file that the stage's code calls (collapsing it into its caller) |
 | `internal-check` | a validation or error check on data this code produced or received through a settled contract | a check at an external input a brief lists |
 | `bug` | the code does something a brief's goal, contract or behaviour rule says it must not, or breaks a caller or another stage's contract; shown by a run or a cited line | behaviour the brief leaves to the builder |
 | `not-done` | a "Done when" item or the phase's "After" does not hold | an item you could only check by reading and have no reason to doubt |
 | `test` | a test a brief names is missing, does not check what a user observes, fails, is flaky or over the budget, or an expected-fail mark is left on a test that should pass; or a test no brief names | a test you would structure differently |
 | `assumption` | a phase assumption is false in the built code; say in `evidence` which later phase or earlier architecture it affects | |
 | `rule` | a project rule or limit is broken | |
-| `unneeded-code` | code nothing calls, an option or wrapper no brief asks for, or logic that duplicates existing code; cite both places for a duplicate | a structure that could be simpler but where nothing is unused, unasked-for or duplicated |
+| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the structure and reuse passes report those |
 
 ## Report
 
@@ -94,8 +105,9 @@ Write the review file named in the inputs as JSON in
   - `stage`: the stage id it belongs to, or `phase` for the phase's After;
   - `file` and `line`: where it is (`line` 0 for a whole file);
   - `evidence`: what is wrong and how you know: the run and its output, or
-    the brief's words and the code that disagrees;
-  - `action`: `remove` (delete or simplify, nothing added), `fix` (a bug
+    the brief's words and the code that disagrees; then the better
+    alternative;
+  - `action`: `remove` (delete or shorten, nothing added), `fix` (a bug
     inside the brief's scope), `plan-gap` (the plan does not cover it; it
     goes back through plan-in-phases' revision rules,
     [revising.md](../plan-in-phases/revising.md)), `question` (anything
@@ -105,7 +117,7 @@ Write the review file named in the inputs as JSON in
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`
-    fix is built on the small model first.
+    fix is built on the `small` model first.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
 Then, in your reply, a line `**Handoff**` on its own, followed by at most 50

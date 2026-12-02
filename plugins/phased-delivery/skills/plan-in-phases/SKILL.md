@@ -1,6 +1,6 @@
 ---
 name: plan-in-phases
-description: "Turn an approved specification and design into a complete phased implementation plan: JSON checked by a script and rendered to one self-contained phase.md per phase, each split into stage briefs a fresh agent can build without deciding anything other stages, code or the user see. Planning only; writes no code. Use whenever the user asks to plan, break down, phase, stage or sequence a feature, migration, rewrite or other multi-step change (\"plan this\", \"break this into phases\", \"write the implementation plan\", \"how should we build this in stages\"), or to review, fix or rework an existing phased plan or revise a phase after implementation finds gaps. Use proactively, without being asked, before writing code for any change that may touch several files, a shared contract or the architecture: its first step is a capped estimate (at most 5 files read) that sends small changes straight back to direct work, so starting it costs little. Not for one-file edits that change no contract, and not for building the plan; that is implement-in-phases."
+description: "Turn an approved specification and design into a complete phased implementation plan: JSON checked by a script and rendered to one self-contained phase.md per phase, each split into stage briefs a fresh agent can build without deciding anything other stages, code or the user see. Planning only; writes no code. Use whenever the user asks to plan, break down, phase, stage or sequence a feature, migration, rewrite or other multi-step change (\"plan this\", \"break this into phases\", \"write the implementation plan\", \"how should we build this in stages\"), or to review, fix or rework an existing phased plan or revise a phase after implementation finds gaps. Use proactively, without being asked, before writing code for any change that may touch several files, a shared contract or the architecture: its first step is a capped estimate (at most 5 files read) that sends changes it scores as direct straight back to direct work, so starting it costs little. Not for one-file edits that change no contract, and not for building the plan; that is implement-in-phases."
 ---
 
 # Plan in phases
@@ -27,7 +27,7 @@ Before grilling or reading further, make the quick estimate in
 `scripts/plan-mode.py sketch`, which stops when the mode is already certain;
 otherwise list the terms, run `scripts/plan-mode.py locate`, read at most 5
 of the files it lists, write the form and run `scripts/plan-mode.py score`.
-It has hard limits so that it stays an estimate; do not read more to
+Its limits are fixed so that it stays an estimate; do not read more to
 improve it. Follow the mode it
 prints, unless the user asked for a particular one:
 
@@ -160,6 +160,20 @@ hand. The shared files are `models.md`, the plan's model table, and the
    command that runs the whole test suite from the repository root, or
    empty for none"}`, every key present. The driver runs `suite` once per
    phase; stage checks never run it. The driver reads it for every phase and stops without it.
+   `build.json` may also hold `helpers`, `limits` and `premium_reviser`
+   (format `practice settings`). The registry is the repository's
+   `.phased-delivery/helpers.json`, in the same format; `build.json`
+   entries override it by name and key. List under `helpers` each helper
+   the project's instructions or the registry name, as `{name, rules,
+   forbid: [regex], interface: {where, shows}, exempt: [glob]}`; add a
+   shared helper the plan creates to the registry; put in `exempt` the
+   documents that quote a `forbid` pattern. `limits` overrides the values
+   the gate measures against; `premium_reviser: false` turns off the top+
+   reviser pair.
+   When plan-check warns `over-limit` for a stage's edited file, add a stage
+   before it that refactors that code with behaviour unchanged, or, when a
+   contract forces the value, an `allow` entry in the brief citing that
+   contract (phase-guide.md, "allow").
 2. Create every phase with its role and what exists before and after.
 3. Define every stage of every phase by goal, files and contracts.
 4. Fill in each stage brief completely.
@@ -191,7 +205,7 @@ plugin, two directories above this skill's directory) checks it and renders
    `brief` part of each; `record` belongs to the build scripts. Run the
    script without `--outline`; it checks every file against its schema and
    the others, checks every spec and design quote and every code citation,
-   and renders `plan.md` and each clean phase's `phase.md` in the layout of
+   and renders `plan.md` and each error-free phase's `phase.md` in the layout of
    [phase-file-template.md](phase-file-template.md). Fix every error and
    rerun until it reports none.
 3. Change the plan only by editing the JSON and rerunning the script, now
@@ -207,7 +221,7 @@ available, write the JSON all the same, following the two guides for each
 field, check each item above by reading, and tell the user that `plan.md`
 and the `phase.md` files were not rendered.
 
-## Plan for simple code
+## Plan the least code
 
 - Use existing code, standard libraries and tools already present before
   planning custom helpers, dependencies or new components.
@@ -219,9 +233,9 @@ and the `phase.md` files were not rendered.
   code does not control (user input, network or API responses, files or records
   written by other systems or older versions, external tool output,
   environment). Data produced by this code, or received through a settled
-  contract, gets no checks. Validate once where data enters and fail clearly.
+  contract, gets no checks. Validate once where data enters and fail with an error naming the bad input.
   Retries, fallbacks and recovery are behavior and need a stated requirement.
-- Moving complexity elsewhere does not remove it.
+- Moving code or steps elsewhere does not remove them; count them where they land.
 - The project's own rules (testing, size limits, approvals, what may be run)
   apply to every stage. Splitting work never works around them.
 - A document is a deliverable only when the user asked for it. Do not create

@@ -1,0 +1,59 @@
+---
+name: audit-practice
+description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test .py and .go file, rank the hotspots by their findings, have the structure and reuse reviewers suggest refactors for the top 10 on the middle pair, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
+---
+
+# Audit practice
+
+Measure a repository as it is now, with the measurer, the practice settings
+and the reviewer guides the phased builds use, and save a ranked report of
+its hotspots with refactor suggestions.
+
+The skill reports only. It never edits, commits or plans a refactor in the
+audited repository; the user decides what to do with the report.
+
+## 1. List the models
+
+List the models the running tool offers now in `models-available.json`,
+in a new temporary folder outside the repository (`mktemp -d`), in the
+format of [model-selection.md](../plan-in-phases/model-selection.md), the
+same way plan-in-phases does. Never write it from memory.
+
+## 2. Run the audit
+
+Pick the report path:
+
+```
+${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-DD>.md
+```
+
+where `<repo>` is the basename of the repository's top folder and the date
+today's (UTC). If that file exists, use `-2`, `-3` and so on before `.md`.
+Create the folders as needed. Then run, from any folder:
+
+```sh
+python3 <plugin>/scripts/audit.py --repo <repo top> --review \
+  --available <temporary folder>/models-available.json --out <report path>
+```
+
+`<plugin>` is this skill's folder two levels up. Add `--hotspots N` only
+when the user asks for a number other than 10. The measured part always
+covers every listed non-test `.py` and `.go` file; the review covers the
+top N hotspots, one structure and one reuse call each, every call in a
+temporary copy of the repository's files.
+
+Exit 2 means an invalid `.phased-delivery/helpers.json` or an `--out`
+inside the repository: report the message to the user and stop. Any other
+non-zero exit: report its last stderr line and stop.
+
+## 3. Report
+
+Delete the temporary folder. Tell the user, in at most 10 lines:
+
+- the report's path;
+- the top 3 hotspots with their scores;
+- the count of passes the report notes as not reviewed, if any;
+- the files listed under `## Not measured`, if any.
+
+The report stays in the assessments folder, outside git; do not commit or
+copy it into the repository.

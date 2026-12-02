@@ -21,7 +21,7 @@ in Codex.
 
 | Plugin | Skills |
 | --- | --- |
-| `phased-delivery` | `plan-in-phases`, `implement-in-phases`, `assess-delivery` |
+| `phased-delivery` | `plan-in-phases`, `implement-in-phases`, `assess-delivery`, `audit-practice` |
 
 ### Automatic use of phased-delivery
 
@@ -186,6 +186,72 @@ phase folder with a closed list of finding types and an action for each:
 fix or remove it, ask the user, report a gap in the plan, or `note` it, which
 recommends keeping the code as it is and says why.
 
+### Measuring practice
+
+`build-check.py checks` also measures the stage's changed files from the
+commit before the build with `plugins/phased-delivery/scripts/measure.py`
+(standard library only; run-phase and `audit.py` import it too). Python is
+parsed with `ast`; Go with Go's own parser, through `go run` of
+`scripts/measure-go/main.go`, so measuring Go needs `go` on PATH. Test files
+are never measured: plan-check's test-file pattern, or names ending
+`_test.go`, `_test.py` or `conftest.py`. A file that cannot be parsed is
+listed as not measured with the reason. It can also be run by hand:
+
+```
+python3 plugins/phased-delivery/scripts/measure.py --repo DIR --base COMMIT [--stage PHASE_DIR NN.n] [PATH...]
+```
+
+It prints `{findings, not_measured}` as JSON and exits 1 on a high finding.
+A finding has a `kind`: `limit` (a value the change took past its limit),
+`growth` (a value already past its limit at the base that the change
+raised; one not raised gives no finding), `split`, `dense` (comprehensions
+with two `for`s, nested conditional expressions), `boundary`, `duplicate`,
+`orphan` (a definition whose last non-test reference the change removed),
+`unreferenced` (a new definition nothing references), `residue` (unused
+locals, unreachable or commented-out code, one-call forwarders, aliases,
+comments about the change, old names), `forbidden` or `candidate` (a new
+function that may repeat one in its directory). Imports and module-level
+`_` names count references only in their own file, and a test never keeps
+code alive. The default limits are:
+
+| Metric | Limit |
+| --- | --- |
+| `statements` per function | 25 |
+| `nesting` | 3 |
+| `branches` | 10 |
+| `params` | 5 |
+| `file_lines` | 500 |
+
+A value up to 1.25 times its limit is `low`, up to 1.5 times `medium`,
+beyond that `high`; growth of a file is `medium` and growth of a function
+one level above its value's. A high finding fails the stage gate like a
+failed check; `checks` prints each finding on stderr as `[measure-NN.n]
+<finding JSON>` and `record` keeps them on the attempt as `measured`.
+
+The practice settings come from two optional files: the repository's
+registry `.phased-delivery/helpers.json` and the plan's `build.json`, whose
+entries win by name or key:
+
+```
+{"helpers": [{"name": str, "rules": str, "forbid": [regex],
+              "interface": {"where": path, "shows": str}, "exempt": [glob]}],
+ "limits": {"statements" | "nesting" | "branches" | "params" | "file_lines": int > 0},
+ "premium_reviser": bool}
+```
+
+A helper names a shared function the project wants used: code outside the
+helper's interface file and its `exempt` globs that matches a `forbid`
+pattern is a high `forbidden` finding, and the builder's context pack lists
+the helpers. An invalid file stops run-phase with exit 2 and is an error in
+plan-check, which also warns when a stage's files are already past a limit.
+
+No agent grants itself an exception: there are no waiver comments. The only
+way past a limit is a brief's `allow` entry, written by a planner, which
+lets one metric up to a `value` at one `where` (`path:function`, or the path
+for `file_lines`) and must cite, in `cites`, the contract or external
+interface that forces it (phase-guide.md, "allow"). `forbidden` findings
+are never allowed.
+
 ### The phase driver
 
 implement-in-phases does not run the phase loop itself: for every phase it
@@ -194,8 +260,11 @@ prepares the phase, routes, builds, gates and commits each stage, runs the
 review and its fixes and finishes the phase. Every step is a headless
 `claude` at the model, thinking level and cost cap the routing gives (the rules are in
 [build-guide.md "Route each stage"](plugins/phased-delivery/skills/implement-in-phases/build-guide.md#route-each-stage)). The
-plan's `build.json` names the command that runs the project's whole test
-suite from the repository root in its required `suite` key (`''` for none).
+plan's `build.json` has four required keys, `instructions`,
+`subject_suffix`, `trailers` and `suite`, the command that runs the
+project's whole test suite from the repository root (`''` for none), and
+the optional practice settings `helpers`, `limits` and `premium_reviser`
+(see Measuring practice).
 The driver runs it once per phase, before the review, which sees its result,
 and again after the review's fixes when a fix was committed or its last run
 failed. The review's findings for a stage are fixed in one call per stage.
@@ -219,6 +288,40 @@ which resumes from the records. The rerun clears the halt, but each halt is
 also kept in `phase.json`'s `record.halts` list, oldest first, with its
 `step`, `stage`, `reason`, `detail`, `raised` and `cleared` times (`cleared`
 is null while the halt is open), so the history survives deleting `runs/`.
+
+The review is three passes on the phase's diff, all its stage and fix
+commits: conformance (`phase-reviewer.md`, on the review route, writing
+`review.json`), structure (`structure-reviewer.md`, `review-structure.json`)
+and leftovers and reuse (`reuse-reviewer.md`, `review-reuse.json`, also given
+the builders' `Reuse:` report lines). The two practice passes run on the
+pair routed for the scores `J1R1C1K1P1V1S1` and get the phase's files
+measured from its start commit. Each adds the findings the measurer cannot
+see, or marks a measured one `mismeasured`, and every reviewer looks for a
+better alternative: one that lowers a measured value, raises none past its
+limit and keeps behaviour. The driver rules on the measured findings itself
+by a decision table and records them with `by: driver`: a high or medium
+finding, any growth and a low finding on edited code (code that existed at
+the base) are fixed; a low finding on added code is noted; an `unreferenced`
+finding is removed, unless a brief's `provides` names it, and is then kept;
+a `candidate` is left to the reuse reviewer, who fixes or notes it.
+Conformance runs once; a practice pass with any round-1 entry runs a second
+round (`review-structure-r2.json`, `review-reuse-r2.json`), in which only a
+`local` fix is built and the rest is noted. Findings are kept in
+`record.findings`, keyed by pass, round and index.
+
+A high measured finding never halts to you by itself. At the gate, the
+stage's next builder sees the last attempt's high findings; a size kind
+(`limit`, `growth`, `split`, `dense`) on the second attempt of a revision,
+or an orphan defined outside the brief's files, goes to the reviser as a
+`practice: stage NN.n` problem, and other kinds climb the builder ladder
+first. A review fix that fails is routed the same way in round 1, and a
+failed fix may restart the review once per phase. The stage's second
+practice revision runs the reviser on the top+ pair, once per phase, only
+when `premium_reviser` is on (the default) and the premium spend is under
+its budget. A reviser answer of `unchanged` or `escalate`, or a third
+practice revision, halts `practice-unresolved`: the session then revises
+the whole plan once for those findings and reruns, and a second such halt on
+the stage stops for you to review the run and the skill.
 The session itself builds only a stage
 marked `session_only`. Version 1 builds with Claude only: Codex routing
 (below) is not used by the driver yet.
@@ -362,6 +465,28 @@ machine shows `unknown`. The skill adds its reading and saves the report to
 (`-2`, `-3` when the name exists), outside git, since a merged plan's
 directory and records are deleted. It never commits the report or edits the
 plan.
+
+### Auditing a repository
+
+The `audit-practice` skill measures a whole repository outside any plan:
+ask to audit or measure a project's code quality or find its worst
+functions. It runs
+
+```
+python3 plugins/phased-delivery/scripts/audit.py --repo DIR [--hotspots N] [--review --available PATH] [--out PATH]
+```
+
+which measures every listed non-test `.py` and `.go` file as new code with
+the repository's registry, ranks hotspots (a function, or a file for
+file-level findings) by their findings weighted low 1, medium 3, high 9,
+and with `--review` has the structure and reuse reviewers suggest refactors
+for the top 10 (`--hotspots N`), each on a temporary copy of the files. The
+report has `## Hotspots`, `## Findings` by file and `## Not measured`; the
+skill saves it to
+`${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-DD>.md`.
+It reports only: it never edits, commits or plans in the repository.
+`audit.py` exits 0 even with high findings, and 2 on an invalid registry or
+an `--out` inside the repository.
 
 ## Use
 

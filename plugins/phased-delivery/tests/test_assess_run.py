@@ -4,8 +4,8 @@ import subprocess
 import sys
 import time
 
-from test_run_phase import (BUILD_ONE, BUILD_TWO, FAILED_TWO, PHASE, PLAN, PLAN_DIR, REVIEW, REVISED_NOTHING, SCRIPTS,
-                            STAGES, drive, make_repo, raise_two, read)
+from test_run_phase import (BUILD_ONE, BUILD_TWO, FAILED_TWO, PHASE, PLAN, PLAN_DIR, PRACTICE, REVIEW, REVISED_NOTHING,
+                            SCRIPTS, STAGES, drive, make_repo, raise_two, read)
 
 
 def assess(repo, transcripts):
@@ -29,7 +29,7 @@ def test_fact_sheet_of_built_phase(tmp_path):
     repo = make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
     assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
     one = {**BUILD_ONE, "report": "Wrote one.\nProcess: the packet missed the test helper\nResult: done"}
-    result = drive(repo, [one, FAILED_TWO, raise_two(2), BUILD_TWO, REVIEW])
+    result = drive(repo, [one, FAILED_TWO, raise_two(2), BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     assert read(repo, "phase.json")["record"]["built"]
     text = assess(repo, tmp_path / "transcripts")
@@ -43,7 +43,7 @@ def test_fact_sheet_of_built_phase(tmp_path):
     assert "- 01.2 built at revision 2: latest revision accepted" in found["Revisions"]
     assert "- 01 revise (gpt-9-sol high): revised" in found["Revisions"]
     assert found["Process feedback"] == "- 01.1 build (gpt-9-sol high): the packet missed the test helper"
-    assert "| build | 4 |" in found["Tokens by role"] and "| review | 1 |" in found["Tokens by role"]
+    assert "| build | 4 |" in found["Tokens by role"] and "| review | 3 |" in found["Tokens by role"]
     assert found["Work by model"].startswith("Range `") and "2 accepted stages" in found["Work by model"]
     # records from before feedback and halts: no feedback keys, only the single record.halt
     for name in ("01.1.json", "01.2.json", "phase.json"):

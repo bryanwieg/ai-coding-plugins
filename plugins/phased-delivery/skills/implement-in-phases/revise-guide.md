@@ -92,6 +92,34 @@ follows it, and delete the original's stage file; a built stage is not
 split but reopened as above. This is the one exception to adding a stage
 only for new work.
 
+## A practice problem
+
+A problem `practice: stage NN.n` lists findings the stage's builders could
+not bring within their limits, one per line. A measured finding gives its
+value and limit now and its base value: `was N` in its detail, within the
+limit at base, or new code when it is not `edited`. A finding a reviewer
+raised gives its level, kind, file, line and evidence, with no value. A
+`Causes to check:` line follows. Look for the cause in the phase's
+contracts, data shapes, stage split and the code one or two calls away from
+the stage's files, and check each of these causes:
+
+- a contract or helper with more than 5 inputs;
+- two behaviours in one brief;
+- a file the brief edits that is over a limit at base;
+- callers or callees one or two calls away that hold the measured shape.
+
+Then:
+
+- When a refactor stage can remove the cause, add an `internals` stage
+  before the failed one that leaves behaviour unchanged, with the existing
+  tests as its checks, or split the stage (above), adding files one call
+  away to its `files`.
+- Never write `allow`: only a planner writes one, citing the contract that
+  forces it. When only an exception would fit, or the cause is in another
+  phase, escalate with the cause.
+- When nothing in the phase is the cause, report `unchanged`; the run then
+  stops with `practice-unresolved`.
+
 ## Raise revisions and check
 
 1. Raise `revision` by one in the brief of every stage whose brief you
@@ -100,7 +128,7 @@ only for new work.
    a raised one lets every model pair be tried again.
 2. Record each change and its reason in `phase.json`'s `notes`.
 3. Run `scripts/plan-check.py <plan dir> --repo <repo> --phase NN` and fix
-   every error, until it is clean. A headless reviser runs it when the
+   every error, until it reports no error. A headless reviser runs it when the
    project's rules allow it to; the driver runs it after the reviser anyway,
    and a revision that fails it is not built.
 
@@ -132,7 +160,7 @@ resume, `start` keeps the existing record.
 - Whether `plan-check.py` ran, and its summary line.
 - A line `**Handoff**` on its own, then at most 50 lines for the later
   sessions of this phase and of the phases that depend on it: findings
-  that are not obvious, decisions made in the revision, where the helpers
+  the diff does not show, decisions made in the revision, where the helpers
   and tests you needed live. Not a summary of the diff. The driver keeps
   it; leave the section out when there is nothing to hand off.
 
@@ -145,7 +173,7 @@ End the report with exactly one of these as its last line; a missing line
 counts as escalate:
 
 - `Result: revised`: stage files edited, revisions raised, `plan-check.py`
-  clean (or not run, and said so above).
+  reports no error (or not run, and said so above).
 - `Result: unchanged`: nothing needed to change.
 - `Result: escalate <phase|spec|design>: <why>`: nothing was changed;
   `phase` means the fix is above this phase.

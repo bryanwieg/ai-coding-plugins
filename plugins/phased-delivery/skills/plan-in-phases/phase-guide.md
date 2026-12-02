@@ -108,6 +108,8 @@ stage); create paths must not. Stages that run in parallel share no file.
 - Good: `{"path": "app/ratelimit.py", "action": "create", "role":
   "holds check_rate and the RateLimited error", "lines": "30-150"}`
 - Bad: a role listing the edits inside the file step by step.
+- A stage that removes the last use of a definition in another file lists
+  that file and its tests, so the definition goes in the same stage.
 
 **Budget.** An edited file weighs 1 for `under 30`, 2 for `30-150` and 5
 for `over 150`; a created or deleted file weighs half that. A stage's
@@ -116,8 +118,8 @@ one call must hold it, and size is not a reason for a bigger model. Split
 a stage over the budget:
 - by contract or by behaviour, one stage per part;
 - mechanical edits (renames, copy-the-pattern changes) in their own stage
-  with the example named, so they score small;
-- a large edit of one existing file in a stage alone;
+  with the example named, so they route to `small`;
+- an edit of over 150 lines to one existing file in a stage alone;
 - tests with the behaviour they prove, never in a stage of their own;
 - a format change across many files as expand, migrate, contract: accept
   both forms, move the users, then drop the old form.
@@ -228,7 +230,7 @@ plan-check rejects a stage check equal to it. A check on guide or document
 text tests that key terms are present or absent, never exact wording.
 
 ## out_of_scope
-Nearby things the stage must not change. At most 5.
+Code or behaviour beside the stage's files that the stage must not change. At most 5.
 
 ## model_basis
 The seven scores `J`, `R`, `C`, `K`, `P`, `V` and `S`, each 0–2 per
@@ -242,6 +244,21 @@ sees open: settle it in `provides` and `behaviour` instead.
 Optional. `true` for a stage that must be built in the session (see
 "Session-only stages" in [build-guide.md](../implement-in-phases/build-guide.md)), such as one that must write
 outside the repository. Leave it out otherwise.
+
+## allow
+Optional. Each entry lets one measured value past the gate's limit for one
+place: `where` (`path:function`, or the path for `file_lines`), `metric`
+(`statements`, `nesting`, `branches`, `params`, `file_lines` or
+`references`), `value`, the most the gate accepts there, `why`, and
+`cites` (`where`, `shows`): the contract or external interface that forces
+the value, cited like any other code. Write one only when that contract
+forces it; otherwise add a stage before this one that refactors the code
+with behaviour unchanged. Only planners write `allow`; builders, reviewers
+and the reviser never do, and the gate drops no finding without one.
+- Good: `{"where": "app/cli.py:main", "metric": "params", "value": 7,
+  "why": "the click command takes one parameter per option", "cites":
+  {"where": "app/cli.py:12", "shows": "@click.option"}}`
+- Bad: an entry whose `why` says the code is fine as it is.
 
 # record
 

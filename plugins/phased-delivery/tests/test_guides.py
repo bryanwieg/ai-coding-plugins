@@ -32,20 +32,87 @@ def test_levels_are_stage_kinds():
 def test_coding_direction_only_for_builders():
     skills = ROOT / "skills"
     builder = " ".join((skills / "implement-in-phases" / "stage-builder.md").read_text().split())
-    section = builder.split("## Build the smallest complete change", 1)[1].split("## ", 1)[0]
+    section = builder.split("## Build within the measured limits", 1)[1].split("## ", 1)[0]
     rules = ["standard library", "installed dependency", "abstraction, wrapper, option or config",
-             "shortest", "at its root", "error handling", "`shortcut: <the limit>, <when to upgrade>`",
+             "fewest changed lines", "at its root", "error handling", "`shortcut: <the limit>, <when to upgrade>`",
              "validation, data-loss handling, security or accessibility", "Comment only the why",
-             "no closing lines", "no choices for the user", "no tests beyond the brief's"]
+             "fallbacks or retries", "once where they enter", "immutable internals",
+             "| 25 |", "| 3 |", "| 10 |", "| 5 |", "| 500 |", "Collapse scope", "registered helper",
+             "Do not stop for it"]
+    assert [r for r in ["Helpers:", "Definitions:", "Headroom:", "Previous attempt measured"]
+            if r not in builder] == []
     assert [r for r in rules if r not in section] == []
-    others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md")] + \
+    report = builder.split("## Report", 1)[1].split("## ", 1)[0]
+    assert [r for r in ["no closing lines", "no choices for the user",
+                        "`Reuse: <function>: searched <terms>; considered <function | none found>`"]
+            if r not in report] == []
+    others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
+                                                           "structure-reviewer.md", "reuse-reviewer.md")] + \
              [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
                                                       "stage-kinds.md", "plan-reviewer.md")]
-    coding = ["smallest complete change", "shortcut:", "standard library", "abstraction",
+    coding = ["within the measured limits", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
     hits = [(p.name, c) for p in others for c in coding if c in " ".join(p.read_text().lower().split())]
     assert hits == []
 
+
+BANNED = re.compile(r"\b(simpl(e|er|est|y|if\w*)|complex(ity)?|complicated|hard(er)?|eas(y|ier|ily)|small(er|est)?"
+                    r"|clean(er|ly)?|elegan(t|ce)|trivial(ly)?|straightforward|obvious(ly)?|large|clear(ly)?|nearby"
+                    r"|plain(ly)?|readable|minimal|minor|major|big|difficult|reasonable|appropriate|proper|concise"
+                    r"|sufficient)\b", re.IGNORECASE)
+
+
+def test_no_undefined_judgment_words():
+    allowed = {"small", "Clean"}
+    guides = [p for p in (ROOT / "skills").glob("*/*.md") if not p.name.startswith("structured-")]
+    # Only one-line backtick spans are exempt, so fenced blocks are checked as text.
+    span = re.compile(r"`([^`\n]*)`")
+    outside = [(p.name, m.group(0)) for p in guides for m in BANNED.finditer(span.sub("", p.read_text()))]
+    quoted = [(p.name, m.group(1)) for p in guides for m in span.finditer(p.read_text())
+              if BANNED.fullmatch(m.group(1)) and m.group(1) not in allowed]
+    assert outside + quoted == []
+
+
+def test_practice_reviewer_guides():
+    guides = ROOT / "skills" / "implement-in-phases"
+    kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern"],
+             "reuse-reviewer.md": ["orphan", "unreferenced", "residue", "duplicate", "forbidden", "candidate",
+                                   "existing"]}
+    shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
+              "| level low on code the phase added | `note` |", "`mismeasured`", "the line that shows the count",
+              "Report only findings with `size` `local`", "the value the alternative reaches"]
+    for name, names in kinds.items():
+        raw = (guides / name).read_text()
+        text = " ".join(raw.split())
+        assert [k for k in names if f"| `{k}` |" not in text] == []
+        assert [p for p in shared if p not in text] == []
+        assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
+    structure = " ".join((guides / "structure-reviewer.md").read_text().split())
+    assert "in the same file first, then in the same directory" in structure
+    reuse = " ".join((guides / "reuse-reviewer.md").read_text().split())
+    assert "Check each builder's Reuse line against the pack's Definitions" in reuse
+
+
+def test_reviser_practice_rules():
+    raw = (ROOT / "skills" / "implement-in-phases" / "revise-guide.md").read_text()
+    section = raw.split("## A practice problem", 1)[1].split("\n## ", 1)[0]
+    text = " ".join(section.split())
+    terms = ["`practice: stage NN.n`", "more than 5 inputs", "two behaviours in one brief",
+             "over a limit at base", "one or two calls away", "Never write `allow`",
+             "escalate with the cause", "report `unchanged`", "leaves behaviour unchanged"]
+    assert [t for t in terms if t not in text] == []
+    assert BANNED.findall(re.sub(r"`[^`]*`", "", section)) == []
+
+
+def test_reviewer_stance():
+    phase = " ".join((ROOT / "skills" / "implement-in-phases" / "phase-reviewer.md").read_text().split())
+    plan = " ".join((ROOT / "skills" / "plan-in-phases" / "plan-reviewer.md").read_text().split())
+    stance = ["can be improved", "better alternative", "Do not argue that"]
+    assert [(n, s) for n, g in (("phase", phase), ("plan", plan)) for s in stance if s not in g] == []
+    removed = ["a structure you would have chosen differently", "does not need to be perfect",
+               "code nothing calls, an option or wrapper", "plainly needs"]
+    assert [r for r in removed if r in phase + plan] == []
+    assert "(collapsing it into its caller)" in phase
 
 def test_driver_command_not_redirected():
     skill = (ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text()

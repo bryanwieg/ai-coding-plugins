@@ -66,6 +66,15 @@ REVIEW = {"files": {PHASE + "/review.json": json.dumps({"findings": [], "verdict
           "report": "Reviewed."}
 
 
+def practice(phase=PHASE, structure=(), reuse=()):
+    """The structure and reuse passes' steps, with those findings."""
+    return [{"files": {f"{phase}/review-{p}.json": json.dumps({"findings": list(found), "verdict": "ready"})},
+             "report": "Reviewed.\nVerdict: ready"} for p, found in (("structure", structure), ("reuse", reuse))]
+
+
+PRACTICE = practice()
+
+
 def raise_two(revision):
     return {"brief": {PHASE + "/01.2.json": {"revision": revision}}, "report": "Revised 01.2.\nResult: revised"}
 
@@ -144,9 +153,9 @@ def subjects(repo):
 
 
 def test_builds_phase(repo):
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls(repo) == 4
+    assert calls(repo) == 6
     assert "Status: built" in (repo / PHASE / "phase.md").read_text()
     assert any(s.startswith("01.1 Write one") for s in subjects(repo))
     assert any(s.startswith("01.2 Write two") for s in subjects(repo))
@@ -162,7 +171,7 @@ def test_builds_phase(repo):
     wanted = ["[driver] phase 01-demo: start", "[driver] stage 01.1: build", "[driver] stage 01.1: checks",
               "[check-01.1] $ cat src/one.txt && echo warn >&2", "[check-01.1] one", "[check-01.1] warn",
               "[check-01.1] exit 0", "[driver] stage 01.1: accepted",
-              "[driver] review: start", "[driver] review: 0 findings", "[driver] finish: built"]
+              "[driver] review: start", "[driver] review round 1: 0 findings", "[driver] finish: built"]
     assert all(x in lines for x in wanted), result.stderr
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
     assert any(x.startswith("[driver] stage 01.1: committed ") for x in lines), result.stderr
@@ -180,9 +189,9 @@ def test_prepare_skipped_when_unchanged(tmp_path):
                                    "02-more/02.1.json": edit,
                                    **{f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}}
                                       for sid, s in STAGES.items()}})
-    r1 = drive(r, [BUILD_ONE, BUILD_TWO, REVIEW])
+    r1 = drive(r, [BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert r1.returncode == 0, r1.stdout + r1.stderr
-    assert calls(r) == 3
+    assert calls(r) == 5
     assert "[driver] prepare: skipped (nothing changed since planning)" in r1.stderr.splitlines(), r1.stderr
     assert "Prepare: skipped (nothing changed since planning)" in r1.stdout
     # a file of phase 02 committed after phase 01's start, so phase 02 prepares
@@ -191,16 +200,16 @@ def test_prepare_skipped_when_unchanged(tmp_path):
     review = {"files": {PLAN_DIR + "/02-more/review.json": json.dumps({"findings": [], "verdict": "ready"})},
               "report": "Reviewed."}
     r2 = drive(r, [REVISED_NOTHING, {"files": {"src/base.txt": "more\n"}, "report": "Edited.\nResult: done"},
-                   review], phase=PLAN_DIR + "/02-more")
+                   review, *practice(PLAN_DIR + "/02-more")], phase=PLAN_DIR + "/02-more")
     assert r2.returncode == 0, r2.stdout + r2.stderr
-    assert calls(r) == 3
+    assert calls(r) == 5
     assert "[driver] prepare: changed since planning: src/base.txt" in r2.stderr.splitlines(), r2.stderr
     assert "Prepare: run" in r2.stdout
 
 
 
 def test_logs_kept_in_plan(repo):
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW], work=False)
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], work=False)
     assert result.returncode == 0, result.stdout + result.stderr
     [folder] = (repo / PLAN_DIR / "runs" / "01-demo").iterdir()
     assert folder.name in result.stderr.splitlines()[0]
@@ -211,7 +220,7 @@ def test_logs_kept_in_plan(repo):
 
 
 def test_report_time_by_step(repo):
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     lines = result.stdout.splitlines()
     time_line = lines[lines.index("Codex: off (driver version 1)") + 1]
@@ -219,8 +228,8 @@ def test_report_time_by_step(repo):
     for step in ("builds", "checks", "prepare", "review"):
         assert re.search(rf"\b{step} \d+m \d+s", time_line), time_line
     assert "unknown" not in time_line
-    # four calls, each 5 output tokens in 2 s of API time
-    assert time_line.endswith(", model 0m 8s at 2 output tokens/s"), time_line
+    # six calls, each 5 output tokens in 2 s of API time
+    assert time_line.endswith(", model 0m 12s at 2 output tokens/s"), time_line
     entries = [x for sid in ("01.1", "01.2") for x in read(repo, f"{sid}.json")["record"]["attempts"]]
     entries += read(repo, "phase.json")["record"]["runs"]
     assert all(isinstance(x["seconds"], int) and x["started"].endswith("Z") for x in entries), entries
@@ -239,17 +248,17 @@ def test_report_reads(tmp_path):
              ("Bash", {"command": "pytest -q && FOO=1 timeout 60 python3 -m pytest -q 2>&1 | tail -1"})]
     events = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": n, "input": i}]}}
               for n, i in tools]
-    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": events}, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "events": events}, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     attempt = read(repo, "01.1.json")["record"]["attempts"][-1]
     assert (attempt["beyond_pack"], attempt["test_runs"]) == (10, 2), attempt
     lines = result.stdout.splitlines()
     assert lines[lines.index("Codex: off (driver version 1)") + 2] == \
-        "Reads: 10 lines beyond the pack, 2 test runs in 4 calls", result.stdout
+        "Reads: 10 lines beyond the pack, 2 test runs in 6 calls", result.stdout
 
 
 def test_driver_passes_guide_separately(repo):
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     build = json.loads((repo.parent / "steps.json.calls").read_text().splitlines()[1])
     guide = build[build.index("--append-system-prompt-file") + 1]
@@ -279,7 +288,7 @@ def test_build_json_sets_trailers(repo):
     build.write_text(json.dumps({"instructions": ["CLAUDE.md"], "subject_suffix": "(demo)",
                                  "trailers": ["Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"],
                                  "suite": ""}))
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     prompts = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
     assert all(f"- Project instructions: `{repo / 'CLAUDE.md'}`" in x[x.index("-p") + 1] for x in prompts)
@@ -300,9 +309,30 @@ def test_build_json_needs_suite(repo):
         assert calls(repo) == 0
 
 
+def test_settings_old_and_invalid(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Status: built" in (repo / PHASE / "phase.md").read_text()
+    build, registry = repo / PLAN_DIR / "build.json", repo / ".phased-delivery" / "helpers.json"
+    registry.parent.mkdir()
+    helper = {"name": "fmt", "rules": "Format with fmt.", "forbid": ["print\\("]}
+    for path, data, named in [(build, {**BUILD, "limits": {"statements": "25"}}, "limits.statements"),
+                              (build, {**BUILD, "limits": {"lines": 3}}, "limits.lines"),
+                              (registry, {"limits": {"params": 0}}, "limits.params"),
+                              (registry, {"helpers": [{"name": "fmt", "rules": "r"}]}, "helpers[0].forbid"),
+                              (build, {**BUILD, "helpers": [{**helper, "name": ""}]}, "helpers[0].name"),
+                              (registry, {"helpers": [helper, {**helper, "forbid": ["("]}]}, "helpers[1].forbid")]:
+        path.write_text(json.dumps(data))
+        result = drive(repo, [])
+        assert result.returncode == 2 and str(path) in result.stderr and named in result.stderr, result.stderr
+        assert calls(repo) == 0
+        build.write_text(json.dumps(BUILD))
+        registry.unlink(missing_ok=True)
+
+
 def test_gate_reuses_builder_checks(repo):
     checked = {**BUILD_ONE, "run": [f"python3 {SCRIPTS / 'build-check.py'} checks {repo / PHASE} 01.1"]}
-    result = drive(repo, [REVISED_NOTHING, checked, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, checked, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     [attempt] = read(repo, "01.1.json")["record"]["attempts"]
     assert attempt["result"] == "accepted" and attempt["checks_reused"] and attempt["check_seconds"] == 0, attempt
@@ -328,7 +358,7 @@ def test_phase_suite_before_review(tmp_path):
     two = stage("Write two", "after 01.1", "src/two.txt", check="cat src/two.txt")
     repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": STAGES["01.1"], "01-demo/01.2.json": two})
     set_suite(repo, "test -f src/two.txt")
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     lines = result.stderr.splitlines()
     assert lines.count("[suite] $ test -f src/two.txt") == 1, result.stderr
@@ -349,7 +379,7 @@ def test_suite_failing_after_fixes_halts(repo):
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "not-ready"})},
               "report": "Reviewed."}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, fixed])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, fixed])
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("suite-failed", None)
     record = read(repo, "phase.json")["record"]
@@ -360,7 +390,7 @@ def test_suite_failing_after_fixes_halts(repo):
 
 
 def test_feed_reaches_stderr(repo):
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     work = repo.parent / "work"
     lines = result.stderr.splitlines()
@@ -387,7 +417,7 @@ def test_builds_in_order(tmp_path):
         "02-docs/phase.json": PHASE_JSON,
         "02-docs/02.1.json": stage("Write docs", "after 01.2", "docs.md")})
     build_three = {"files": {"src/three.txt": "three\n"}, "report": "Wrote three.\nResult: done"}
-    result = drive(r, [REVISED_NOTHING, BUILD_ONE, build_three, BUILD_TWO, REVIEW])
+    result = drive(r, [REVISED_NOTHING, BUILD_ONE, build_three, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     assert [s[:4] for s in subjects(r) if s.startswith("01.")] == ["01.2", "01.3", "01.1"]  # newest first
 
@@ -398,7 +428,7 @@ def test_plan_ignored_by_git(repo):
     git(repo, "rm", "-r", "-q", "--cached", PLAN_DIR)
     git(repo, "add", ".gitignore")
     git(repo, "commit", "-q", "-m", "ignore the plan")
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Status: built" in (repo / PHASE / "phase.md").read_text()
     assert [s[:4] for s in subjects(repo)[:2]] == ["01.2", "01.1"]
@@ -412,7 +442,8 @@ def test_plan_outside_repo(repo):
     (repo / PLAN_DIR).rename(outside)
     git(repo, "commit", "-q", "-am", "move the plan out")
     review = {**REVIEW, "files": {str(outside / "01-demo/review.json"): REVIEW["files"][PHASE + "/review.json"]}}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review], phase=outside / "01-demo")
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *practice(outside / "01-demo")],
+                   phase=outside / "01-demo")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Status: built" in (outside / "01-demo/phase.md").read_text()
     assert [s[:4] for s in subjects(repo)[:2]] == ["01.2", "01.1"]
@@ -437,7 +468,7 @@ def test_review_routed_by_hardest_stage(repo, basis, pair):
         subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "two pairs")
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     review = json.loads((repo.parent / "steps.json.calls").read_text().splitlines()[3])
     assert [review[review.index("--model") + 1], review[review.index("--effort") + 1]] == pair
@@ -462,10 +493,10 @@ def test_local_fix_tries_small_pick_first(repo):
               "report": "Reviewed."}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
     # the small pick changes nothing and is undone; the stage's pick makes the fix
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, {"report": "Result: done"}, fixed])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, {"report": "Result: done"}, fixed])
     assert result.returncode == 0, result.stdout + result.stderr
     made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
-    pairs = [[x[x.index("--model") + 1], x[x.index("--effort") + 1]] for x in (made[1], made[4], made[5])]
+    pairs = [[x[x.index("--model") + 1], x[x.index("--effort") + 1]] for x in (made[1], made[6], made[7])]
     assert pairs[1] == ["gpt-9-luna", "xhigh"] and pairs[2] == pairs[0] != pairs[1], pairs
     assert (repo / "src/one.txt").read_text() == "one, fixed\n"
     assert "again on the stage's pair" in result.stderr
@@ -478,7 +509,7 @@ def test_one_fix_call_per_stage(repo):
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": findings, "verdict": "ready"})},
               "report": "Reviewed."}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, fixed])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, fixed])
     assert result.returncode == 0, result.stdout + result.stderr
     [folder] = [p for p in (repo.parent / "work").iterdir() if p.name.endswith("-fix-01.1")]
     inputs = (folder / "inputs.md").read_text()
@@ -492,15 +523,243 @@ def test_notes_do_not_halt(repo):
                "line": 1, "evidence": "kept on purpose", "action": "note"}
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
               "report": "Reviewed."}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     record = json.loads((repo / PHASE / "phase.json").read_text())["record"]
     assert [x["status"] for x in record["findings"]] == ["noted"]
     assert "noted: note `unneeded-code` in 01.1 at src/one.txt:1: kept on purpose" in result.stdout
 
 
+def practice_finding(kind_type, kind, level, **more):
+    return {"type": kind_type, "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+            "evidence": "e", "action": "note", "kind": kind, "level": level, **more}
+
+
+def test_three_review_passes(tmp_path):
+    big = stage("Write big", "first", "src/big.py", [
+        {"test": "src/big.py", "kind": "outcome", "action": "writes", "proves": "big exists", "outcome": "O1"}])
+    big["brief"]["provides"] = [{"kind": "function", "name": "big", "shape": "()", "used_by": ["later"]}]
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": big})
+    built = {"files": {"src/big.py": chained("big", 30)}, "report": "Wrote big.\nResult: done"}
+    high = practice_finding("structure", "limit", "high", file="src/big.py")
+    result = drive(repo, [REVISED_NOTHING, built, REVIEW, *practice(structure=[high])])
+    assert result.returncode == 10 and halt(repo) == ("review-invalid", None), result.stdout + result.stderr
+    assert "a high finding needs severity blocking" in read(repo, "phase.json")["record"]["halt"]["detail"]
+    work = tmp_path / "work"
+    [structure], [reuse] = call_inputs(work, "review-structure"), call_inputs(work, "review-reuse")
+    assert "- Measured:\n  - medium limit src/big.py:1 big statements 32/" in structure, structure
+    assert "unreferenced src/big.py" in reuse and "unreferenced" not in structure, reuse
+    assert " limit src/big.py" not in reuse
+    # the session deletes the invalid file; the rerun runs that pass again, then its round 2
+    (repo / PHASE / "review-structure.json").unlink()
+    medium = practice_finding("structure", "limit", "medium", file="src/big.py", action="mismeasured")
+    result = drive(repo, practice(structure=[medium])[:1] + [{"files": {PHASE + "/review-structure-r2.json": json.dumps(
+        {"findings": [medium], "verdict": "ready"})}, "report": "Reviewed.\nVerdict: ready"}])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert all((repo / PHASE / n).exists() for n in ("review.json", "review-structure.json", "review-reuse.json"))
+    assert read(repo, "phase.json")["record"]["findings"] == [
+        {"index": 0, "status": "mismeasured", "pass": "structure", "round": 1},
+        {"index": 0, "status": "mismeasured", "pass": "structure", "round": 2}]
+
+
+def test_review_rounds_bounded(repo):
+    local = practice_finding("reuse", "duplicate", "low", action="fix", size="local")
+    no_stage = practice_finding("reuse", "duplicate", "low", action="fix", size="local", stage="phase",
+                                evidence="no brief")
+    wide = practice_finding("reuse", "duplicate", "low", action="fix", size="stage", evidence="all over")
+    one = {**BUILD_ONE, "report": "Wrote one.\nReuse: one: searched one; considered none found\nResult: done"}
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
+    second = {"files": {PHASE + "/review-reuse-r2.json": json.dumps({"findings": [wide], "verdict": "ready"})},
+              "report": "Reviewed.\nVerdict: ready"}
+    result = drive(repo, [REVISED_NOTHING, one, BUILD_TWO, REVIEW, *practice(reuse=[local, no_stage]), fixed, second])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == 8  # no structure round 2, no round 3
+    work = repo.parent / "work"
+    assert not call_inputs(work, "review-structure-r2")
+    [first], [again] = call_inputs(work, "review-reuse"), call_inputs(work, "review-reuse-r2")
+    assert "- Reuse lines:\n  - Reuse: one: searched one; considered none found\n" in first, first
+    start = read(repo, "phase.json")["record"]["start_commit"]
+    assert "- Round: 2\n" in again and f"git diff --function-context {start}`" in again, again
+    assert read(repo, "phase.json")["record"]["findings"] == [
+        {"index": 0, "status": "fixed", "pass": "reuse", "round": 1},
+        {"index": 1, "status": "noted", "pass": "reuse", "round": 1},
+        {"index": 0, "status": "noted", "pass": "reuse", "round": 2}]
+    assert "noted: fix `reuse` in 01.1 at src/one.txt:1: all over" in result.stdout
+    assert "noted: fix `reuse` in phase at src/one.txt:1: no brief" in result.stdout
+
+
+def chained(name, n):
+    """Python source of function NAME with N + 2 statements, each assignment read by the next and each line a
+    distinct call, so no run of lines is a duplicate."""
+    return f"def {name}():\n    v0 = 1\n" + "".join(f"    v{k} = {name}{k}(v{k - 1})\n" for k in range(1, n + 1)) \
+        + f"    return v{n}\n"
+
+
+def test_driver_rules_measured(tmp_path):
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/old.py").write_text(chained("old", 18))
+    one = stage("Write big", "first", "src/big.py", [
+        {"test": "src/big.py", "kind": "outcome", "action": "writes", "proves": "big exists", "outcome": "O1"}])
+    one["brief"]["files"].append({"path": "src/old.py", "action": "edit", "role": "the file", "lines": "under 30"})
+    one["brief"]["provides"] = [{"kind": "function", "name": n, "shape": "()", "used_by": ["later"]}
+                                for n in ("big", "old")]
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one})
+    built = {"files": {"src/big.py": chained("big", 30), "src/old.py": chained("old", 25)},
+             "report": "Wrote big.\nResult: done"}
+    fixed = {"files": {"src/old.py": chained("old", 18)}, "report": "Fixed.\nResult: done"}
+    wrong = practice_finding("structure", "limit", "medium", file="src/big.py", action="mismeasured")
+    again = {"files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [wrong], "verdict": "ready"})},
+             "report": "Reviewed.\nVerdict: ready"}
+    result = drive(repo, [REVISED_NOTHING, built, REVIEW, *practice(), fixed, again])
+    assert result.returncode == 0, result.stdout + result.stderr
+    first = [(f["file"], f["kind"], f["level"], f["action"], f["by"], f["stage"])
+             for f in read(repo, "review-structure.json")["findings"]]
+    assert first == [("src/big.py", "limit", "medium", "fix", "driver", "01.1"),
+                     ("src/old.py", "limit", "low", "fix", "driver", "01.1")], first
+    assert read(repo, "review-reuse.json")["findings"] == []  # both unreferenced functions are provided
+    # round 2: the mismeasured entry drops the big one, and the fix shortened the old one
+    assert read(repo, "review-structure-r2.json")["findings"] == [wrong]
+    assert read(repo, "phase.json")["record"]["findings"] == [
+        {"index": 0, "status": "fixed", "pass": "structure", "round": 1},
+        {"index": 1, "status": "fixed", "pass": "structure", "round": 1},
+        {"index": 0, "status": "mismeasured", "pass": "structure", "round": 2}]
+
+
+def code_stage(order, name):
+    """A middle stage writing src/NAME.py, which provides the function NAME."""
+    s = stage(f"Write {name}", order, f"src/{name}.py", [
+        {"test": f"src/{name}.py", "kind": "outcome", "action": "writes", "proves": f"{name} exists", "outcome": "O1"}])
+    s["brief"]["provides"] = [{"kind": "function", "name": name, "shape": "()", "used_by": ["later"]}]
+    s["brief"]["model_basis"]["J"] = 1
+    return s
+
+
+def many_pairs(base, stages, **build):
+    """A repository of STAGES with five models of five efforts, so ladders have steps, and BUILD in build.json."""
+    repo = make_repo(base, PLAN, {f"01-demo/{sid}.json": s for sid, s in stages.items()})
+    plan = repo / PLAN_DIR
+    efforts = ["low", "medium", "high", "xhigh", "max"]
+    (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
+        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+    (plan / "build.json").write_text(json.dumps({**BUILD, **build}))
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
+        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "more pairs")
+    return repo
+
+
+def written(name, source, result="done"):
+    return {"files": {f"src/{name}.py": source}, "report": f"Wrote {name}.\nResult: {result}"}
+
+
+def raise_one(revision):
+    return {"brief": {PHASE + "/01.1.json": {"revision": revision}}, "report": "Revised 01.1.\nResult: revised"}
+
+
+def test_measured_failure_routing(tmp_path):
+    helper = {"name": "say", "rules": "Report through say.", "forbid": ["print\\("]}
+    repo = many_pairs(tmp_path / "ladder", {"01.1": code_stage("first", "fmt"), "01.2": code_stage("after 01.1", "big")},
+                      helpers=[helper])
+    big = written("big", chained("big", 40))  # 42 statements: high over 25
+    steps = [REVISED_NOTHING, written("fmt", "def fmt():\n    print(1)\n"), written("fmt", "def fmt():\n    return 1\n"),
+             big, big, REVISED_NOTHING]
+    result = drive(repo, steps)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    assert halt(repo) == ("practice-unresolved", "01.2")
+    # forbidden: up the ladder, the next build shown the findings
+    one = read(repo, "01.1.json")["record"]["attempts"]
+    assert [(x["result"], x["why"]) for x in one] == [("failed", "measured"), ("accepted", "")]
+    assert (one[0]["model"], one[0]["effort"]) != (one[1]["model"], one[1]["effort"])
+    first, second = call_inputs(tmp_path / "ladder/work", "build-01.1")
+    assert "Previous attempt measured" not in first
+    assert "- Previous attempt measured:\n  - high forbidden src/fmt.py:2 say forbid" in second, second
+    # statements: a second failure goes to the reviser with the practice problem
+    assert [x["result"] for x in read(repo, "01.2.json")["record"]["attempts"]] == ["failed", "failed"]
+    [problem] = call_inputs(tmp_path / "ladder/work", "revise")
+    assert "- Problem: practice: stage 01.2\n  - high limit src/big.py:1 big statements 42/25: " in problem, problem
+    assert "; base: new code\nCauses to check: " in problem
+    assert "stage 01.2: the reviser changed nothing" in read(repo, "phase.json")["record"]["halt"]["detail"]
+
+    # one pair: a used-up ladder goes to the reviser; a stopped builder with findings takes the practice route
+    repo = make_repo(tmp_path / "one", PLAN, {"01-demo/01.1.json": code_stage("first", "big")})
+    steps = [REVISED_NOTHING, big, raise_one(2), written("big", chained("big", 40), "stopped: too long"),
+             REVISED_NOTHING]
+    result = drive(repo, steps)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    assert halt(repo) == ("practice-unresolved", "01.1")
+    problems = call_inputs(tmp_path / "one/work", "revise")
+    assert [p.count("- Problem: practice: stage 01.1\n") for p in problems] == [1, 1]
+    assert "- Previous attempt measured:" in call_inputs(tmp_path / "one/work", "build-01.1")[1]
+
+
+def revise_pairs(repo):
+    return [(x["model"], x["effort"]) for x in read(repo, "phase.json")["record"]["runs"] if x["stage"] == "revise"]
+
+
+def review_pair(repo, scores):
+    out = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", repo / PLAN_DIR / "models-available.json",
+                          "--profiles", PROFILES, "--scores", scores, "--review"], check=True, capture_output=True, text=True)
+    pair = json.loads(out.stdout)
+    return pair["model"], pair["effort"]
+
+
+def test_top_plus_rationed(tmp_path):
+    big = written("big", chained("big", 40))
+    steps = [REVISED_NOTHING, big, big, raise_one(2), big, big, REVISED_NOTHING]
+    pairs = []
+    for name, build in (("on", {}), ("off", {"premium_reviser": False})):
+        repo = many_pairs(tmp_path / name, {"01.1": code_stage("first", "big")}, **build)
+        result = drive(repo, steps)
+        assert result.returncode == 10, result.stdout + result.stderr
+        assert halt(repo) == ("practice-unresolved", "01.1")
+        pairs.append(revise_pairs(repo))
+    top, top_plus = review_pair(repo, "J0R0C0K0P0V0S0"), review_pair(repo, "J2R2C2K2P2V2S2")
+    assert top != top_plus
+    assert pairs == [[top, top_plus], [top, top]]
+
+
+def test_failed_practice_fix_routing(repo, tmp_path):
+    high = practice_finding("structure", "limit", "high", severity="blocking", action="fix")
+    raised = practice(structure=[high])[0]
+    failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
+    done = {**raised, "files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})}}
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix, raise_one(2),
+             BUILD_ONE, raised, failed_fix, done]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    # O12: the failed fix goes to the reviser with the finding, not to a fix-failed halt
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert "- Problem: practice: stage 01.1\n  - high limit src/one.txt:1: e\nCauses to check: " in problem, problem
+    # the restart shelved only the structure pass; its rerun's failed fix is noted, with no second revision
+    assert all((repo / PHASE / n).exists() for n in ("review.json", "review-reuse.json", "review-structure-1.json"))
+    assert not (repo / PHASE / "review-reuse-1.json").exists()
+    rec = read(repo, "phase.json")["record"]
+    assert rec["review_restarts"] == 1
+    assert {"index": 0, "status": "noted", "pass": "structure", "round": 1} in rec["findings"]
+
+    # a bug fix that fails measured is routed by the measured kind
+    code = make_repo(tmp_path / "bug", PLAN, {"01-demo/01.1.json": code_stage("first", "big")})
+    bug = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/big.py", "line": 1, "evidence": "e",
+           "action": "fix", "size": "stage"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [bug], "verdict": "not-ready"})},
+              "report": "Reviewed."}
+    steps = [REVISED_NOTHING, written("big", chained("big", 3)), review, *PRACTICE, written("big", chained("big", 40)),
+             REVISED_NOTHING]
+    result = drive(code, steps)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert calls(code) == len(steps)
+    assert halt(code) == ("practice-unresolved", "01.1")
+    [problem] = call_inputs(tmp_path / "bug/work", "revise")
+    assert "- Problem: practice: stage 01.1\n  - high limit src/big.py:1 big statements 42/25: " in problem, problem
+
+
 def test_rerun_of_built_phase(repo):
-    drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     head = git(repo, "rev-parse", "HEAD")
     result = drive(repo, [])
     assert result.returncode == 0, result.stdout + result.stderr
@@ -557,11 +816,12 @@ def test_process_feedback_recorded(repo):
                                   "Process: the packet missed the test helper\nResult: done"}
     two = {**BUILD_TWO, "report": "Wrote two.\nResult: done\nProcess: after the result"}
     review = {**REVIEW, "report": "Reviewed.\nProcess: the diff was long\nVerdict: ready"}
-    result = drive(repo, [prepare, one, two, review])
+    result = drive(repo, [prepare, one, two, review, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     assert read(repo, "01.1.json")["record"]["attempts"][-1]["feedback"] == "the packet missed the test helper"
     assert read(repo, "01.2.json")["record"]["attempts"][-1]["feedback"] == "after the result"
-    runs = {r["stage"]: r for r in read(repo, "phase.json")["record"]["runs"]}
+    # the first run of each stage: the conformance pass is the first review run
+    runs = {r["stage"]: r for r in reversed(read(repo, "phase.json")["record"]["runs"])}
     assert "feedback" not in runs["prepare"]
     assert runs["prepare"]["why"] == "Result: unchanged"
     assert runs["review"]["feedback"] == "the diff was long"
@@ -579,7 +839,7 @@ def test_halt_history(repo):
     cleared, second = read(repo, "phase.json")["record"]["halts"]
     assert {**cleared, "cleared": None} == first and re.fullmatch(stamp, cleared["cleared"])
     assert (second["stage"], second["cleared"]) == ("01.2", None)
-    result = drive(repo, [BUILD_TWO, REVIEW])
+    result = drive(repo, [BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     assert [h["cleared"] is not None for h in read(repo, "phase.json")["record"]["halts"]] == [True, True]
 
@@ -610,9 +870,9 @@ def test_build_adding_plan_file_is_undone(repo):
 
 
 def test_stalled_call_is_undone_and_run_again(repo):
-    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW], stall=1)
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=1)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls(repo) == 5
+    assert calls(repo) == 7
     # the stall is recorded as an error, not a try of the pair, at its cap for the premium spend
     stall, built = read(repo, "01.1.json")["record"]["attempts"]
     assert (stall["result"], stall["exit"], stall["cost"], stall["cap"]) == ("error", 7, None, 0.75)
@@ -642,7 +902,7 @@ def test_background_stall_halts_at_once(repo):
     detail = read(repo, "phase.json")["record"]["halt"]["detail"]
     assert verdict in detail and str(stall) in detail
     # exit 7 reruns once instead, keeping the stalled try's folder beside the rerun's
-    result = drive(repo, [{**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW], stall=1)
+    result = drive(repo, [{**BUILD_ONE, "sleep": 6}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=1)
     assert result.returncode == 0, result.stdout + result.stderr
     stalled = next((repo.parent / "work").glob("*-build-01.1.stalled-1"))
     assert (stalled / "stall.md").exists()
@@ -663,9 +923,9 @@ def test_stalled_prepare_runs_again(repo):
     assert drive(repo, [stalled, stalled], stall=1).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 7), ("prepare", 7)]
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls(repo) == 4  # the prepare ran again
+    assert calls(repo) == 6  # the prepare ran again
 
 
 def test_background_stalled_prepare_runs_again(repo):
@@ -673,9 +933,9 @@ def test_background_stalled_prepare_runs_again(repo):
     assert drive(repo, [stalled], stall=30, task_stall=1).returncode == 10
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["exit"]) for x in runs] == [("prepare", 10)]
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert calls(repo) == 4  # the prepare ran again
+    assert calls(repo) == 6  # the prepare ran again
 
 
 def test_budget_stop_goes_to_reviser(repo):
@@ -695,7 +955,7 @@ def test_budget_stop_goes_to_reviser(repo):
     git(repo, "commit", "-q", "-m", "more pairs")
     stop = {"report": "", "exit": 8}
     # 01.1 stops, the reviser leaves it unchanged, its next build is one step down; 01.2 stops and is revised
-    steps = [REVISED_NOTHING, stop, REVISED_NOTHING, BUILD_ONE, stop, raise_two(2), BUILD_TWO, REVIEW]
+    steps = [REVISED_NOTHING, stop, REVISED_NOTHING, BUILD_ONE, stop, raise_two(2), BUILD_TWO, REVIEW, *PRACTICE]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == len(steps)
@@ -724,7 +984,7 @@ def test_build_gets_current_excerpts(tmp_path):
     (tmp_path / "repo/src/code.py").write_text("def gone():\n    pass\ndef target():\n    return 1\n")
     repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": two})
     moved = {"files": {"src/code.py": "# a\n# b\n# c\ndef target():\n    return 1\n"}, "report": "Moved.\nResult: done"}
-    result = drive(repo, [REVISED_NOTHING, moved, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, moved, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     prompt = next((repo.parent / "work").glob("*-build-01.2")).joinpath("prompt.md").read_text()
     # the pack ends the inputs, after the packet and a blank line, under its own heading only
@@ -755,7 +1015,7 @@ def test_review_diff_has_function_context(tmp_path):
     repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one, "01-demo/01.2.json": two})
     edit = {"files": {"src/code.py": "def long():\n" + body.replace("x8 = 8", "x8 = 80")},
             "report": "Edited.\nResult: done"}
-    result = drive(repo, [REVISED_NOTHING, edit, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, edit, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     pack = {step: next((repo.parent / "work").glob(f"*-{step}")).joinpath("prompt.md").read_text()
             .split("\nContext pack:\n")[1].split("\nChanges since ")[1] for step in ("build-01.2", "review")}
@@ -782,7 +1042,7 @@ def test_review_inputs_scoped(tmp_path):
     repo = make_repo(tmp_path, plan, {**{f"01-demo/{sid}.json": s for sid, s in briefs.items()},
                                       "02-docs/phase.json": PHASE_JSON,
                                       "02-docs/02.1.json": stage("Write docs", "after 01.2", "docs.md")})
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     prompt = next((repo.parent / "work").glob("*-review")).joinpath("prompt.md").read_text()
     assert "\n- Stage kinds in this phase: skeleton, interfaces, internals\n" in prompt
@@ -808,7 +1068,7 @@ def call_inputs(work, label):
 
 def test_handoffs_reach_later_calls(repo):
     result = drive(repo, [REVISED_NOTHING, with_handoff(BUILD_ONE, "one.txt is read by nothing yet"), BUILD_TWO,
-                          REVIEW])
+                          REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     [two] = call_inputs(repo.parent / "work", "build-01.2")
     for text in (two, review_inputs(repo)):
@@ -817,7 +1077,7 @@ def test_handoffs_reach_later_calls(repo):
 
 def test_failed_try_handoff_marked(repo):
     steps = [REVISED_NOTHING, BUILD_ONE, with_handoff({"report": "Wrote two.\nResult: done"}, "two.txt is missing"),
-             raise_two(2), BUILD_TWO, REVIEW]
+             raise_two(2), BUILD_TWO, REVIEW, *PRACTICE]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     [_, retry] = call_inputs(repo.parent / "work", "build-01.2")
@@ -842,20 +1102,20 @@ def phase_steps(phase, path, *handoff):
     review = {"files": {f"{PLAN_DIR}/{phase}/review.json": json.dumps({"findings": [], "verdict": "ready"})},
               "report": "Reviewed.\nVerdict: ready"}
     return [REVISED_NOTHING, {"files": {path: "x\n"}, "report": "Wrote it.\nResult: done"},
-            with_handoff(review, *handoff) if handoff else review]
+            with_handoff(review, *handoff) if handoff else review, *practice(f"{PLAN_DIR}/{phase}")]
 
 
 def test_dependent_phase_gets_review_summary(tmp_path):
     r = three_phases(tmp_path)
     steps = [REVISED_NOTHING, BUILD_ONE, with_handoff(BUILD_TWO, "build note of 01"),
-             with_handoff(phase_steps("01-demo", "src/one.txt")[2], "review summary of 01")]
+             with_handoff(phase_steps("01-demo", "src/one.txt")[2], "review summary of 01"), *practice()]
     for phase, run in (("01-demo", steps), ("02-more", phase_steps("02-more", "src/three.txt")),
                        ("03-docs", phase_steps("03-docs", "src/four.txt"))):
         result = drive(r, run, phase=f"{PLAN_DIR}/{phase}", work=False)
         assert result.returncode == 0, result.stdout + result.stderr
     texts = {d: [p.read_text() for p in (r / PLAN_DIR / "runs" / d).glob("*/*/inputs.md")]
              for d in ("02-more", "03-docs")}
-    assert len(texts["02-more"]) == 3 and len(texts["03-docs"]) == 3
+    assert len(texts["02-more"]) == 5 and len(texts["03-docs"]) == 5
     assert not any("of 01" in t for t in texts["02-more"])
     assert all("Handoff from review:\nreview summary of 01" in t and "build note of 01" not in t
                for t in texts["03-docs"])
@@ -872,7 +1132,7 @@ def test_handoffs_capped(tmp_path):
         (folder / "handoff.md").write_text("\n".join(["Handoff from build-01.1:", *[f"seed {k} line"] * 50]) + "\n")
     long = [f"line {n}" for n in range(1, 61)]
     steps = phase_steps("03-docs", "src/four.txt")
-    result = drive(r, [steps[0], with_handoff(steps[1], *long), steps[2]], phase=PLAN_DIR + "/03-docs")
+    result = drive(r, [steps[0], with_handoff(steps[1], *long), *steps[2:]], phase=PLAN_DIR + "/03-docs")
     assert result.returncode == 0, result.stdout + result.stderr
     work = tmp_path / "work"
     [build] = [p for p in work.iterdir() if p.name.endswith("-build-03.1")]

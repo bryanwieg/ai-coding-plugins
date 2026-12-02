@@ -35,8 +35,10 @@ start     validates phase.json and the stage files and writes HEAD and the
 can-try   exit 1 when the stage already has a non-error attempt on the pair
           at the brief's current revision.
 record    logs an attempt and gates a build: no uncommitted path outside the
-          scope rule, and every check command of the stage passes. Prints one
-          JSON line {stage, attempt, result, outside, checks}. Exit 0
+          scope rule, every check command of the stage passes and measure.py
+          finds nothing high in the stage's change (why "measured"; the
+          attempt holds the findings as measured). Prints one JSON line
+          {stage, attempt, result, outside, checks, measured}. Exit 0
           accepted; 1 failed; 3 budget stop (build exit 8); 4 error (any
           other build exit: not a try of the pair). Exit 2, nothing logged,
           for --model orchestrator on a stage that is not session_only.
@@ -56,7 +58,9 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           true and check_seconds 0 (--live prints "[check-<stage>] reused
           $ <cmd>" for each).
 checks    runs the stage's checks like record --live, printing each command,
-          its output and exit; exit 0 when all pass, 1 otherwise. When
+          its output and exit, then measure.py's findings and unmeasured
+          paths ("[measure-<stage>] ..."); exit 0 when all pass and no
+          finding is high, 1 otherwise. When
           CLAUDE_BUILD_COMMANDS is set it writes checks.json beside that
           folder: the stage, the checks, the started time and the tree's
           fingerprint (a hash of HEAD and each uncommitted path outside the
@@ -94,9 +98,18 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(HERE, "..", "skills", "implement-in-phases")
+REVIEW_FILES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
+                ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
+                ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json"}
+PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern"},
+                  "leftover": {"orphan", "unreferenced", "residue"},
+                  "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
+_spec = importlib.util.spec_from_file_location("measure", os.path.join(HERE, "measure.py"))
+measurer = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(measurer)
 
 
 class Usage(Exception):
@@ -128,6 +141,23 @@ def load_checked(path, schema_name, label):
     schema = json.load(open(os.path.join(SKILL, schema_name)))
     errs = plan_check.validate(data, schema)
     return (None if errs else data), [{"file": label, "where": w or "/", "msg": m} for w, m in errs]
+
+
+def practice_problems(label, i, f):
+    """The practice finding rules review.schema.json cannot state: its type's kind, a level, high is blocking."""
+    kinds = PRACTICE_KINDS.get(f["type"], set())
+    rules = [(kinds and f.get("kind") not in kinds, f"kind {f.get('kind')!r} is not one of {sorted(kinds)}"),
+             (kinds and "level" not in f, f"a {f['type']} finding needs a level"),
+             (f.get("level") == "high" and f["severity"] != "blocking", "a high finding needs severity blocking")]
+    return [{"file": label, "where": f"/findings/{i}", "msg": m} for broken, m in rules if broken]
+
+
+def load_review(path):
+    """(data, problems) of one review file: its schema, then the practice finding rules."""
+    label = os.path.basename(path)
+    data, problems = load_checked(path, "review.schema.json", label)
+    rules = sum((practice_problems(label, i, f) for i, f in enumerate(data["findings"] if data else [])), [])
+    return (None if rules else data), problems + rules
 
 
 def checked_phase(pdir):
@@ -247,6 +277,12 @@ def outside_paths(top, plan_dir, pj, stages, sid):
             if p not in allowed and not is_cache(p) and not in_dir(p, rel(top, plan_dir))]
 
 
+def measured(top, plan_dir, pj, brief):
+    """measure.py's result for the stage's uncommitted change against HEAD."""
+    existing = plan_check.read_json(os.path.join(plan_dir, "plan.json"))["existing"]
+    return measurer.measure_stage(top, "HEAD", plan_dir, pj["record"]["preexisting"], brief, existing)
+
+
 def run_live(top, stage, cmd):
     tag = f"[check-{stage}]"
     print(f"{tag} $ {cmd}", file=sys.stderr, flush=True)
@@ -360,7 +396,8 @@ def cmd_record(a):
     if a.stage in ("review", "prepare", "revise"):
         run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
-        print(json.dumps({"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": []}))
+        print(json.dumps({"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [],
+                          "measured": []}))
         return 0
     if a.model == "orchestrator" and not stage_of(stages, a.stage)["brief"].get("session_only"):
         print(f"stage {a.stage} is not session_only: the orchestrator may not build it", file=sys.stderr)
@@ -381,6 +418,7 @@ def cmd_record(a):
     check_times = ({"check_started": check_started, "check_seconds": 0, "checks_reused": True} if reused
                    else {"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
                    if checks else {})
+    found = measured(top, plan_dir, pj, s["brief"]) if gated else {"findings": []}
     if a.exit_code == 8:
         outcome, code = {"result": "stopped", "why": "budget reached"}, 3
     elif a.exit_code != 0:
@@ -389,12 +427,15 @@ def cmd_record(a):
         outcome, code = {"result": "failed", "why": "changed files outside the stage"}, 1
     elif any(c["exit"] for c in checks):
         outcome, code = {"result": "failed", "why": "check failed"}, 1
+    elif measurer.is_high(found):
+        outcome, code = {"result": "failed", "why": "measured"}, 1
     else:
         outcome, code = {"result": "accepted"}, 0
-    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome, **check_times}
+    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome, **check_times,
+               "measured": found["findings"]}
     save(os.path.join(pdir, f"{a.stage}.json"), with_record(s, attempts=attempts_of(s) + [attempt]))
     print(json.dumps({"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"],
-                      "outside": outside, "checks": checks}))
+                      "outside": outside, "checks": checks, "measured": found["findings"]}))
     return code
 
 
@@ -402,12 +443,18 @@ def cmd_checks(a):
     pdir, plan_dir, pj, stages = read_phase(a.phase_dir)
     top = toplevel(a.repo)
     tree, started = fingerprint(top, plan_dir), utc_now()
-    checks = run_checks(top, stage_of(stages, a.stage)["brief"]["checks"], a.stage)
+    brief = stage_of(stages, a.stage)["brief"]
+    checks = run_checks(top, brief["checks"], a.stage)
+    found = measured(top, plan_dir, pj, brief)
+    for f in found["findings"]:
+        print(f"[measure-{a.stage}] {json.dumps(f)}", file=sys.stderr, flush=True)
+    for path in found["not_measured"]:
+        print(f"[measure-{a.stage}] not measured: {path}", file=sys.stderr, flush=True)
     commands_dir = os.environ.get("CLAUDE_BUILD_COMMANDS")
     if commands_dir:
         save(os.path.join(os.path.dirname(os.path.normpath(commands_dir)), "checks.json"),
              {"stage": a.stage, "checks": checks, "fingerprint": tree, "started": started})
-    return 1 if any(c["exit"] for c in checks) else 0
+    return 1 if any(c["exit"] for c in checks) or measurer.is_high(found) else 0
 
 
 def open_attempt(s):
@@ -496,7 +543,8 @@ def cmd_finish(a):
     pdir, plan_dir, pj, stages = read_phase(a.phase_dir)
     top = toplevel(a.repo)
     if not a.stopped:
-        _, review_problems = load_checked(os.path.join(pdir, "review.json"), "review.schema.json", "review")
+        present = [n for n in REVIEW_FILES.values() if n == "review.json" or os.path.isfile(os.path.join(pdir, n))]
+        review_problems = sum((load_review(os.path.join(pdir, n))[1] for n in present), [])
         states = {sid: plan_check.stage_status(s) for sid, s in stages.items()}
         unbuilt = [{"file": f"{sid}.json", "where": sid,
                     "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}
