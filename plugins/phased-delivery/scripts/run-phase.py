@@ -764,10 +764,8 @@ def build(c, sid, s, times, practiced):
     earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
                "against the brief in the packet"] if fix else []
     previous = high_of(rec["attempts"][-1]) if rec.get("attempts") else []
-    shown = ["- Previous attempt measured:", *map(finding_line, previous)] if previous else []
-    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *shown, check_command(c, sid),
-              "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
+    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(previous),
+              check_command(c, sid), "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
     logged = record(c, sid, pair, res, *(["--fix"] if fix else []))
@@ -899,6 +897,11 @@ def finding_line(f):
             f"{f['value']}/{f['limit']}: {f['detail']}")
 
 
+def previous_lines(high):
+    """The builder's input naming the previous attempt's HIGH measured findings, or none."""
+    return ["- Previous attempt measured:", *map(finding_line, high)] if high else []
+
+
 def measured(c, stages, rec, kind):
     """The Measured input of practice pass KIND."""
     mine, unmeasured = phase_measure(c, stages, rec, kind)
@@ -1018,9 +1021,8 @@ def commit(c, sid):
 def fix_try(c, sid, pair, listed, high):
     """One fix build on PAIR, committed: (why it failed or '', its high measured findings); a failed one is undone.
     HIGH, the last try's high measured findings, are shown to it."""
-    shown = ["- Previous attempt measured:", *map(finding_line, high)] if high else []
-    inputs = [c.instructions, "- Findings:", *listed, *shown, check_command(c, sid), "- Stage packet:", "",
-              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
+    inputs = [c.instructions, "- Findings:", *listed, *previous_lines(high), check_command(c, sid),
+              "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
     logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
@@ -1064,17 +1066,19 @@ def fix(c, sid, s, found, routed=False):
     if not (routed and kinds):
         raise Halt("fix-failed", "\n".join([f"{sid}: {why}", *(describe(f, "open") for f in found)]))
     climb = not kinds & set(SIZE_KINDS)
-    up = 1
+    below, up = pairs[-1], 1
     while climb:
         pair = stage_pair(c, s["brief"], "--up", up)
-        climb = not must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]), "can-try",
-                         (0, 1)).returncode
-        if climb:
+        # a ladder moved fewer steps than asked repeats its last pair: it is used up
+        climb = (pair["model"], pair["effort"]) != (below["model"], below["effort"])
+        # a pair the stage's build already took at this revision is passed over, not the end of the ladder
+        if climb and not must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]),
+                              "can-try", (0, 1)).returncode:
             say(f"fix {sid}: {why}; up the stage's ladder")
             why, high = fix_try(c, sid, pair, listed, high)
             if not why:
                 return None
-        up += 1
+        below, up = pair, up + 1
     return [*map(practice_line, high),
             *(f"  - {f['level']} {f['kind']} {f['file']}:{f['line']}: {f['evidence']}" for f in practiced)]
 
