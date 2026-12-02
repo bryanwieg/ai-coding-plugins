@@ -102,16 +102,19 @@ def relative(value, values):
     return float(f"{value / min(known):.2g}")
 
 
+def candidate(ident, raw, columns, best):
+    return {**ident,
+            "levels": {p: level(raw[p], best[p], FLOORS[p]) for p in FLOORS},
+            "ranks": {p: rank(raw[p], columns[p]) for p in FLOORS},
+            "cost_rel": relative(raw["cost"], columns["cost"]),
+            "time_rel": relative(raw["time"], columns["time"])}
+
+
 def candidates_of(aa_rows, fc_rows):
     entries = joined(aa_rows, fc_rows)
     columns = {p: [raw[p] for _, raw in entries] for p in ("coding", "intelligence", "cost", "time")}
     best = {p: max((v for v in columns[p] if v is not None), default=None) for p in FLOORS}
-    return [{**ident,
-             "levels": {p: level(raw[p], best[p], FLOORS[p]) for p in FLOORS},
-             "ranks": {p: rank(raw[p], columns[p]) for p in FLOORS},
-             "cost_rel": relative(raw["cost"], columns["cost"]),
-             "time_rel": relative(raw["time"], columns["time"])}
-            for ident, raw in entries]
+    return [candidate(ident, raw, columns, best) for ident, raw in entries]
 
 
 def fingerprint(candidates):
