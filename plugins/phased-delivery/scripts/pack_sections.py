@@ -8,6 +8,7 @@ the limits. Test files are left out of Definitions and Headroom, as the measurer
 
 import ast
 import importlib.util
+import itertools
 import os
 import re
 
@@ -75,10 +76,10 @@ def imported(repo, path):
     if text is None:
         return []
     if path.endswith(".go"):
-        candidates = [f for d in go_import_dirs(repo, text) for f in listed(repo, d)]
+        candidates = list(itertools.chain.from_iterable(listed(repo, d) for d in go_import_dirs(repo, text)))
     else:
-        candidates = [os.path.join(root, m.replace(".", "/") + ".py") for m in python_imports(text)
-                      for root in (os.path.dirname(path), "")]
+        candidates = [os.path.join(root, m.replace(".", "/") + ".py")
+                      for m, root in itertools.product(python_imports(text), (os.path.dirname(path), ""))]
     return [os.path.normpath(c) for c in candidates
             if os.path.isfile(os.path.join(repo, c)) and not measure.plan_check.is_test(c)]
 
