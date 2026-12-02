@@ -583,7 +583,7 @@ def pick_pair(allowed, tier, best, scores, signals, up, down):
         # A K0 middle stage, or a middle+ one raised only by a single 2, starts at medium
         # thinking as a middle stage would; --up and --down step from there.
         medium = [c for c in allowed if not c["row"]["premium"] and not effort_denial(c["effort"], "medium")]
-        start = frontier_pick(frontier(medium), "middle", best)["score"] if medium else pick["score"]
+        start = frontier_pick(frontier(medium or [pick]), "middle", best)["score"]
         pick = preferred(pick, [c for c in front if c["score"] >= start], lambda c: c["cost"],
                          "middle stage: starts at medium thinking, below", why)
     last = len(front) - 1
