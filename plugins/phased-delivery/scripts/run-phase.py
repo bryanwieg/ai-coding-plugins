@@ -49,6 +49,9 @@ _spec.loader.exec_module(plan_check)
 _spec = importlib.util.spec_from_file_location("build_check", os.path.join(HERE, "build-check.py"))
 build_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_check)
+_spec = importlib.util.spec_from_file_location("practice_settings", os.path.join(HERE, "practice_settings.py"))
+practice_settings = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(practice_settings)
 
 # What the session does about each halt before rerunning the driver.
 NEXT = {
@@ -1018,6 +1021,10 @@ def parse_args(argv):
         value = build[key]
         if not isinstance(value, kind) or (kind is list and not all(isinstance(x, str) for x in value)):
             p.error(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
+    try:
+        practice_settings.load_settings(build_check.toplevel(a.repo), os.path.dirname(path))
+    except ValueError as e:
+        p.error(str(e))
     return argparse.Namespace(**vars(a), build=build)
 
 

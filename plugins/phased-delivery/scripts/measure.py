@@ -8,7 +8,9 @@ Prints one JSON object {findings, not_measured}: the findings of the PATHs'
 change from COMMIT to the working tree. --stage measures that stage brief's
 files instead, less the phase's preexisting paths and the plan directory,
 with the brief's allow, the paths of the existing contracts it uses and the
-plan directory's build.json as settings. Exit 1 on a high finding, else 0.
+plan directory's build.json merged into the repository's
+.phased-delivery/helpers.json as settings; without --stage, the latter
+alone. Exit 1 on a high finding, else 0.
 
 A finding: {kind, file, line, name, metric, value, limit, level, edited,
 detail}. kind is limit, growth, split, dense, boundary, duplicate, orphan,
@@ -31,6 +33,10 @@ _plan_spec = importlib.util.spec_from_file_location("plan_check", os.path.join(o
 plan_check = importlib.util.module_from_spec(_plan_spec)
 _plan_spec.loader.exec_module(plan_check)
 TESTY = plan_check.TESTY
+_settings_spec = importlib.util.spec_from_file_location(
+    "practice_settings", os.path.join(os.path.dirname(__file__), "practice_settings.py"))
+practice_settings = importlib.util.module_from_spec(_settings_spec)
+_settings_spec.loader.exec_module(practice_settings)
 TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 LIMITS = {"statements": 25, "nesting": 3, "branches": 8, "params": 5, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params")
@@ -54,7 +60,7 @@ _go_spec.loader.exec_module(go_counts)
 def measure(top, base, paths, settings, scope):
     """{findings, not_measured} of the paths' change from base to the working tree under top.
 
-    settings is build.json's object; scope is {allow: the brief's allow list, contract_paths: [path]}.
+    settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path]}.
     """
     kept = [p for p in paths if not is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
@@ -70,7 +76,8 @@ def measure(top, base, paths, settings, scope):
     news = {**go_news, **py_news}
     listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
               if p and not is_test(p)]
-    exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings.get("helpers", [])}
+    exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings["helpers"]
+                                                  if "interface" in h}
     findings = (python_findings(olds, news) + reference_findings(top, olds, news) + residue_findings(top, olds, news)
                 + boundary_findings(top, olds, news, paths, exempt) + duplicates.duplicate_findings(
                     top, kept, listed, lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None)
@@ -373,15 +380,6 @@ def is_high(result):
     return any(f["level"] == "high" for f in result["findings"])
 
 
-def plan_settings(plan_dir):
-    """The plan directory's build.json object, {} without one."""
-    path = os.path.join(plan_dir, "build.json")
-    if not os.path.isfile(path):
-        return {}
-    with open(path) as f:
-        return json.load(f)
-
-
 def stage_scope(brief, existing):
     """The brief's allow and the file part of each plan.json existing contract its uses name."""
     used = set(brief["uses"])
@@ -394,7 +392,7 @@ def measure_stage(top, base, plan_dir, preexisting, brief, existing):
     plan_rel = os.path.relpath(os.path.realpath(plan_dir), top)
     paths = [f["path"] for f in brief["files"]
              if f["path"] not in preexisting and not (f["path"] + "/").startswith(plan_rel + "/")]
-    return measure(top, base, paths, plan_settings(plan_dir), stage_scope(brief, existing))
+    return measure(top, base, paths, practice_settings.load_settings(top, plan_dir), stage_scope(brief, existing))
 
 
 def read_json(path):
@@ -420,7 +418,8 @@ def main(argv):
         existing = read_json(os.path.join(plan_dir, "plan.json"))["existing"]
         result = measure_stage(top, a.base, plan_dir, preexisting, brief, existing)
     else:
-        result = measure(top, a.base, a.paths, {}, {"allow": [], "contract_paths": []})
+        result = measure(top, a.base, a.paths, practice_settings.load_settings(top, None),
+                         {"allow": [], "contract_paths": []})
     print(json.dumps(result))
     return 1 if is_high(result) else 0
 

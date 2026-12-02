@@ -300,6 +300,27 @@ def test_build_json_needs_suite(repo):
         assert calls(repo) == 0
 
 
+def test_settings_old_and_invalid(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Status: built" in (repo / PHASE / "phase.md").read_text()
+    build, registry = repo / PLAN_DIR / "build.json", repo / ".phased-delivery" / "helpers.json"
+    registry.parent.mkdir()
+    helper = {"name": "fmt", "rules": "Format with fmt.", "forbid": ["print\\("]}
+    for path, data, named in [(build, {**BUILD, "limits": {"statements": "25"}}, "limits.statements"),
+                              (build, {**BUILD, "limits": {"lines": 3}}, "limits.lines"),
+                              (registry, {"limits": {"params": 0}}, "limits.params"),
+                              (registry, {"helpers": [{"name": "fmt", "rules": "r"}]}, "helpers[0].forbid"),
+                              (build, {**BUILD, "helpers": [{**helper, "name": ""}]}, "helpers[0].name"),
+                              (registry, {"helpers": [helper, {**helper, "forbid": ["("]}]}, "helpers[1].forbid")]:
+        path.write_text(json.dumps(data))
+        result = drive(repo, [])
+        assert result.returncode == 2 and str(path) in result.stderr and named in result.stderr, result.stderr
+        assert calls(repo) == 0
+        build.write_text(json.dumps(BUILD))
+        registry.unlink(missing_ok=True)
+
+
 def test_gate_reuses_builder_checks(repo):
     checked = {**BUILD_ONE, "run": [f"python3 {SCRIPTS / 'build-check.py'} checks {repo / PHASE} 01.1"]}
     result = drive(repo, [REVISED_NOTHING, checked, BUILD_TWO, REVIEW])
