@@ -61,6 +61,10 @@ works this way is in
    driver keeps the same feed in `feed.log` in its work folder, named on
    its first stderr line. Do not read the feed into your own context; wait
    for the exit and read the report.
+   Before each model call the driver checks Claude's usage
+   (`scripts/usage_gate.py`): at 95% or more of the 5-hour or weekly
+   window it waits for the reset, and a call refused for usage is undone
+   and rerun after the reset, so neither halts the phase.
 2. **On exit 10, answer the halt.** Read `record.halt` in the phase's
    `phase.json` (the report prints it too): `step`, `stage`, `reason`,
    `detail` and `next`. Do what `next` says, as the table below expands it,
