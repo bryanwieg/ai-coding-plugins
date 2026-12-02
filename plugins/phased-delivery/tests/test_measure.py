@@ -16,6 +16,9 @@ _spec.loader.exec_module(measure)
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build-check.py"
 PHASE = "docs/plan/01-demo"
 TAG = "[measure-01.1] "
+HELPERS = ".phased-delivery/helpers.json"
+LOG = {"name": "log", "rules": "log through log()", "forbid": [r"print\("], "interface": {"where": "src/log.py:1",
+                                                                                        "shows": "s"}}
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
@@ -137,16 +140,34 @@ def test_allow_removes_finding(tmp_path):
     assert gate(commented, {}, {"src/m.py": noted})[1] == without
 
 
+def test_forbidden_helper_pattern_fails_gate(tmp_path):
+    py, sh, own, quoted = repos(tmp_path, 4)
+    base = {HELPERS: json.dumps({"helpers": [LOG]}), "src/log.py": "def log(x):\n    return x\n",
+            "src/app.py": "from log import log\n\n\ndef main():\n    return log(1)\n", "tools/run.sh": "set -e\n"}
+    added = base["src/app.py"] + "\n\ndef shout():\n    print(2)\n"
+
+    def forbidden(repo, change):
+        code, findings, _ = gate(repo, base, change)
+        return code, [(f["file"], f["line"], f["name"], f["level"]) for f in findings if f["kind"] == "forbidden"]
+    assert forbidden(py, {"src/app.py": added}) == (1, [("src/app.py", 9, "log", "high")])
+    assert forbidden(sh, {"tools/run.sh": "set -e\nprint(1)\n"}) == (1, [("tools/run.sh", 2, "log", "high")])
+    assert forbidden(own, {"src/log.py": "def log(x):\n    print(x)\n    return x\n"})[1] == []
+    quoting = base["src/app.py"] + "\n\ndef shout():\n    # print(2)\n    return 'print(2)'\n"
+    assert forbidden(quoted, {"src/app.py": quoting})[1] == []
+
+
 def test_tests_and_other_languages(tmp_path):
     py_test, go_test, php = repos(tmp_path, 3)
     assert gate(py_test, {}, {"tests/test_x.py": function("test_long", 40)}) == (0, [], [])
     go = "package x\n\nfunc TestLong(t *testing.T) {\n" + "".join(f"\tt.Log({i})\n" for i in range(40)) + "}\n"
     assert gate(go_test, {}, {"x_test.go": go}) == (0, [], [])
     block = "".join(f"echo $row{i} . ' ' . $col{i};\n" for i in range(8))
-    _, findings, not_measured = gate(php, {}, {"web/page.php": f"<?php\n{block}\n{block}"})
+    _, findings, not_measured = gate(php, {HELPERS: json.dumps({"helpers": [LOG]})},
+                                     {"web/page.php": f"<?php\n{block}\nprint($row);\n{block}"})
     assert not_measured == ["web/page.php"]
     assert any(f["kind"] == "duplicate" and f["file"] == "web/page.php" for f in findings)
-    # shortcut: forbid has no settings format until 02.2; that stage adds its finding's case here
+    assert [(f["kind"], f["file"], f["line"], f["name"]) for f in findings if f["level"] == "high"] == [
+        ("forbidden", "web/page.php", 11, "log")]
 
 
 def test_residue_findings(tmp_path):
@@ -174,7 +195,8 @@ def test_boundary_findings(tmp_path):
         ("outside_import", "store", "medium"), ("private_attribute", "store._cache", "high"),
         ("private_import", "store._secret", "high")]
     declared = measure.measure(str(tmp_path), "HEAD", ["src/app.py"],
-                               {"helpers": [{"name": "fmt", "interface": {"where": "lib/helper.py:1"}}]},
+                               {"helpers": [{"name": "fmt", "rules": "r", "forbid": [], "interface": {"where": "lib/helper.py:1"}}],
+                                "limits": {}},
                                {"allow": [], "contract_paths": ["lib/contract.py"]})
     assert [f["detail"] for f in declared["findings"] if f["metric"] == "outside_import"] == ["store"]
 

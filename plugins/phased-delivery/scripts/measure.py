@@ -55,6 +55,10 @@ _items_spec.loader.exec_module(python_items)
 _go_spec = importlib.util.spec_from_file_location("go_counts", os.path.join(os.path.dirname(__file__), "go_counts.py"))
 go_counts = importlib.util.module_from_spec(_go_spec)
 _go_spec.loader.exec_module(go_counts)
+_forbid_spec = importlib.util.spec_from_file_location(
+    "forbidden", os.path.join(os.path.dirname(__file__), "forbidden.py"))
+forbidden = importlib.util.module_from_spec(_forbid_spec)
+_forbid_spec.loader.exec_module(forbidden)
 
 
 def measure(top, base, paths, settings, scope):
@@ -78,11 +82,14 @@ def measure(top, base, paths, settings, scope):
               if p and not is_test(p)]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings["helpers"]
                                                   if "interface" in h}
-    findings = (python_findings(olds, news) + reference_findings(top, olds, news) + residue_findings(top, olds, news)
-                + boundary_findings(top, olds, news, paths, exempt) + duplicates.duplicate_findings(
-                    top, kept, listed, lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None)
+    base_text = lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None
+    findings = (python_findings(olds, news, {**LIMITS, **settings["limits"]}) + reference_findings(top, olds, news)
+                + residue_findings(top, olds, news) + boundary_findings(top, olds, news, paths, exempt)
+                + duplicates.duplicate_findings(top, kept, listed, base_text)
                 + candidate_findings(top, listed, olds, news))
-    return {"findings": [f for f in findings if not allowed(f, scope["allow"])],
+    # forbid is never allowed: only a helper's interface or exempt glob removes it.
+    return {"findings": [f for f in findings if not allowed(f, scope["allow"])]
+            + forbidden.forbidden_findings(top, kept, settings["helpers"], base_text),
             "not_measured": [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
             + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()]}
 
@@ -192,24 +199,26 @@ def places(files):
         (((path, q), c) for q, c in counts["functions"].items()) for path, counts in files.items()))
 
 
-def python_findings(olds, news):
+def python_findings(olds, news, limits):
     """Findings of the change from olds to news, {path: python_counts}; a function whose body matches a
     removed function's body is moved, and measured as an edit of it."""
     was_at, now_at = places(olds), places(news)
     moved = {c["body"]: c for k, c in was_at.items() if k not in now_at}
-    functions = [function_findings(p, q, c, was_at.get((p, q)) or moved.get(c["body"]), news[p]["refs"])
+    functions = [function_findings(p, q, c, was_at.get((p, q)) or moved.get(c["body"]),
+                                   {"refs": news[p]["refs"], "limits": limits})
                  for (p, q), c in now_at.items()]
     files = [size_finding({"file": p, "line": 1, "name": "", "edited": p in olds}, "file_lines",
-                          news[p]["lines"], olds[p]["lines"] if p in olds else None) for p in news]
+                          news[p]["lines"], olds[p]["lines"] if p in olds else None, limits["file_lines"]) for p in news]
     return list(itertools.chain.from_iterable(functions)) + [f for f in files if f]
 
 
-def function_findings(path, qual, now, was, refs):
+def function_findings(path, qual, now, was, context):
+    """context is {refs: the file's refs, limits: {metric: limit}}."""
     site = {"file": path, "line": now["line"], "name": qual, "edited": was is not None}
-    sizes = [size_finding(site, m, now[m], was and was[m]) for m in METRICS]
+    sizes = [size_finding(site, m, now[m], was and was[m], context["limits"][m]) for m in METRICS]
     changed = was is None or was["body"] != now["body"]
     dense = [rule_finding("dense", {**site, "line": line}, rule) for rule, line in now["dense"]] if changed else []
-    split = [rule_finding("split", site, rule) for rule in split_rules(qual, now, refs)] if was is None else []
+    split = [rule_finding("split", site, rule) for rule in split_rules(qual, now, context["refs"])] if was is None else []
     return [f for f in sizes if f] + dense + split
 
 
@@ -347,9 +356,8 @@ def reference_finding(site, binding, refs):
             "level": "high" if orphan else "low", "detail": f"was {was}" if orphan else ""}
 
 
-def size_finding(site, metric, value, was):
+def size_finding(site, metric, value, was, limit):
     """A limit finding, or growth when an over-limit value at base grew; None within the limit or not grown."""
-    limit = LIMITS[metric]
     if value <= limit or (was is not None and was > limit and value <= was):
         return None
     level = level_of(value / limit)
