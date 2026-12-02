@@ -62,7 +62,8 @@ import sys
 # the best candidate's score; the cheapest qualifying candidate wins. Only the
 # hardest stages (plan-check.py's hardest) and their phases' reviews get top+;
 # top is the frontier pair one below it, never below middle+.
-FLOORS = {"top+": 0.97, "middle": 0.85, "small": 0.50}
+# small rose from 0.50 on 2026-12-02: Haiku xhigh spent about 580k tokens per local fix; the user chose Sonnet high.
+FLOORS = {"top+": 0.97, "middle": 0.85, "small": 0.65}
 # After a tier picks a candidate, any cheaper candidate scoring within this
 # many index points (the index runs 0-100) of the pick is taken instead.
 TIE_POINTS = 3.0

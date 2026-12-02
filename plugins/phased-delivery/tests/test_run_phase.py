@@ -549,10 +549,10 @@ def test_local_fix_tries_small_pick_first(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
     pairs = [[x[x.index("--model") + 1], x[x.index("--effort") + 1]] for x in (made[1], made[6], made[7])]
-    assert pairs[1] == ["gpt-9-luna", "xhigh"] and pairs[2] == pairs[0] != pairs[1], pairs
+    assert pairs[1] == ["gpt-9-terra", "low"] and pairs[2] == pairs[0] != pairs[1], pairs
     assert (repo / "src/one.txt").read_text() == "one, fixed\n"
     assert "again on the stage's pair" in result.stderr
-    assert "Earlier-Attempt: gpt-9-luna xhigh" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
+    assert "Earlier-Attempt: gpt-9-terra low" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
 
 
 def test_one_fix_call_per_stage(repo):

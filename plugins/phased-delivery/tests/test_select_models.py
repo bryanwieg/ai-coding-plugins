@@ -38,7 +38,7 @@ def test_any_age_and_check(tmp_path):
     text = models_md.read_text()
     assert f"Profiles: {fingerprint} (data checked 2020-01-01); {REPORT['attribution']}" in text
     tiers = [line.split(" | ")[:3] for line in text.splitlines() if line.startswith("| ")][2:]
-    assert tiers == [["| small", "haiku", "high"], ["| middle", "opus", "medium"],
+    assert tiers == [["| small", "haiku", "xhigh"], ["| middle", "opus", "medium"],
                      ["| middle+", "opus", "high"], ["| top", "opus", "high"],
                      ["| top+", "opus", "high"]]
 
@@ -86,14 +86,14 @@ def test_route_frontier(offered):
 def test_route_stage_signals(offered, tmp_path):
     # Mechanical middle stage: terra high without the cap, sol low at medium or below.
     assert pair(route(offered, "J0R1C1K0P0V0S1")) == ("sol", "low")
-    # Small mechanical stages keep higher levels: luna xhigh here, haiku high
-    # on the committed data.
-    assert pair(route(offered, "J0R1C1K0P0V0S0")) == ("luna", "xhigh")
+    # Small mechanical stages are uncapped: terra low here (the small floor is
+    # 65% of the best score), haiku xhigh on the committed data.
+    assert pair(route(offered, "J0R1C1K0P0V0S0")) == ("terra", "low")
     claude = route(AVAILABLE, "J0R1C1K0P0V0S0", profiles=build_profiles(tmp_path, REPORT))
-    assert pair(claude) == ("haiku", "high")
+    assert pair(claude) == ("haiku", "xhigh")
     assert claude["cap_usd"] == 0.25  # MIN_CAP_USD: at Haiku's input price it would be $0.01
-    # R2 does not cap or speed up a small stage: it keeps luna xhigh.
-    assert pair(route(offered, "J0R2C0K0P0V0S0")) == ("luna", "xhigh")
+    # R2 does not cap or speed up a small stage: it keeps terra low.
+    assert pair(route(offered, "J0R2C0K0P0V0S0")) == ("terra", "low")
     # C1 (a signature the plan defines) stays small: luna xhigh, not the mechanical middle cap.
     assert route(offered, "J0R2C1K0P0V0S0")["tier"] == "small"
     assert route(offered, "J0R1C0K0P0V0S1")["tier"] == "middle"  # ordered steps are never small
