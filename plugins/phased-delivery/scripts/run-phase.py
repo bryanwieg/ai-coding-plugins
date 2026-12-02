@@ -761,7 +761,7 @@ def build(c, sid, s, times, practiced):
               check_command(c, sid), "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
-    logged = record(c, sid, pair, res, *(["--fix"] if fix else []))
+    logged = record(c, sid, pair, res, *(["--fix", "--fix-tests"] if fix else []))
     if logged.returncode == 4:
         raise Halt("build-error", res["stderr"])
     accepted = must(logged, "record", (0, 1, 3)).returncode == 0
@@ -1031,7 +1031,9 @@ def fix_try(c, sid, pair, listed, high):
     inputs = [c.instructions, "- Findings:", *listed, *previous_lines(high), check_command(c, sid),
               "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
-    logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
+    # a bug or test finding may need a regression test or a test repair outside the brief
+    tests = any(re.match(r"  - `(bug|test)` at", x) for x in listed)
+    logged = must(record(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
     why = ((stopped.group(1) or "the builder stopped") if stopped else "edited the plan" if res["edited"]
            else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
@@ -1215,6 +1217,11 @@ def report(c, halt):
     lines += listed(f"{sid}: {plan_check.stage_status(s)}" for sid, s in read_stages(c.pdir).items())
     lines += ["Review findings:"] + listed(describe(files[build_check.REVIEW_FILES[entry_key(x)[:2]]][x["index"]],
                                                     x["status"]) for x in marks)
+    # commit also marks the same fix's earlier failed attempts, whose edits were undone
+    lines += ["Fix test files:"] + listed(f"{sid}: {p}" for sid, s in read_stages(c.pdir).items()
+                                          for x in s["record"].get("attempts", [])
+                                          if x["result"] == "accepted" and x.get("commit")
+                                          for p in x.get("tests_outside", []))
     if halt:
         lines += [f"Halt: {halt['reason']} at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else ""),
                   f"  {halt['detail']}", f"  Next: {halt['next']}"]

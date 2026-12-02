@@ -597,6 +597,27 @@ def test_one_fix_call_per_stage(repo):
     assert [x["status"] for x in record["findings"]] == ["fixed", "fixed"]
 
 
+def test_fix_tests_allowed_for_bug_findings(repo, tmp_path):
+    def fix_with_test(kind, base):
+        finding = {"type": kind, "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+                   "evidence": "e", "action": "fix"}
+        review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+                  "report": "Reviewed."}
+        fixed = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_one():\n    pass\n"},
+                 "report": "Fixed.\nResult: done"}
+        return drive(base, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, fixed])
+
+    result = fix_with_test("bug", repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "tests/test_one.py" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--name-only", "--format=")
+    assert "Fix test files:\n- 01.1: tests/test_one.py\n" in result.stdout
+    other = make_repo(tmp_path / "other", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    failed = fix_with_test("unneeded-code", other)
+    assert halt(other)[0] == "fix-failed", failed.stdout + failed.stderr
+    assert "outside: tests/test_one.py" in failed.stderr
+    assert "Fix test files:\nnone\n" in failed.stdout
+
+
 def test_notes_do_not_halt(repo):
     finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
                "line": 1, "evidence": "kept on purpose", "action": "note"}
@@ -886,7 +907,7 @@ def test_resume_after_halt(repo):
     assert not read(repo, "01.2.json")["record"].get("commit")
     assert (repo / "notes/mine.txt").read_text() == "mine\n"
     assert (repo / "src/base.txt").read_text() == "edited\n"
-    assert git(repo, "show", "--name-only", "--format=", "HEAD").split() == ["src/one.txt"]
+    assert git(repo, "log", "--grep=Fixes-Stage: 01.1", "--name-only", "--format=").split() == ["src/one.txt"]
 
 
 def test_process_feedback_recorded(repo):

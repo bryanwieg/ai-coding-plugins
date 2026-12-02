@@ -62,6 +62,9 @@ of the pack hold what the gate measures against:
   expected-fail marks it says to. Add no others: if the goal seems to need
   another test, stop and report. Keep tests deterministic, fast and
   within the test budget the stage packet gives.
+- When your inputs hold `Earlier commit:`, you rebuild a stage against a
+  new brief: you may also repair the tests your brief's checks run that
+  the new brief breaks, outside the brief's files only for that.
 - The gate runs only the stage's checks, which run the stage's own tests;
   run those, not the whole suite. As your last step, after your last edit,
   run the check command from your inputs (`build-check.py checks`); the gate
@@ -191,7 +194,11 @@ Everything above applies, with these changes:
   for and which files are the stage's.
 - Change each finding only as its Action names, within the collapse scope,
   and only inside the stage's files.
-- If a finding is wrong, or cannot be fixed inside the stage's files,
-  stop and report.
+- For a `bug` or `test` finding you may also change test files outside
+  the stage's files: add one regression test per `bug` finding, in an
+  existing test file, and repair the tests a suite failure or a `test`
+  finding names. Nothing else outside the stage's files.
+- If a finding is wrong, or cannot be fixed inside the stage's files and
+  those test files, stop and report.
 - Report as above, with each finding's action in place of the "Done when"
   items, and end with the same result line.
