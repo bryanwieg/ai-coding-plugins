@@ -800,8 +800,9 @@ def conformance_inputs(c, stages, rec, path):
     return pair, inputs
 
 
-def measured(c, stages, rec, kind):
-    """The Measured input of practice pass KIND: measure() of the phase's brief files from the start commit."""
+def phase_measure(c, stages, rec, kind):
+    """(findings of practice pass KIND, paths not measured): measure() of the phase's brief files from the start
+    commit."""
     plan_rel = os.path.relpath(os.path.realpath(c.plan_dir), c.top)
     briefs = [s["brief"] for s in stages.values()]
     paths = list(dict.fromkeys(f["path"] for b in briefs for f in b["files"] if f["path"] not in rec["preexisting"]
@@ -812,11 +813,17 @@ def measured(c, stages, rec, kind):
              "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), [])))}
     result = build_check.measurer.measure(c.top, rec["start_commit"], paths,
                                           practice_settings.load_settings(c.top, c.plan_dir), scope)
-    mine = [f for f in result["findings"] if (f["kind"] in STRUCTURE_MEASURED) == (kind == "structure")]
+    return ([f for f in result["findings"] if (f["kind"] in STRUCTURE_MEASURED) == (kind == "structure")],
+            result["not_measured"])
+
+
+def measured(c, stages, rec, kind):
+    """The Measured input of practice pass KIND."""
+    mine, unmeasured = phase_measure(c, stages, rec, kind)
     listed = [f"  - {f['level']} {f['kind']} {f['file']}:{f['line']} {f['name']} {f['metric']} "
               f"{f['value']}/{f['limit']}: {f['detail']}" for f in mine]
     return ["- Measured:" + ("" if listed else " none"), *listed,
-            "- Not measured: " + (", ".join(result["not_measured"]) or "none")]
+            "- Not measured: " + (", ".join(unmeasured) or "none")]
 
 
 def reuse_lines(c):
@@ -867,6 +874,51 @@ def load_review(c, name):
     return doc["findings"]
 
 
+def table_action(m):
+    """The decision table's action for measured finding M: high, medium, growth and low on edited code are fixed."""
+    if m["kind"] == "unreferenced":
+        return "remove"
+    return "note" if m["level"] == "low" and m["kind"] != "growth" and not m["edited"] else "fix"
+
+
+def driver_findings(c, stages, kind, reviewed):
+    """Practice pass KIND's measured findings as review findings by the decision table, ordered by file, line and
+    kind; a REVIEWED mismeasured entry with the same file, line and kind drops one, a brief's provides drops an
+    unreferenced one, and candidates are the reviewer's to rule on."""
+    rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
+    wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] == "mismeasured"}
+    provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
+    later = list(reversed(plan_check.build_order(stages)))
+    kept = [m for m in phase_measure(c, stages, rec, kind)[0] if m["kind"] != "candidate"
+            and (m["file"], m["line"], m["kind"]) not in wrong
+            and not (m["kind"] == "unreferenced" and m["name"] in provided)]
+    types = {k: t for t, ks in build_check.PRACTICE_KINDS.items() for k in ks}
+    made = [{"type": types[m["kind"]], "severity": "blocking" if m["level"] == "high" else "should-fix",
+             # several stages may edit the path: the last of them built it as it is now
+             "stage": next((sid for sid in later if m["file"] in (f["path"] for f in stages[sid]["brief"]["files"])),
+                           "phase"),
+             "file": m["file"], "line": m["line"], "action": table_action(m), "kind": m["kind"], "level": m["level"],
+             "evidence": f"{m['level']} {m['kind']} {m['name']} {m['metric']} {m['value']}/{m['limit']}: {m['detail']}",
+             "by": "driver"} for m in kept]
+    return sorted(made, key=lambda f: (f["file"], f["line"], f["kind"]))
+
+
+def ruled(c, stages, kind, rnd, old):
+    """The findings of pass KIND's round RND file; a practice file gets the driver's after the reviewer's, written
+    once: when the findings record OLD has no entry for that pass and round."""
+    name = build_check.REVIEW_FILES[(kind, rnd)]
+    findings = load_review(c, name)
+    if kind == "conformance" or any(entry_key(x)[:2] == (kind, rnd) for x in old):
+        return findings
+    if any("by" in f for f in findings):
+        raise Halt("review-invalid", f"{name} has `by` entries the findings record does not know: only the "
+                                     "driver writes `by`")
+    added = findings + driver_findings(c, stages, kind, findings)
+    path = os.path.join(c.pdir, name)
+    build_check.save(path, {**plan_check.read_json(path), "findings": added})
+    return added
+
+
 def commit(c, sid):
     done = py("build-check.py", "commit", c.pdir, sid, "--subject-suffix", c.subject_suffix, *c.trailers,
               "--repo", c.top)
@@ -913,9 +965,12 @@ def describe(f, status):
 
 
 def first_state(key, f):
-    """A new finding's status: a note is only reported, and so is anything in a practice pass's round 2 but a
-    local fix or remove, as no round 3 follows."""
-    late = key[0] != "conformance" and key[1] == 2 and not (f.get("size") == "local" and f["action"] in ("remove", "fix"))
+    """A new finding's status: a mismeasured entry is never asked; a note is only reported, and so is anything in a
+    practice pass's round 2 but a local fix or remove, as no round 3 follows; a driver finding counts as local."""
+    if f["action"] == "mismeasured":
+        return "mismeasured"
+    local = f.get("size") == "local" or f.get("by") == "driver"
+    late = key[0] != "conformance" and key[1] == 2 and not (local and f["action"] in ("remove", "fix"))
     return "noted" if f["action"] == "note" or late else "open"
 
 
@@ -927,10 +982,10 @@ def review_round(c, stages, rnd, passes):
         if not os.path.isfile(os.path.join(c.pdir, name)):
             say(f"{name[:-5]}: start")
             step("review", None, review, c, stages, p, rnd)
-    loaded = {p: step("review", None, load_review, c, name) for p, name in names.items()}
+    old = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])
+    loaded = {p: step("review", None, ruled, c, stages, p, rnd, old) for p in names}
     found = {(p, rnd, i): f for p, fs in loaded.items() for i, f in enumerate(fs)}
     say(f"review round {rnd}: {len(found)} findings")
-    old = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])
     known = {entry_key(x): x["status"] for x in old}
     # asked on an earlier run: the session has handled them since
     states = {k: known.get(k, first_state(k, f)).replace("asked", "answered") for k, f in found.items()}

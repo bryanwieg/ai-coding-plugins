@@ -536,10 +536,11 @@ def practice_finding(kind_type, kind, level, **more):
 
 
 def test_three_review_passes(tmp_path):
-    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": stage("Write big", "first", "src/big.py", [
-        {"test": "src/big.py", "kind": "outcome", "action": "writes", "proves": "big exists", "outcome": "O1"}])})
-    body = "    a0 = 0\n" + "".join(f"    a{n} = a{n - 1} + 1\n" for n in range(1, 31)) + "    return a30\n"
-    built = {"files": {"src/big.py": "def big():\n" + body}, "report": "Wrote big.\nResult: done"}
+    big = stage("Write big", "first", "src/big.py", [
+        {"test": "src/big.py", "kind": "outcome", "action": "writes", "proves": "big exists", "outcome": "O1"}])
+    big["brief"]["provides"] = [{"kind": "function", "name": "big", "shape": "()", "used_by": ["later"]}]
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": big})
+    built = {"files": {"src/big.py": chained("big", 30)}, "report": "Wrote big.\nResult: done"}
     high = practice_finding("structure", "limit", "high", file="src/big.py")
     result = drive(repo, [REVISED_NOTHING, built, REVIEW, *practice(structure=[high])])
     assert result.returncode == 10 and halt(repo) == ("review-invalid", None), result.stdout + result.stderr
@@ -551,13 +552,14 @@ def test_three_review_passes(tmp_path):
     assert " limit src/big.py" not in reuse
     # the session deletes the invalid file; the rerun runs that pass again, then its round 2
     (repo / PHASE / "review-structure.json").unlink()
-    medium = practice_finding("structure", "limit", "medium", file="src/big.py")
+    medium = practice_finding("structure", "limit", "medium", file="src/big.py", action="mismeasured")
     result = drive(repo, practice(structure=[medium])[:1] + [{"files": {PHASE + "/review-structure-r2.json": json.dumps(
-        {"findings": [], "verdict": "ready"})}, "report": "Reviewed.\nVerdict: ready"}])
+        {"findings": [medium], "verdict": "ready"})}, "report": "Reviewed.\nVerdict: ready"}])
     assert result.returncode == 0, result.stdout + result.stderr
     assert all((repo / PHASE / n).exists() for n in ("review.json", "review-structure.json", "review-reuse.json"))
     assert read(repo, "phase.json")["record"]["findings"] == [
-        {"index": 0, "status": "noted", "pass": "structure", "round": 1}]
+        {"index": 0, "status": "mismeasured", "pass": "structure", "round": 1},
+        {"index": 0, "status": "mismeasured", "pass": "structure", "round": 2}]
 
 
 def test_review_rounds_bounded(repo):
@@ -580,6 +582,43 @@ def test_review_rounds_bounded(repo):
         {"index": 0, "status": "fixed", "pass": "reuse", "round": 1},
         {"index": 0, "status": "noted", "pass": "reuse", "round": 2}]
     assert "noted: fix `reuse` in 01.1 at src/one.txt:1: all over" in result.stdout
+
+
+def chained(name, n):
+    """Python source of function NAME with N + 2 statements, each assignment read by the next and each line a
+    distinct call, so no run of lines is a duplicate."""
+    return f"def {name}():\n    v0 = 1\n" + "".join(f"    v{k} = {name}{k}(v{k - 1})\n" for k in range(1, n + 1)) \
+        + f"    return v{n}\n"
+
+
+def test_driver_rules_measured(tmp_path):
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/old.py").write_text(chained("old", 18))
+    one = stage("Write big", "first", "src/big.py", [
+        {"test": "src/big.py", "kind": "outcome", "action": "writes", "proves": "big exists", "outcome": "O1"}])
+    one["brief"]["files"].append({"path": "src/old.py", "action": "edit", "role": "the file", "lines": "under 30"})
+    one["brief"]["provides"] = [{"kind": "function", "name": n, "shape": "()", "used_by": ["later"]}
+                                for n in ("big", "old")]
+    repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": one})
+    built = {"files": {"src/big.py": chained("big", 30), "src/old.py": chained("old", 25)},
+             "report": "Wrote big.\nResult: done"}
+    fixed = {"files": {"src/old.py": chained("old", 18)}, "report": "Fixed.\nResult: done"}
+    wrong = practice_finding("structure", "limit", "medium", file="src/big.py", action="mismeasured")
+    again = {"files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [wrong], "verdict": "ready"})},
+             "report": "Reviewed.\nVerdict: ready"}
+    result = drive(repo, [REVISED_NOTHING, built, REVIEW, *practice(), fixed, again])
+    assert result.returncode == 0, result.stdout + result.stderr
+    first = [(f["file"], f["kind"], f["level"], f["action"], f["by"], f["stage"])
+             for f in read(repo, "review-structure.json")["findings"]]
+    assert first == [("src/big.py", "limit", "medium", "fix", "driver", "01.1"),
+                     ("src/old.py", "limit", "low", "fix", "driver", "01.1")], first
+    assert read(repo, "review-reuse.json")["findings"] == []  # both unreferenced functions are provided
+    # round 2: the mismeasured entry drops the big one, and the fix shortened the old one
+    assert read(repo, "review-structure-r2.json")["findings"] == [wrong]
+    assert read(repo, "phase.json")["record"]["findings"] == [
+        {"index": 0, "status": "fixed", "pass": "structure", "round": 1},
+        {"index": 1, "status": "fixed", "pass": "structure", "round": 1},
+        {"index": 0, "status": "mismeasured", "pass": "structure", "round": 2}]
 
 
 def test_rerun_of_built_phase(repo):
