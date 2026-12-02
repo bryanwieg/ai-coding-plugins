@@ -90,6 +90,7 @@ invalid JSON); 2 bad usage, a missing file, or start has not run.
 """
 
 import argparse
+import collections
 import hashlib
 import importlib.util
 import json
@@ -106,6 +107,7 @@ REVIEW_FILES = {("conformance", 1): "review.json", ("structure", 1): "review-str
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern"},
                   "leftover": {"orphan", "unreferenced", "residue"},
                   "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
+TAIL = 20  # output lines kept of a failing check, for the next try
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
@@ -294,12 +296,14 @@ def measured(top, plan_dir, pj, brief):
 def run_live(top, stage, cmd):
     tag = f"[check-{stage}]"
     print(f"{tag} $ {cmd}", file=sys.stderr, flush=True)
+    kept = collections.deque(maxlen=TAIL)
     with subprocess.Popen(["sh", "-c", cmd], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
         for raw in p.stdout:
             line = raw.decode(errors="replace").rstrip("\r\n")
+            kept.append(line)
             print(f"{tag} {line}", file=sys.stderr, flush=True)
     print(f"{tag} exit {p.returncode}", file=sys.stderr, flush=True)
-    return p.returncode
+    return p.returncode, list(kept)
 
 
 def utc_now():
@@ -307,10 +311,15 @@ def utc_now():
 
 
 def run_check(top, cmd, live_stage):
+    """One check's entry: its command, exit, seconds and, when it failed, its last TAIL output lines."""
     begun = time.monotonic()
-    code = (run_live(top, live_stage, cmd) if live_stage
-            else subprocess.run(["sh", "-c", cmd], cwd=top, capture_output=True).returncode)
-    return {"cmd": cmd, "exit": code, "seconds": round(time.monotonic() - begun)}
+    if live_stage:
+        code, lines = run_live(top, live_stage, cmd)
+    else:
+        done = subprocess.run(["sh", "-c", cmd], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        code, lines = done.returncode, done.stdout.decode(errors="replace").splitlines()
+    return {"cmd": cmd, "exit": code, "seconds": round(time.monotonic() - begun),
+            "tail": "\n".join(lines[-TAIL:]) if code else ""}
 
 
 def run_checks(top, commands, live_stage=None):
@@ -342,7 +351,7 @@ def reused_checks(path, sid, commands, top, plan_dir):
     checks = run.get("checks", [])
     matches = (run.get("stage") == sid and [c.get("cmd") for c in checks] == commands
                and all(c.get("exit") == 0 for c in checks) and run.get("fingerprint") == fingerprint(top, plan_dir))
-    return checks if matches else []
+    return [{**c, "tail": ""} for c in checks] if matches else []
 
 
 def amount(x):
@@ -439,7 +448,7 @@ def cmd_record(a):
         outcome, code = {"result": "accepted"}, 0
     attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome,
                **(check_times if checks else {}), **({"checks_reused": True} if reused else {}),
-               "measured": found["findings"], "tests_outside": tests_outside}
+               "checks": checks, "measured": found["findings"], "tests_outside": tests_outside}
     save(os.path.join(pdir, f"{a.stage}.json"), with_record(s, attempts=attempts_of(s) + [attempt]))
     print(json.dumps({"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"],
                       "outside": outside, "checks": checks, "measured": found["findings"]}))

@@ -1170,6 +1170,17 @@ def test_handoffs_reach_later_calls(repo):
         assert "Handoffs from earlier sessions:\n\nHandoff from build-01.1:\none.txt is read by nothing yet" in text
 
 
+def test_retry_told_why(tmp_path):
+    repo = many_pairs(tmp_path / "ladder", STAGES)
+    steps = [REVISED_NOTHING, {"report": "Wrote nothing.\nResult: done"}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    first, retry = call_inputs(tmp_path / "ladder/work", "build-01.1")
+    assert "Previous try failed" not in first
+    assert ("- Previous try failed: check failed\n  - cat src/one.txt && echo warn >&2\n"
+            "    cat: src/one.txt: No such file or directory\n") in retry, retry
+
+
 def test_failed_try_handoff_marked(repo):
     steps = [REVISED_NOTHING, BUILD_ONE, with_handoff({"report": "Wrote two.\nResult: done"}, "two.txt is missing"),
              raise_two(2), BUILD_TWO, REVIEW, *PRACTICE]

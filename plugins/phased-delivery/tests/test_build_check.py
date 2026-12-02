@@ -399,6 +399,18 @@ def test_failed_check_then_retry(repo):
     assert "Earlier-Attempt: sonnet high 600 ?s check failed" in msg
 
 
+def test_failed_check_keeps_tail(repo):
+    edit_brief(repo, "01.1", checks=["seq 30; false", "echo fine"])
+    git(repo, "commit", "-qam", "noisy checks")
+    bc(repo, "start", PHASE)
+    (repo / "src/a.txt").write_text("a2\n")
+    for model, live in (("haiku", ()), ("sonnet", ("--live",))):
+        assert record(repo, "01.1", model, "high", 0, "500", "0.10", *live).returncode == 1
+    tails = [[c["tail"] for c in x["checks"]] for x in stage_file(repo, "01.1")["record"]["attempts"]]
+    want = ["\n".join(map(str, range(11, 31))), ""]
+    assert tails == [want, want]
+
+
 def test_can_try_refuses_repeat(repo):
     bc(repo, "start", PHASE)
     (repo / "src/a.txt").write_text("a2\n")

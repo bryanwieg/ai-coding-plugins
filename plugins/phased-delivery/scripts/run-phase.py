@@ -744,7 +744,7 @@ def build(c, sid, s, times, practiced):
     earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
                "against the brief in the packet"] if fix else []
     previous = high_of(rec["attempts"][-1]) if rec.get("attempts") else []
-    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(previous),
+    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *failed_lines(tried), *previous_lines(previous),
               check_command(c, sid), "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
@@ -894,6 +894,16 @@ def finding_line(f):
 def previous_lines(high):
     """The builder's input naming the previous attempt's HIGH measured findings, or none."""
     return ["- Previous attempt measured:", *map(finding_line, high)] if high else []
+
+
+def failed_lines(tried):
+    """The builder's input naming why the last try at this revision failed, with each failed check's command and
+    output tail, or none."""
+    if not tried or tried[-1]["result"] != "failed":
+        return []
+    bad = [c for c in tried[-1].get("checks", []) if c["exit"]]
+    return [f"- Previous try failed: {tried[-1]['why']}",
+            *(line for c in bad for line in [f"  - {c['cmd']}", *(f"    {t}" for t in c["tail"].splitlines())])]
 
 
 def measured(c, stages, rec, kind):
