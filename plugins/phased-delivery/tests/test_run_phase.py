@@ -211,33 +211,38 @@ def test_builds_phase(repo):
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
 
 
-def test_prepare_skipped_when_unchanged(tmp_path):
-    unchanged = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}
-    second = {**PHASE_JSON, "brief": {**unchanged["brief"], "after": "base says more."}}
+def test_prepare_only_when_unresolved(tmp_path):
+    settled = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}
     plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
-                               {"phase": "02", "dir": "02-more", "name": "More", "kind": "docs", "depends_on": ["01"]}]}
-    edit = stage("Edit base", "first", "src/base.txt", check="grep more src/base.txt")
-    edit["brief"]["files"][0]["action"] = "edit"
-    r = make_repo(tmp_path, plan, {"01-demo/phase.json": unchanged, "02-more/phase.json": second,
-                                   "02-more/02.1.json": edit,
+                               {"phase": "02", "dir": "02-more", "name": "More", "kind": "work", "depends_on": []},
+                               {"phase": "03", "dir": "03-docs", "name": "Docs", "kind": "docs",
+                                "depends_on": ["01", "02"]}]}
+    cite = {"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}
+    three, four = stage("Write three", "first", "src/three.txt"), stage("Write four", "first", "src/four.txt")
+    three["brief"]["kind"] = "internals"
+    for s in (three, four):
+        s["brief"]["context"]["code_read"] = [cite]
+    r = make_repo(tmp_path, plan, {"01-demo/phase.json": settled, "02-more/phase.json": settled,
+                                   "02-more/02.1.json": three, "03-docs/phase.json": settled, "03-docs/03.1.json": four,
                                    **{f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}}
                                       for sid, s in STAGES.items()}})
     r1 = drive(r, [BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert r1.returncode == 0, r1.stdout + r1.stderr
-    assert calls(r) == 5
-    assert "[driver] prepare: skipped (nothing changed since planning)" in r1.stderr.splitlines(), r1.stderr
-    assert "Prepare: skipped (nothing changed since planning)" in r1.stdout
-    # a file of phase 02 committed after phase 01's start, so phase 02 prepares
-    (r / "src/base.txt").write_text("changed\n")
+    assert "[driver] prepare: skipped (nothing unresolved)" in r1.stderr.splitlines(), r1.stderr
+    # the cited file changed after the plan's start, its shows words moved down a line: they still resolve
+    (r / "src/base.txt").write_text("changed\nbase\n")
     git(r, "commit", "-q", "-am", "change base")
-    review = {"files": {PLAN_DIR + "/02-more/review.json": json.dumps({"findings": [], "verdict": "ready"})},
-              "report": "Reviewed."}
-    r2 = drive(r, [REVISED_NOTHING, {"files": {"src/base.txt": "more\n"}, "report": "Edited.\nResult: done"},
-                   review, *practice(PLAN_DIR + "/02-more")], phase=PLAN_DIR + "/02-more")
+    r2 = drive(r, phase_steps("02-more", "src/three.txt")[1:], phase=PLAN_DIR + "/02-more")
     assert r2.returncode == 0, r2.stdout + r2.stderr
-    assert calls(r) == 5
-    assert "[driver] prepare: changed since planning: src/base.txt" in r2.stderr.splitlines(), r2.stderr
-    assert "Prepare: run" in r2.stdout
+    assert calls(r) == 4
+    assert "[driver] prepare: skipped (nothing unresolved)" in r2.stderr.splitlines(), r2.stderr
+    assert "Prepare: skipped (nothing unresolved)" in r2.stdout
+    # the shows words are gone, so phase 03's citation is found nowhere and prepare runs
+    (r / "src/base.txt").write_text("changed\n")
+    git(r, "commit", "-q", "-am", "lose base")
+    r3 = drive(r, [REVISED_NOTHING], phase=PLAN_DIR + "/03-docs", strict=False)
+    assert "[driver] prepare: plan-check failed" in r3.stderr.splitlines(), r3.stderr
+    assert calls(r) == 1
 
 
 

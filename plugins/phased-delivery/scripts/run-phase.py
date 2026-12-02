@@ -605,32 +605,21 @@ def revise(c, problem, what="revise", sid=None, pair=None):
     return word.group(1)
 
 
-def prepare_reason(c, stages):
-    """Why the phase needs prepare, or None when nothing it would check changed since planning."""
+def prepare_reason(c):
+    """Why the phase needs prepare, or None when nothing is unresolved: no open assumption, build-time note
+    or plan-check failure."""
     brief = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["brief"]
     if any(a["status"] == "open" for a in brief["assumptions"]):
         return "an open assumption"
     if any("at build:" in n for n in brief["notes"]):
         return "a build-time review note"
-    first = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"][0]["dir"]
-    start = plan_check.read_json(os.path.join(c.plan_dir, first, "phase.json"))["record"].get("start_commit")
-    if not start:
-        return "no plan start"
-    paths = sorted({f["path"] for s in stages.values() for f in s["brief"]["files"]}
-                   | {x["where"].strip().strip("`").split(":")[0]
-                      for s in stages.values() for x in s["brief"]["context"]["code_read"]})
-    diff = sh("git", "-C", c.top, "diff", "--name-only", start, "HEAD", "--", *paths)
-    if diff.returncode:
-        return "git diff failed: " + last(diff.stdout + diff.stderr)
-    if diff.stdout.strip():
-        return "changed since planning: " + ", ".join(diff.stdout.split())
     if run_plan_check(c).returncode:
         return "plan-check failed"
     return None
 
 
 def pre_phase(c, stages):
-    """Start a phase and prepare it if not yet prepared and something changed since planning;
+    """Start a phase and prepare it if not yet prepared and something is unresolved;
     check the plan while no stage has an attempt."""
     started = py("build-check.py", "start", c.pdir, "--repo", c.top)  # every run: a resume adds new user edits
     if started.returncode == 5:
@@ -643,8 +632,8 @@ def pre_phase(c, stages):
         current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.profiles)
         if current.returncode:
             raise Halt("models-stale", last(current.stdout + current.stderr))
-        if (why := prepare_reason(c, stages)) is None:
-            say("prepare: skipped (nothing changed since planning)")
+        if (why := prepare_reason(c)) is None:
+            say("prepare: skipped (nothing unresolved)")
             return
         say(f"prepare: {why}")
         revise(c, "none", "prepare")
@@ -1224,7 +1213,7 @@ def report(c, halt):
     stats = [] if halt else ["", subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{rec['start_commit']}..HEAD"],
                                                 cwd=c.top, capture_output=True, text=True).stdout]
     prep = ((prepared(rec.get("runs", [])) and "run") or (halt and halt["step"] == "prepare" and "not run (halted)")
-            or "skipped (nothing changed since planning)")
+            or "skipped (nothing unresolved)")
     return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, stages), reads_line(rec, stages)] + stats
 
 
