@@ -32,19 +32,25 @@ def test_levels_are_stage_kinds():
 def test_coding_direction_only_for_builders():
     skills = ROOT / "skills"
     builder = " ".join((skills / "implement-in-phases" / "stage-builder.md").read_text().split())
-    section = builder.split("## Build the smallest complete change", 1)[1].split("## ", 1)[0]
+    section = builder.split("## Build within the measured limits", 1)[1].split("## ", 1)[0]
     rules = ["standard library", "installed dependency", "abstraction, wrapper, option or config",
-             "shortest", "at its root", "error handling", "`shortcut: <the limit>, <when to upgrade>`",
+             "fewest changed lines", "at its root", "error handling", "`shortcut: <the limit>, <when to upgrade>`",
              "validation, data-loss handling, security or accessibility", "Comment only the why",
-             "minimum readable code", "fallbacks or retries", "once where they enter", "immutable internals"]
+             "fallbacks or retries", "once where they enter", "immutable internals",
+             "| 25 |", "| 3 |", "| 10 |", "| 5 |", "| 500 |", "Collapse scope", "registered helper",
+             "Do not stop for it"]
+    assert [r for r in ["Helpers:", "Definitions:", "Headroom:", "Previous attempt measured"]
+            if r not in builder] == []
     assert [r for r in rules if r not in section] == []
     report = builder.split("## Report", 1)[1].split("## ", 1)[0]
-    assert [r for r in ["no closing lines", "no choices for the user"] if r not in report] == []
+    assert [r for r in ["no closing lines", "no choices for the user",
+                        "`Reuse: <function>: searched <terms>; considered <function | none found>`"]
+            if r not in report] == []
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
                                                            "structure-reviewer.md", "reuse-reviewer.md")] + \
              [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
                                                       "stage-kinds.md", "plan-reviewer.md")]
-    coding = ["smallest complete change", "shortcut:", "standard library", "abstraction",
+    coding = ["within the measured limits", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
     hits = [(p.name, c) for p in others for c in coding if c in " ".join(p.read_text().lower().split())]
     assert hits == []
