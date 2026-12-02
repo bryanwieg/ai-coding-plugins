@@ -74,7 +74,6 @@ NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.]\d)")  # 10 but not 100 or 
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
-OMITTED = ["omitted (over the cap)"]
 UNIT_MAX = 150  # lines of a function, class or section an excerpt widens to; a longer one would crowd out the rest
 
 
@@ -747,31 +746,12 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     changes = changes_since(repo, base, sorted(set(paths)
                                                | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}),
                             cap, function_context)
-    bullets, extra = sibling("plan_render").bullets, sibling("pack_sections").sections(plan_dir, repo, base, brief_files)
+    bullets, pack_sections = sibling("plan_render").bullets, sibling("pack_sections")
+    extra = pack_sections.sections(plan_dir, repo, base, brief_files)
     sections = {"not_found": bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)"),
                 "helpers": extra["helpers"], "headroom": extra["headroom"],
                 "changes": [f"Changes since {base}:", changes or "none"]}
-    return fit_pack(sections, shown, [], extra["definitions"], cap)
-
-
-def render_pack(sections, kept, left, definitions):
-    """The pack text from its sections: not_found, helpers, headroom and changes, the last with its heading."""
-    left_out = [f"- `{w}`" for w in itertools.chain.from_iterable(ws for _, ws in left)] or ["none"]
-    return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"] + ["", "Helpers:"] + sections["helpers"]
-                     + ["", "Definitions:"] + definitions + ["", "Headroom:"] + sections["headroom"]
-                     + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
-                     + [""] + sections["changes"] + ["", "Left out (over the cap):"] + left_out) + "\n"
-
-
-def fit_pack(sections, kept, left, definitions, cap):
-    """Leaves Definitions out, then the largest excerpt, until the pack fits or no excerpt is left."""
-    text = render_pack(sections, kept, left, definitions)
-    if len(text) <= cap or (not kept and definitions == OMITTED):
-        return text
-    if definitions != OMITTED:
-        return fit_pack(sections, kept, left, OMITTED, cap)
-    largest = max(kept, key=lambda k: len(k[0]))
-    return fit_pack(sections, [k for k in kept if k is not largest], left + [largest], definitions, cap)
+    return pack_sections.fit_pack(sections, shown, [], extra["definitions"], cap)
 
 
 def changes_since(repo, base, paths, cap, function_context):

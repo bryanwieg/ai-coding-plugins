@@ -4,6 +4,7 @@ Helpers: each registered helper's name, rules and, when it cites one, its interf
 Definitions: the top-level signatures of the Python and Go files in the stage files' directories and in the
 modules they import, up to DEFINITIONS_CAP lines. Headroom: each function of the stage's edit files against
 the limits. Test files are left out of Definitions and Headroom, as the measurer leaves them out.
+render_pack and fit_pack put the sections together into the pack text under its cap.
 """
 
 import ast
@@ -19,6 +20,7 @@ _measure_spec.loader.exec_module(measure)
 DEFINITIONS_CAP = 300  # signature lines; past it a pack spends its characters on far modules
 GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
+OMITTED = ["omitted (over the cap)"]
 
 
 def sections(plan_dir, repo, base, files):
@@ -146,3 +148,23 @@ def read(repo, path):
         return measure.read_text(os.path.join(repo, path))
     except (OSError, ValueError):
         return None
+
+
+def render_pack(sections, kept, left, definitions):
+    """The pack text from its sections: not_found, helpers, headroom and changes, the last with its heading."""
+    left_out = [f"- `{w}`" for w in itertools.chain.from_iterable(ws for _, ws in left)] or ["none"]
+    return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"] + ["", "Helpers:"] + sections["helpers"]
+                     + ["", "Definitions:"] + definitions + ["", "Headroom:"] + sections["headroom"]
+                     + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
+                     + [""] + sections["changes"] + ["", "Left out (over the cap):"] + left_out) + "\n"
+
+
+def fit_pack(sections, kept, left, definitions, cap):
+    """Leaves Definitions out, then the largest excerpt, until the pack fits or no excerpt is left."""
+    text = render_pack(sections, kept, left, definitions)
+    if len(text) <= cap or (not kept and definitions == OMITTED):
+        return text
+    if definitions != OMITTED:
+        return fit_pack(sections, kept, left, OMITTED, cap)
+    largest = max(kept, key=lambda k: len(k[0]))
+    return fit_pack(sections, [k for k in kept if k is not largest], left + [largest], definitions, cap)
