@@ -76,6 +76,17 @@ def test_practice_reviewer_guides():
     assert "Check each builder's Reuse line against the pack's Definitions" in reuse
 
 
+def test_reviser_practice_rules():
+    raw = (ROOT / "skills" / "implement-in-phases" / "revise-guide.md").read_text()
+    section = raw.split("## A practice problem", 1)[1].split("\n## ", 1)[0]
+    text = " ".join(section.split())
+    terms = ["`practice: stage NN.n`", "more than 5 inputs", "two behaviours in one brief",
+             "over a limit at base", "one or two calls away", "Never write `allow`",
+             "escalate with the cause", "report `unchanged`", "leaves behaviour unchanged"]
+    assert [t for t in terms if t not in text] == []
+    assert BANNED.findall(re.sub(r"`[^`]*`", "", section)) == []
+
+
 def test_reviewer_stance():
     phase = " ".join((ROOT / "skills" / "implement-in-phases" / "phase-reviewer.md").read_text().split())
     plan = " ".join((ROOT / "skills" / "plan-in-phases" / "plan-reviewer.md").read_text().split())

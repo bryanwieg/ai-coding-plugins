@@ -92,6 +92,34 @@ follows it, and delete the original's stage file; a built stage is not
 split but reopened as above. This is the one exception to adding a stage
 only for new work.
 
+## A practice problem
+
+A problem `practice: stage NN.n` lists findings the stage's builders could
+not bring within their limits, one per line. A measured finding gives its
+value and limit now and its base value: `was N` in its detail, within the
+limit at base, or new code when it is not `edited`. A finding a reviewer
+raised gives its level, kind, file, line and evidence, with no value. A
+`Causes to check:` line follows. Look for the cause in the phase's
+contracts, data shapes, stage split and the code one or two calls away from
+the stage's files, and check each of these causes:
+
+- a contract or helper with more than 5 inputs;
+- two behaviours in one brief;
+- a file the brief edits that is over a limit at base;
+- callers or callees one or two calls away that hold the measured shape.
+
+Then:
+
+- When a refactor stage can remove the cause, add an `internals` stage
+  before the failed one that leaves behaviour unchanged, with the existing
+  tests as its checks, or split the stage (above), adding files one call
+  away to its `files`.
+- Never write `allow`: only a planner writes one, citing the contract that
+  forces it. When only an exception would fit, or the cause is in another
+  phase, escalate with the cause.
+- When nothing in the phase is the cause, report `unchanged`; the run then
+  stops with `practice-unresolved`.
+
 ## Raise revisions and check
 
 1. Raise `revision` by one in the brief of every stage whose brief you
