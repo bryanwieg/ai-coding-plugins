@@ -14,6 +14,7 @@ import importlib.util
 import itertools
 import os
 import re
+import subprocess
 
 _measure_spec = importlib.util.spec_from_file_location("measure", os.path.join(os.path.dirname(__file__), "measure.py"))
 measure = importlib.util.module_from_spec(_measure_spec)
@@ -159,6 +160,20 @@ def design_sections(repo, docs, quoted):
     found = {f"{d['doc']}: {d['section']}": section_text(texts[d["doc"]] or "", d["section"]) for d in quoted}
     return ([(f"### {n}\n{t}", [n]) for n, t in found.items() if t is not None],
             [n for n, t in found.items() if t is None])
+
+
+def plan_changes(repo, phases, briefs):
+    """For docs briefs, the paths changed from the first phase's start commit to the working tree, sorted; else [];
+    ValueError when git fails."""
+    start = phases[0][1].get("record", {}).get("start_commit")
+    if not start or not any(b.get("kind") == "docs" for b in briefs):
+        return []
+    try:
+        runs = [measure.git(repo, *args) for args in (["diff", "--name-only", "-z", start],
+                                                       ["ls-files", "--others", "--exclude-standard", "-z"])]
+    except subprocess.CalledProcessError as e:
+        raise ValueError(f"git diff {start}: {e.stderr.strip()}") from e
+    return [f"- {p}" for p in sorted(set("".join(runs).split("\0")) - {""})] or ["none"]
 
 
 def section_text(text, heading):

@@ -503,6 +503,9 @@ def test_docs_stage_context(tmp_path):
     assert "\nPlan changes:\n- app/views.py\n- docs/new.md\n- plan/01-rate-limit/phase.json\n" \
         in plan_check.pack(str(plan), ["02.1"], repo, base)
     assert "Plan changes:" not in plan_check.pack(str(plan), ["01.2"], repo, base)
+    (plan / P1 / "phase.json").write_text(json.dumps({**PHASE, "record": {"start_commit": "0" * 40}}))
+    with pytest.raises(ValueError, match=f"^git diff {'0' * 40}:"):
+        plan_check.pack(str(plan), ["02.1"], repo, base)
 
 
 def test_packet_shows_check_times(tmp_path):

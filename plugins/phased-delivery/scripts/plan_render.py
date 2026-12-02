@@ -15,6 +15,15 @@ def bullets(items, fmt):
     return [f"- {fmt(x)}" for x in items] or ["none"]
 
 
+def check_lines(stages, commands):
+    """`- <cmd>: <seconds> s` of each command's last check recorded in the stages, or `- <cmd>: not yet run`."""
+    seen = {}
+    for s in stages.values():
+        for a in s["record"].get("attempts", []):
+            seen.update((c["cmd"], c["seconds"]) for c in a.get("checks", []))
+    return [f"- {c}: {seen[c]} s" if c in seen else f"- {c}: not yet run" for c in commands] or ["none"]
+
+
 def contract_lines(sid, brief, contracts, existing):
     mine = [f"- {c['kind']} `{c['name']}` (provides; {', '.join(c['users'] + c['used_by'])}): {c['shape']}"
             for c in contracts if c["provided_by"] == sid]

@@ -1082,7 +1082,8 @@ def test_build_gets_current_excerpts(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     prompt = next((repo.parent / "work").glob("*-build-01.2")).joinpath("prompt.md").read_text()
     # the pack ends the inputs, after the packet and a blank line, under its own heading only
-    assert prompt.count("\nContext pack:\n") == 1 and "-> small\n\nContext pack:\n" in prompt
+    assert prompt.count("\nContext pack:\n") == prompt.count("\nCheck times:\n") == 1
+    assert "\nCheck times:\n- test -f src/two.txt: not yet run\n\nContext pack:\n" in prompt
     pack = prompt.split("\nContext pack:\n")[1]
     start = read(repo, "phase.json")["record"]["start_commit"]
     assert "Not found:\nnone\n" in pack

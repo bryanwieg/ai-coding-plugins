@@ -616,15 +616,8 @@ def packet(plan_dir, sid):
                                                         or x["id"] in named.values()],
                                                 lambda x: f"{x['id']} {x['observable']} Check: {x['how_to_check']}")
             return "\n".join(head + render.render_stage(sid, found[sid], plan, stages, proves) + ["", "Check times:"]
-                             + check_times(phases, found[sid]["brief"]["checks"])) + "\n"
+                             + render.check_lines(stages, found[sid]["brief"]["checks"])) + "\n"
     return None
-
-
-def check_times(phases, commands):
-    """`- <cmd>: <seconds> s` of each command's last check recorded in the plan, or `- <cmd>: not yet run`."""
-    seen = {c["cmd"]: c["seconds"] for _, _, found in phases for s in found.values()
-            for a in s["record"].get("attempts", []) for c in a.get("checks", [])}
-    return [f"- {c}: {seen[c]} s" if c in seen else f"- {c}: not yet run" for c in commands] or ["none"]
 
 
 def match_starts(lines, shows, width):
@@ -749,7 +742,7 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     sections = {"not_found": bullets([f"`{c[0]}` (shows `{c[1]}`)" for c, e in found.items() if e is None] + missing, str),
                 "helpers": extra["helpers"], "headroom": extra["headroom"], "design": design,
                 "changes": [f"Changes since {base}:", changes or "none"],
-                "plan_changes": plan_changes(repo, phases, [stages[sid]["brief"] for sid in sids])}
+                "plan_changes": pack_sections.plan_changes(repo, phases, [stages[sid]["brief"] for sid in sids])}
     return pack_sections.fit_pack(sections, shown, [], extra["definitions"], cap)
 
 
@@ -772,16 +765,6 @@ def changes_since(repo, base, paths, cap, function_context):
     diff = d.stdout + "".join(a.stdout for a in added)
     return diff.rstrip("\n") if len(diff) <= cap else \
         "over the cap; run: " + " ".join(["git", "diff", *option, base, "--", *paths])
-
-
-def plan_changes(repo, phases, briefs):
-    """For docs briefs, the paths changed from the first phase's start commit to the working tree, sorted; else []."""
-    start = phases[0][1].get("record", {}).get("start_commit")
-    if not start or not any(b.get("kind") == "docs" for b in briefs):
-        return []
-    runs = [subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=True).stdout
-            for args in (["diff", "--name-only", "-z", start], ["ls-files", "--others", "--exclude-standard", "-z"])]
-    return [f"- {p}" for p in sorted(set("".join(runs).split("\0")) - {""})] or ["none"]
 
 
 def sibling(name):
