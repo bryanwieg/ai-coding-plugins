@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,9 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 SCRIPT = SCRIPTS / "build-check.py"
+spec = importlib.util.spec_from_file_location("plan_check", SCRIPTS / "plan-check.py")
+plan_check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plan_check)
 PLAN_DIR = "docs/plan"
 PHASE = "docs/plan/01-demo"
 PHASE_MD = PHASE + "/phase.md"
@@ -86,9 +90,21 @@ def edit_brief(repo, sid, **fields):
     write_json(repo / PHASE / f"{sid}.json", {**s, "brief": {**s["brief"], **fields}})
 
 
-def bc(repo, *args):
-    return subprocess.run(["python3", str(SCRIPT), *args], cwd=repo, env={**os.environ, **GIT_ENV},
-                          capture_output=True, text=True)
+def strict_problems(repo):
+    """Each phase.json and stage file of the fixture plan against its strict schema: (file, where, problem)."""
+    phase_schema, stage_schema = (plan_check.schema_for(f"{n}.schema.json") for n in ("phase", "stage"))
+    return [(str(path), *problem) for pj in (repo / PLAN_DIR).glob("*/phase.json")
+            for path, schema in [(pj, phase_schema),
+                                 *((pj.parent / n, stage_schema) for n in plan_check.stage_files(pj.parent))]
+            for problem in plan_check.validate(json.loads(path.read_text()), schema)]
+
+
+def bc(repo, *args, strict=True):
+    """Run build-check; with STRICT, the fixture plan's records then pass their strict schemas."""
+    result = subprocess.run(["python3", str(SCRIPT), *args], cwd=repo, env={**os.environ, **GIT_ENV},
+                            capture_output=True, text=True)
+    assert not strict or strict_problems(repo) == [], strict_problems(repo)
+    return result
 
 
 def record(repo, stage, model="opus", effort="high", code=0, tokens="1200", cost="0.40", *extra):
@@ -416,7 +432,7 @@ def test_invalid_json_refused(repo):
     bad = stage_file(repo, "01.1")
     del bad["brief"]["checks"]
     write_json(repo / PHASE / "01.1.json", bad)
-    result = bc(repo, "start", PHASE)
+    result = bc(repo, "start", PHASE, strict=False)
     assert result.returncode == 1
     assert "checks" in result.stdout
     assert json.loads((repo / PHASE / "phase.json").read_text())["record"] == {}
@@ -582,7 +598,7 @@ def test_invalid_stage_file_after_start(repo):
     assert bc(repo, "can-try", PHASE, "01.1", "opus", "high").returncode == 0
     broken = stage_file(repo, "01.2")
     write_json(repo / PHASE / "01.2.json", {"brief": broken["brief"]})
-    result = bc(repo, "can-try", PHASE, "01.1", "opus", "high")
+    result = bc(repo, "can-try", PHASE, "01.1", "opus", "high", strict=False)
     assert result.returncode == 2 and "Traceback" not in result.stderr
     assert any("record" in json.loads(x)["msg"] for x in result.stdout.splitlines())
     write_json(repo / PHASE / "01.2.json", broken)

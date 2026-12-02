@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,9 @@ import pytest
 TESTS = Path(__file__).resolve().parent
 SCRIPTS = TESTS.parent / "scripts"
 PROFILES = TESTS / "fixtures" / "profiles.json"
+spec = importlib.util.spec_from_file_location("plan_check", SCRIPTS / "plan-check.py")
+plan_check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plan_check)
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -140,8 +144,18 @@ def test_make_repo_cached(tmp_path, monkeypatch):
     assert git(second, "log", "--format=%s") == "base\n" and not git(second, "status", "--porcelain")
 
 
-def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), work=True):
-    """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run)."""
+def strict_problems(repo):
+    """Each phase.json and stage file of the fixture plan against its strict schema: (file, where, problem)."""
+    phase_schema, stage_schema = (plan_check.schema_for(f"{n}.schema.json") for n in ("phase", "stage"))
+    return [(str(path), *problem) for pj in (repo / PLAN_DIR).glob("*/phase.json")
+            for path, schema in [(pj, phase_schema),
+                                 *((pj.parent / n, stage_schema) for n in plan_check.stage_files(pj.parent))]
+            for problem in plan_check.validate(json.loads(path.read_text()), schema)]
+
+
+def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), work=True, strict=True):
+    """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run); with STRICT,
+    the fixture plan's records then pass their strict schemas."""
     tmp = repo.parent
     bin_dir = tmp / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -156,9 +170,11 @@ def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), wor
         env["CLAUDE_BUILD_STALL"] = str(stall)
     if task_stall:
         env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
-    return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
-                           *(["--work", tmp / "work"] if work else []), *options], cwd=repo, env=env,
-                          capture_output=True, text=True)
+    result = subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
+                             *(["--work", tmp / "work"] if work else []), *options], cwd=repo, env=env,
+                            capture_output=True, text=True)
+    assert not strict or strict_problems(repo) == [], strict_problems(repo)
+    return result
 
 
 def calls(repo):

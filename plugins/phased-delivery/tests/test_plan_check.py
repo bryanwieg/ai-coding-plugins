@@ -151,6 +151,22 @@ def test_plan_errors(tmp_path, change, kind):
     assert kind in kinds(rows), rows
 
 
+def test_unknown_record_field_ignored(tmp_path):
+    # a newer plugin snapshot may write record fields this copy does not declare
+    attempt = {"revision": 1, "n": 1, "fix": False, "tool": "claude-code", "model": "opus", "effort": "high", "exit": 0,
+               "tokens": None, "cost": None, "cap": None, "tool_calls": None, "premium": False, "result": "accepted",
+               "why": "", "commit": "abc", "newer_field": 1}
+    newer = changed(lambda f: f[P1 + "01.1.json"]["record"].update(attempts=[attempt]))
+    stage_file = newer[P1 + "01.1.json"]
+    assert plan_check.validate(stage_file, plan_check.schema_for("stage.schema.json")) == \
+        [("/record/attempts/0", "unknown field 'newer_field'")]
+    code, rows, _ = run(tmp_path, newer)
+    assert code == 0 and not [x for x in rows if x["level"] == "error"], rows
+    brief(newer, "01.1")["newer_field"] = 1
+    code, rows, _ = run(tmp_path, newer)
+    assert code == 1 and "schema" in kinds(rows), rows
+
+
 @pytest.mark.parametrize("change, kind", [
     (lambda f: brief(f, "01.1")["provides"].append({"kind": "function", "name": "_prune", "shape": "_prune()",
                                                     "used_by": []}), "internal"),
