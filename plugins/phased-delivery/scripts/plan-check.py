@@ -887,9 +887,7 @@ def load(path, schema, r, file):
     except ValueError as e:
         r.add(file, "-", "json", f"not valid JSON: {e}")
         return None
-    # a newer plugin snapshot may write record fields this copy does not know; briefs stay strict
-    errs = [(where, msg) for where, msg in validate(data, schema)
-            if not ((where + "/").startswith("/record/") and msg.startswith("unknown field "))]
+    errs = [(w, m) for w, m in validate(data, schema) if not (w.startswith("/record") and m.startswith("unknown field "))]
     for where, msg in errs:
         r.add(file, where or "/", "schema", msg)
     return None if errs else data

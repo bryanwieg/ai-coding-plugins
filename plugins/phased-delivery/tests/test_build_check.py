@@ -93,10 +93,11 @@ def edit_brief(repo, sid, **fields):
 def strict_problems(repo):
     """Each phase.json and stage file of the fixture plan against its strict schema: (file, where, problem)."""
     phase_schema, stage_schema = (plan_check.schema_for(f"{n}.schema.json") for n in ("phase", "stage"))
-    return [(str(path), *problem) for pj in (repo / PLAN_DIR).glob("*/phase.json")
-            for path, schema in [(pj, phase_schema),
-                                 *((pj.parent / n, stage_schema) for n in plan_check.stage_files(pj.parent))]
-            for problem in plan_check.validate(json.loads(path.read_text()), schema)]
+    problems = []
+    for pj in (repo / PLAN_DIR).glob("*/phase.json"):
+        for path, schema in [(pj, phase_schema), *[(pj.parent / n, stage_schema) for n in plan_check.stage_files(pj.parent)]]:
+            problems += [(str(path), *p) for p in plan_check.validate(json.loads(path.read_text()), schema)]
+    return problems
 
 
 def bc(repo, *args, strict=True):

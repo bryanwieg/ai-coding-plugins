@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -9,13 +8,12 @@ import sys
 
 import pytest
 
+from test_build_check import strict_problems
+
 
 TESTS = Path(__file__).resolve().parent
 SCRIPTS = TESTS.parent / "scripts"
 PROFILES = TESTS / "fixtures" / "profiles.json"
-spec = importlib.util.spec_from_file_location("plan_check", SCRIPTS / "plan-check.py")
-plan_check = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(plan_check)
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -142,15 +140,6 @@ def test_make_repo_cached(tmp_path, monkeypatch):
     (first / "src/base.txt").write_text("edited\n")
     assert (second / "src/base.txt").read_text() == "base\n"
     assert git(second, "log", "--format=%s") == "base\n" and not git(second, "status", "--porcelain")
-
-
-def strict_problems(repo):
-    """Each phase.json and stage file of the fixture plan against its strict schema: (file, where, problem)."""
-    phase_schema, stage_schema = (plan_check.schema_for(f"{n}.schema.json") for n in ("phase", "stage"))
-    return [(str(path), *problem) for pj in (repo / PLAN_DIR).glob("*/phase.json")
-            for path, schema in [(pj, phase_schema),
-                                 *((pj.parent / n, stage_schema) for n in plan_check.stage_files(pj.parent))]
-            for problem in plan_check.validate(json.loads(path.read_text()), schema)]
 
 
 def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), work=True, strict=True):
