@@ -55,7 +55,7 @@ phase's diff once, so a slip inside one stage is caught there.
 3. For later rounds, first confirm each earlier `now` finding is actually
    fixed and each `build` finding is in its phase's `notes`, then review
    the phases that changed and what depends on them; fixes often break
-   something nearby.
+   something in the same phase or a phase that depends on it.
 
 ## Where to look
 
@@ -81,7 +81,7 @@ only if it is one of the finding types below.
 - **Tests:** the plan states the change's outcomes, and each has an
   outcome test that runs the real entry point, written in one stage and
   made to pass in one stage, all passing by the last phase. Report an
-  outcome only covered by small targeted tests, a unit test without a
+  outcome covered only by tests of single functions, a unit test without a
   reason a run-through cannot cover it, tests duplicating what an outcome
   test already proves, and tests likely to be slow or flaky against the
   budget in [test-planning.md](test-planning.md).
@@ -106,7 +106,7 @@ only if it is one of the finding types below.
 | Type | Report it when | Not this |
 | --- | --- | --- |
 | `approach-fails` | the planned approach cannot meet a spec goal or success item, shown from the spec and the code | an approach you would have chosen differently |
-| `simpler-approach` | a much simpler way meets the same requirements with existing code or tools, named concretely | a small simplification inside one stage |
+| `simpler-approach` | a way with fewer files, components or steps meets the same requirements with existing code or tools, named concretely | a reduction inside one stage |
 | `trust-boundary` | data from outside the code's control enters unchecked, or a security design (auth, secrets, permissions) has a flaw an attacker could use | a missing check on data this code produced |
 | `requirement-uncovered` | a spec requirement, design decision or success item no stage builds or tests | a test case missing inside a stage |
 | `departure-unrecorded` | the plan departs from the approved spec or design without recording it as a decision with the user's answer | a recorded departure you disagree with (say so after the findings) |

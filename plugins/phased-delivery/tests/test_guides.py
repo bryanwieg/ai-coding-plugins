@@ -62,6 +62,17 @@ BANNED = re.compile(r"\b(simpl(e|er|est|y|if\w*)|complex(ity)?|complicated|hard(
                     r"|sufficient)\b", re.IGNORECASE)
 
 
+def test_no_undefined_judgment_words():
+    allowed = {"small", "Clean"}
+    guides = [p for p in (ROOT / "skills").glob("*/*.md") if not p.name.startswith("structured-")]
+    # Only one-line backtick spans are exempt, so fenced blocks are checked as text.
+    span = re.compile(r"`([^`\n]*)`")
+    outside = [(p.name, m.group(0)) for p in guides for m in BANNED.finditer(span.sub("", p.read_text()))]
+    quoted = [(p.name, m.group(1)) for p in guides for m in span.finditer(p.read_text())
+              if BANNED.fullmatch(m.group(1)) and m.group(1) not in allowed]
+    assert outside + quoted == []
+
+
 def test_practice_reviewer_guides():
     guides = ROOT / "skills" / "implement-in-phases"
     kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern"],

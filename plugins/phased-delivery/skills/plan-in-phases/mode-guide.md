@@ -1,9 +1,9 @@
 # Planning mode: the quick estimate
 
 Before planning, estimate how much planning the change needs. This is an
-estimate with hard limits, not the start of a plan: you do no searching of
+estimate with fixed limits, not the start of a plan: you do no searching of
 your own, open at most 5 files, and stop as soon as the script says the mode
-is certain. Most small changes stop at the sketch, before any file is read. `scripts/plan-mode.py` does the
+is certain. Most one-file changes stop at the sketch, before any file is read. `scripts/plan-mode.py` does the
 searches, checks the form and picks the mode; follow it. Examples use an
 unrelated web app to show form, not content.
 
@@ -121,8 +121,8 @@ and `{"title": "login answers 429 when limited", "kind": "interface",
 "files": [{"path": "app/views.py", "action": "edit"}], "lines": "under 30",
 "changes": ["/login"]}`.
 
-Bad: one part for the whole request; `architecture` because the change is
-large; `changes: ["login"]`, a word that matches every file about logging
+Bad: one part for the whole request; `architecture` because the change
+touches many files; `changes: ["login"]`, a word that matches every file about logging
 in.
 
 ### unresolved

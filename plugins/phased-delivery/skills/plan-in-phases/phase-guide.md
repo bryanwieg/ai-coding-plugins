@@ -118,8 +118,8 @@ one call must hold it, and size is not a reason for a bigger model. Split
 a stage over the budget:
 - by contract or by behaviour, one stage per part;
 - mechanical edits (renames, copy-the-pattern changes) in their own stage
-  with the example named, so they score small;
-- a large edit of one existing file in a stage alone;
+  with the example named, so they route to `small`;
+- an edit of over 150 lines to one existing file in a stage alone;
 - tests with the behaviour they prove, never in a stage of their own;
 - a format change across many files as expand, migrate, contract: accept
   both forms, move the users, then drop the old form.
@@ -230,7 +230,7 @@ plan-check rejects a stage check equal to it. A check on guide or document
 text tests that key terms are present or absent, never exact wording.
 
 ## out_of_scope
-Nearby things the stage must not change. At most 5.
+Code or behaviour beside the stage's files that the stage must not change. At most 5.
 
 ## model_basis
 The seven scores `J`, `R`, `C`, `K`, `P`, `V` and `S`, each 0–2 per
