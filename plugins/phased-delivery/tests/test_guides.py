@@ -40,13 +40,40 @@ def test_coding_direction_only_for_builders():
     assert [r for r in rules if r not in section] == []
     report = builder.split("## Report", 1)[1].split("## ", 1)[0]
     assert [r for r in ["no closing lines", "no choices for the user"] if r not in report] == []
-    others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md")] + \
+    others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
+                                                           "structure-reviewer.md", "reuse-reviewer.md")] + \
              [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
                                                       "stage-kinds.md", "plan-reviewer.md")]
     coding = ["smallest complete change", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
     hits = [(p.name, c) for p in others for c in coding if c in " ".join(p.read_text().lower().split())]
     assert hits == []
+
+
+BANNED = re.compile(r"\b(simpl(e|er|est|y|if\w*)|complex(ity)?|complicated|hard(er)?|eas(y|ier|ily)|small(er|est)?"
+                    r"|clean(er|ly)?|elegan(t|ce)|trivial(ly)?|straightforward|obvious(ly)?|large|clear(ly)?|nearby"
+                    r"|plain(ly)?|readable|minimal|minor|major|big|difficult|reasonable|appropriate|proper|concise"
+                    r"|sufficient)\b", re.IGNORECASE)
+
+
+def test_practice_reviewer_guides():
+    guides = ROOT / "skills" / "implement-in-phases"
+    kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern"],
+             "reuse-reviewer.md": ["orphan", "unreferenced", "residue", "duplicate", "forbidden", "candidate",
+                                   "existing"]}
+    shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
+              "| level low on code the phase added | `note` |", "`mismeasured`", "the line that shows the count",
+              "Report only findings with `size` `local`", "the value the alternative reaches"]
+    for name, names in kinds.items():
+        raw = (guides / name).read_text()
+        text = " ".join(raw.split())
+        assert [k for k in names if f"| `{k}` |" not in text] == []
+        assert [p for p in shared if p not in text] == []
+        assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
+    structure = " ".join((guides / "structure-reviewer.md").read_text().split())
+    assert "in the same file first, then in the same directory" in structure
+    reuse = " ".join((guides / "reuse-reviewer.md").read_text().split())
+    assert "Check each builder's Reuse line against the pack's Definitions" in reuse
 
 
 def test_driver_command_not_redirected():
