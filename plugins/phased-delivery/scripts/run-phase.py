@@ -675,7 +675,7 @@ def failed(c, sid, times, unchanged, why, high=(), practiced=0):
     latest attempt's high measured findings, takes the practice route instead."""
     restore(c)
     if high:
-        return practice_failed(c, sid, practiced, high)
+        return practice_failed(c, sid, practiced, [practice_line(f) for f in high])
     if times >= MAX_REVISIONS:
         raise Halt("revise-capped", f"stage {sid} was revised {times} times for failures in this run; then: {why}")
     say(f"stage {sid}: revising: {why}")
@@ -703,10 +703,10 @@ def premium_pair(c):
     return pair if spent < select_models.PREMIUM_BUDGET_USD and not used else None
 
 
-def practice_failed(c, sid, practiced, high):
-    """Revise the phase for the stage's HIGH measured findings: 'practiced', or a practice-unresolved halt when
+def practice_failed(c, sid, practiced, lines):
+    """Revise the phase for the stage's measured findings, LINES: 'practiced', or a practice-unresolved halt when
     the reviser answers unchanged or escalates, or the stage had MAX_REVISIONS practice revisions in this run."""
-    listed = "\n".join(practice_line(f) for f in high)
+    listed = "\n".join(lines)
     if practiced >= MAX_REVISIONS:
         raise Halt("practice-unresolved", f"stage {sid} was revised {practiced} times for its findings:\n{listed}")
     say(f"stage {sid}: revising for its measured findings")
@@ -794,28 +794,32 @@ def build(c, sid, s, times, practiced):
     return "retry"
 
 
-def shelve_review(c):
-    """Before a build: put every earlier review file aside, so the phase is reviewed again after it."""
-    present = [n for n in build_check.REVIEW_FILES.values() if os.path.isfile(os.path.join(c.pdir, n))]
+def shelve_review(c, passes=("conformance", *PRACTICE_PASSES)):
+    """Put the review files of PASSES aside and drop their findings entries, so they review the phase again."""
+    present = [n for (p, _), n in build_check.REVIEW_FILES.items()
+               if p in passes and os.path.isfile(os.path.join(c.pdir, n))]
     if present:
         # the highest number so far, so a shelving that lacked some file never overwrites an older one
         n = 1 + max((int(m.group(1)) for m in (re.fullmatch(r"review(?:-[a-z0-9]+)*-(\d+)\.json", x)
                                                for x in os.listdir(c.pdir)) if m), default=0)
         for name in present:
             os.rename(os.path.join(c.pdir, name), os.path.join(c.pdir, f"{name[:-5]}-{n}.json"))
-        set_findings(c, [])
+        old = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("findings", [])
+        set_findings(c, [x for x in old if entry_key(x)[0] not in passes])
 
 
-def stage_loop(c):
-    """Build the stages not done, in build order."""
-    revisions = {}
+def stage_loop(c, restarted=None):
+    """Build the stages not done, in build order; RESTARTED, the stage a review finding's revision reopened, counts
+    that practice revision, and the rebuild keeps the review files the restart did not shelve."""
+    revisions = {(restarted, "practiced"): 1} if restarted else {}
     while True:
         stages = read_stages(c.pdir)
         todo = [sid for sid in plan_check.build_order(stages) if plan_check.stage_status(stages[sid]) != "done"]
         if not todo:
             return
         sid = todo[0]
-        shelve_review(c)
+        if not restarted:
+            shelve_review(c)
         try:
             result = build(c, sid, stages[sid], revisions.get((sid, "revised"), 0),
                            revisions.get((sid, "practiced"), 0))
@@ -1011,9 +1015,34 @@ def commit(c, sid):
     return done
 
 
-def fix(c, sid, s, found):
-    """One fix build of the stage for all its FOUND findings, committed; when every one is local the small pick
-    is tried first, then the stage's pick; a failure on the stage's pick halts fix-failed."""
+def fix_try(c, sid, pair, listed, high):
+    """One fix build on PAIR, committed: (why it failed or '', its high measured findings); a failed one is undone.
+    HIGH, the last try's high measured findings, are shown to it."""
+    shown = ["- Previous attempt measured:", *map(finding_line, high)] if high else []
+    inputs = [c.instructions, "- Findings:", *listed, *shown, check_command(c, sid), "- Stage packet:", "",
+              plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
+    res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
+    logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
+    stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
+    why = ((stopped.group(1) or "the builder stopped") if stopped else "edited the plan" if res["edited"]
+           else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
+    if not why and commit(c, sid).returncode:
+        why = "the fix changed none of the stage's files"
+    keep_handoff(res, bool(why))
+    if not why:
+        return "", []
+    if logged.returncode == 0:
+        reject(c, sid, why)
+    restore(c)
+    return why, [] if logged.returncode == 4 else high_of(json.loads(last(logged.stdout)))
+
+
+def fix(c, sid, s, found, routed=False):
+    """One fix build of the stage for all its FOUND findings, committed: None, or the problem lines for the reviser.
+
+    When every finding is local the small pick is tried first, then the stage's pick. When ROUTED, a failure there
+    with a practice finding or high measured findings goes by their kinds: a size kind to the reviser, another up
+    the stage's ladder first, then to the reviser; else it halts fix-failed."""
     pairs = [stage_pair(c, s["brief"])]
     if all(f.get("size") == "local" for f in found):
         small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
@@ -1022,26 +1051,32 @@ def fix(c, sid, s, found):
     listed = [line for f in found for line in (
         f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
         f"    - Action: {f['action']}")]
+    why, high = "", []
     for pair in pairs:
         # rebuilt for each try, so a failed try's handoff reaches the next one
-        inputs = [c.instructions, "- Findings:", *listed, check_command(c, sid), "- Stage packet:", "",
-                  plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
-        res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
-        logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
-        stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
-        why = ((stopped.group(1) or "the builder stopped") if stopped else "edited the plan" if res["edited"]
-               else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
-        if not why and commit(c, sid).returncode:
-            why = "the fix changed none of the stage's files"
-        keep_handoff(res, bool(why))
+        why, high = fix_try(c, sid, pair, listed, high)
         if not why:
-            return
-        if logged.returncode == 0:
-            reject(c, sid, why)
+            return None
         if pair is not pairs[-1]:
-            restore(c)
             say(f"fix {sid}: {why}; again on the stage's pair")
-    raise Halt("fix-failed", "\n".join([f"{sid}: {why}", *(describe(f, "open") for f in found)]))
+    practiced = [f for f in found if f["type"] in build_check.PRACTICE_KINDS]
+    kinds = {f["kind"] for f in [*practiced, *high]}
+    if not (routed and kinds):
+        raise Halt("fix-failed", "\n".join([f"{sid}: {why}", *(describe(f, "open") for f in found)]))
+    climb = not kinds & set(SIZE_KINDS)
+    up = 1
+    while climb:
+        pair = stage_pair(c, s["brief"], "--up", up)
+        climb = not must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]), "can-try",
+                         (0, 1)).returncode
+        if climb:
+            say(f"fix {sid}: {why}; up the stage's ladder")
+            why, high = fix_try(c, sid, pair, listed, high)
+            if not why:
+                return None
+        up += 1
+    return [*map(practice_line, high),
+            *(f"  - {f['level']} {f['kind']} {f['file']}:{f['line']}: {f['evidence']}" for f in practiced)]
 
 
 def describe(f, status):
@@ -1089,8 +1124,11 @@ def review_round(c, stages, rnd, passes):
     for sid, keys in by_stage.items():
         say(f"fix {sid}: findings {', '.join(f'{p} {i}' for p, _, i in keys)}")
         try:
-            fix(c, sid, stages[sid], [found[k] for k in keys])
-            mark(c, keys, "fixed")
+            lines = fix(c, sid, stages[sid], [found[k] for k in keys], rnd == 1)
+            if lines:
+                restart(c, sid, keys, lines)
+            else:
+                mark(c, keys, "fixed")
         except Halt as h:
             restore(c)  # a rerun starts from a clean tree
             if rnd == 1 or h.reason != "fix-failed":
@@ -1100,11 +1138,37 @@ def review_round(c, stages, rnd, passes):
     return found
 
 
+class Restart(Exception):
+    """A review finding's revision reopened the stage: the run builds it again, then reviews again."""
+
+    def __init__(self, sid):
+        super().__init__(sid)
+        self.sid = sid
+
+
+def restart(c, sid, keys, lines):
+    """The reviser for the stage's failed fix of the findings at KEYS, its problem LINES; when it revises, shelve the
+    passes that raised them and raise Restart. Once per phase: after that the findings are only noted."""
+    path = os.path.join(c.pdir, "phase.json")
+    if plan_check.read_json(path)["record"].get("review_restarts", 0):
+        mark(c, keys, "noted")
+        say(f"fix {sid}: failed, the review was restarted once already: noted")
+        return
+    practice_failed(c, sid, 0, lines)
+    shelve_review(c, {k[0] for k in keys})
+    build_check.save(path, build_check.with_record(plan_check.read_json(path), review_restarts=1))
+    raise Restart(sid)
+
+
 def review_and_fix(c):
     """With every stage committed: review in three passes, fix what they say to fix, review again the practice
     passes that had findings, ask the rest; returns when all is settled."""
     stages = read_stages(c.pdir)
-    first = review_round(c, stages, 1, ("conformance", *PRACTICE_PASSES))
+    try:
+        first = review_round(c, stages, 1, ("conformance", *PRACTICE_PASSES))
+    except Restart as r:
+        stage_loop(c, r.sid)
+        return review_and_fix(c)
     again = [p for p in PRACTICE_PASSES if any(k[0] == p for k in first)]
     found = {**first, **(review_round(c, stages, 2, again) if again else {})}
     ran = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("suite", [])

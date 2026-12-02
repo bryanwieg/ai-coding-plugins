@@ -722,6 +722,42 @@ def test_top_plus_rationed(tmp_path):
     assert pairs == [[top, top_plus], [top, top]]
 
 
+def test_failed_practice_fix_routing(repo, tmp_path):
+    high = practice_finding("structure", "limit", "high", severity="blocking", action="fix")
+    raised = practice(structure=[high])[0]
+    failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
+    done = {**raised, "files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})}}
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix, raise_one(2),
+             BUILD_ONE, raised, failed_fix, done]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    # O12: the failed fix goes to the reviser with the finding, not to a fix-failed halt
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert "- Problem: practice: stage 01.1\n  - high limit src/one.txt:1: e\nCauses to check: " in problem, problem
+    # the restart shelved only the structure pass; its rerun's failed fix is noted, with no second revision
+    assert all((repo / PHASE / n).exists() for n in ("review.json", "review-reuse.json", "review-structure-1.json"))
+    assert not (repo / PHASE / "review-reuse-1.json").exists()
+    rec = read(repo, "phase.json")["record"]
+    assert rec["review_restarts"] == 1
+    assert {"index": 0, "status": "noted", "pass": "structure", "round": 1} in rec["findings"]
+
+    # a bug fix that fails measured is routed by the measured kind
+    code = make_repo(tmp_path / "bug", PLAN, {"01-demo/01.1.json": code_stage("first", "big")})
+    bug = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/big.py", "line": 1, "evidence": "e",
+           "action": "fix", "size": "stage"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [bug], "verdict": "not-ready"})},
+              "report": "Reviewed."}
+    steps = [REVISED_NOTHING, written("big", chained("big", 3)), review, *PRACTICE, written("big", chained("big", 40)),
+             REVISED_NOTHING]
+    result = drive(code, steps)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert calls(code) == len(steps)
+    assert halt(code) == ("practice-unresolved", "01.1")
+    [problem] = call_inputs(tmp_path / "bug/work", "revise")
+    assert "- Problem: practice: stage 01.1\n  - high limit src/big.py:1 big statements 42/25: " in problem, problem
+
+
 def test_rerun_of_built_phase(repo):
     drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     head = git(repo, "rev-parse", "HEAD")
