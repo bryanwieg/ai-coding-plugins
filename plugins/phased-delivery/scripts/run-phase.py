@@ -892,7 +892,7 @@ def previous_lines(high, tried=()):
     """The builder's inputs naming why the last of TRIED, this revision's tries, failed, with each failed check's
     command and output tail, then the previous attempt's HIGH measured findings; each or none."""
     last = tried[-1] if tried and tried[-1]["result"] == "failed" else {}
-    tails = ["\n".join([f"  - {c['cmd']}", *(f"    {t}" for t in c["tail"].splitlines())]) for c in last.get("checks", []) if c["exit"]]
+    tails = ["\n    ".join([f"  - {c['cmd']}", *c["tail"].splitlines()]) for c in last.get("checks", []) if c["exit"]]
     return ([f"- Previous try failed: {last['why']}", *tails] if last else []) + (["- Previous attempt measured:", *map(finding_line, high)] if high else [])
 
 
