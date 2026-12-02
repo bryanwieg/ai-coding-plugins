@@ -909,12 +909,12 @@ def recorded(old, kind, rnd):
 
 
 def checked(c, kind, rnd, old):
-    """The findings of pass KIND's round RND file, checked; `by` entries only in a file the record OLD knows."""
+    """The findings of pass KIND's round RND file, checked; only the driver writes `by`, so a conformance file or
+    one the record OLD does not know has none."""
     name = build_check.REVIEW_FILES[(kind, rnd)]
     findings = load_review(c, name)
-    if kind != "conformance" and not recorded(old, kind, rnd) and any("by" in f for f in findings):
-        raise Halt("review-invalid", f"{name} has `by` entries the findings record does not know: only the "
-                                     "driver writes `by`")
+    if (kind == "conformance" or not recorded(old, kind, rnd)) and any("by" in f for f in findings):
+        raise Halt("review-invalid", f"{name} has `by` entries: only the driver writes `by`")
     return findings
 
 
