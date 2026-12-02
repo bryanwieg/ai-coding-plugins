@@ -854,9 +854,25 @@ def suite_result(entry, lines):
     return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])
 
 
+def passed_on_head(c):
+    """phase.json's last suite entry when it passed on the current HEAD, else None."""
+    ran = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("suite", [])
+    head = sh("git", "-C", c.top, "rev-parse", "HEAD").stdout.strip()
+    return ran[-1] if ran and not ran[-1]["exit"] and ran[-1]["head"] == head else None
+
+
+def review_suite(c):
+    """The suite's result for the review: a passing run on this commit is reused, otherwise the suite runs."""
+    entry = passed_on_head(c)
+    if entry:
+        say("suite: reused")
+        return suite_result(entry, [])
+    return suite_result(*run_suite(c, "review"))
+
+
 def conformance_inputs(c, stages, rec, path):
-    """(pair, inputs) of the conformance pass: the suite runs first; top, or top+ for the hardest phases."""
-    suite = suite_result(*run_suite(c, "review")) if c.suite else "Suite: none"
+    """(pair, inputs) of the conformance pass: the suite runs (or is reused) first; top, or top+ for the hardest phases."""
+    suite = review_suite(c) if c.suite else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = {part for s in stages.values() for part in (s["brief"].get("kind") or "").split("+") if part}
     kinds = [k for k in plan_check.LEVELS if k in named]
@@ -1175,10 +1191,8 @@ def review_and_fix(c):
         return review_and_fix(c)
     again = [p for p in PRACTICE_PASSES if any(k[0] == p for k in first)]
     found = {**first, **(review_round(c, stages, 2, again) if again else {})}
-    ran = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("suite", [])
-    head = sh("git", "-C", c.top, "rev-parse", "HEAD").stdout.strip()
     # a failing suite no fix repaired must not let the phase finish
-    if c.suite and (not ran or ran[-1]["exit"] or ran[-1]["head"] != head):
+    if c.suite and not passed_on_head(c):
         say("suite: after fixes")
         entry, lines = run_suite(c, "fixes")
         if entry["exit"]:
