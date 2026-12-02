@@ -63,9 +63,11 @@ def measure(top, base, paths, settings, scope):
     go_news, unparsed = go_counts.counts({p: read_text(os.path.join(top, p)) for p in go
                                           if os.path.isfile(os.path.join(top, p))})
     go_olds = go_counts.counts({p: git(top, "show", f"{base}:{p}") for p in go if p in at_base and p not in unparsed})[0]
-    olds = {**go_olds, **{p: python_counts(git(top, "show", f"{base}:{p}")) for p in python if p in at_base}}
-    news = {**go_news, **{p: python_counts(read_text(os.path.join(top, p))) for p in python
-                          if os.path.isfile(os.path.join(top, p))}}
+    py_news, py_unparsed = python_parsed([p for p in python if os.path.isfile(os.path.join(top, p))],
+                                         lambda p: read_text(os.path.join(top, p)))
+    olds = {**go_olds, **python_parsed([p for p in python if p in at_base and p not in py_unparsed],
+                                       lambda p: git(top, "show", f"{base}:{p}"))[0]}
+    news = {**go_news, **py_news}
     listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
               if p and not is_test(p)]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings.get("helpers", [])}
@@ -75,7 +77,7 @@ def measure(top, base, paths, settings, scope):
                 + candidate_findings(top, listed, olds, news))
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])],
             "not_measured": [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
-            + [f"{p}: {why}" for p, why in unparsed.items()]}
+            + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()]}
 
 
 def is_test(path):
@@ -89,6 +91,21 @@ def git(top, *args):
 def read_text(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def python_parsed(paths, read):
+    """({path: python_counts}, {path: reason}) of read(path) for each path; a text that does not decode or parse
+    has a reason instead of counts."""
+    results = {p: parse_python(read, p) for p in paths}
+    return ({p: r for p, r in results.items() if isinstance(r, dict)},
+            {p: r for p, r in results.items() if isinstance(r, str)})
+
+
+def parse_python(read, path):
+    try:
+        return python_counts(read(path))
+    except (SyntaxError, ValueError) as e:  # UnicodeDecodeError is a ValueError
+        return f"{type(e).__name__}: {e}"
 
 
 def python_counts(text):
@@ -279,8 +296,8 @@ def candidate_findings(top, listed, olds, news):
     new = [(p, q, c) for (p, q), c in now_at.items()
            if (p, q) not in was_at and c["body"] not in bodies and not q.endswith("__")]
     dirs = {os.path.dirname(p) for p, _, _ in new}
-    others = {p: python_counts(read_text(os.path.join(top, p))) for p in listed if p.endswith(".py")
-              and p not in news and os.path.dirname(p) in dirs and os.path.isfile(os.path.join(top, p))}
+    others = python_parsed([p for p in listed if p.endswith(".py") and p not in news and os.path.dirname(p) in dirs
+                            and os.path.isfile(os.path.join(top, p))], lambda p: read_text(os.path.join(top, p)))[0]
     pairs = itertools.product(new, places({**others, **olds}).items())
     return [{**rule_finding("candidate", {"file": p, "line": c["line"], "name": q, "edited": False}, "candidate"),
              "level": "low", "detail": f"{ep}:{eq}"} for (p, q, c), ((ep, eq), e) in pairs
@@ -309,7 +326,8 @@ def mentioning(top, names, languages):
         raise subprocess.CalledProcessError(run.returncode, run.args, run.stdout, run.stderr)
     found = [p for p in run.stdout.split("\0") if p and not is_test(p)]
     go = go_counts.counts({p: read_text(os.path.join(top, p)) for p in found if p.endswith(".go")})[0]
-    return {**go, **{p: python_counts(read_text(os.path.join(top, p))) for p in found if p.endswith(".py")}}
+    python = python_parsed([p for p in found if p.endswith(".py")], lambda p: read_text(os.path.join(top, p)))[0]
+    return {**go, **python}
 
 
 def reference_finding(site, binding, refs):
