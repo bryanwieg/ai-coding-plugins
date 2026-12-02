@@ -299,8 +299,11 @@ measured from its start commit. Each adds the findings the measurer cannot
 see, or marks a measured one `mismeasured`, and every reviewer looks for a
 better alternative: one that lowers a measured value, raises none past its
 limit and keeps behaviour. The driver rules on the measured findings itself
-by a decision table (high and medium, growth and low on edited code are
-fixed; low on added code is noted) and records them with `by: driver`.
+by a decision table and records them with `by: driver`: a high or medium
+finding, any growth and a low finding on edited code (code that existed at
+the base) are fixed; a low finding on added code is noted; an `unreferenced`
+finding is removed, unless a brief's `provides` names it, and is then kept;
+a `candidate` is left to the reuse reviewer, who fixes or notes it.
 Conformance runs once; a practice pass with any round-1 entry runs a second
 round (`review-structure-r2.json`, `review-reuse-r2.json`), in which only a
 `local` fix is built and the rest is noted. Findings are kept in
