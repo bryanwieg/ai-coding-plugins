@@ -179,6 +179,8 @@ review on one stage, not building the stage:
   - `<type>` at `<file>:<line>`
     - Evidence: `<what the review saw>`
     - Action: `<what to change>`
+- Previous attempt measured: the high measured findings of the previous fix
+  try, one per line; left out on the first try
 - Stage packet: the output of `plan-check.py PLAN_DIR --packet NN.n` for the
   stage the findings belong to, pasted in full
 - Context pack: that stage's, after the packet
