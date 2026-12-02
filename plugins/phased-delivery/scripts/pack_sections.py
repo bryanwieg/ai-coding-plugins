@@ -39,7 +39,9 @@ def interface_lines(repo, base, helper):
     if "interface" not in helper:
         return []
     where, shows = helper["interface"]["where"], helper["interface"]["shows"]
-    found = measure.plan_check.excerpt(repo, base, where, shows)
+    # excerpt() raises on a where that is not a path:line citation, so such a where is reported as not found
+    cited = measure.plan_check.WHERE.fullmatch(where.strip().strip("`"))
+    found = measure.plan_check.excerpt(repo, base, where, shows) if cited else None
     if found is None:
         return [f"  interface `{where}` (shows `{shows}`) not found"]
     path, first, last, lines = found
