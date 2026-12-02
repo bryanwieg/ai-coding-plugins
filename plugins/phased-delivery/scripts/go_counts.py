@@ -1,6 +1,7 @@
 """Counts of Go sources in the shape measure.py's python_counts gives, from scripts/measure-go."""
 
 import collections
+import importlib.util
 import json
 import os
 import re
@@ -9,9 +10,10 @@ import subprocess
 import tempfile
 
 PROGRAM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "measure-go")
-METRICS = ("statements", "nesting", "branches", "params")
-OLD_WORDS = re.compile(r"old|legacy|deprecated|v\d+")
-CHANGE_NOTE = re.compile(r"//.*\b(previously|used to|no longer|now uses)\b", re.I)
+_items_spec = importlib.util.spec_from_file_location(
+    "python_items", os.path.join(os.path.dirname(__file__), "python_items.py"))
+python_items = importlib.util.module_from_spec(_items_spec)
+_items_spec.loader.exec_module(python_items)
 
 
 def counts(texts):
@@ -54,8 +56,7 @@ def file_counts(out, key, text):
     functions = [f for f in out["functions"] if f["file"] == key]
     names = {d["name"]: {"name": d["name"].rsplit(".", 1)[-1], "line": d["line"], "local": False,
                          "exempt": d["method"] or d["name"] in ("main", "init")} for d in out["definitions"][key]}
-    return {"functions": {f["name"]: {"line": f["line"], "body": f["body"], **{m: f[m] for m in METRICS},
-                                      "kwargs": False, "dense": [], "defaults": {},
+    return {"functions": {f["name"]: {**f, "kwargs": False, "dense": [], "defaults": {},
                                       "private": f["name"].rsplit(".", 1)[-1][:1].islower()} for f in functions},
             "names": names, "residue": residue(functions, out["residue"][key], names, text),
             "boundary": [], "calls": [],
@@ -65,10 +66,11 @@ def file_counts(out, key, text):
 def residue(functions, items, names, text):
     """(rule, qualname, detail, line) of measure-go's residue items, the file's change comments and old names."""
     notes = [("change_comment", enclosing(functions, i), line.strip(), i)
-             for i, line in enumerate(text.splitlines(), 1) if CHANGE_NOTE.search(line)]
+             for i, line in enumerate(text.splitlines(), 1)
+             if python_items.CHANGE_NOTE.search(line.partition("//")[2])]
     return ([(r["rule"], r["name"], r["detail"], r["line"]) for r in items] + notes
             + [("old_name", q, "", d["line"]) for q, d in names.items()
-               if any(OLD_WORDS.fullmatch(w.lower()) for w in re.split(r"_|(?<=[a-z0-9])(?=[A-Z])", d["name"]))])
+               if python_items.RESIDUE_NAME.search("_".join(re.split(r"_|(?<=[a-z0-9])(?=[A-Z])", d["name"])))])
 
 
 def enclosing(functions, line):
