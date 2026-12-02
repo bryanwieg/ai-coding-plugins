@@ -40,9 +40,10 @@ def skipped(path, helper):
 
 
 def code_of(path, text):
-    """The text with Python or Go comments and strings blanked, line breaks kept; other text as is."""
+    """The text with Python or Go comments and strings blanked; every break str.splitlines makes is kept, so
+    the line numbers of text and of the result agree. Other text is returned as is."""
     mask = MASKS.get(os.path.splitext(path)[1])
-    return mask.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), text) if mask else text
+    return mask.sub(lambda m: re.sub(r"[^\n\r\v\f\x1c-\x1e\x85\u2028\u2029]", " ", m.group()), text) if mask else text
 
 
 def matched(forbid, line):
