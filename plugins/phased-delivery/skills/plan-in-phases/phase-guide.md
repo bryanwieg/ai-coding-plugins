@@ -232,7 +232,10 @@ warns `checks-scope` for a pytest check that names a test file without
 selecting tests in it. It warns `script-tests` when a stage edits a file
 whose name a tracked test file mentions and neither the stage's files nor
 its checks name that test file: add it to one or the other, so a change
-the test notices does not first fail the suite. A check on guide or document
+the test notices does not first fail the suite. With a spec, it warns
+`spec-numbers` for a number in the spec's tables or inline code that no
+brief's behaviour, tests or done_when holds: pin it in a test (see
+[test-planning.md](test-planning.md)). A check on guide or document
 text tests that key terms are present or absent, never exact wording.
 
 ## out_of_scope

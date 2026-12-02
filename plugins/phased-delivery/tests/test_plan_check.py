@@ -352,6 +352,22 @@ def test_script_tests_warned(tmp_path):
     assert warned(("scripts/tool.py", "edit"), done=True) == []
 
 
+def test_spec_numbers_warned(tmp_path):
+    def warned(spec, done=None):
+        (tmp_path / "rules.md").write_text(spec)
+        files = changed(lambda f: brief(f, "01.2")["done_when"].append(done)) if done else FILES
+        code, rows, _ = run(tmp_path, files, "--spec", spec and str(tmp_path / "rules.md"))
+        assert code == 0, rows
+        return [x["msg"] for x in rows if x["kind"] == "spec-numbers"]
+    table = SPEC + "\n\n| Measured | Limit |\n|---|---|\n| Branches | 10 |\n"
+    assert warned(table) == ["the spec's 10 is in no brief's behaviour, tests or done_when"]
+    assert warned(table, "a check takes under 100 ms") == ["the spec's 10 is in no brief's behaviour, tests or done_when"]
+    assert warned(table, "a function has at most 10 branches") == []
+    assert warned(SPEC + " Run `check --max 10`.") == ["the spec's 10 is in no brief's behaviour, tests or done_when"]
+    assert warned(SPEC + " At most 10 branches.") == []
+    assert warned("") == []
+
+
 def test_outline_with_suite_and_no_checks(tmp_path):
     # outline stage files have no checks yet; the suite check must not need them
     def change(f):

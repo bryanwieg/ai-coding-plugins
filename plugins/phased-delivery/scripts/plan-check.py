@@ -69,7 +69,8 @@ TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
-WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests"}
+WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests", "spec-numbers"}
+NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.]\d)")  # 10 but not 100 or v10
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
@@ -550,6 +551,27 @@ def mentions(path, names):
     return any(n in text for n in names)
 
 
+def check_spec_numbers(spec, stages, r):
+    """Warn a number of the spec's tables or inline code that no brief's behaviour, tests or done_when holds."""
+    cells = [line for line in spec.splitlines() if line.lstrip().startswith("|")]
+    wanted = set(NUMBER.findall(" ".join(cells + re.findall(r"`([^`\n]+)`", spec))))
+    fields = [[s["brief"].get(k) for k in ("behaviour", "tests", "done_when")] for s in stages.values()]
+    held = set(NUMBER.findall(" ".join(t for _, t in strings(fields))))
+    for n in sorted(wanted - held, key=float):
+        r.add("plan.json", "spec", "spec-numbers", f"the spec's {n} is in no brief's behaviour, tests or done_when")
+
+
+def read_docs(paths):
+    """Each named doc's raw text: the spec's inline code is gone once normalized."""
+    raw = {}
+    for k in [k for k, path in paths.items() if path]:
+        try:
+            raw[k] = open(paths[k]).read()
+        except OSError as e:
+            raise OSError(f"cannot read the {k}: {e}") from e
+    return raw
+
+
 def check_score(F, sid, b, shared, r):
     # the minimums model-selection.md "Score the task" names
     paths = {f["path"] for f in b["files"]} | {x["where"].strip().strip("`").split(":")[0]
@@ -993,14 +1015,12 @@ def main(argv):
         return 2
     named = {k: os.path.join(repo, v) for k, v in (plan or {}).get("docs", {}).items()}
     paths = {k: opts[f"--{k}"] or named.get(k) for k in ("spec", "design")}
-    docs = {}
-    for k, path in paths.items():
-        if path:
-            try:
-                docs[k] = norm(open(path).read())
-            except OSError as e:
-                print(f"cannot read the {k}: {e}", file=sys.stderr)
-                return 2
+    try:
+        raw = read_docs(paths)
+    except OSError as e:
+        print(e, file=sys.stderr)
+        return 2
+    docs = {k: norm(v) for k, v in raw.items()}
     rendered = []
     if plan:
         stage_schema = schema_for("stage.schema.json", outline)
@@ -1009,6 +1029,7 @@ def main(argv):
         build_path = os.path.join(plan_dir, "build.json")
         suite = read_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
+        check_spec_numbers(raw.get("spec", ""), stages, r)
         ids = {x["id"] for x in plan["decisions"]}
         # the limits load with shared so main keeps its statement count; each stage carries them to check_stage
         shared, limits = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},

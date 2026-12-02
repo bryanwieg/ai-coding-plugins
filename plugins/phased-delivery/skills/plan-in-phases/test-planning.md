@@ -31,6 +31,10 @@ grill (see [grill.md](grill.md)), and plan fewer, larger tests.
   directories, expensive setup done once and shared, tests independent so
   they can run in parallel. A test that is slow by nature (real network,
   data that does not fit the budget) is marked as such and runs at phase end and cutover only.
+- **Pin each spec constant.** A number the spec sets in a table or inline
+  code (a limit, a count, a status code) appears in one test that checks
+  it, named in a brief's behaviour, tests or done_when; plan-check warns
+  `spec-numbers` for one that no brief names.
 - **Write outcome tests early.** A phase's interfaces stage writes them
   against the contracts, marked expected-fail with the framework's strict marker
   (one that fails when the test unexpectedly passes, such as pytest's
