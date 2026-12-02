@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from test_build_check import strict_problems
+
 
 TESTS = Path(__file__).resolve().parent
 SCRIPTS = TESTS.parent / "scripts"
@@ -143,8 +145,9 @@ def test_make_repo_cached(tmp_path, monkeypatch):
     assert git(second, "log", "--format=%s") == "base\n" and not git(second, "status", "--porcelain")
 
 
-def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), work=True):
-    """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run)."""
+def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), work=True, strict=True):
+    """Run the driver on the phase with a fake claude that takes STEPS in order (a new list per run); with STRICT,
+    the fixture plan's records then pass their strict schemas."""
     tmp = repo.parent
     bin_dir = tmp / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -159,9 +162,11 @@ def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), wor
         env["CLAUDE_BUILD_STALL"] = str(stall)
     if task_stall:
         env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
-    return subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
-                           *(["--work", tmp / "work"] if work else []), *options], cwd=repo, env=env,
-                          capture_output=True, text=True)
+    result = subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
+                             *(["--work", tmp / "work"] if work else []), *options], cwd=repo, env=env,
+                            capture_output=True, text=True)
+    assert not strict or strict_problems(repo) == [], strict_problems(repo)
+    return result
 
 
 def calls(repo):
@@ -209,33 +214,26 @@ def test_builds_phase(repo):
     assert "[check-01.2] $ test -f src/two.txt" in lines, result.stderr
 
 
-def test_prepare_skipped_when_unchanged(tmp_path):
-    unchanged = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}
-    second = {**PHASE_JSON, "brief": {**unchanged["brief"], "after": "base says more."}}
-    plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
-                               {"phase": "02", "dir": "02-more", "name": "More", "kind": "docs", "depends_on": ["01"]}]}
-    edit = stage("Edit base", "first", "src/base.txt", check="grep more src/base.txt")
-    edit["brief"]["files"][0]["action"] = "edit"
-    r = make_repo(tmp_path, plan, {"01-demo/phase.json": unchanged, "02-more/phase.json": second,
-                                   "02-more/02.1.json": edit,
-                                   **{f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}}
-                                      for sid, s in STAGES.items()}})
+def test_prepare_only_when_unresolved(tmp_path):
+    settled = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}
+    r = three_phases(tmp_path, settled, [{"where": "src/base.txt:1", "shows": "base", "fact": "the base line"}])
     r1 = drive(r, [BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert r1.returncode == 0, r1.stdout + r1.stderr
-    assert calls(r) == 5
-    assert "[driver] prepare: skipped (nothing changed since planning)" in r1.stderr.splitlines(), r1.stderr
-    assert "Prepare: skipped (nothing changed since planning)" in r1.stdout
-    # a file of phase 02 committed after phase 01's start, so phase 02 prepares
-    (r / "src/base.txt").write_text("changed\n")
+    assert "[driver] prepare: skipped (nothing unresolved)" in r1.stderr.splitlines(), r1.stderr
+    # the cited file changed after the plan's start, its shows words moved down a line: they still resolve
+    (r / "src/base.txt").write_text("changed\nbase\n")
     git(r, "commit", "-q", "-am", "change base")
-    review = {"files": {PLAN_DIR + "/02-more/review.json": json.dumps({"findings": [], "verdict": "ready"})},
-              "report": "Reviewed."}
-    r2 = drive(r, [REVISED_NOTHING, {"files": {"src/base.txt": "more\n"}, "report": "Edited.\nResult: done"},
-                   review, *practice(PLAN_DIR + "/02-more")], phase=PLAN_DIR + "/02-more")
+    r2 = drive(r, phase_steps("02-more", "src/three.txt")[1:], phase=PLAN_DIR + "/02-more")
     assert r2.returncode == 0, r2.stdout + r2.stderr
-    assert calls(r) == 5
-    assert "[driver] prepare: changed since planning: src/base.txt" in r2.stderr.splitlines(), r2.stderr
-    assert "Prepare: run" in r2.stdout
+    assert calls(r) == 4
+    assert "[driver] prepare: skipped (nothing unresolved)" in r2.stderr.splitlines(), r2.stderr
+    assert "Prepare: skipped (nothing unresolved)" in r2.stdout
+    # the shows words are gone, so phase 03's citation is found nowhere and prepare runs
+    (r / "src/base.txt").write_text("changed\n")
+    git(r, "commit", "-q", "-am", "lose base")
+    r3 = drive(r, [REVISED_NOTHING], phase=PLAN_DIR + "/03-docs", strict=False)
+    assert "[driver] prepare: plan-check failed" in r3.stderr.splitlines(), r3.stderr
+    assert calls(r) == 1
 
 
 
@@ -458,6 +456,28 @@ def test_feed_reaches_stderr(repo):
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
 
 
+def test_self_hosted_runs_repo_snapshot(tmp_path):
+    # the fixture repo tracks a copy of this plugin whose run-phase.py marks its start line
+    plugin = tmp_path / "repo" / "tools" / "phased-delivery"
+    for part in ("scripts", "skills", ".claude-plugin"):
+        shutil.copytree(TESTS.parent / part, plugin / part, ignore=shutil.ignore_patterns("__pycache__"))
+    driver = plugin / "scripts" / "run-phase.py"
+    start = 'say(f"phase {os.path.basename(pdir)}: start")'
+    assert start in driver.read_text()
+    driver.write_text(driver.read_text().replace(start, 'say(f"phase {os.path.basename(pdir)}: start (snapshot)")'))
+    repo = make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    short = git(repo, "rev-parse", "--short", "HEAD").strip()
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stderr.splitlines()
+    assert lines[:2] == [f"[driver] work: {repo.parent / 'work'}", f"[driver] plugin: repo at {short}"], result.stderr
+    assert sum("plugin: repo at" in x for x in lines) == 1, result.stderr
+    assert "[driver] phase 01-demo: start (snapshot)" in lines, result.stderr
+    assert (repo / PLAN_DIR / "runs" / "01-demo" / f"plugin-{short}" / "scripts" / "run-phase.py").is_file()
+    assert read(repo, "phase.json")["record"].get("built")
+    assert not git(repo, "status", "--porcelain")
+
+
 def test_builds_in_order(tmp_path):
     # 01.3 is numbered after the integration stage 01.2 but ordered before it; make_repo runs plan-check.py
     def kinded(s, kind, **brief):
@@ -552,10 +572,10 @@ def test_local_fix_tries_small_pick_first(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
     pairs = [[x[x.index("--model") + 1], x[x.index("--effort") + 1]] for x in (made[1], made[6], made[7])]
-    assert pairs[1] == ["gpt-9-luna", "xhigh"] and pairs[2] == pairs[0] != pairs[1], pairs
+    assert pairs[1] == ["gpt-9-terra", "low"] and pairs[2] == pairs[0] != pairs[1], pairs
     assert (repo / "src/one.txt").read_text() == "one, fixed\n"
     assert "again on the stage's pair" in result.stderr
-    assert "Earlier-Attempt: gpt-9-luna xhigh" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
+    assert "Earlier-Attempt: gpt-9-terra low" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
 
 
 def test_one_fix_call_per_stage(repo):
@@ -571,6 +591,27 @@ def test_one_fix_call_per_stage(repo):
     assert "evidence first" in inputs and "evidence second" in inputs
     record = json.loads((repo / PHASE / "phase.json").read_text())["record"]
     assert [x["status"] for x in record["findings"]] == ["fixed", "fixed"]
+
+
+def test_fix_tests_allowed_for_bug_findings(repo, tmp_path):
+    def fix_with_test(kind, base):
+        finding = {"type": kind, "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+                   "evidence": "e", "action": "fix"}
+        review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+                  "report": "Reviewed."}
+        fixed = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_one():\n    pass\n"},
+                 "report": "Fixed.\nResult: done"}
+        return drive(base, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, fixed])
+
+    result = fix_with_test("bug", repo)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "tests/test_one.py" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--name-only", "--format=")
+    assert "Fix test files:\n- 01.1: tests/test_one.py\n" in result.stdout
+    other = make_repo(tmp_path / "other", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    failed = fix_with_test("unneeded-code", other)
+    assert halt(other)[0] == "fix-failed", failed.stdout + failed.stderr
+    assert "outside: tests/test_one.py" in failed.stderr
+    assert "Fix test files:\nnone\n" in failed.stdout
 
 
 def test_notes_do_not_halt(repo):
@@ -1026,7 +1067,8 @@ def test_budget_stop_goes_to_reviser(repo):
 
 
 def test_build_gets_current_excerpts(tmp_path):
-    # 01.1 drops `gone` and moves `target` down; 01.2 cites both as they were at the phase's start
+    # 01.1 drops `gone` and moves `target` down; 01.2 cites both as they were at the phase's start, and the pack
+    # shows `gone` from the start
     one = stage("Edit code", "first", "src/code.py", STAGES["01.1"]["brief"]["tests"])
     one["brief"]["files"][0]["action"] = "edit"
     # another file, so 01.1's excerpt is not merged into 01.2's in the prepare's pack
@@ -1043,11 +1085,13 @@ def test_build_gets_current_excerpts(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     prompt = next((repo.parent / "work").glob("*-build-01.2")).joinpath("prompt.md").read_text()
     # the pack ends the inputs, after the packet and a blank line, under its own heading only
-    assert prompt.count("\nContext pack:\n") == 1 and "-> small\n\nContext pack:\n" in prompt
+    assert prompt.count("\nContext pack:\n") == prompt.count("\nCheck times:\n") == 1
+    assert "\nCheck times:\n- test -f src/two.txt: not yet run\n\nContext pack:\n" in prompt
     pack = prompt.split("\nContext pack:\n")[1]
-    assert "- `src/code.py:1-2` (shows `def gone`)" in pack
-    assert "### src/code.py:1-5\n1: # a\n2: # b\n3: # c\n4: def target():\n5:     return 1\n" in pack
     start = read(repo, "phase.json")["record"]["start_commit"]
+    assert "Not found:\nnone\n" in pack
+    assert f"### src/code.py:1-4 as of {start} (changed by this phase)\n1: def gone():\n2:     pass\n" in pack
+    assert "### src/code.py:1-5\n1: # a\n2: # b\n3: # c\n4: def target():\n5:     return 1\n" in pack
     assert f"Changes since {start}:" in pack
     assert "-def gone():\n-    pass\n+# a\n+# b\n+# c\n" in pack
     # the prepare runs before any stage, so its pack holds both stages' excerpts as the files were at the start
@@ -1130,6 +1174,17 @@ def test_handoffs_reach_later_calls(repo):
         assert "Handoffs from earlier sessions:\n\nHandoff from build-01.1:\none.txt is read by nothing yet" in text
 
 
+def test_retry_told_why(tmp_path):
+    repo = many_pairs(tmp_path / "ladder", STAGES)
+    steps = [REVISED_NOTHING, {"report": "Wrote nothing.\nResult: done"}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    first, retry = call_inputs(tmp_path / "ladder/work", "build-01.1")
+    assert "Previous try failed" not in first
+    assert ("- Previous try failed: check failed\n  - cat src/one.txt && echo warn >&2\n"
+            "    cat: src/one.txt: No such file or directory\n") in retry, retry
+
+
 def test_failed_try_handoff_marked(repo):
     steps = [REVISED_NOTHING, BUILD_ONE, with_handoff({"report": "Wrote two.\nResult: done"}, "two.txt is missing"),
              raise_two(2), BUILD_TWO, REVIEW, *PRACTICE]
@@ -1139,18 +1194,21 @@ def test_failed_try_handoff_marked(repo):
     assert "Handoff from build-01.2 (failed try):\ntwo.txt is missing" in retry
 
 
-def three_phases(tmp_path):
-    """Phases 01 and 02 of work, then 03 of docs depending on both; every phase prepares."""
+def three_phases(tmp_path, phase_json=PHASE_JSON, code_read=()):
+    """Phases 01 and 02 of work, then 03 of docs depending on both, each with PHASE_JSON; stages 02.1 and 03.1 cite
+    CODE_READ."""
     plan = {**PLAN, "phases": [{**PLAN["phases"][0], "kind": "work"},
                                {"phase": "02", "dir": "02-more", "name": "More", "kind": "work", "depends_on": []},
                                {"phase": "03", "dir": "03-docs", "name": "Docs", "kind": "docs",
                                 "depends_on": ["01", "02"]}]}
     work = {f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}} for sid, s in STAGES.items()}
-    three = stage("Write three", "first", "src/three.txt")
+    three, four = stage("Write three", "first", "src/three.txt"), stage("Write four", "first", "src/four.txt")
     three["brief"]["kind"] = "internals"
-    return make_repo(tmp_path, plan, {**work, "02-more/phase.json": PHASE_JSON, "02-more/02.1.json": three,
-                                      "03-docs/phase.json": PHASE_JSON,
-                                      "03-docs/03.1.json": stage("Write four", "first", "src/four.txt")})
+    for s in (three, four):
+        s["brief"]["context"]["code_read"] = list(code_read)
+    return make_repo(tmp_path, plan, {**work, "01-demo/phase.json": phase_json, "02-more/phase.json": phase_json,
+                                      "02-more/02.1.json": three, "03-docs/phase.json": phase_json,
+                                      "03-docs/03.1.json": four})
 
 
 def phase_steps(phase, path, *handoff):

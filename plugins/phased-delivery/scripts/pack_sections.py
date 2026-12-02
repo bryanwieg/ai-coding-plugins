@@ -4,12 +4,17 @@ Helpers: each registered helper's name, rules and, when it cites one, its interf
 Definitions: the top-level signatures of the Python and Go files in the stage files' directories and in the
 modules they import, up to DEFINITIONS_CAP lines. Headroom: each function of the stage's edit files against
 the limits. Test files are left out of Definitions and Headroom, as the measurer leaves them out.
+Design text: each spec or design section the briefs quote from, whole.
+Plan changes: for a docs stage, the paths changed since the plan's start.
+render_pack and fit_pack put the sections together into the pack text under its cap.
 """
 
 import ast
 import importlib.util
+import itertools
 import os
 import re
+import subprocess
 
 _measure_spec = importlib.util.spec_from_file_location("measure", os.path.join(os.path.dirname(__file__), "measure.py"))
 measure = importlib.util.module_from_spec(_measure_spec)
@@ -18,12 +23,14 @@ _measure_spec.loader.exec_module(measure)
 DEFINITIONS_CAP = 300  # signature lines; past it a pack spends its characters on far modules
 GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
+OMITTED = ["omitted (over the cap)"]
+HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*")
 
 
 def sections(plan_dir, repo, base, files):
     """{helpers, definitions, headroom}: each a list of lines, ["none"] when empty; files are the briefs'."""
     settings = measure.practice_settings.load_settings(repo, plan_dir)
-    paths = sorted({f["path"] for f in files if not measure.is_test(f["path"])})
+    paths = sorted({f["path"] for f in files if not measure.plan_check.is_test(f["path"])})
     return {"helpers": helper_lines(repo, base, settings["helpers"]) or ["none"],
             "definitions": definition_lines(repo, paths) or ["none"],
             "headroom": headroom_lines(repo, edit_paths(repo, files), {**measure.LIMITS, **settings["limits"]})
@@ -32,7 +39,7 @@ def sections(plan_dir, repo, base, files):
 
 def edit_paths(repo, files):
     """The existing, non-test paths of the files whose action is edit, sorted; files are the briefs'."""
-    return sorted({f["path"] for f in files if f["action"] == "edit" and not measure.is_test(f["path"])
+    return sorted({f["path"] for f in files if f["action"] == "edit" and not measure.plan_check.is_test(f["path"])
                    and os.path.isfile(os.path.join(repo, f["path"]))})
 
 
@@ -66,7 +73,7 @@ def listed(repo, directory):
     full = os.path.join(repo, directory)
     names = sorted(os.listdir(full)) if os.path.isdir(full) else []
     return [os.path.join(directory, n) for n in names
-            if n.endswith((".py", ".go")) and not measure.is_test(os.path.join(directory, n))]
+            if n.endswith((".py", ".go")) and not measure.plan_check.is_test(os.path.join(directory, n))]
 
 
 def imported(repo, path):
@@ -75,12 +82,12 @@ def imported(repo, path):
     if text is None:
         return []
     if path.endswith(".go"):
-        candidates = [f for d in go_import_dirs(repo, text) for f in listed(repo, d)]
+        candidates = list(itertools.chain.from_iterable(listed(repo, d) for d in go_import_dirs(repo, text)))
     else:
-        candidates = [os.path.join(root, m.replace(".", "/") + ".py") for m in python_imports(text)
-                      for root in (os.path.dirname(path), "")]
+        candidates = [os.path.join(root, m.replace(".", "/") + ".py")
+                      for m, root in itertools.product(python_imports(text), (os.path.dirname(path), ""))]
     return [os.path.normpath(c) for c in candidates
-            if os.path.isfile(os.path.join(repo, c)) and not measure.is_test(c)]
+            if os.path.isfile(os.path.join(repo, c)) and not measure.plan_check.is_test(c)]
 
 
 def python_imports(text):
@@ -145,3 +152,75 @@ def read(repo, path):
         return measure.read_text(os.path.join(repo, path))
     except (OSError, ValueError):
         return None
+
+
+def design_sections(repo, docs, quoted):
+    """([(text, [name])] of each quoted section found, [names not found]); a name is `<doc>: <section>`."""
+    texts = {d["doc"]: read(repo, docs[d["doc"]]) if d["doc"] in docs else None for d in quoted}
+    found = {f"{d['doc']}: {d['section']}": section_text(texts[d["doc"]] or "", d["section"]) for d in quoted}
+    return ([(f"### {n}\n{t}", [n]) for n, t in found.items() if t is not None],
+            [n for n, t in found.items() if t is None])
+
+
+def plan_changes(repo, phases, briefs):
+    """For docs briefs, the paths changed from the first phase's start commit to the working tree, sorted; else [];
+    ValueError when git fails."""
+    start = phases[0][1].get("record", {}).get("start_commit")
+    if not start or not any(b.get("kind") == "docs" for b in briefs):
+        return []
+    try:
+        runs = [measure.git(repo, *args) for args in (["diff", "--name-only", "-z", start],
+                                                       ["ls-files", "--others", "--exclude-standard", "-z"])]
+    except subprocess.CalledProcessError as e:
+        raise ValueError(f"git diff {start}: {e.stderr.strip()}") from e
+    return [f"- {p}" for p in sorted(set("".join(runs).split("\0")) - {""})] or ["none"]
+
+
+def section_text(text, heading):
+    """The lines under that Markdown heading up to the next heading of its level or higher, or None."""
+    lines = text.splitlines()
+    heads = headings(lines)
+    found = [(i, level) for i, level, title in heads if title == heading]
+    if not found:
+        return None
+    start, level = found[0]
+    end = next((i for i, n, _ in heads if i > start and n <= level), len(lines))
+    return "\n".join(lines[start + 1:end]).strip("\n")
+
+
+def headings(lines):
+    """(index, level, title) of each Markdown heading line; a '#' line inside a code fence is not a heading."""
+    fenced = list(itertools.accumulate((t.lstrip().startswith(("```", "~~~")) for t in lines), lambda x, y: x != y))
+    return [(i, len(m.group(1)), m.group(2)) for i, t in enumerate(lines) if not fenced[i] and (m := HEADING.fullmatch(t))]
+
+
+def render_pack(sections, kept, left, definitions):
+    """The pack text from its sections: not_found, helpers, headroom, design, changes and plan changes."""
+    left_out = [f"- `{w}`" for w in left] or ["none"]
+    return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"] + ["", "Helpers:"] + sections["helpers"]
+                     + ["", "Definitions:"] + definitions + ["", "Headroom:"] + sections["headroom"]
+                     + ["", "Design text:"] + ([t for t, _ in sections["design"]] or ["none"])
+                     + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
+                     + [""] + sections["changes"]
+                     + (["", "Plan changes:"] + sections["plan_changes"] if sections["plan_changes"] else [])
+                     + ["", "Left out (over the cap):"] + left_out) + "\n"
+
+
+def fit_pack(sections, kept, left, definitions, cap):
+    """Leaves Definitions out, then the largest design section, then the largest excerpt, until the pack fits."""
+    text = render_pack(sections, kept, left, definitions)
+    if len(text) <= cap or (not kept and not sections["design"] and definitions == OMITTED):
+        return text
+    if definitions != OMITTED:
+        return fit_pack(sections, kept, left, OMITTED, cap)
+    if sections["design"]:
+        rest, names = without_largest(sections["design"])
+        return fit_pack({**sections, "design": rest}, kept, left + names, definitions, cap)
+    rest, names = without_largest(kept)
+    return fit_pack(sections, rest, left + names, definitions, cap)
+
+
+def without_largest(blocks):
+    """The (text, names) blocks less the one with the longest text, and that one's names."""
+    largest = max(blocks, key=lambda k: len(k[0]))
+    return [k for k in blocks if k is not largest], largest[1]

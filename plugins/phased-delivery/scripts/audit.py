@@ -52,7 +52,7 @@ def listed(top):
 
 def measure_all(top, settings):
     """{findings, not_measured, hotspots}: every listed non-test .py and .go file under top measured as new."""
-    paths = [p for p in listed(top) if p.endswith((".py", ".go")) and not measure.is_test(p)]
+    paths = [p for p in listed(top) if p.endswith((".py", ".go")) and not measure.plan_check.is_test(p)]
     # The empty tree: every path is absent at the base, so each file is measured as new.
     empty = measure.git(top, "hash-object", "-t", "tree", os.devnull).strip()
     result = measure.measure(top, empty, paths, settings, {"allow": [], "contract_paths": []})

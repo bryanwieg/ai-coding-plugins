@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,9 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 SCRIPT = SCRIPTS / "build-check.py"
+spec = importlib.util.spec_from_file_location("plan_check", SCRIPTS / "plan-check.py")
+plan_check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plan_check)
 PLAN_DIR = "docs/plan"
 PHASE = "docs/plan/01-demo"
 PHASE_MD = PHASE + "/phase.md"
@@ -86,9 +90,22 @@ def edit_brief(repo, sid, **fields):
     write_json(repo / PHASE / f"{sid}.json", {**s, "brief": {**s["brief"], **fields}})
 
 
-def bc(repo, *args):
-    return subprocess.run(["python3", str(SCRIPT), *args], cwd=repo, env={**os.environ, **GIT_ENV},
-                          capture_output=True, text=True)
+def strict_problems(repo):
+    """Each phase.json and stage file of the fixture plan against its strict schema: (file, where, problem)."""
+    phase_schema, stage_schema = (plan_check.schema_for(f"{n}.schema.json") for n in ("phase", "stage"))
+    problems = []
+    for pj in (repo / PLAN_DIR).glob("*/phase.json"):
+        for path, schema in [(pj, phase_schema), *[(pj.parent / n, stage_schema) for n in plan_check.stage_files(pj.parent)]]:
+            problems += [(str(path), *p) for p in plan_check.validate(json.loads(path.read_text()), schema)]
+    return problems
+
+
+def bc(repo, *args, strict=True):
+    """Run build-check; with STRICT, the fixture plan's records then pass their strict schemas."""
+    result = subprocess.run(["python3", str(SCRIPT), *args], cwd=repo, env={**os.environ, **GIT_ENV},
+                            capture_output=True, text=True)
+    assert not strict or strict_problems(repo) == [], strict_problems(repo)
+    return result
 
 
 def record(repo, stage, model="opus", effort="high", code=0, tokens="1200", cost="0.40", *extra):
@@ -382,6 +399,18 @@ def test_failed_check_then_retry(repo):
     assert "Earlier-Attempt: sonnet high 600 ?s check failed" in msg
 
 
+def test_failed_check_keeps_tail(repo):
+    edit_brief(repo, "01.1", checks=["seq 30; false", "echo fine"])
+    git(repo, "commit", "-qam", "noisy checks")
+    bc(repo, "start", PHASE)
+    (repo / "src/a.txt").write_text("a2\n")
+    for model, live in (("haiku", ()), ("sonnet", ("--live",))):
+        assert record(repo, "01.1", model, "high", 0, "500", "0.10", *live).returncode == 1
+    tails = [[c["tail"] for c in x["checks"]] for x in stage_file(repo, "01.1")["record"]["attempts"]]
+    want = ["\n".join(map(str, range(11, 31))), ""]
+    assert tails == [want, want]
+
+
 def test_can_try_refuses_repeat(repo):
     bc(repo, "start", PHASE)
     (repo / "src/a.txt").write_text("a2\n")
@@ -416,7 +445,7 @@ def test_invalid_json_refused(repo):
     bad = stage_file(repo, "01.1")
     del bad["brief"]["checks"]
     write_json(repo / PHASE / "01.1.json", bad)
-    result = bc(repo, "start", PHASE)
+    result = bc(repo, "start", PHASE, strict=False)
     assert result.returncode == 1
     assert "checks" in result.stdout
     assert json.loads((repo / PHASE / "phase.json").read_text())["record"] == {}
@@ -501,6 +530,34 @@ def test_fix_commit(repo):
         assert f"| 01.1 | Write a, revision {revision} | middle | first | done |" in phase_md(repo)
 
 
+def test_fix_may_change_tests(repo):
+    assert plan_check.is_test("src/foo_test.go") and plan_check.is_test("conftest.py")
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    (repo / "tests").mkdir()
+    (repo / "tests/test_x.py").write_text("x\n")
+    first = record(repo, "01.1")  # a build stays limited
+    assert (first.returncode, json.loads(first.stdout)["outside"]) == (1, ["tests/test_x.py"])
+    (repo / "tests/test_x.py").unlink()
+    assert record(repo, "01.1").returncode == 0
+    bc(repo, "commit", PHASE, "01.1")
+    (repo / "src/a.txt").write_text("a3\n")
+    (repo / "tests/test_x.py").write_text("x\n")
+    (repo / "src/foo_test.go").write_text("package src\n")
+    tests = ["src/foo_test.go", "tests/test_x.py"]
+    fix = ("sonnet", "medium", 0, "300", "0.05", "--fix")
+    alone = record(repo, "01.1", *fix)
+    assert (alone.returncode, sorted(json.loads(alone.stdout)["outside"])) == (1, tests)
+    assert "changed files outside the stage" == stage_file(repo, "01.1")["record"]["attempts"][-1]["why"]
+    no_fix = record(repo, "01.1", *fix[:-1], "--fix-tests")
+    assert no_fix.returncode == 2 and "--fix-tests" in no_fix.stderr
+    assert record(repo, "01.1", *fix, "--fix-tests").returncode == 0
+    attempts = stage_file(repo, "01.1")["record"]["attempts"]
+    assert [sorted(x["tests_outside"]) for x in attempts] == [[], [], [], tests]
+    assert bc(repo, "commit", PHASE, "01.1").returncode == 0
+    assert sorted(changed(repo)) == ["src/a.txt", *tests]
+
+
 def test_rename_from_outside_fails(repo):
     bc(repo, "start", PHASE)
     (repo / "src/a.txt").write_text("a2\n")
@@ -582,7 +639,7 @@ def test_invalid_stage_file_after_start(repo):
     assert bc(repo, "can-try", PHASE, "01.1", "opus", "high").returncode == 0
     broken = stage_file(repo, "01.2")
     write_json(repo / PHASE / "01.2.json", {"brief": broken["brief"]})
-    result = bc(repo, "can-try", PHASE, "01.1", "opus", "high")
+    result = bc(repo, "can-try", PHASE, "01.1", "opus", "high", strict=False)
     assert result.returncode == 2 and "Traceback" not in result.stderr
     assert any("record" in json.loads(x)["msg"] for x in result.stdout.splitlines())
     write_json(repo / PHASE / "01.2.json", broken)

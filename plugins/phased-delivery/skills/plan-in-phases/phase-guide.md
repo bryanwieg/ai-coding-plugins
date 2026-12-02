@@ -229,7 +229,13 @@ is `build.json`'s `suite`, which the driver runs once per phase, and
 plan-check rejects a stage check equal to it. Select the tests the stage
 writes or changes (`file::test`, `-k`), not whole test files: plan-check
 warns `checks-scope` for a pytest check that names a test file without
-selecting tests in it. A check on guide or document
+selecting tests in it. It warns `script-tests` when a stage edits a file
+whose name a tracked test file mentions and neither the stage's files nor
+its checks name that test file: add it to one or the other, so a change
+the test notices does not first fail the suite. With a spec, it warns
+`spec-numbers` for a number in the spec's tables or inline code that no
+brief's behaviour, tests or done_when holds: pin it in a test (see
+[test-planning.md](test-planning.md)). A check on guide or document
 text tests that key terms are present or absent, never exact wording.
 
 ## out_of_scope
@@ -284,5 +290,11 @@ reader of a built plan knows them.
   number `n`, whether it was a `fix`, the `tool`, `model` and `effort`,
   the `exit` code, `tokens`, `cost`, `cap`, `tool_calls`, whether it was
   `premium`, its `result` (`accepted`, `failed`, `stopped`, `error`,
-  `rejected`) and `why`, and its `commit`; `commit`, the latest accepted
-  commit of the stage.
+  `rejected`) and `why`, its `checks` (each check's `cmd`, `exit`,
+  `seconds` and `tail`, the end of a failing check's output; absent on
+  older attempts), its `tests_outside` (the test paths outside the brief a
+  fix recorded with `--fix-tests` changed), and its `commit`; `commit`, the
+  latest accepted commit of the stage.
+
+Readers ignore unknown fields inside a `record`, so a plan built by an
+older or newer driver still loads; a `brief` stays strict.

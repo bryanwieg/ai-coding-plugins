@@ -80,7 +80,12 @@ Overrides, which always win over the total:
    of those, and its builder's report is never taken as evidence (see
    implement-in-phases).
 2. **`middle` with any measure at 2: use `middle+`**, the next more capable
-   candidate above the `middle` pick in `models.md`.
+   candidate above the `middle` pick in `models.md`. With K = 0 and that
+   single 2 the only one, the driver still starts it like a `middle` stage
+   with K = 0, at `medium` thinking (Opus medium), and a failed build steps
+   up from there; a 2 on S or R keeps its `high` cap and the usual pick.
+   (Changed 2026-12-02: Opus high cost about twice Opus medium on such
+   stages with no better results.)
 
 ## Choose the model and thinking level: the plan's model table
 

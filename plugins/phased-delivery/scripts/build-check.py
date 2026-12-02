@@ -6,7 +6,7 @@ Usage:
   build-check.py can-try PHASE_DIR STAGE MODEL EFFORT
   build-check.py record PHASE_DIR STAGE|review|prepare|revise --tool T --model M
                  --effort E --exit N --tokens X --cost Y [--cap USD]
-                 [--tool-calls N] [--premium] [--fix] [--started ISO8601]
+                 [--tool-calls N] [--premium] [--fix [--fix-tests]] [--started ISO8601]
                  [--seconds N] [--reuse FILE] [--repo DIR]
   build-check.py checks PHASE_DIR STAGE [--repo DIR]
   build-check.py reject PHASE_DIR STAGE WHY
@@ -81,7 +81,9 @@ since its revision was stored or the revision is lower than a stored one:
 raise the revision. Every subcommand validates phase.json and the stage
 files as start does; but for start, another problem is exit 2, one JSON
 line each.
-record exits 2, nothing logged, for a stage with a commit without --fix.
+record exits 2, nothing logged, for a stage with a commit without --fix,
+and for --fix-tests without --fix. --fix-tests: changed test paths outside
+the brief are the attempt's tests_outside, not outside; commit takes them.
 
 Exit codes not listed: 0 done; 1 refused (one JSON line per problem for
 invalid JSON); 2 bad usage, a missing file, or start has not run.
@@ -90,6 +92,7 @@ invalid JSON); 2 bad usage, a missing file, or start has not run.
 import argparse
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -104,6 +107,7 @@ REVIEW_FILES = {("conformance", 1): "review.json", ("structure", 1): "review-str
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern"},
                   "leftover": {"orphan", "unreferenced", "residue"},
                   "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
+TAIL = 20  # output lines kept of a failing check, for the next try
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
@@ -277,21 +281,16 @@ def outside_paths(top, plan_dir, pj, stages, sid):
             if p not in allowed and not is_cache(p) and not in_dir(p, rel(top, plan_dir))]
 
 
+def split_tests(outside, fix_tests):
+    """(outside paths, tests_outside): with FIX_TESTS the test paths among OUTSIDE are a fix's, not outside."""
+    tests = [p for p in outside if plan_check.is_test(p)] if fix_tests else []
+    return [p for p in outside if p not in tests], tests
+
+
 def measured(top, plan_dir, pj, brief):
     """measure.py's result for the stage's uncommitted change against HEAD."""
     existing = plan_check.read_json(os.path.join(plan_dir, "plan.json"))["existing"]
     return measurer.measure_stage(top, "HEAD", plan_dir, pj["record"]["preexisting"], brief, existing)
-
-
-def run_live(top, stage, cmd):
-    tag = f"[check-{stage}]"
-    print(f"{tag} $ {cmd}", file=sys.stderr, flush=True)
-    with subprocess.Popen(["sh", "-c", cmd], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
-        for raw in p.stdout:
-            line = raw.decode(errors="replace").rstrip("\r\n")
-            print(f"{tag} {line}", file=sys.stderr, flush=True)
-    print(f"{tag} exit {p.returncode}", file=sys.stderr, flush=True)
-    return p.returncode
 
 
 def utc_now():
@@ -299,10 +298,18 @@ def utc_now():
 
 
 def run_check(top, cmd, live_stage):
-    begun = time.monotonic()
-    code = (run_live(top, live_stage, cmd) if live_stage
-            else subprocess.run(["sh", "-c", cmd], cwd=top, capture_output=True).returncode)
-    return {"cmd": cmd, "exit": code, "seconds": round(time.monotonic() - begun)}
+    """One check's entry: its command, exit, seconds and, when it failed, its last TAIL output lines; with
+    LIVE_STAGE, its output streams to stderr as it runs."""
+    begun, tag, echo = time.monotonic(), f"[check-{live_stage}]", sys.stderr if live_stage else io.StringIO()
+    print(f"{tag} $ {cmd}", file=echo, flush=True)
+    lines = []
+    with subprocess.Popen(["sh", "-c", cmd], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as p:
+        for raw in p.stdout:
+            lines.append(raw.decode(errors="replace").rstrip("\r\n"))
+            print(f"{tag} {lines[-1]}", file=echo, flush=True)
+    print(f"{tag} exit {p.returncode}", file=echo, flush=True)
+    return {"cmd": cmd, "exit": p.returncode, "seconds": round(time.monotonic() - begun),
+            "tail": "\n".join(lines[-TAIL:]) if p.returncode else ""}
 
 
 def run_checks(top, commands, live_stage=None):
@@ -334,7 +341,7 @@ def reused_checks(path, sid, commands, top, plan_dir):
     checks = run.get("checks", [])
     matches = (run.get("stage") == sid and [c.get("cmd") for c in checks] == commands
                and all(c.get("exit") == 0 for c in checks) and run.get("fingerprint") == fingerprint(top, plan_dir))
-    return checks if matches else []
+    return [{**c, "tail": ""} for c in checks] if matches else []
 
 
 def amount(x):
@@ -408,16 +415,14 @@ def cmd_record(a):
     s = pinned(pdir, a.stage, stages[a.stage])
     top = toplevel(a.repo)
     same = [x for x in attempts_of(s) if x["fix"] == a.fix and x["result"] != "error" and not x["commit"]]
-    outside = outside_paths(top, plan_dir, pj, stages, a.stage)
+    outside, tests_outside = split_tests(outside_paths(top, plan_dir, pj, stages, a.stage), a.fix_tests)
     gated = not a.exit_code and not outside
     reused = reused_checks(a.reuse, a.stage, s["brief"]["checks"], top, plan_dir) if gated else []
     for c in (reused if a.live else []):
         print(f"[check-{a.stage}] reused $ {c['cmd']}", file=sys.stderr, flush=True)
     check_started, check_begun = utc_now(), time.monotonic()
-    checks = reused or (run_checks(top, s["brief"]["checks"], a.stage if a.live else None) if gated else [])
-    check_times = ({"check_started": check_started, "check_seconds": 0, "checks_reused": True} if reused
-                   else {"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
-                   if checks else {})
+    checks = reused or (run_checks(top, s["brief"]["checks"], a.live and a.stage) if gated else [])
+    check_times = {"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
     found = measured(top, plan_dir, pj, s["brief"]) if gated else {"findings": []}
     if a.exit_code == 8:
         outcome, code = {"result": "stopped", "why": "budget reached"}, 3
@@ -431,8 +436,9 @@ def cmd_record(a):
         outcome, code = {"result": "failed", "why": "measured"}, 1
     else:
         outcome, code = {"result": "accepted"}, 0
-    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome, **check_times,
-               "measured": found["findings"]}
+    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome,
+               **(check_times if checks else {}), **({"checks_reused": True} if reused else {}),
+               "checks": checks, "measured": found["findings"], "tests_outside": tests_outside}
     save(os.path.join(pdir, f"{a.stage}.json"), with_record(s, attempts=attempts_of(s) + [attempt]))
     print(json.dumps({"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"],
                       "outside": outside, "checks": checks, "measured": found["findings"]}))
@@ -505,7 +511,7 @@ def cmd_commit(a):
         return 1
     top = toplevel(a.repo)
     now = set(changed_paths(top)) - set(pj["record"]["preexisting"])
-    files = [p for p in brief_files(s) if p in now]
+    files = [p for p in brief_files(s) + x.get("tests_outside", []) if p in now]
     if not files and not (s["brief"].get("session_only") or plan_check.stage_status(s) == "reopened"):
         print(f"no changed files for {a.stage}", file=sys.stderr)
         return 1
@@ -586,16 +592,17 @@ def whole(text):
 def parse_args(argv):
     p = argparse.ArgumentParser(prog="build-check.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    phased = argparse.ArgumentParser(add_help=False)
+    phased.add_argument("phase_dir")
+    phased.add_argument("--repo", default=".")
+    staged = argparse.ArgumentParser(add_help=False, parents=[phased])
+    staged.add_argument("stage")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("start")
-    s.add_argument("phase_dir")
-    s.add_argument("--repo", default=".")
+    sub.add_parser("start", parents=[phased])
     s = sub.add_parser("can-try")
     for k in ("phase_dir", "stage", "model", "effort"):
         s.add_argument(k)
-    s = sub.add_parser("record")
-    s.add_argument("phase_dir")
-    s.add_argument("stage")
+    s = sub.add_parser("record", parents=[staged])
     for k in ("--tool", "--model", "--effort"):
         s.add_argument(k, required=True)
     s.add_argument("--exit", type=int, required=True, dest="exit_code")
@@ -603,39 +610,27 @@ def parse_args(argv):
     s.add_argument("--cost", type=number, required=True)
     s.add_argument("--cap", type=number)
     s.add_argument("--tool-calls", type=number)
-    s.add_argument("--premium", action="store_true")
-    s.add_argument("--fix", action="store_true")
-    s.add_argument("--live", action="store_true")
+    for k in ("--premium", "--fix", "--fix-tests", "--live"):
+        s.add_argument(k, action="store_true")
     s.add_argument("--started")
     s.add_argument("--seconds", type=int)
-    s.add_argument("--beyond-pack", type=whole)
-    s.add_argument("--test-runs", type=whole)
-    s.add_argument("--output-tokens", type=whole)
-    s.add_argument("--model-seconds", type=whole)
+    for k in ("--beyond-pack", "--test-runs", "--output-tokens", "--model-seconds"):
+        s.add_argument(k, type=whole)
     s.add_argument("--reuse")
     s.add_argument("--feedback")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
-    s.add_argument("--repo", default=".")
-    s = sub.add_parser("checks")
-    s.add_argument("phase_dir")
-    s.add_argument("stage")
-    s.add_argument("--repo", default=".")
+    sub.add_parser("checks", parents=[staged])
     s = sub.add_parser("reject")
     for k in ("phase_dir", "stage", "why"):
         s.add_argument(k)
-    s = sub.add_parser("commit")
-    s.add_argument("phase_dir")
-    s.add_argument("stage")
+    s = sub.add_parser("commit", parents=[staged])
     s.add_argument("--subject-suffix", default="")
     s.add_argument("--extra-trailer", action="append", default=[])
-    s.add_argument("--repo", default=".")
     s = sub.add_parser("spend")
     s.add_argument("phase_dir")
-    s = sub.add_parser("finish")
-    s.add_argument("phase_dir")
+    s = sub.add_parser("finish", parents=[phased])
     s.add_argument("--stopped", action="store_true")
     s.add_argument("--extra-trailer", action="append", default=[])
-    s.add_argument("--repo", default=".")
     return p.parse_args(argv)
 
 
@@ -645,6 +640,9 @@ COMMANDS = {"start": cmd_start, "can-try": cmd_can_try, "record": cmd_record, "c
 
 def main(argv):
     a = parse_args(argv)
+    if getattr(a, "fix_tests", False) and not a.fix:
+        print("--fix-tests is valid only with --fix", file=sys.stderr)
+        return 2
     try:
         return COMMANDS[a.cmd](a)
     except Invalid as e:

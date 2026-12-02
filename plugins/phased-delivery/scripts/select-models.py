@@ -62,7 +62,8 @@ import sys
 # the best candidate's score; the cheapest qualifying candidate wins. Only the
 # hardest stages (plan-check.py's hardest) and their phases' reviews get top+;
 # top is the frontier pair one below it, never below middle+.
-FLOORS = {"top+": 0.97, "middle": 0.85, "small": 0.50}
+# small rose from 0.50 on 2026-12-02: Haiku xhigh spent about 580k tokens per local fix; the user chose Sonnet high.
+FLOORS = {"top+": 0.97, "middle": 0.85, "small": 0.65}
 # After a tier picks a candidate, any cheaper candidate scoring within this
 # many index points (the index runs 0-100) of the pick is taken instead.
 TIE_POINTS = 3.0
@@ -557,65 +558,64 @@ def steps_count(text):
     return value
 
 
+def preferred(pick, pool, key, reason, why):
+    """The first pair by key of the pick and the pool, noted in why when it is not the pick."""
+    chosen = min([pick] + pool, key=key)
+    if chosen is not pick:
+        why.append(f"{reason} {pick['label']}")
+    return chosen
+
+
 def pick_pair(allowed, tier, best, scores, signals, up, down):
     """Route one stage within the allowed pairs: (choice, reasons), or (None, error)."""
     why = []
     mechanical = signals and tier != "small" and all(scores[m] == 0 for m in "JPV")
     # small keeps its model's higher levels and speed even when long or wide
     long_wide = signals and tier != "small" and any(scores[m] == 2 for m in "SR")
-    cap = "medium" if mechanical else "high" if long_wide else None
+    cap = mechanical and "medium" or long_wide and "high" or None
     capped = [c for c in allowed if not effort_denial(c["effort"], cap)]
     if not capped:
         return None, f"no selectable pair at {cap} thinking or below", False, []
     front = frontier(capped)
     pick = frontier_pick(front, tier, best)
-    if signals and tier == "middle" and scores["K"] == 0 and not cap:
-        # A middle stage without risk starts at medium thinking; --up and --down step from there.
+    if signals and scores["K"] == 0 and not cap and (
+            tier == "middle" or tier == "middle+" and list(scores.values()).count(2) == 1):
+        # A K0 middle stage, or a middle+ one raised only by a single 2, starts at medium
+        # thinking as a middle stage would; --up and --down step from there.
         medium = [c for c in allowed if not c["row"]["premium"] and not effort_denial(c["effort"], "medium")]
-        start = frontier_pick(frontier(medium), tier, best)["score"] if medium else pick["score"]
-        lower = min([pick] + [c for c in front if c["score"] >= start], key=lambda c: c["cost"])
-        if lower is not pick:
-            why.append(f"middle stage: starts at medium thinking, {lower['label']}")
-        pick = lower
+        start = frontier_pick(frontier(medium or [pick]), "middle", best)["score"]
+        pick = preferred(pick, [c for c in front if c["score"] >= start], lambda c: c["cost"],
+                         "middle stage: starts at medium thinking, below", why)
     last = len(front) - 1
     # A step up asked for (middle+, risk or --up) that the frontier's end cut short.
     short = tier == "middle+" and front.index(frontier_pick(front, "middle", best)) == last
     if cap and pick is not frontier_pick(frontier(allowed), tier, best):
         why.append(f"{'mechanical' if mechanical else 'long or wide'} stage: thinking capped at {cap}")
-    meeting = meets_floor(front, tier, best)
     if signals and scores["K"] >= 1 and tier not in ("top", "top+"):  # top+ already takes K2
         short = short or front.index(pick) == last
-        stepped = front[min(front.index(pick) + 1, last)]
-        if stepped is not pick:
-            why.append(f"risk K{scores['K']}: one frontier pair up from {pick['label']}")
-        pick = stepped
+        pick = preferred(pick, [front[min(front.index(pick) + 1, last)]], lambda c: -c["score"],
+                         f"risk K{scores['K']}: one frontier pair up from", why)
     # The preferences never go below this score, so they cannot undo the risk step.
     least = pick["score"]
     # Nor move a standard pick onto a premium pair, whose run cost understates its real spend.
-    meeting = [c for c in meeting if c["row"]["premium"] <= pick["row"]["premium"]]
+    meeting = [c for c in meets_floor(front, tier, best) if c["row"]["premium"] <= pick["row"]["premium"]]
     if signals and (scores["J"] == 2 or scores["C"] == 2):
-        lighter = min([pick] + [c for c in meeting if c["score"] >= least
+        pick = preferred(pick, [c for c in meeting if c["score"] >= least
                                 and c["cost"] <= PREFER_COST_RATIO * pick["cost"]],
-                      key=lambda c: (effort_rank(c["effort"]), -c["score"]))
-        if lighter is not pick:
-            why.append(f"J2 or C2: lower thinking within {PREFER_COST_RATIO}x the cost of {pick['label']}")
-        pick = lighter
+                         lambda c: (effort_rank(c["effort"]), -c["score"]),
+                         f"J2 or C2: lower thinking within {PREFER_COST_RATIO}x the cost of", why)
     if long_wide:
         close = least if scores["K"] >= 1 else pick["score"] - TIE_POINTS
-        faster = max([pick] + [c for c in meeting if c["score"] >= close
-                               and c["cost"] <= PREFER_COST_RATIO * pick["cost"]
-                               and c["speed"] >= SPEED_GAIN * pick["speed"]],
-                     key=lambda c: c["speed"])
-        if faster is not pick:
-            why.append(f"S2 or R2: faster close pair than {pick['label']}")
-        pick = faster
+        pick = preferred(pick, [c for c in meeting if c["score"] >= close
+                                and c["cost"] <= PREFER_COST_RATIO * pick["cost"]
+                                and c["speed"] >= SPEED_GAIN * pick["speed"]],
+                         lambda c: -c["speed"], "S2 or R2: faster close pair than", why)
     index = front.index(pick)
-    moved = max(0, min(len(front) - 1, index + up - down))
+    moved = max(0, min(last, index + up - down))
     if down or up:
         why.append(f"--{'down' if down else 'up'} {down or up}: moved "
                    f"{abs(moved - index)} frontier pairs from {pick['label']}")
-    short = short or moved - index < up
-    return front[moved], why, short, front
+    return front[moved], why, short or moved - index < up, front
 
 
 def route_main(args):

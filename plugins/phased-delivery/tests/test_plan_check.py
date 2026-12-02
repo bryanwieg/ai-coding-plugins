@@ -151,6 +151,22 @@ def test_plan_errors(tmp_path, change, kind):
     assert kind in kinds(rows), rows
 
 
+def test_unknown_record_field_ignored(tmp_path):
+    # a newer plugin snapshot may write record fields this copy does not declare
+    attempt = {"revision": 1, "n": 1, "fix": False, "tool": "claude-code", "model": "opus", "effort": "high", "exit": 0,
+               "tokens": None, "cost": None, "cap": None, "tool_calls": None, "premium": False, "result": "accepted",
+               "why": "", "commit": "abc", "newer_field": 1}
+    newer = changed(lambda f: f[P1 + "01.1.json"]["record"].update(attempts=[attempt]))
+    stage_file = newer[P1 + "01.1.json"]
+    assert plan_check.validate(stage_file, plan_check.schema_for("stage.schema.json")) == \
+        [("/record/attempts/0", "unknown field 'newer_field'")]
+    code, rows, _ = run(tmp_path, newer)
+    assert code == 0 and not [x for x in rows if x["level"] == "error"], rows
+    brief(newer, "01.1")["newer_field"] = 1
+    code, rows, _ = run(tmp_path, newer)
+    assert code == 1 and "schema" in kinds(rows), rows
+
+
 @pytest.mark.parametrize("change, kind", [
     (lambda f: brief(f, "01.1")["provides"].append({"kind": "function", "name": "_prune", "shape": "_prune()",
                                                     "used_by": []}), "internal"),
@@ -311,6 +327,48 @@ def test_whole_file_check_warned(tmp_path):
     assert warned("python3 scripts/check.py", "test -f src/a.py") == []
 
 
+def test_script_tests_warned(tmp_path):
+    def warned(*files, checks=(), done=False):
+        def change(f):
+            brief(f, "01.2").update(files=[{"path": p, "action": a, "role": "r", "lines": "under 30"} for p, a in files])
+            brief(f, "01.2")["checks"] += list(checks)
+            f[P1 + "01.2.json"]["record"].update({"commit": "abc1234"} if done else {})
+        code, rows, _ = run(tmp_path, changed(change))
+        assert code == 0, rows
+        return [x["msg"] for x in rows if x["kind"] == "script-tests"]
+    for name, text in {"scripts/tool.py": "", "tests/test_tool.py": "import tool.py", "tests/test_more.py": "tool.py",
+                       "tests/test_none.py": "", "tests/test_ignored.py": "tool.py", ".gitignore": "test_ignored.py"}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+    assert warned(("scripts/tool.py", "edit")) == []
+    commit_base(tmp_path)
+    (tmp_path / "tests" / "test_untracked.py").write_text("tool.py")
+    assert warned(("scripts/tool.py", "edit")) == [
+        "tests/test_more.py, tests/test_tool.py mention an edited file; add them to files or checks"]
+    assert warned(("scripts/tool.py", "edit"), ("tests/test_tool.py", "edit"),
+                  checks=["python -m pytest -q tests/test_more.py -k tool"]) == []
+    assert warned(("lib/tool.py", "create")) == []
+    assert warned(("tests/test_tool.py", "edit")) == []
+    assert warned(("scripts/tool.py", "edit"), done=True) == []
+
+
+def test_spec_numbers_warned(tmp_path):
+    def warned(spec, done=None, *extra):
+        (tmp_path / "rules.md").write_text(spec)
+        files = changed(lambda f: brief(f, "01.2")["done_when"].append(done)) if done else FILES
+        code, rows, _ = run(tmp_path, files, "--spec", spec and str(tmp_path / "rules.md"), *extra)
+        assert code == 0, rows
+        return [x["msg"] for x in rows if x["kind"] == "spec-numbers"]
+    table = SPEC + "\n\n| Measured | Limit |\n|---|---|\n| Branches | 10 |\n"
+    assert warned(table) == ["the spec's 10 is in no brief's behaviour, tests or done_when"]
+    assert warned(table, "a check takes under 100 ms") == ["the spec's 10 is in no brief's behaviour, tests or done_when"]
+    assert warned(table, "a function has at most 10 branches") == []
+    assert warned(SPEC + " Run `check --max 10`.") == ["the spec's 10 is in no brief's behaviour, tests or done_when"]
+    assert warned(SPEC + " At most 10 branches.") == []
+    assert warned("") == []
+    assert warned(table, None, "--outline") == []
+
+
 def test_outline_with_suite_and_no_checks(tmp_path):
     # outline stage files have no checks yet; the suite check must not need them
     def change(f):
@@ -426,7 +484,45 @@ def test_packet_carries_plan_text(tmp_path):
     assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" \
            "; the test proves: p\n" in one
     assert "Assumptions:\nnone\n" in two and "Notes:\n- Docs note.\n" in two and "Keep counts" not in two
-    assert "Outcomes:\nnone\n" in two
+    assert "Outcomes:\n- O1 the sixth failed login answers 429 Check: test client posts /login six times\n" in two
+
+
+def test_docs_stage_context(tmp_path):
+    files = phased({"01": [], "02": ["01"]}, {"02.1": docs("02.1")})
+    files["plan.json"]["outcomes"].append({**files["plan.json"]["outcomes"][0], "id": "O2", "observable": "o2"})
+    run(tmp_path, files)
+    _, base = commit_base(tmp_path)
+    plan, repo = tmp_path / "plan", str(tmp_path)
+    (plan / P1 / "phase.json").write_text(json.dumps({**PHASE, "record": {"start_commit": base}}))
+    (tmp_path / "app" / "views.py").write_text("changed\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "new.md").write_text("new\n")
+    two, one = plan_check.packet(str(plan), "02.1"), plan_check.packet(str(plan), "01.2")
+    assert "\nOutcomes:\n- O1 " in two and "\n- O2 o2 Check: " in two
+    assert "\nOutcomes:\n- O1 " in one and "- O2 " not in one
+    assert "\nPlan changes:\n- app/views.py\n- docs/new.md\n- plan/01-rate-limit/phase.json\n" \
+        in plan_check.pack(str(plan), ["02.1"], repo, base)
+    assert "Plan changes:" not in plan_check.pack(str(plan), ["01.2"], repo, base)
+    (plan / P1 / "phase.json").write_text(json.dumps({**PHASE, "record": {"start_commit": "0" * 40}}))
+    with pytest.raises(ValueError, match=f"^git diff {'0' * 40}:"):
+        plan_check.pack(str(plan), ["02.1"], repo, base)
+
+
+def test_packet_shows_check_times(tmp_path):
+    def change(f):
+        brief(f, "01.1")["checks"] = ["true"]
+        brief(f, "01.2")["checks"] = ["true", "false"]
+    run(tmp_path, changed(change))
+    commit_base(tmp_path)
+    build_check = [sys.executable, str(SCRIPT.parent / "build-check.py")]
+    phase = str(tmp_path / "plan" / P1)
+    for args in (["start", phase], ["record", phase, "01.1", "--tool", "claude-code", "--model", "opus",
+                                    "--effort", "high", "--exit", "0", "--tokens", "1", "--cost", "0"]):
+        p = subprocess.run(build_check + args + ["--repo", str(tmp_path)], capture_output=True, text=True)
+        assert p.returncode == 0, p.stdout + p.stderr
+    recorded = json.loads((tmp_path / "plan" / P1 / "01.1.json").read_text())["record"]["attempts"][-1]["checks"]
+    text = plan_check.packet(str(tmp_path / "plan"), "01.2")
+    assert f"\nCheck times:\n- true: {recorded[0]['seconds']} s\n- false: not yet run\n" in text
 
 
 def test_pack_finds_moved_citations(tmp_path):
@@ -449,12 +545,50 @@ def test_pack_finds_moved_citations(tmp_path):
     p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--pack", "01.2", "--base", base,
                         "--repo", str(tmp_path)], capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
-    assert "Not found:\n- `app/limit.py:1` (shows `LIMIT = 5`)\n" in p.stdout
+    # LIMIT is gone from the work tree, so the base's line shows
+    assert "Not found:\nnone\n" in p.stdout
+    assert f"### app/limit.py:1-4 as of {base} (changed by this phase)\n1: LIMIT = 5\n" in p.stdout
     assert "### app/limit.py:9-14\n9: def other():\n" in p.stdout
     assert "13: def check_rate(addr):\n14:     return counts[addr] < 5\n" in p.stdout
     assert "### app/views.py:1-6\n1: import os\n2: def login():\n" in p.stdout
     changes = p.stdout.split(f"Changes since {base}:\n")[1]
     assert changes.startswith("diff --git a/app/limit.py") and "+def other():\n" in changes
+
+
+def test_pack_relocates_citations(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\n\n\ndef check_rate(addr):\n    return counts[addr] < LIMIT\n")
+    (tmp_path / "app" / "views.py").write_text("def login():\n    return check_rate()\n")
+    files = changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend([
+        {"where": "app/limit.py:4-5", "shows": "def check_rate", "fact": "the limiter"},
+        {"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "the limit"}]))
+    assert run(tmp_path, files)[0] == 0
+    _, base = commit_base(tmp_path)
+    # an earlier stage moved check_rate to a sibling file and rewrote LIMIT
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 10\n")
+    (tmp_path / "app" / "rate.py").write_text("from app.limit import LIMIT\n\n\ndef check_rate(addr):\n"
+                                              "    return counts[addr] < LIMIT\n")
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--pack", "01.2", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert "Not found:\nnone\n" in p.stdout
+    assert "### app/rate.py:1-5\n1: from app.limit import LIMIT\n" in p.stdout
+    assert f"### app/limit.py:1-4 as of {base} (changed by this phase)\n1: LIMIT = 5\n" in p.stdout
+    assert "### app/limit.py:1-1\n" not in p.stdout
+
+
+def test_cite_resolves_by_shows(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\n\n\n\nLIMIT = 5\n")
+    kept = [{"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "shifted down"},
+            {"where": "app/limit.py:1", "shows": "def login", "fact": "moved to a sibling"}]
+    code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend(kept)))
+    assert code == 0, rows
+    lost = [{"where": "app/limit.py:9", "shows": "def gone", "fact": "lost"},
+            {"where": "app/missing.py:1", "shows": "def missing", "fact": "file gone"}]
+    code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend(kept + lost)))
+    assert code == 1 and [x["msg"] for x in rows if x["kind"] == "cite"] == [
+        "app/limit.py:9 does not show 'def gone'; cite the lines that do", "app/missing.py: no such file"], rows
 
 
 def test_pack_widens_to_unit(tmp_path):
@@ -537,6 +671,32 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     assert plan_check.PACK_CAP == 80000
 
 
+def test_pack_holds_quoted_sections(tmp_path):
+    (tmp_path / "design.md").write_text("# Design\n\n## Measurer\n\nCounts each function.\n\n### Detail\n\n"
+                                        "Nested lines stay.\n\n## Other\n\nNot this one.\n")
+    measurer = "### design: Measurer\nCounts each function.\n\n### Detail\n\nNested lines stay.\n"
+
+    def change(f):
+        f["plan.json"]["docs"] = {"design": "design.md"}
+        brief(f, "01.2")["context"]["design"].extend([
+            {"doc": "design", "section": "Measurer", "quote": "Counts each function"},
+            {"doc": "design", "section": "Measurer", "quote": "Nested lines stay"},
+            {"doc": "design", "section": "Nowhere", "quote": "Not this one"}])
+        brief(f, "01.2")["context"]["code_read"].append({"where": "app/views.py:1", "shows": "def login", "fact": "f"})
+    code, rows, _ = run(tmp_path, changed(change))
+    assert code == 0, rows
+    _, base = commit_base(tmp_path)
+    plan, repo = str(tmp_path / "plan"), str(tmp_path)
+    full = plan_check.pack(plan, ["01.2"], repo, base)
+    assert f"\nDesign text:\n{measurer}\nExcerpts:\n" in full and full.count("### design: Measurer") == 1
+    assert "Not found:\n- design: Nowhere\n" in full and "Not this one" not in full
+    # over the cap Definitions go first, then the design section, while the code excerpt stays
+    definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
+    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - len(definitions) - 20)
+    assert "\nDesign text:\nnone\n" in cut and "### app/views.py:1-2\n" in cut
+    assert "Left out (over the cap):\n- `design: Measurer`\n" in cut
+
+
 def test_pack_holds_test_helpers(tmp_path):
     (tmp_path / "tests").mkdir()
     long = "def long():\n" + "".join(f"    x{i} = {i}\n" for i in range(150))
@@ -578,7 +738,7 @@ def test_pack_shows_helpers_and_definitions(tmp_path):
     assert ("\nDefinitions:\n- app/models.py:1: class User(Base)\n- app/models.py:5: def find(name: str) -> User\n"
             "- app/views.py:4: def login(a, b=1)\n- lib/util.py:1: def shared(x, *rest)\n\nHeadroom:\n"
             "- app/views.py: file_lines 28/500\n"
-            "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/10, params 2/5\n\nExcerpts:\n") in text
+            "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/10, params 2/5\n\nDesign text:\n") in text
     small = plan_check.pack(plan, ["01.2"], repo, base, cap=len(text) - 1)
     assert "\nDefinitions:\nomitted (over the cap)\n" in small and "- finder: look users up with find\n" in small
     (tmp_path / ".phased-delivery" / "helpers.json").unlink()

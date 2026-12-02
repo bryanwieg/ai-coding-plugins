@@ -65,14 +65,15 @@ FORMAT = 2
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
+TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
-WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit"}
+WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests", "spec-numbers"}
+NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.]\d)")  # 10 but not 100 or v10
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 PACK_CAP = 80000  # characters of a context pack
-OMITTED = ["omitted (over the cap)"]
 UNIT_MAX = 150  # lines of a function, class or section an excerpt widens to; a longer one would crowd out the rest
 
 
@@ -85,6 +86,10 @@ TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": 
 def is_type(data, name):
     # a bool is an int in Python, not in JSON
     return isinstance(data, TYPES[name]) and (name == "boolean" or not isinstance(data, bool))
+
+
+def is_test(path):
+    return TESTY.search(path) is not None or path.endswith(TEST_ENDINGS)
 
 
 def validate(data, schema, root=None, path=""):
@@ -441,24 +446,25 @@ def check_quote(file, where, src, docs, r):
               "mark the words as a paraphrase without quoting them")
 
 
-def check_cite(file, where, cite, shows, repo, r):
+def check_cite(where, x, s, repo, r):
+    # the line numbers are hints: a citation fails only when its shows words are found nowhere
+    cite, shows, file = x["where"], x["shows"], s["file"]
     m = WHERE.fullmatch(cite.strip().strip("`"))
     if not m:
         r.add(file, where, "cite", f"{cite!r} is not path:line or path:start-end")
-        return
-    try:
-        lines = open(os.path.join(repo, m.group(1)), errors="replace").read().splitlines()
-    except OSError:
-        r.add(file, where, "cite", f"{m.group(1)}: no such file")
-        return
-    lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
-    if lo < 1 or hi < lo or hi > len(lines):
-        r.add(file, where, "cite", f"{cite}: the file has {len(lines)} lines")
-    elif shows is not None and norm(shows) not in norm(" ".join(lines[max(0, lo - 3):hi + 2])):
-        r.add(file, where, "cite", f"{cite} does not show {shows!r}; cite the lines that do")
+    elif relocated(repo, s["base"], cite, shows, [f["path"] for f in s["brief"]["files"]]) is None:
+        r.add(file, where, "cite", f"{m.group(1)}: no such file" if not os.path.exists(os.path.join(repo, m.group(1)))
+              else f"{cite} does not show {shows!r}; cite the lines that do")
 
 
 # ---- phase.json and the stage files
+
+def phase_bases(repo, phases):
+    """Each phase number's start_commit, else HEAD; None for each without a git repository."""
+    head = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, text=True)
+    now = head.stdout.strip() if head.returncode == 0 else None
+    return {ph["phase"]: now and ((pj or {}).get("record", {}).get("start_commit") or now) for ph, pj, _ in phases}
+
 
 def check_revision(sid, s, r):
     revs, rev = s["record"].get("revisions", {}), s["brief"]["revision"]
@@ -507,10 +513,10 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
         check_quote(F, f"{sid}/context/design", x, docs, r)
     if stage_status(s) != "done" and scope in (None, s["phase"]):
         for x in b["context"]["code_read"]:
-            check_cite(F, f"{sid}/context/code_read", x["where"], x["shows"], repo, r)
+            check_cite(f"{sid}/context/code_read", x, s, repo, r)
         # a built stage's score is not checked: raising it would need a new revision and a rebuild
         check_score(F, sid, b, sid in shared, r)
-        check_scope(F, sid, b, r)
+        check_scope(F, sid, b, repo, r)
         sibling("over_limit").add_problems(sid, s, repo, r)
     for path, text in strings({k: v for k, v in b.items() if k != "checks"}):
         if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text):
@@ -518,12 +524,50 @@ def check_stage(sid, s, ids, repo, docs, scope, shared, r):
     check_standalone(F, sid, b, ids, r)
 
 
-def check_scope(F, sid, b, r):
+def check_scope(F, sid, b, repo, r):
     """Warn a check that runs pytest on whole test files: a stage runs its own tests, the suite the rest."""
     for cmd in b["checks"]:
         whole = TEST_FILE.findall(cmd) if "pytest" in cmd and " -k " not in f"{cmd} " else []
         if whole:
             r.add(F, sid, "checks-scope", f"check runs all of {', '.join(whole)}; select the stage's tests with ::name or -k")
+    missed = script_tests(repo, b)
+    if missed:
+        r.add(F, sid, "script-tests", f"{', '.join(missed)} mention an edited file; add them to files or checks")
+
+
+def script_tests(repo, b):
+    """Tracked test files naming a non-test file the stage edits, named by neither its files nor its checks."""
+    names = {os.path.basename(f["path"]) for f in b["files"] if f["action"] == "edit" and not is_test(f["path"])}
+    # outside a git repository ls-files prints nothing, so there are no tracked tests
+    tracked = subprocess.run(["git", "-C", repo, "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0")
+    named = {f["path"] for f in b["files"]}
+    checks = "\0".join(b["checks"])
+    candidates = [t for t in tracked if names and is_test(t) and t not in named and t not in checks]
+    return sorted(t for t in candidates if os.path.isfile(os.path.join(repo, t))
+                  and re.search("|".join(map(re.escape, names)), open(os.path.join(repo, t), errors="replace").read()))
+
+
+def check_spec_numbers(spec, stages, outline, r):
+    """Warn a number of the spec's tables or inline code that no brief's behaviour, tests or done_when holds."""
+    if outline:  # an outline's briefs hold no behaviour, tests or done_when yet
+        return
+    cells = [line for line in spec.splitlines() if line.lstrip().startswith("|")]
+    wanted = set(NUMBER.findall(" ".join(cells + re.findall(r"`([^`\n]+)`", spec))))
+    briefs = [s["brief"] for s in stages.values()]
+    held = set(NUMBER.findall(" ".join(t for p, t in strings(briefs) if p.split("/")[2] in ("behaviour", "tests", "done_when"))))
+    for n in sorted(wanted - held, key=float):
+        r.add("plan.json", "spec", "spec-numbers", f"the spec's {n} is in no brief's behaviour, tests or done_when")
+
+
+def read_docs(paths):
+    """Each named doc's raw text: the spec's inline code is gone once normalized."""
+    raw = {}
+    for k in [k for k, path in paths.items() if path]:
+        try:
+            raw[k] = open(paths[k]).read()
+        except OSError as e:
+            raise OSError(f"cannot read the {k}: {e}") from e
+    return raw
 
 
 def check_score(F, sid, b, shared, r):
@@ -540,129 +584,6 @@ def check_score(F, sid, b, shared, r):
             r.add(F, sid, "score", f"{m} is {b['model_basis'][m]}, below the minimum {least}: {why}")
 
 
-# ---- rendering
-
-def bullets(items, fmt):
-    return [f"- {fmt(x)}" for x in items] or ["none"]
-
-
-def contract_lines(sid, brief, contracts, existing):
-    mine = [f"- {c['kind']} `{c['name']}` (provides; {', '.join(c['users'] + c['used_by'])}): {c['shape']}"
-            for c in contracts if c["provided_by"] == sid]
-    sources = {**{e["name"]: {**e, "provided_by": f"existing, `{e['path']}`"} for e in existing},
-               **{c["name"]: c for c in contracts}}
-    used = [f"- {c['kind']} `{c['name']}` (uses; {c['provided_by']}): {c['shape']}"
-            for c in (sources[n] for n in brief["uses"] if n in sources)]
-    return mine + used or ["none"]
-
-
-def phase_rows(found, stages):
-    return [t for t in outcome_rows(stages) if t["written_in"] in found or t["passes_from"] in found]
-
-
-def render_stage(sid, s, plan, stages, proves):
-    # the stage's section of phase.md, also the body of its packet
-    b = s["brief"]
-    c = b["context"]
-    L = ["", f"## {sid} {b['title']}".rstrip(), "", f"Goal: {b['goal']}", f"Kind: {b.get('kind', '-')}", "", "Context:"]
-    ctx = [f"- Builds on {x['source']}: {x['what']}" for x in c["builds_on"]]
-    ctx += [f"- `{x['where']}`: {x['fact']}" for x in c["code_read"]]
-    ctx += [f"- {x['doc'].capitalize()}, {x['section']}: \"{x['quote']}\"" for x in c["design"]]
-    L += ctx or ["none"]
-    L += ["", "Contracts:"] + contract_lines(sid, b, registry(stages), plan["existing"])
-    L += ["", "Files:"] + bullets(b["files"], lambda x: f"`{x['path']}` ({x['action']}"
-                                     + (f", {x['lines']}" if "lines" in x else "") + f"): {x['role']}")
-    L += ["", "Behaviour:"] + bullets(b["behaviour"], lambda x:
-          f"Given {x['given']}, when {x['when']}, then {x['then'].rstrip('.')}.")
-    L += ["", "External inputs:"] + bullets(b["external_inputs"], lambda x:
-          f"{x['source']}: {x['check']}; on failure, {x['on_failure']}")
-    L += ["", "Tests:"] + bullets(b["tests"], lambda x:
-          f"{x['action']} `{x['test'].strip('`')}` ({x['kind']}): "
-          + (proves.get(x["test"].strip("`"), x["proves"]) if x["kind"] == "outcome" else x["proves"])
-          + (f" (unit because: {x['why_unit']})" if x.get("why_unit") else ""))
-    L += ["", "Done when:"] + bullets(b["done_when"], str)
-    L += ["", "Checks:"] + bullets(b["checks"], lambda x: f"`{x}`")
-    L += ["", "Out of scope:"] + bullets(b["out_of_scope"], str)
-    total, t, why = tier(b["model_basis"])
-    L += ["", "Model basis: " + " ".join(f"{m}{b['model_basis'][m]}" for m in MEASURES)
-          + f" = {total} -> {t}" + (f" (override: {why})" if why else "")]
-    return L
-
-
-def render_phase(ph, pj, found, plan, stages):
-    num, d = ph["phase"], pj["brief"]
-    outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
-    rows = phase_rows(found, stages)
-    proves = {t["test"]: outcomes.get(t["outcome"], t["outcome"]) for t in rows}
-    L = [f"# Phase {num}: {ph['name']}", "",
-         "Implement with the implement-in-phases skill; do not build from this file",
-         "without it. Model tiers map to models in [models.md](../models.md).",
-         f"Status: {phase_status(pj['record'], found)}", f"Before: {d['before']}", f"After: {d['after']}", "",
-         f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}", "", "## Assumptions"]
-    L += bullets(d["assumptions"], lambda a: f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
-    if plan["size"]["verdict"] == "quick":
-        L += ["", "## Size", "", "Quick plan:"] + bullets(plan["size"]["evidence"], str)
-    L += ["", "## Outcome tests", f"Budget: {d['test_budget']}", "",
-          "| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"]
-    L += [f"| {proves[t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
-    L += ["", "## Stages", "", "| Stage | Goal | Tier | Order | Status | Kind |", "| --- | --- | --- | --- | --- | --- |"]
-    L += [f"| {sid} | {s['brief']['goal']} | {tier(s['brief']['model_basis'])[1]} | {s['brief']['order']} | "
-          f"{stage_status(s)} | {s['brief'].get('kind', '-')} |" for sid, s in found.items()]
-    for sid, s in found.items():
-        L += render_stage(sid, s, plan, stages, proves)
-    notes = list(d["notes"])
-    for x in plan["decisions"]:
-        if "all" in x["phases"] or num in x["phases"]:
-            line = f"{x['text']} Reason: {x['reason']}"
-            if x.get("departs_from"):
-                src = x["departs_from"]
-                tag = "Assumed (user unavailable)" if x.get("user_answer") == "assumed" else "User's answer"
-                line = f"{tag}, departs from the {src['doc']} ({src['section']}: \"{src['quote']}\"): {line}"
-            notes.append(line)
-    L += ["", "## Notes"] + bullets(notes, str)
-    return "\n".join(L) + "\n"
-
-
-def render_overview(plan, phases, stages):
-    L = [f"# Plan: {plan['description']}", "",
-         "Rendered by plan-check.py from plan.json and the stage files; never edited by hand.", "",
-         f"Goal: {plan['goal']}", f"Why: {plan['why']}", "", "## Outcomes"]
-    L += bullets(plan["outcomes"], lambda x: f"{x['id']} {x['title']}: {x['observable']} Check: {x['how_to_check']}")
-    L += ["", "## Decisions"] + bullets(plan["decisions"], lambda x:
-          f"{x['id']} (phases {', '.join(x['phases'])}): {x['text']} Reason: {x['reason']}")
-    L += ["", "## Contracts"] + bullets(registry(stages), lambda c:
-          f"{c['kind']} `{c['name']}` (provided by {c['provided_by']}; used by "
-          f"{', '.join(c['users'] + c['used_by']) or 'none'}): {c['shape']}")
-    L += ["", "## Existing interfaces"] + bullets(plan["existing"], lambda e:
-          f"{e['kind']} `{e['name']}` (`{e['path']}`; used by "
-          f"{', '.join(u for u, s in stages.items() if e['name'] in s['brief']['uses']) or 'none'}): {e['shape']}")
-    L += ["", "## Phases", "", "| Phase | Kind | Status |", "| --- | --- | --- |"]
-    L += [f"| [{ph['phase']} {ph['name']}]({ph['dir']}/phase.md) | {ph['kind']} | "
-          f"{phase_status((pj or {}).get('record', {}), found)} |" for ph, pj, found in phases]
-    # a pair is independent with no depends_on path either way and no file in common
-    reach = {}
-    for ph, _, _ in phases:
-        reach[ph["phase"]] = set(ph["depends_on"]).union(*(reach[d] for d in ph["depends_on"]))
-    files = {ph["phase"]: {f["path"] for s in found.values() for f in s["brief"]["files"]} for ph, _, found in phases}
-    nums = [ph["phase"] for ph, _, _ in phases]
-    L += ["", "## Independent phases"] + bullets(
-        [f"{a} and {b}" for i, a in enumerate(nums) for b in nums[i + 1:]
-         if a not in reach[b] and not files[a] & files[b]], str)
-    return "\n".join(L) + "\n"
-
-
-def write(plan_dir, plan, phases, nums):
-    # writes phase.md for the phases in nums, then plan.md; returns the names written, relative to plan_dir
-    stages = flatten(phases)
-    texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
-             for ph, pj, found in phases if ph["phase"] in nums}
-    texts["plan.md"] = render_overview(plan, phases, stages)
-    for name, text in texts.items():
-        with open(os.path.join(plan_dir, name), "w") as f:
-            f.write(text)
-    return list(texts)
-
-
 def read_plan(plan_dir):
     # (plan.json, [(its phase entry, phase.json, {stage id: stage file})]) as they are, without checks
     plan = read_json(os.path.join(plan_dir, "plan.json"))
@@ -672,12 +593,12 @@ def read_plan(plan_dir):
 
 
 def packet(plan_dir, sid):
-    """The stage packet, the only plan text a builder is given, or None for an unknown stage."""
+    """The stage packet, the only plan text a builder is given (a docs stage's holds every outcome), or None if unknown."""
     plan, phases = read_plan(plan_dir)
     stages = flatten(phases)
     for _, pj, found in phases:
         if sid in found:
-            d = pj["brief"]
+            d, render, docs = pj["brief"], sibling("plan_render"), found[sid]["brief"].get("kind") == "docs"
             outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
             own = {t["test"].strip("`"): t["proves"] for t in found[sid]["brief"]["tests"] if t["kind"] == "outcome"}
             named = {t["test"]: t["outcome"] for t in outcome_rows(stages) if t["test"] in own}
@@ -685,14 +606,15 @@ def packet(plan_dir, sid):
             proves = {t: f"{outcomes.get(o, o)}; the test proves: {own[t]}" for t, o in named.items()}
             head = [f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}",
                     f"Before: {d['before']}", f"After: {d['after']}", f"Test budget: {d['test_budget']}"]
-            head += ["", "Decisions:"] + bullets(plan["decisions"], lambda x:
+            head += ["", "Decisions:"] + render.bullets(plan["decisions"], lambda x:
                      f"{x['id']}: {x['text']} Reason: {x['reason']}")
-            head += ["", "Assumptions:"] + bullets(d["assumptions"], lambda a:
+            head += ["", "Assumptions:"] + render.bullets(d["assumptions"], lambda a:
                      f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
-            head += ["", "Notes:"] + bullets(d["notes"], str)
-            head += ["", "Outcomes:"] + bullets([x for x in plan["outcomes"] if x["id"] in named.values()],
+            head += ["", "Notes:"] + render.bullets(d["notes"], str)
+            head += ["", "Outcomes:"] + render.bullets([x for x in plan["outcomes"] if docs or x["id"] in named.values()],
                                                 lambda x: f"{x['id']} {x['observable']} Check: {x['how_to_check']}")
-            return "\n".join(head + render_stage(sid, found[sid], plan, stages, proves)) + "\n"
+            return "\n".join(head + render.render_stage(sid, found[sid], plan, stages, proves) + ["", "Check times:"]
+                             + render.check_lines(stages, found[sid]["brief"]["checks"])) + "\n"
     return None
 
 
@@ -706,29 +628,44 @@ def match_starts(lines, shows, width):
 def excerpt(repo, base, where, shows):
     """(path, first line, last line, the file's lines) of a citation as the file is now, or None when not found."""
     m = WHERE.fullmatch(where.strip().strip("`"))
-    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
     try:
-        lines = open(os.path.join(repo, path), errors="replace").read().splitlines()
+        lines = open(os.path.join(repo, m.group(1)), errors="replace").read().splitlines()
     except OSError:
         return None
+    return located(m, lines, lambda: base_lines(repo, base, m.group(1)), shows)
+
+
+def located(m, lines, old, shows):
+    """(path, first, last, lines) of citation m's shows words in lines, widened; None if not there. old() gives base's."""
+    path, lo, hi = m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))
     width = hi - lo + 5
     now = match_starts(lines, shows, width)
     if not now:
         return None
-    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"],
-                         capture_output=True, text=True, errors="replace")
     start = max(0, lo - 3)
-    then = [start + j for j in match_starts(old.stdout.splitlines()[start:hi + 2], shows, width)] \
-        if old.returncode == 0 else []
-    if then:
-        # the range shifts by as far as the shows line moved, so the line keeps its offset in it
-        was = min(then, key=lambda j: abs(j - lo + 1))
-        first = lo + min(now, key=lambda i: abs(i - was)) - was
-    else:
-        first = min(now, key=lambda i: abs(i - lo + 1)) + 1
-    a, b = max(1, first - 3), min(len(lines), first + hi - lo + 3)
-    u = unit(path, lines, first) or (a, b)
-    return path, min(a, u[0]), max(b, u[1]), lines
+    then = [start + j for j in match_starts(old()[start:hi + 2], shows, width)]
+    # the range shifts by as far as the shows line moved, so the line keeps its offset in it; else the nearest
+    was = min(then, key=lambda j: abs(j - lo + 1), default=lo - 1)
+    first = lo + min(now, key=lambda i: abs(i - was)) - was
+    u = unit(path, lines, first) or (first, first)
+    return path, min(max(1, first - 3), u[0]), max(min(len(lines), first + hi - lo + 3), u[1]), lines
+
+
+def base_lines(repo, base, path):
+    """The file's lines at base; none when it is not there."""
+    old = subprocess.run(["git", "-C", repo, "show", f"{base}:./{path}"], capture_output=True, text=True, errors="replace")
+    return old.stdout.splitlines() if old.returncode == 0 else []
+
+
+def relocated(repo, base, where, shows, paths):
+    """(path, first, last, lines, as_of): excerpt's in the cited file, paths or its directory, else at base; or None."""
+    m = WHERE.fullmatch(where.strip().strip("`"))
+    path, lo, hi, folder = m.group(1), m.group(2), m.group(3) or m.group(2), os.path.dirname(m.group(1))
+    near = {os.path.join(folder, n) for n in os.listdir(here)} if os.path.isdir(here := os.path.join(repo, folder)) else set()
+    others = sorted(p for p in (set(paths) | near) - {path} if WHERE.fullmatch(f"{p}:1"))
+    now = next(filter(None, (excerpt(repo, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
+    then = None if now or not base else located(m, base_lines(repo, base, path), lambda: [], shows)
+    return (*now, None) if now else then and (*then, base)
 
 
 def unit(path, lines, line):
@@ -742,10 +679,7 @@ def unit(path, lines, line):
                      if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                      and n.lineno <= line <= n.end_lineno), default=None)
     elif path.endswith(".md"):
-        # a '#' line inside a code fence is not a heading
-        fenced = list(itertools.accumulate((t.lstrip().startswith(("```", "~~~")) for t in lines), lambda x, y: x != y))
-        heads = [(i + 1, len(m.group(1))) for i, t in enumerate(lines)
-                 if not fenced[i] and (m := re.match(r"(#{1,6})\s", t))]
+        heads = [(i + 1, level) for i, level, _ in sibling("pack_sections").headings(lines)]
         above = [h for h in heads if h[0] <= line]
         found = (above[-1][0], min((n - 1 for n, level in heads if n > above[-1][0] and level <= above[-1][1]),
                                    default=len(lines))) if above else None
@@ -764,7 +698,7 @@ def helpers(repo, path):
     # a fixture's decorator is part of it
     spans = [(min([n.lineno] + [d.lineno for d in n.decorator_list]), n.end_lineno) for n in tree.body
              if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("test_")]
-    return {(f"{path}:{a}-{b}", None): (path, a, b, lines) for a, b in spans if b - a < UNIT_MAX}
+    return {(f"{path}:{a}-{b}", None): (path, a, b, lines, None) for a, b in spans if b - a < UNIT_MAX}
 
 
 def merged(spans):
@@ -775,47 +709,35 @@ def merged(spans):
 
 def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     """The context pack of those stages; ValueError for a stage not in the plan."""
-    _, phases = read_plan(plan_dir)
-    stages = {sid: s for _, _, found in phases for sid, s in found.items()}
+    plan, phases = read_plan(plan_dir)
+    stages = dict(itertools.chain.from_iterable(found.items() for _, _, found in phases))
     unknown = [sid for sid in sids if sid not in stages]
     if unknown:
         raise ValueError(f"{', '.join(unknown)}: not a stage of the plan")
-    cites = {(x["where"], x["shows"]): None for sid in sids for x in stages[sid]["brief"]["context"]["code_read"]}
-    tests = {f["path"] for sid in sids for f in stages[sid]["brief"]["files"]
-             if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
-    found = {**{c: excerpt(repo, base, *c) for c in cites},
-             **{k: e for path in sorted(tests) for k, e in helpers(repo, path).items()}}
-    files = {e[0]: e[3] for e in found.values() if e}
-    spans = [(path, a, b, lines) for path, lines in files.items()
-             for a, b in merged([(e[1], e[2]) for e in found.values() if e and e[0] == path])]
-    shown = [(f"### {path}:{a}-{b}\n" + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
-              [c[0] for c, e in found.items() if e and e[0] == path and a <= e[1] and e[2] <= b])
-             for path, a, b, lines in spans]
-    paths = sorted({f["path"] for sid in sids for f in stages[sid]["brief"]["files"]}
-                   | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites})
-    changes = changes_since(repo, base, paths, cap, function_context)
-    extra = sibling("pack_sections").sections(plan_dir, repo, base,
-                                              [f for sid in sids for f in stages[sid]["brief"]["files"]])
-    not_found = bullets([c for c, e in found.items() if e is None], lambda c: f"`{c[0]}` (shows `{c[1]}`)")
-
-    def render(kept, left, definitions):
-        return "\n".join(["Context pack:", "", "Not found:"] + not_found + ["", "Helpers:"] + extra["helpers"]
-                         + ["", "Definitions:"] + definitions + ["", "Headroom:"] + extra["headroom"]
-                         + ["", "Excerpts:"] + ([t for t, _ in kept] or ["none"])
-                         + ["", f"Changes since {base}:", changes or "none", "", "Left out (over the cap):"]
-                         + bullets([w for _, ws in left for w in ws], lambda w: f"`{w}`")) + "\n"
-
-    def fit(kept, left, definitions):
-        # leaves Definitions out, then the largest excerpt, until the pack fits or no excerpt is left
-        text = render(kept, left, definitions)
-        if len(text) <= cap or (not kept and definitions == OMITTED):
-            return text
-        if definitions != OMITTED:
-            return fit(kept, left, OMITTED)
-        largest = max(kept, key=lambda k: len(k[0]))
-        return fit([k for k in kept if k is not largest], left + [largest], definitions)
-
-    return fit(shown, [], extra["definitions"])
+    brief_files = list(itertools.chain.from_iterable(stages[sid]["brief"]["files"] for sid in sids))
+    cites = dict.fromkeys((x["where"], x["shows"]) for x in
+                          itertools.chain.from_iterable(stages[sid]["brief"]["context"]["code_read"] for sid in sids))
+    tests = {f["path"] for f in brief_files if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
+    paths = [f["path"] for f in brief_files]
+    found = {**{c: relocated(repo, base, *c, paths) for c in cites},
+             **dict(itertools.chain.from_iterable(helpers(repo, path).items() for path in sorted(tests)))}
+    # a base excerpt is its own block, keyed by (path, as_of) apart from the file as it is now
+    shown = [(f"### {path}:{a}-{b}" + (f" as of {as_of} (changed by this phase)" if as_of else "") + "\n"
+              + "\n".join(f"{n}: {lines[n - 1]}" for n in range(a, b + 1)),
+              [c[0] for c, e in found.items() if e and e[::4] == (path, as_of) and a <= e[1] and e[2] <= b])
+             for (path, as_of), a, b, lines in itertools.chain.from_iterable(
+                 [(k, a, b, ls) for a, b in merged([e[1:3] for e in found.values() if e and e[::4] == k])]
+                 for k, ls in {e[::4]: e[3] for e in found.values() if e}.items())]
+    changes = changes_since(repo, base, sorted(set(paths) | {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}),
+                            cap, function_context)
+    bullets, pack_sections = sibling("plan_render").bullets, sibling("pack_sections")
+    extra = pack_sections.sections(plan_dir, repo, base, brief_files)
+    design, missing = pack_sections.design_sections(
+        repo, plan.get("docs", {}), list(itertools.chain.from_iterable(stages[sid]["brief"]["context"]["design"] for sid in sids)))
+    sections = {**extra, "not_found": bullets([f"`{c[0]}` (shows `{c[1]}`)" for c, e in found.items() if e is None] + missing, str),
+                "design": design, "changes": [f"Changes since {base}:", changes or "none"],
+                "plan_changes": pack_sections.plan_changes(repo, phases, [stages[sid]["brief"] for sid in sids])}
+    return pack_sections.fit_pack(sections, shown, [], extra["definitions"], cap)
 
 
 def changes_since(repo, base, paths, cap, function_context):
@@ -851,7 +773,8 @@ def sibling(name):
 def render_plan(plan_dir):
     """Re-render plan.md and every phase.md from the JSON as it is, without checks; returns the paths written."""
     plan, phases = read_plan(plan_dir)
-    return [os.path.join(plan_dir, n) for n in write(plan_dir, plan, phases, [ph["phase"] for ph in plan["phases"]])]
+    return [os.path.join(plan_dir, n)
+            for n in sibling("plan_render").write(plan_dir, plan, phases, [ph["phase"] for ph in plan["phases"]])]
 
 
 # ---- main
@@ -887,7 +810,7 @@ def load(path, schema, r, file):
     except ValueError as e:
         r.add(file, "-", "json", f"not valid JSON: {e}")
         return None
-    errs = validate(data, schema)
+    errs = [(w, m) for w, m in validate(data, schema) if not (w.startswith("/record") and m.startswith("unknown field "))]
     for where, msg in errs:
         r.add(file, where or "/", "schema", msg)
     return None if errs else data
@@ -937,20 +860,13 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     plan_dir, repo, scope = args[0], opts["--repo"], opts["--phase"]
-    if opts["--pack"] is not None:
-        if opts["--base"] is None:
-            print("--pack needs --base COMMIT", file=sys.stderr)
-            return 2
+    if opts["--pack"] is not None and opts["--base"] is None:
+        print("--pack needs --base COMMIT", file=sys.stderr)
+        return 2
+    if opts["--pack"] is not None or opts["--packet"] is not None:
         try:
-            text = pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"])
-        except (OSError, ValueError) as e:
-            print(e, file=sys.stderr)
-            return 2
-        print(text, end="")
-        return 0
-    if opts["--packet"] is not None:
-        try:
-            text = packet(plan_dir, opts["--packet"])
+            text = (pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"]) if opts["--pack"] is not None
+                    else packet(plan_dir, opts["--packet"]))
         except (OSError, ValueError) as e:
             print(e, file=sys.stderr)
             return 2
@@ -976,14 +892,12 @@ def main(argv):
         return 2
     named = {k: os.path.join(repo, v) for k, v in (plan or {}).get("docs", {}).items()}
     paths = {k: opts[f"--{k}"] or named.get(k) for k in ("spec", "design")}
-    docs = {}
-    for k, path in paths.items():
-        if path:
-            try:
-                docs[k] = norm(open(path).read())
-            except OSError as e:
-                print(f"cannot read the {k}: {e}", file=sys.stderr)
-                return 2
+    try:
+        raw = read_docs(paths)
+    except OSError as e:
+        print(e, file=sys.stderr)
+        return 2
+    docs = {k: norm(v) for k, v in raw.items()}
     rendered = []
     if plan:
         stage_schema = schema_for("stage.schema.json", outline)
@@ -992,20 +906,21 @@ def main(argv):
         build_path = os.path.join(plan_dir, "build.json")
         suite = read_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
+        check_spec_numbers(raw.get("spec", ""), stages, outline, r)
         ids = {x["id"] for x in plan["decisions"]}
-        # the limits load with shared so main keeps its statement count; each stage carries them to check_stage
-        shared, limits = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},
-                          sibling("over_limit").plan_limits(repo, plan_dir, r))
+        # the limits and bases load with shared so main keeps its statement count; each stage carries them to check_stage
+        shared, limits, bases = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},
+                                 sibling("over_limit").plan_limits(repo, plan_dir, r), phase_bases(repo, phases))
         for sid, s in stages.items():
             check_revision(sid, s, r)
             if not outline:
-                check_stage(sid, {**s, "limits": limits}, ids, repo, docs, scope, shared, r)
+                check_stage(sid, {**s, "limits": limits, "base": bases[s["phase"]]}, ids, repo, docs, scope, shared, r)
         for ph, pj, _ in phases:
             if pj:
                 check_phase(f"{ph['dir']}/phase.json", pj["brief"], ids, r)
         clean = [ph["phase"] for ph, pj, _ in phases if pj and not r.errors(ph["dir"] + "/")]
         if clean and not r.errors("plan.json"):
-            rendered = write(plan_dir, plan, phases, clean)
+            rendered = sibling("plan_render").write(plan_dir, plan, phases, clean)
     return report(r, rendered, sorted(docs))
 
 

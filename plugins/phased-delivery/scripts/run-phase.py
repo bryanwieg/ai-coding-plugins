@@ -15,8 +15,8 @@ path is the first stderr line. The work folder, holding feed.log and a folder
 per model call, is <plan dir>/runs/<phase dir>/<UTC start>/ (runs/ is ignored
 by git through its own .gitignore) unless --work names another. The driver
 prints a report: each stage and its result, the review findings and their
-outcome, the halt if any, whether prepare ran, was skipped (nothing changed
-since planning) or did not run (halted), that Codex is off, the phase's time by step (builds,
+outcome, the halt if any, whether prepare ran, was skipped (nothing
+unresolved) or did not run (halted), that Codex is off, the phase's time by step (builds,
 fixes, checks, suite, prepare, revise, review, from the records; entries
 recorded without times are counted as unknown) and, for a finished phase,
 stage-stats.sh's table. A Reads line after the time sums, over the calls'
@@ -43,18 +43,12 @@ import time
 from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SNAPSHOT = os.environ.pop("PHASED_DELIVERY_SNAPSHOT", None)  # popped so no check, suite or builder sees it
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
-_spec = importlib.util.spec_from_file_location("build_check", os.path.join(HERE, "build-check.py"))
-build_check = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(build_check)
-_spec = importlib.util.spec_from_file_location("practice_settings", os.path.join(HERE, "practice_settings.py"))
-practice_settings = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(practice_settings)
-_spec = importlib.util.spec_from_file_location("select_models", os.path.join(HERE, "select-models.py"))
-select_models = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(select_models)
+build_check, practice_settings, select_models, plugin_snapshot = map(plan_check.sibling, (
+    "build-check", "practice_settings", "select-models", "plugin_snapshot"))
 
 # What the session does about each halt before rerunning the driver.
 NEXT = {
@@ -611,32 +605,21 @@ def revise(c, problem, what="revise", sid=None, pair=None):
     return word.group(1)
 
 
-def prepare_reason(c, stages):
-    """Why the phase needs prepare, or None when nothing it would check changed since planning."""
+def prepare_reason(c):
+    """Why the phase needs prepare, or None when nothing is unresolved: no open assumption, build-time note
+    or plan-check failure."""
     brief = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["brief"]
     if any(a["status"] == "open" for a in brief["assumptions"]):
         return "an open assumption"
     if any("at build:" in n for n in brief["notes"]):
         return "a build-time review note"
-    first = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"][0]["dir"]
-    start = plan_check.read_json(os.path.join(c.plan_dir, first, "phase.json"))["record"].get("start_commit")
-    if not start:
-        return "no plan start"
-    paths = sorted({f["path"] for s in stages.values() for f in s["brief"]["files"]}
-                   | {x["where"].strip().strip("`").split(":")[0]
-                      for s in stages.values() for x in s["brief"]["context"]["code_read"]})
-    diff = sh("git", "-C", c.top, "diff", "--name-only", start, "HEAD", "--", *paths)
-    if diff.returncode:
-        return "git diff failed: " + last(diff.stdout + diff.stderr)
-    if diff.stdout.strip():
-        return "changed since planning: " + ", ".join(diff.stdout.split())
     if run_plan_check(c).returncode:
         return "plan-check failed"
     return None
 
 
 def pre_phase(c, stages):
-    """Start a phase and prepare it if not yet prepared and something changed since planning;
+    """Start a phase and prepare it if not yet prepared and something is unresolved;
     check the plan while no stage has an attempt."""
     started = py("build-check.py", "start", c.pdir, "--repo", c.top)  # every run: a resume adds new user edits
     if started.returncode == 5:
@@ -649,9 +632,8 @@ def pre_phase(c, stages):
         current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.profiles)
         if current.returncode:
             raise Halt("models-stale", last(current.stdout + current.stderr))
-        why = prepare_reason(c, stages)
-        if why is None:
-            say("prepare: skipped (nothing changed since planning)")
+        if (why := prepare_reason(c)) is None:
+            say("prepare: skipped (nothing unresolved)")
             return
         say(f"prepare: {why}")
         revise(c, "none", "prepare")
@@ -669,10 +651,9 @@ def read_stages(pdir):
 
 
 def failed(c, sid, times, unchanged, why, high=(), practiced=0):
-    """A stage that cannot be built on its revision: clean the tree and revise the phase for it.
-
-    An unchanged answer halts with the reason UNCHANGED, or with None is a 'retry' down the ladder. HIGH, the
-    latest attempt's high measured findings, takes the practice route instead."""
+    """A stage that cannot be built on its revision: clean the tree and revise the phase for it. An unchanged answer
+    halts with the reason UNCHANGED, or with None is a 'retry' down the ladder. HIGH, the latest attempt's high
+    measured findings, takes the practice route instead."""
     restore(c)
     if high:
         return practice_failed(c, sid, practiced, [practice_line(f) for f in high])
@@ -750,25 +731,21 @@ def build(c, sid, s, times, practiced):
     down = sum(x["result"] == "stopped" for x in tried)
     high = high_of(tried[-1]) if tried else []
     if up and down:
-        return failed(c, sid, times, "revise-capped", "its builds both failed and reached their budget", high,
-                      practiced)
+        return failed(c, sid, times, "revise-capped", "its builds both failed and reached their budget", high, practiced)
     if practice_now(brief, tried, high):
         return failed(c, sid, times, None, "measured", high, practiced)
-    pair = stage_pair(c, brief, *(["--up", up] if up else ["--down", down] if down else []))
+    pair = stage_pair(c, brief, *(["--up", up] if up else ["--down", down]))
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]), "can-try", (0, 1)).returncode:
-        return failed(c, sid, times, "revise-capped",
-                      f"every model pair of its ladder was tried; the last attempt: {tried[-1]['why'] if tried else ''}",
-                      high, practiced)
+        return failed(c, sid, times, "revise-capped", high=high, practiced=practiced,
+                      why=f"every model pair of its ladder was tried; the last attempt: {tried[-1]['why'] if tried else ''}")
     fix = bool(rec.get("commit"))  # reopened: rebuilt against the new brief as a fix
-    earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it "
-               "against the brief in the packet"] if fix else []
-    previous = high_of(rec["attempts"][-1]) if rec.get("attempts") else []
-    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(previous),
+    earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it against the brief in the packet"] if fix else []
+    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(high_of(rec["attempts"][-1]) if rec.get("attempts") else [], tried),
               check_command(c, sid), "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
-    logged = record(c, sid, pair, res, *(["--fix"] if fix else []))
+    logged = record(c, sid, pair, res, *(["--fix", "--fix-tests"] if fix else []))
     if logged.returncode == 4:
         raise Halt("build-error", res["stderr"])
     accepted = must(logged, "record", (0, 1, 3)).returncode == 0
@@ -812,15 +789,13 @@ def stage_loop(c, restarted=None):
     revisions = {(restarted, "practiced"): 1} if restarted else {}
     while True:
         stages = read_stages(c.pdir)
-        todo = [sid for sid in plan_check.build_order(stages) if plan_check.stage_status(stages[sid]) != "done"]
-        if not todo:
+        sid = next((x for x in plan_check.build_order(stages) if plan_check.stage_status(stages[x]) != "done"), None)
+        if sid is None:
             return
-        sid = todo[0]
         if not restarted:
             shelve_review(c)
         try:
-            result = build(c, sid, stages[sid], revisions.get((sid, "revised"), 0),
-                           revisions.get((sid, "practiced"), 0))
+            result = build(c, sid, stages[sid], revisions.get((sid, "revised"), 0), revisions.get((sid, "practiced"), 0))
         except Halt as h:
             restore(c)  # a rerun starts from a clean tree
             raise Halt(h.reason, h.detail, "build", sid) from None
@@ -913,9 +888,12 @@ def finding_line(f):
             f"{f['value']}/{f['limit']}: {f['detail']}")
 
 
-def previous_lines(high):
-    """The builder's input naming the previous attempt's HIGH measured findings, or none."""
-    return ["- Previous attempt measured:", *map(finding_line, high)] if high else []
+def previous_lines(high, tried=()):
+    """The builder's inputs naming why the last of TRIED, this revision's tries, failed, with each failed check's
+    command and output tail, then the previous attempt's HIGH measured findings; each or none."""
+    last = tried[-1] if tried and tried[-1]["result"] == "failed" else {}
+    tails = ["\n    ".join([f"  - {c['cmd']}", *c["tail"].splitlines()]) for c in last.get("checks", []) if c["exit"]]
+    return ([f"- Previous try failed: {last['why']}", *tails] if last else []) + (["- Previous attempt measured:", *map(finding_line, high)] if high else [])
 
 
 def measured(c, stages, rec, kind):
@@ -1034,16 +1012,20 @@ def commit(c, sid):
     return done
 
 
-def fix_try(c, sid, pair, listed, high):
-    """One fix build on PAIR, committed: (why it failed or '', its high measured findings); a failed one is undone.
-    HIGH, the last try's high measured findings, are shown to it."""
+def fix_try(c, sid, pair, found, high):
+    """One fix build on PAIR for the FOUND findings, committed: (why it failed or '', its high measured findings); a
+    failed one is undone. HIGH, the last try's high measured findings, are shown to it."""
+    listed = [f"  - `{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
+              f"    - Action: {f['action']}" for f in found]
     inputs = [c.instructions, "- Findings:", *listed, *previous_lines(high), check_command(c, sid),
               "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
-    logged = must(record(c, sid, pair, res, "--fix"), "record", (0, 1, 3, 4))
+    # a bug or test finding may need a regression test or a test repair outside the brief
+    tests = any(f["type"] in ("bug", "test") for f in found)
+    logged = must(record(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
-    why = ((stopped.group(1) or "the builder stopped") if stopped else "edited the plan" if res["edited"]
-           else "" if logged.returncode == 0 else res["stderr"] if logged.returncode == 4 else last(logged.stdout))
+    why = ((stopped and (stopped.group(1) or "the builder stopped")) or (res["edited"] and "edited the plan")
+           or {0: "", 4: res["stderr"]}.get(logged.returncode, last(logged.stdout)))
     if not why and commit(c, sid).returncode:
         why = "the fix changed none of the stage's files"
     keep_handoff(res, bool(why))
@@ -1066,13 +1048,10 @@ def fix(c, sid, s, found, routed=False):
         small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
         if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
             pairs.insert(0, small)
-    listed = [line for f in found for line in (
-        f"  - `{f['type']}` at `{f['file']}:{f['line']}`", f"    - Evidence: {f['evidence']}",
-        f"    - Action: {f['action']}")]
     why, high = "", []
     for pair in pairs:
         # rebuilt for each try, so a failed try's handoff reaches the next one
-        why, high = fix_try(c, sid, pair, listed, high)
+        why, high = fix_try(c, sid, pair, found, high)
         if not why:
             return None
         if pair is not pairs[-1]:
@@ -1091,7 +1070,7 @@ def fix(c, sid, s, found, routed=False):
         if climb and not must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]),
                               "can-try", (0, 1)).returncode:
             say(f"fix {sid}: {why}; up the stage's ladder")
-            why, high = fix_try(c, sid, pair, listed, high)
+            why, high = fix_try(c, sid, pair, found, high)
             if not why:
                 return None
         below, up = pair, up + 1
@@ -1216,25 +1195,26 @@ def report(c, halt):
     """The report's lines, read from the phase's files."""
     listed = lambda items: [f"- {x}" for x in items] or ["none"]
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
-    marks = rec.get("findings", [])
     # the record has findings only for review files that passed their checks; each entry is read from its own
-    names = {build_check.REVIEW_FILES[entry_key(x)[:2]] for x in marks}
-    files = {n: plan_check.read_json(os.path.join(c.pdir, n))["findings"] for n in names}
-    lines = [f"Phase {os.path.basename(c.pdir)}", "Stages:"]
-    lines += listed(f"{sid}: {plan_check.stage_status(s)}" for sid, s in read_stages(c.pdir).items())
-    lines += ["Review findings:"] + listed(describe(files[build_check.REVIEW_FILES[entry_key(x)[:2]]][x["index"]],
-                                                    x["status"]) for x in marks)
-    if halt:
-        lines += [f"Halt: {halt['reason']} at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else ""),
-                  f"  {halt['detail']}", f"  Next: {halt['next']}"]
-    else:
-        lines += ["Halt: none"]
+    found = lambda x: plan_check.read_json(os.path.join(c.pdir, build_check.REVIEW_FILES[entry_key(x)[:2]]))["findings"]
+    stages = read_stages(c.pdir)
+    # commit also marks the same fix's earlier failed attempts, whose edits were undone
+    fixed = []
+    for sid, s in stages.items():
+        for x in build_check.attempts_of(s):
+            if x["result"] == "accepted" and x.get("commit"):
+                fixed += [f"{sid}: {p}" for p in x.get("tests_outside", [])]
+    halted = [f"Halt: {halt['reason']} at {' '.join(filter(None, (halt['step'], halt['stage'])))}",
+              f"  {halt['detail']}", f"  Next: {halt['next']}"] if halt else ["Halt: none"]
+    lines = [f"Phase {os.path.basename(c.pdir)}", "Stages:",
+             *listed(f"{sid}: {plan_check.stage_status(s)}" for sid, s in stages.items()),
+             "Review findings:", *listed(describe(found(x)[x["index"]], x["status"]) for x in rec.get("findings", [])),
+             "Fix test files:", *listed(fixed), *halted]
     stats = [] if halt else ["", subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{rec['start_commit']}..HEAD"],
                                                 cwd=c.top, capture_output=True, text=True).stdout]
-    prep = "run" if prepared(rec.get("runs", [])) else \
-        "not run (halted)" if halt and halt["step"] == "prepare" else "skipped (nothing changed since planning)"
-    return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, read_stages(c.pdir)),
-                    reads_line(rec, read_stages(c.pdir))] + stats
+    prep = ((prepared(rec.get("runs", [])) and "run") or (halt and halt["step"] == "prepare" and "not run (halted)")
+            or "skipped (nothing unresolved)")
+    return lines + [f"Prepare: {prep}", "Codex: off (driver version 1)", time_line(rec, stages), reads_line(rec, stages)] + stats
 
 
 def time_line(rec, stages):
@@ -1270,17 +1250,26 @@ def reads_line(rec, stages):
                         + (f" ({unknown} unknown)" if unknown else "") if entries else "none")
 
 
-def run(a):
-    pdir = os.path.realpath(a.phase_dir)
-    plan_dir = os.path.dirname(pdir)
-    runs = os.path.join(plan_dir, "runs")
-    work = a.work or os.path.join(runs, os.path.basename(pdir), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
-    os.makedirs(work, exist_ok=True)
-    if not a.work and not os.path.exists(os.path.join(runs, ".gitignore")):
-        with open(os.path.join(runs, ".gitignore"), "w") as f:
-            f.write("*\n")
+def open_feed(work):
     sys.stderr = Tee(sys.stderr, open(os.path.join(work, "feed.log"), "a"))
     say(f"work: {work}")
+    if SNAPSHOT:
+        say(f"plugin: repo at {os.path.basename(SNAPSHOT).removeprefix('plugin-')}")
+
+
+def open_work(a):
+    pdir = os.path.realpath(a.phase_dir)
+    plan_dir = os.path.dirname(pdir)
+    work = a.work or os.path.join(plan_dir, "runs", os.path.basename(pdir), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+    os.makedirs(work, exist_ok=True)
+    if not a.work:
+        plugin_snapshot.ignore_runs(os.path.join(plan_dir, "runs"))
+    open_feed(work)
+    return pdir, plan_dir, work
+
+
+def run(a):
+    pdir, plan_dir, work = open_work(a)
     rec = plan_check.read_json(os.path.join(pdir, "phase.json"))["record"]
     # a rerun means the session has handled the halt; resuming reads the records only
     if rec.get("halt") and not rec.get("built"):
@@ -1288,12 +1277,10 @@ def run(a):
     top = build_check.toplevel(a.repo)
     c = SimpleNamespace(
         a=a, pdir=pdir, plan_dir=plan_dir, top=top, work=work,
-        available=os.path.join(plan_dir, "models-available.json"),
-        profiles=["--profiles", a.profiles] if a.profiles else [],
+        available=os.path.join(plan_dir, "models-available.json"), profiles=["--profiles", a.profiles] if a.profiles else [],
         subject_suffix=a.build["subject_suffix"], suite=a.build["suite"],
-        trailers=[x for line in a.build["trailers"] for x in ("--extra-trailer", line)],
-        instructions="- Project instructions: "
-                     + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))
+        trailers=sum((["--extra-trailer", line] for line in a.build["trailers"]), []),
+        instructions="- Project instructions: " + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))
     if rec.get("built"):  # already built: report it and write nothing
         print("\n".join(report(c, None)))
         return 0
@@ -1325,8 +1312,7 @@ def parse_args(argv):
         p.error(f"not a phase folder (no phase.json): {a.phase_dir}")
     path = os.path.join(os.path.dirname(os.path.realpath(a.phase_dir)), "build.json")
     try:
-        with open(path) as f:
-            build = json.load(f)
+        build = plan_check.read_json(path)
     except (OSError, ValueError) as e:
         p.error(f"{path}: {e}")
     if not isinstance(build, dict):
@@ -1334,8 +1320,7 @@ def parse_args(argv):
     for key, kind in BUILD_KEYS.items():
         if key not in build:
             p.error(f"{path}: missing key {key}")
-        value = build[key]
-        if not isinstance(value, kind) or (kind is list and not all(isinstance(x, str) for x in value)):
+        if not isinstance(build[key], kind) or (kind is list and not all(isinstance(x, str) for x in build[key])):
             p.error(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
     try:
         practice_settings.load_settings(build_check.toplevel(a.repo), os.path.dirname(path))
@@ -1345,4 +1330,8 @@ def parse_args(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(run(parse_args(sys.argv[1:])))
+    args = parse_args(sys.argv[1:])
+    if not SNAPSHOT:
+        plugin_snapshot.reexec_repo_plugin(build_check.toplevel(args.repo), plan_check.read_json(os.path.join(
+            args.phase_dir, "phase.json"))["record"].get("start_commit") or "HEAD", os.path.realpath(args.phase_dir))
+    sys.exit(run(args))
