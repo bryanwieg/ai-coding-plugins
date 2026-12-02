@@ -178,15 +178,20 @@ def plan_changes(repo, phases, briefs):
 
 def section_text(text, heading):
     """The lines under that Markdown heading up to the next heading of its level or higher, or None."""
-    # shortcut: a `#` line inside a code fence reads as a heading; parse fences when a doc quotes one
     lines = text.splitlines()
-    marks = [(i, HEADING.fullmatch(line)) for i, line in enumerate(lines)]
-    heads = [(i, len(m.group(1))) for i, m in marks if m and m.group(2) == heading]
-    if not heads:
+    heads = headings(lines)
+    found = [(i, level) for i, level, title in heads if title == heading]
+    if not found:
         return None
-    start, level = heads[0]
-    end = next((i for i, m in marks[start + 1:] if m and len(m.group(1)) <= level), len(lines))
+    start, level = found[0]
+    end = next((i for i, n, _ in heads if i > start and n <= level), len(lines))
     return "\n".join(lines[start + 1:end]).strip("\n")
+
+
+def headings(lines):
+    """(index, level, title) of each Markdown heading line; a '#' line inside a code fence is not a heading."""
+    fenced = list(itertools.accumulate((t.lstrip().startswith(("```", "~~~")) for t in lines), lambda x, y: x != y))
+    return [(i, len(m.group(1)), m.group(2)) for i, t in enumerate(lines) if not fenced[i] and (m := HEADING.fullmatch(t))]
 
 
 def render_pack(sections, kept, left, definitions):

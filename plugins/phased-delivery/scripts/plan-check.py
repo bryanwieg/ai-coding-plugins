@@ -681,10 +681,7 @@ def unit(path, lines, line):
                      if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                      and n.lineno <= line <= n.end_lineno), default=None)
     elif path.endswith(".md"):
-        # a '#' line inside a code fence is not a heading
-        fenced = list(itertools.accumulate((t.lstrip().startswith(("```", "~~~")) for t in lines), lambda x, y: x != y))
-        heads = [(i + 1, len(m.group(1))) for i, t in enumerate(lines)
-                 if not fenced[i] and (m := re.match(r"(#{1,6})\s", t))]
+        heads = [(i + 1, level) for i, level, _ in sibling("pack_sections").headings(lines)]
         above = [h for h in heads if h[0] <= line]
         found = (above[-1][0], min((n - 1 for n, level in heads if n > above[-1][0] and level <= above[-1][1]),
                                    default=len(lines))) if above else None
