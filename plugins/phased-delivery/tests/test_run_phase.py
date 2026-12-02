@@ -455,6 +455,28 @@ def test_feed_reaches_stderr(repo):
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), result.stderr
 
 
+def test_self_hosted_runs_repo_snapshot(tmp_path):
+    # the fixture repo tracks a copy of this plugin whose run-phase.py marks its start line
+    plugin = tmp_path / "repo" / "tools" / "phased-delivery"
+    for part in ("scripts", "skills", ".claude-plugin"):
+        shutil.copytree(TESTS.parent / part, plugin / part, ignore=shutil.ignore_patterns("__pycache__"))
+    driver = plugin / "scripts" / "run-phase.py"
+    start = 'say(f"phase {os.path.basename(pdir)}: start")'
+    assert start in driver.read_text()
+    driver.write_text(driver.read_text().replace(start, 'say(f"phase {os.path.basename(pdir)}: start (snapshot)")'))
+    repo = make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    short = git(repo, "rev-parse", "--short", "HEAD").strip()
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stderr.splitlines()
+    assert lines[:2] == [f"[driver] work: {repo.parent / 'work'}", f"[driver] plugin: repo at {short}"], result.stderr
+    assert sum("plugin: repo at" in x for x in lines) == 1, result.stderr
+    assert "[driver] phase 01-demo: start (snapshot)" in lines, result.stderr
+    assert (repo / PLAN_DIR / "runs" / "01-demo" / f"plugin-{short}" / "scripts" / "run-phase.py").is_file()
+    assert read(repo, "phase.json")["record"].get("built")
+    assert not git(repo, "status", "--porcelain")
+
+
 def test_builds_in_order(tmp_path):
     # 01.3 is numbered after the integration stage 01.2 but ordered before it; make_repo runs plan-check.py
     def kinded(s, kind, **brief):
