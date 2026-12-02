@@ -133,6 +133,7 @@ def test_audit_review(tmp_path):
     assert first[-1].startswith("   - reuse: not reviewed (exit 1")
     assert "   - structure: not reviewed (no valid review file" in text
     assert text.count("not reviewed") == 2
+    assert "/calls/" not in text  # the call folders are deleted before the report is printed
     assert [line for line in listed if line.startswith("11. ")] == [] and "## Findings" in text
     cwd = Path((tmp_path / "cwd.txt").read_text().strip())
     assert not cwd.exists() and repo not in cwd.parents

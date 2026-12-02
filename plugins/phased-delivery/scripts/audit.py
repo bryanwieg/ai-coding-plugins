@@ -98,7 +98,7 @@ def review_pass(copy, out, spot, kind, pair):
                         str(pair["cap_usd"]), out, os.path.join(GUIDES, f"{kind}-reviewer.md")],
                        capture_output=True, text=True)
     if r.returncode:
-        return [f"- {kind}: not reviewed (exit {r.returncode}; see {out})"]
+        return [f"- {kind}: not reviewed (exit {r.returncode})"]
     try:
         with open(path) as f:
             found = json.load(f)["findings"]
