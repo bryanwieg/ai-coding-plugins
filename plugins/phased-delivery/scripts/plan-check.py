@@ -547,8 +547,10 @@ def script_tests(repo, b):
                   and any(n in open(os.path.join(repo, t), errors="replace").read() for n in names))
 
 
-def check_spec_numbers(spec, stages, r):
+def check_spec_numbers(spec, stages, outline, r):
     """Warn a number of the spec's tables or inline code that no brief's behaviour, tests or done_when holds."""
+    if outline:  # an outline's briefs hold no behaviour, tests or done_when yet
+        return
     cells = [line for line in spec.splitlines() if line.lstrip().startswith("|")]
     wanted = set(NUMBER.findall(" ".join(cells + re.findall(r"`([^`\n]+)`", spec))))
     briefs = [s["brief"] for s in stages.values()]
@@ -1025,7 +1027,7 @@ def main(argv):
         build_path = os.path.join(plan_dir, "build.json")
         suite = read_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
-        check_spec_numbers(raw.get("spec", ""), stages, r)
+        check_spec_numbers(raw.get("spec", ""), stages, outline, r)
         ids = {x["id"] for x in plan["decisions"]}
         # the limits load with shared so main keeps its statement count; each stage carries them to check_stage
         shared, limits = ({c["provided_by"] for c in registry(stages) if set(c["users"]) - {c["provided_by"]}},

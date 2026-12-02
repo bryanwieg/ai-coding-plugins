@@ -353,10 +353,10 @@ def test_script_tests_warned(tmp_path):
 
 
 def test_spec_numbers_warned(tmp_path):
-    def warned(spec, done=None):
+    def warned(spec, done=None, *extra):
         (tmp_path / "rules.md").write_text(spec)
         files = changed(lambda f: brief(f, "01.2")["done_when"].append(done)) if done else FILES
-        code, rows, _ = run(tmp_path, files, "--spec", spec and str(tmp_path / "rules.md"))
+        code, rows, _ = run(tmp_path, files, "--spec", spec and str(tmp_path / "rules.md"), *extra)
         assert code == 0, rows
         return [x["msg"] for x in rows if x["kind"] == "spec-numbers"]
     table = SPEC + "\n\n| Measured | Limit |\n|---|---|\n| Branches | 10 |\n"
@@ -366,6 +366,7 @@ def test_spec_numbers_warned(tmp_path):
     assert warned(SPEC + " Run `check --max 10`.") == ["the spec's 10 is in no brief's behaviour, tests or done_when"]
     assert warned(SPEC + " At most 10 branches.") == []
     assert warned("") == []
+    assert warned(table, None, "--outline") == []
 
 
 def test_outline_with_suite_and_no_checks(tmp_path):
