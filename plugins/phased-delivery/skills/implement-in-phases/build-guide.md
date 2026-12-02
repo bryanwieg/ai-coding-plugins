@@ -20,8 +20,10 @@ from the repository root, or `""` for none. A missing or invalid
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run
 prints a report: every stage and its status, the review findings and their
-outcome, the halt, a `Prepare:` line (`run`, `skipped (nothing changed
-since planning)` or `not run (halted)`), that Codex is off, a `Time:` line,
+outcome, a `Fix test files:` section listing the test files outside their
+briefs that fixes changed (`tests_outside`), the halt, a `Prepare:` line
+(`run`, `skipped (nothing unresolved)` or `not run (halted)`), that Codex
+is off, a `Time:` line,
 a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The
 `Time:` line sums the phase's records by step: builds, fixes, checks,
 prepare, revise and review, each in minutes and seconds, leaving out steps
@@ -67,6 +69,14 @@ sets it already).
 
 ## Start and prepare
 
+In a repository whose git tracks the phased-delivery plugin itself, the
+driver first re-executes that plugin as of the phase's `start_commit`
+(`HEAD` before the first start), so the phase's own edits to the plugin
+never change the driver building it: it extracts the tracked plugin folder
+to `<plan>/runs/<phase dir>/plugin-<short commit>/`, reused when present,
+and prints `plugin: repo at <short commit>` after the `work:` line.
+Untracked copies of the plugin do not count.
+
 Every run starts with `build-check.py start`, which validates the phase.
 The first time it writes `start_commit` and the paths already modified
 (`preexisting`); on a rerun it adds the paths modified since, other than
@@ -79,11 +89,12 @@ driver then prepares it:
 
 1. runs `select-models.py check <plan>/models.md`; a stale table halts
    `models-stale`;
-2. skips the prepare, printing `prepare: skipped (nothing changed since
-   planning)` (the report's `Prepare: skipped`), unless the phase has an
-   open assumption, a notes line with `at build:`, the plan's first phase
-   has no `start_commit`, a file a stage's `files` or `code_read` names
-   changed since that commit, or `plan-check.py` fails;
+2. skips the prepare, printing `prepare: skipped (nothing unresolved)`
+   (the report's `Prepare: skipped (nothing unresolved)`), unless the
+   phase has an open assumption, a notes line with `at build:`, or
+   `plan-check.py --phase N` fails. A citation's line numbers are only
+   hints: plan-check finds it by its shows words, so code that moved
+   since planning does not fail it, and only words found nowhere do;
 3. otherwise gives [revise-guide.md](revise-guide.md) to a headless reviser at the
    review pair (`route --review`), with "none" as the problem and the
    context pack of every stage of the phase after its inputs, and records
@@ -111,14 +122,23 @@ parallel. For each:
    (below).
 4. **Dispatch.** [stage-builder.md](stage-builder.md) unchanged, then the
    project instructions, the stage packet (`plan-check.py --packet`), the
-   only plan text a builder is given, and the stage's context pack: the
-   current lines of the code its brief cites, found by their shows words,
-   each widened to its enclosing Python function or class or Markdown
-   section when that is under 150 lines, the module-level non-test helper
-   functions of each Python test file the stage edits, the citations not
-   found, the diff of its files since the phase's `start_commit`, and the
-   handoffs of earlier calls (see "Handoffs"). A fix of a review finding gets
-   the same packet and pack.
+   only plan text a builder is given, ending with `Outcomes:` (the outcomes
+   the stage names, or every outcome for a docs stage) and `Check times:`
+   (each check command's last recorded seconds), and the stage's context
+   pack: the current lines of the code its brief cites, found by their
+   shows words wherever the line numbers now point, in the cited file,
+   then in its sibling files, else as the lines at the phase's base headed
+   `as of <base> (changed by this phase)`, each widened to its enclosing
+   Python function or class or Markdown section when that is under 150
+   lines, the module-level non-test helper functions of each Python test
+   file the stage edits, the citations not found, `Design text:` (each
+   spec or design section the brief quotes, whole), the diff of its files
+   since the phase's `start_commit`, for a docs stage `Plan changes:` (the
+   paths changed since the plan's first phase started) and the handoffs of
+   earlier calls (see "Handoffs"). A retry after a failed try also gets
+   `- Previous try failed:` lines with each failing check's command and
+   the end of its output. A fix of a review finding gets the same packet
+   and pack.
    A revise run after a stage failed gets that stage's packet and pack.
    A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
@@ -384,7 +404,12 @@ by its pass, round and index:
 - `remove` and `fix` on a stage of the phase: one fix build per stage, in
   the order of its first finding, with all its findings as the assignment
   (stage-builder.md, "Fixing review findings"), recorded with `--fix` and
-  committed with `Fixes-Stage:`; all of them are then marked `fixed`. When
+  committed with `Fixes-Stage:`; all of them are then marked `fixed`. A fix
+  with a `bug` or `test` finding, and a reopened stage's rebuild, is
+  recorded with `--fix --fix-tests`: it may change test files outside its
+  brief, which are not counted as outside but saved as the attempt's
+  `tests_outside`, committed with it and listed in the report's
+  `Fix test files:` section. When
   every one is `local` the pick for zero scores is tried first, then the
   stage's routed pair; otherwise only the stage's. In round 1 a fix that
   fails with a practice finding or a high measured finding is routed by

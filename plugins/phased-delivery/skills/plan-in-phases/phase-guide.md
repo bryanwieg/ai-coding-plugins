@@ -290,5 +290,11 @@ reader of a built plan knows them.
   number `n`, whether it was a `fix`, the `tool`, `model` and `effort`,
   the `exit` code, `tokens`, `cost`, `cap`, `tool_calls`, whether it was
   `premium`, its `result` (`accepted`, `failed`, `stopped`, `error`,
-  `rejected`) and `why`, and its `commit`; `commit`, the latest accepted
-  commit of the stage.
+  `rejected`) and `why`, its `checks` (each check's `cmd`, `exit`,
+  `seconds` and `tail`, the end of a failing check's output; absent on
+  older attempts), its `tests_outside` (the test paths outside the brief a
+  fix recorded with `--fix-tests` changed), and its `commit`; `commit`, the
+  latest accepted commit of the stage.
+
+Readers ignore unknown fields inside a `record`, so a plan built by an
+older or newer driver still loads; a `brief` stays strict.

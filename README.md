@@ -156,7 +156,11 @@ judgment (each contract listed by its provider and users, each phase's
 kind order in a full plan, one final docs phase that updates the
 documentation the change made stale, files, outcome coverage, tiers,
 score minimums for stages not yet built, spec and design quotes, code
-citations, no code in briefs) and renders `plan.md`
+citations, found by their shows words with line numbers as hints, no code
+in briefs). It also warns, never failing a run: `script-tests` for a
+tracked test file that names a file the stage edits but is in neither the
+stage's files nor its checks, and `spec-numbers` for a number in the spec
+that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
 in common. The rendered files are never edited. The plan reviewer reports only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run).
@@ -273,16 +277,37 @@ was committed or its last run failed. For a pytest suite with pytest-xdist,
 add `-n auto` to run it in parallel. The review's findings for a stage are fixed in one call per stage.
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
 does not halt the phase. A
-builder sees its own stage's packet, the only plan text it is given, and a
-context pack of the current lines of the code its brief cites, each widened
-to its enclosing Python function or class or Markdown section when that is
-under 150 lines, the module-level helper functions of the Python test files
-it edits, and the diff of its files since the phase began; the review sees
+builder sees its own stage's packet, the only plan text it is given, ending
+with `Outcomes:` (every outcome for a docs stage) and `Check times:` (each
+check command's last recorded seconds), and a context pack of the current
+lines of the code its brief cites, found by their shows words: in the cited
+file, then in its sibling files, else the lines at the phase's base headed
+`as of <base> (changed by this phase)`. Each is widened to its enclosing
+Python function or class or Markdown section when that is under 150 lines.
+The pack also holds the module-level helper functions of the Python test
+files it edits, `Design text:` (each spec or design section the brief
+quotes), the diff of its files since the phase began and, for a docs stage,
+`Plan changes:` (the paths changed since the plan's start). A retry after a
+failed try gets `- Previous try failed:` lines with each failing check and
+the end of its output. The review sees
 the phase's diff made with `git diff --function-context`, so each change
-shows its whole function, and the context pack of the whole phase. The
-driver skips a phase's prepare step when nothing changed since planning: no
-open assumption, no `at build:` note, a plan start commit, no change since
-it to a file the stages name, and a passing `plan-check.py`. When a step cannot go on (a brief
+shows its whole function, and the context pack of the whole phase. A fix
+for a `bug` or `test` finding, and a reopened stage's rebuild, is recorded
+with `--fix-tests`: it may change test files outside its brief, which are
+saved as the attempt's `tests_outside` and listed in the report's
+`Fix test files:` section.
+The driver runs a phase's prepare step only for an open assumption, an
+`at build:` note or a failing `plan-check.py`; otherwise it prints and
+reports `skipped (nothing unresolved)`. A citation's line numbers are only
+hints, so code that moved since planning does not make plan-check fail.
+
+In a repository that tracks the phased-delivery plugin itself, the driver
+re-executes that plugin as of the phase's start commit, extracted to
+`<plan dir>/runs/<phase dir>/plugin-<short commit>/`, and prints
+`plugin: repo at <short commit>`, so the phase's own edits to the plugin
+never change the driver building it.
+
+When a step cannot go on (a brief
 that cannot be built, a review question or plan gap, a suite that still
 fails after the fixes (`suite-failed`), a sign-in or service failure) the
 driver writes a halt into `phase.json` and exits 10; the session does what
@@ -332,8 +357,9 @@ marked `session_only`. Version 1 builds with Claude only: Codex routing
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `feed.log` and a folder per model call. `runs/` holds its own `.gitignore`,
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
-`Prepare:` line before the `Codex:` line (`run`, `skipped (nothing changed
-since planning)` or `not run (halted)`) and a `Time:` line after it, summing the phase's seconds by step
+`Fix test files:` section after the review findings, a
+`Prepare:` line before the `Codex:` line (`run`, `skipped (nothing
+unresolved)` or `not run (halted)`) and a `Time:` line after it, summing the phase's seconds by step
 (builds, fixes, checks, suite, prepare, revise, review), then the model's own
 API time and its output tokens per second; entries recorded
 without times, such as those of plans built before times were kept, count as
