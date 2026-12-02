@@ -541,13 +541,13 @@ def script_tests(repo, b):
     # outside a git repository ls-files prints nothing, so there are no tracked tests
     tracked = subprocess.run(["git", "-C", repo, "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0")
     named = {f["path"] for f in b["files"]}
-    candidates = [t for t in tracked if names and is_test(t) and t not in named and not any(t in c for c in b["checks"])]
+    checks = "\0".join(b["checks"])
+    candidates = [t for t in tracked if names and is_test(t) and t not in named and t not in checks]
     return sorted(t for t in candidates if os.path.isfile(os.path.join(repo, t)) and mentions(os.path.join(repo, t), names))
 
 
 def mentions(path, names):
-    with open(path, errors="replace") as fh:
-        text = fh.read()
+    text = open(path, errors="replace").read()
     return any(n in text for n in names)
 
 
