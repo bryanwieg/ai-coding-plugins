@@ -108,6 +108,8 @@ stage); create paths must not. Stages that run in parallel share no file.
 - Good: `{"path": "app/ratelimit.py", "action": "create", "role":
   "holds check_rate and the RateLimited error", "lines": "30-150"}`
 - Bad: a role listing the edits inside the file step by step.
+- A stage that removes the last use of a definition in another file lists
+  that file and its tests, so the definition goes in the same stage.
 
 **Budget.** An edited file weighs 1 for `under 30`, 2 for `30-150` and 5
 for `over 150`; a created or deleted file weighs half that. A stage's
@@ -242,6 +244,21 @@ sees open: settle it in `provides` and `behaviour` instead.
 Optional. `true` for a stage that must be built in the session (see
 "Session-only stages" in [build-guide.md](../implement-in-phases/build-guide.md)), such as one that must write
 outside the repository. Leave it out otherwise.
+
+## allow
+Optional. Each entry lets one measured value past the gate's limit for one
+place: `where` (`path:function`, or the path for `file_lines`), `metric`
+(`statements`, `nesting`, `branches`, `params`, `file_lines` or
+`references`), `value`, the most the gate accepts there, `why`, and
+`cites` (`where`, `shows`): the contract or external interface that forces
+the value, cited like any other code. Write one only when that contract
+forces it; otherwise add a stage before this one that refactors the code
+with behaviour unchanged. Only planners write `allow`; builders, reviewers
+and the reviser never do, and the gate drops no finding without one.
+- Good: `{"where": "app/cli.py:main", "metric": "params", "value": 7,
+  "why": "the click command takes one parameter per option", "cites":
+  {"where": "app/cli.py:12", "shows": "@click.option"}}`
+- Bad: an entry whose `why` says the code is fine as it is.
 
 # record
 

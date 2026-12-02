@@ -160,6 +160,20 @@ hand. The shared files are `models.md`, the plan's model table, and the
    command that runs the whole test suite from the repository root, or
    empty for none"}`, every key present. The driver runs `suite` once per
    phase; stage checks never run it. The driver reads it for every phase and stops without it.
+   `build.json` may also hold `helpers`, `limits` and `premium_reviser`
+   (format `practice settings`). The registry is the repository's
+   `.phased-delivery/helpers.json`, in the same format; `build.json`
+   entries override it by name and key. List under `helpers` each helper
+   the project's instructions or the registry name, as `{name, rules,
+   forbid: [regex], interface: {where, shows}, exempt: [glob]}`; add a
+   shared helper the plan creates to the registry; put in `exempt` the
+   documents that quote a `forbid` pattern. `limits` overrides the values
+   the gate measures against; `premium_reviser: false` turns off the top+
+   reviser pair.
+   When plan-check warns `over-limit` for a stage's edited file, add a stage
+   before it that refactors that code with behaviour unchanged, or, when a
+   contract forces the value, an `allow` entry in the brief citing that
+   contract (phase-guide.md, "allow").
 2. Create every phase with its role and what exists before and after.
 3. Define every stage of every phase by goal, files and contracts.
 4. Fill in each stage brief completely.

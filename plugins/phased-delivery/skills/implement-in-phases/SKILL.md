@@ -74,7 +74,9 @@ works this way is in
 with the halt's detail as the problem; edit the briefs, raise the
 `revision` of each changed brief and run `plan-check.py` until clean. A
 change that guide does not allow (another phase, `plan.json`, the
-specification or the design) is settled with the user first.
+specification or the design) is settled with the user first, except on
+`practice-unresolved`: there the revision covers the whole plan, every
+phase not yet built and `plan.json`, once.
 
 | Reason | What happened | What the session does, then reruns |
 | --- | --- | --- |
@@ -93,6 +95,7 @@ specification or the design) is settled with the user first.
 | `plan-gap` | A review finding is a gap in the plan. | Revise the stage files to cover it; a built stage whose revision is raised is rebuilt by the driver. |
 | `question` | A review finding is a question. | **Ask the user**; revise if the answer needs it. |
 | `fix-failed` | The fix for a review finding failed. | Revise the stage's brief and raise its revision so the driver rebuilds it, or settle the finding with the user. |
+| `practice-unresolved` | A stage's measured findings, named in the detail, were not resolved by its builds and revisions. | Revise the whole plan once by [revise-guide.md](revise-guide.md) for those findings, then rerun; if it halts so again on the stage, stop: **the user** reviews the run and the skill. |
 | `suite-failed` | build.json's suite still fails after the review's fixes; the detail holds its exit and the end of its output. | Revise the brief of the stage at fault and raise its revision, so the driver rebuilds it and runs the suite and the review again; or, **with the user**, commit a repair or set `suite` to `''`. A rerun without either runs the suite again and halts while it fails. |
 
 ### A session-only stage
