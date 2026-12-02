@@ -23,7 +23,7 @@ GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
 def sections(plan_dir, repo, base, files):
     """{helpers, definitions, headroom}: each a list of lines, ["none"] when empty; files are the briefs'."""
     settings = measure.practice_settings.load_settings(repo, plan_dir)
-    paths = sorted({f["path"] for f in files if not measure.is_test(f["path"])})
+    paths = sorted({f["path"] for f in files if not measure.plan_check.is_test(f["path"])})
     return {"helpers": helper_lines(repo, base, settings["helpers"]) or ["none"],
             "definitions": definition_lines(repo, paths) or ["none"],
             "headroom": headroom_lines(repo, edit_paths(repo, files), {**measure.LIMITS, **settings["limits"]})
@@ -32,7 +32,7 @@ def sections(plan_dir, repo, base, files):
 
 def edit_paths(repo, files):
     """The existing, non-test paths of the files whose action is edit, sorted; files are the briefs'."""
-    return sorted({f["path"] for f in files if f["action"] == "edit" and not measure.is_test(f["path"])
+    return sorted({f["path"] for f in files if f["action"] == "edit" and not measure.plan_check.is_test(f["path"])
                    and os.path.isfile(os.path.join(repo, f["path"]))})
 
 
@@ -66,7 +66,7 @@ def listed(repo, directory):
     full = os.path.join(repo, directory)
     names = sorted(os.listdir(full)) if os.path.isdir(full) else []
     return [os.path.join(directory, n) for n in names
-            if n.endswith((".py", ".go")) and not measure.is_test(os.path.join(directory, n))]
+            if n.endswith((".py", ".go")) and not measure.plan_check.is_test(os.path.join(directory, n))]
 
 
 def imported(repo, path):
@@ -80,7 +80,7 @@ def imported(repo, path):
         candidates = [os.path.join(root, m.replace(".", "/") + ".py") for m in python_imports(text)
                       for root in (os.path.dirname(path), "")]
     return [os.path.normpath(c) for c in candidates
-            if os.path.isfile(os.path.join(repo, c)) and not measure.is_test(c)]
+            if os.path.isfile(os.path.join(repo, c)) and not measure.plan_check.is_test(c)]
 
 
 def python_imports(text):

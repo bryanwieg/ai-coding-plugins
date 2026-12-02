@@ -32,7 +32,6 @@ import sys
 _plan_spec = importlib.util.spec_from_file_location("plan_check", os.path.join(os.path.dirname(__file__), "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_plan_spec)
 _plan_spec.loader.exec_module(plan_check)
-is_test = plan_check.is_test
 _settings_spec = importlib.util.spec_from_file_location(
     "practice_settings", os.path.join(os.path.dirname(__file__), "practice_settings.py"))
 practice_settings = importlib.util.module_from_spec(_settings_spec)
@@ -65,7 +64,7 @@ def measure(top, base, paths, settings, scope):
 
     settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path]}.
     """
-    kept = [p for p in paths if not is_test(p)]
+    kept = [p for p in paths if not plan_check.is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
     at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *kept).split("\0")) if kept else set()
     go = [p for p in kept if p.endswith(".go")]
@@ -78,7 +77,7 @@ def measure(top, base, paths, settings, scope):
                                        lambda p: git(top, "show", f"{base}:{p}"))[0]}
     news = {**go_news, **py_news}
     listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-              if p and not is_test(p)]
+              if p and not plan_check.is_test(p)]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings["helpers"]
                                                   if "interface" in h}
     base_text = lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None
@@ -344,7 +343,7 @@ def mentioning(top, names, languages):
                          input="\n".join(names), capture_output=True, text=True)
     if run.returncode > 1:  # 1 is no match
         raise subprocess.CalledProcessError(run.returncode, run.args, run.stdout, run.stderr)
-    found = [p for p in run.stdout.split("\0") if p and not is_test(p)]
+    found = [p for p in run.stdout.split("\0") if p and not plan_check.is_test(p)]
     go = go_counts.counts({p: read_text(os.path.join(top, p)) for p in found if p.endswith(".go")})[0]
     python = python_parsed([p for p in found if p.endswith(".py")], lambda p: read_text(os.path.join(top, p)))[0]
     return {**go, **python}

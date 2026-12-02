@@ -422,10 +422,8 @@ def cmd_record(a):
     for c in (reused if a.live else []):
         print(f"[check-{a.stage}] reused $ {c['cmd']}", file=sys.stderr, flush=True)
     check_started, check_begun = utc_now(), time.monotonic()
-    checks = reused or (run_checks(top, s["brief"]["checks"], a.stage if a.live else None) if gated else [])
-    check_times = ({"check_started": check_started, "check_seconds": 0, "checks_reused": True} if reused
-                   else {"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
-                   if checks else {})
+    checks = reused or (run_checks(top, s["brief"]["checks"], a.live and a.stage) if gated else [])
+    check_times = {"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
     found = measured(top, plan_dir, pj, s["brief"]) if gated else {"findings": []}
     if a.exit_code == 8:
         outcome, code = {"result": "stopped", "why": "budget reached"}, 3
@@ -439,7 +437,8 @@ def cmd_record(a):
         outcome, code = {"result": "failed", "why": "measured"}, 1
     else:
         outcome, code = {"result": "accepted"}, 0
-    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome, **check_times,
+    attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome,
+               **(check_times if checks else {}), **({"checks_reused": True} if reused else {}),
                "measured": found["findings"], "tests_outside": tests_outside}
     save(os.path.join(pdir, f"{a.stage}.json"), with_record(s, attempts=attempts_of(s) + [attempt]))
     print(json.dumps({"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"],
@@ -594,16 +593,17 @@ def whole(text):
 def parse_args(argv):
     p = argparse.ArgumentParser(prog="build-check.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    phased = argparse.ArgumentParser(add_help=False)
+    phased.add_argument("phase_dir")
+    phased.add_argument("--repo", default=".")
+    staged = argparse.ArgumentParser(add_help=False, parents=[phased])
+    staged.add_argument("stage")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("start")
-    s.add_argument("phase_dir")
-    s.add_argument("--repo", default=".")
+    sub.add_parser("start", parents=[phased])
     s = sub.add_parser("can-try")
     for k in ("phase_dir", "stage", "model", "effort"):
         s.add_argument(k)
-    s = sub.add_parser("record")
-    s.add_argument("phase_dir")
-    s.add_argument("stage")
+    s = sub.add_parser("record", parents=[staged])
     for k in ("--tool", "--model", "--effort"):
         s.add_argument(k, required=True)
     s.add_argument("--exit", type=int, required=True, dest="exit_code")
@@ -615,34 +615,23 @@ def parse_args(argv):
         s.add_argument(k, action="store_true")
     s.add_argument("--started")
     s.add_argument("--seconds", type=int)
-    s.add_argument("--beyond-pack", type=whole)
-    s.add_argument("--test-runs", type=whole)
-    s.add_argument("--output-tokens", type=whole)
-    s.add_argument("--model-seconds", type=whole)
+    for k in ("--beyond-pack", "--test-runs", "--output-tokens", "--model-seconds"):
+        s.add_argument(k, type=whole)
     s.add_argument("--reuse")
     s.add_argument("--feedback")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
-    s.add_argument("--repo", default=".")
-    s = sub.add_parser("checks")
-    s.add_argument("phase_dir")
-    s.add_argument("stage")
-    s.add_argument("--repo", default=".")
+    sub.add_parser("checks", parents=[staged])
     s = sub.add_parser("reject")
     for k in ("phase_dir", "stage", "why"):
         s.add_argument(k)
-    s = sub.add_parser("commit")
-    s.add_argument("phase_dir")
-    s.add_argument("stage")
+    s = sub.add_parser("commit", parents=[staged])
     s.add_argument("--subject-suffix", default="")
     s.add_argument("--extra-trailer", action="append", default=[])
-    s.add_argument("--repo", default=".")
     s = sub.add_parser("spend")
     s.add_argument("phase_dir")
-    s = sub.add_parser("finish")
-    s.add_argument("phase_dir")
+    s = sub.add_parser("finish", parents=[phased])
     s.add_argument("--stopped", action="store_true")
     s.add_argument("--extra-trailer", action="append", default=[])
-    s.add_argument("--repo", default=".")
     return p.parse_args(argv)
 
 

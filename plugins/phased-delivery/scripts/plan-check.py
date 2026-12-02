@@ -942,20 +942,13 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     plan_dir, repo, scope = args[0], opts["--repo"], opts["--phase"]
-    if opts["--pack"] is not None:
-        if opts["--base"] is None:
-            print("--pack needs --base COMMIT", file=sys.stderr)
-            return 2
+    if opts["--pack"] is not None and opts["--base"] is None:
+        print("--pack needs --base COMMIT", file=sys.stderr)
+        return 2
+    if opts["--pack"] is not None or opts["--packet"] is not None:
         try:
-            text = pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"])
-        except (OSError, ValueError) as e:
-            print(e, file=sys.stderr)
-            return 2
-        print(text, end="")
-        return 0
-    if opts["--packet"] is not None:
-        try:
-            text = packet(plan_dir, opts["--packet"])
+            text = (pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"]) if opts["--pack"] is not None
+                    else packet(plan_dir, opts["--packet"]))
         except (OSError, ValueError) as e:
             print(e, file=sys.stderr)
             return 2
