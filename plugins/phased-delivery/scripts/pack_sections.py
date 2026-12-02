@@ -1,0 +1,134 @@
+"""The Helpers, Definitions and Headroom sections of a context pack.
+
+Helpers: each registered helper's name, rules and, when it cites one, its interface lines.
+Definitions: the top-level signatures of the Python and Go files in the stage files' directories and in the
+modules they import, up to DEFINITIONS_CAP lines. Headroom: each function of the stage's edit files against
+the limits. Test files are left out of Definitions and Headroom, as the measurer leaves them out.
+"""
+
+import ast
+import importlib.util
+import os
+import re
+
+_measure_spec = importlib.util.spec_from_file_location("measure", os.path.join(os.path.dirname(__file__), "measure.py"))
+measure = importlib.util.module_from_spec(_measure_spec)
+_measure_spec.loader.exec_module(measure)
+
+DEFINITIONS_CAP = 300  # signature lines; past it a pack spends its characters on far modules
+GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
+GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
+
+
+def sections(plan_dir, repo, base, files):
+    """{helpers, definitions, headroom}: each a list of lines, ["none"] when empty; files are the briefs'."""
+    settings = measure.practice_settings.load_settings(repo, plan_dir)
+    paths = sorted({f["path"] for f in files if not measure.is_test(f["path"])})
+    edits = sorted(p for p in {f["path"] for f in files if f["action"] == "edit"} & set(paths)
+                   if os.path.isfile(os.path.join(repo, p)))
+    return {"helpers": helper_lines(repo, base, settings["helpers"]) or ["none"],
+            "definitions": definition_lines(repo, paths) or ["none"],
+            "headroom": headroom_lines(repo, edits, {**measure.LIMITS, **settings["limits"]}) or ["none"]}
+
+
+def helper_lines(repo, base, helpers):
+    return [line for h in helpers for line in [f"- {h['name']}: {h['rules']}"] + interface_lines(repo, base, h)]
+
+
+def interface_lines(repo, base, helper):
+    if "interface" not in helper:
+        return []
+    where, shows = helper["interface"]["where"], helper["interface"]["shows"]
+    found = measure.plan_check.excerpt(repo, base, where, shows)
+    if found is None:
+        return [f"  interface `{where}` (shows `{shows}`) not found"]
+    path, first, last, lines = found
+    return [f"  {path}:{n}: {lines[n - 1]}" for n in range(first, last + 1)]
+
+
+def definition_lines(repo, paths):
+    sources = sorted({p for d in {os.path.dirname(p) for p in paths} for p in listed(repo, d)}
+                     | {m for p in paths for m in imported(repo, p)})
+    lines = [line for p in sources for line in signatures(repo, p)]
+    more = [f"- {len(lines) - DEFINITIONS_CAP} more left out"] if len(lines) > DEFINITIONS_CAP else []
+    return lines[:DEFINITIONS_CAP] + more
+
+
+def listed(repo, directory):
+    """The Python and Go files of a repository directory, less test files."""
+    full = os.path.join(repo, directory)
+    names = sorted(os.listdir(full)) if os.path.isdir(full) else []
+    return [os.path.join(directory, n) for n in names
+            if n.endswith((".py", ".go")) and not measure.is_test(os.path.join(directory, n))]
+
+
+def imported(repo, path):
+    """The repository files of the modules a Python or Go file imports."""
+    text = read(repo, path)
+    if text is None:
+        return []
+    if path.endswith(".go"):
+        candidates = [f for d in go_import_dirs(repo, text) for f in listed(repo, d)]
+    else:
+        candidates = [os.path.join(root, m.replace(".", "/") + ".py") for m in python_imports(text)
+                      for root in (os.path.dirname(path), "")]
+    return [os.path.normpath(c) for c in candidates
+            if os.path.isfile(os.path.join(repo, c)) and not measure.is_test(c)]
+
+
+def python_imports(text):
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    return [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names] + \
+        [n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and not n.level]
+
+
+def go_import_dirs(repo, text):
+    # shortcut: only the repository root's go.mod resolves imports; upgrade when a target nests Go modules
+    module = GO_MODULE.search(read(repo, "go.mod") or "")
+    found = [q for block, one in GO_IMPORTS.findall(text) for q in re.findall(r'"([^"]+)"', block + one)]
+    return [q[len(module.group(1)) + 1:] for q in found if module and q.startswith(module.group(1) + "/")]
+
+
+def signatures(repo, path):
+    text = read(repo, path)
+    if text is None:
+        return []
+    if path.endswith(".go"):
+        found, _ = measure.go_counts.counts({path: text})
+        return [f"- {path}:{f['line']}: {f['signature']}" for f in found.get(path, {}).get("functions", {}).values()]
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    return [f"- {path}:{n.lineno}: {signature(n)}" for n in tree.body
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]
+
+
+def signature(node):
+    if isinstance(node, ast.ClassDef):
+        bases = ", ".join(ast.unparse(b) for b in node.bases)
+        return f"class {node.name}({bases})" if bases else f"class {node.name}"
+    returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+    keyword = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
+    return f"{keyword} {node.name}({ast.unparse(node.args)}){returns}"
+
+
+def headroom_lines(repo, paths, limits):
+    python, _ = measure.python_parsed([p for p in paths if p.endswith(".py")],
+                                      lambda p: measure.read_text(os.path.join(repo, p)))
+    go, _ = measure.go_counts.counts({p: t for p in paths if p.endswith(".go") for t in [read(repo, p)] if t})
+    return [line for p, c in sorted({**python, **go}.items()) for line in
+            [f"- {p}: file_lines {c['lines']}/{limits['file_lines']}"]
+            + [f"- {p}:{f['line']} {q}: " + ", ".join(f"{m} {f[m]}/{limits[m]}" for m in measure.METRICS)
+               for q, f in c["functions"].items()]]
+
+
+def read(repo, path):
+    """The file's text, or None when it is missing or does not decode."""
+    try:
+        return measure.read_text(os.path.join(repo, path))
+    except (OSError, ValueError):
+        return None

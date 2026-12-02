@@ -513,8 +513,10 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     plan, repo = str(tmp_path / "plan"), str(tmp_path)
     full = plan_check.pack(plan, ["01.2"], repo, base)
     assert "Left out (over the cap):\nnone\n" in full
-    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - 100)
-    assert len(cut) <= len(full) - 100
+    # Definitions is left out before any excerpt, so the cap is under the pack without it
+    definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
+    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - len(definitions) - 100)
+    assert len(cut) <= len(full) - len(definitions) - 100
     assert "### app/big.py" not in cut and "### app/small.py:1-1\n1: S = 1\n" in cut
     assert "Left out (over the cap):\n- `app/big.py:1-40`\n" in cut and "+    return 1\n" in cut
     tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50)
@@ -540,6 +542,35 @@ def test_pack_holds_test_helpers(tmp_path):
     assert excerpts.startswith("### tests/test_x.py:4-6\n4: @pytest.fixture\n5: def repo():\n6:     return 1\n"
                                "### tests/test_x.py:9-10\n9: def make(x):\n10:     return x\n\nChanges since")
     assert "test_one" not in excerpts and "def long" not in excerpts and "test_bad" not in excerpts
+
+
+def test_pack_shows_helpers_and_definitions(tmp_path):
+    code, rows, _ = run(tmp_path)
+    assert code == 0, rows
+    body = "".join(f"    x{i} = {i}\n" for i in range(23))
+    (tmp_path / "app" / "views.py").write_text(f"import lib.util\n\n\ndef login(a, b=1):\n{body}    return a\n")
+    (tmp_path / "app" / "models.py").write_text("class User(Base):\n    pass\n\n\ndef find(name: str) -> User:\n    pass\n")
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "util.py").write_text("def shared(x, *rest):\n    return x\n")
+    (tmp_path / ".phased-delivery").mkdir()
+    (tmp_path / ".phased-delivery" / "helpers.json").write_text(json.dumps({"helpers": [
+        {"name": "finder", "rules": "look users up with find", "forbid": [],
+         "interface": {"where": "app/models.py:5", "shows": "def find"}},
+        {"name": "logger", "rules": "log through lib.log", "forbid": []}]}))
+    _, base = commit_base(tmp_path)
+    plan, repo = str(tmp_path / "plan"), str(tmp_path)
+    text = plan_check.pack(plan, ["01.2"], repo, base)
+    assert "\nHelpers:\n- finder: look users up with find\n  app/models.py:2:     pass\n" in text
+    assert "  app/models.py:5: def find(name: str) -> User:\n  app/models.py:6:     pass\n" in text
+    assert "\n- logger: log through lib.log\n\nDefinitions:\n" in text
+    assert ("\nDefinitions:\n- app/models.py:1: class User(Base)\n- app/models.py:5: def find(name: str) -> User\n"
+            "- app/views.py:4: def login(a, b=1)\n- lib/util.py:1: def shared(x, *rest)\n\nHeadroom:\n"
+            "- app/views.py: file_lines 28/500\n"
+            "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/8, params 2/5\n\nExcerpts:\n") in text
+    small = plan_check.pack(plan, ["01.2"], repo, base, cap=len(text) - 1)
+    assert "\nDefinitions:\nomitted (over the cap)\n" in small and "- finder: look users up with find\n" in small
+    (tmp_path / ".phased-delivery" / "helpers.json").unlink()
+    assert "\nHelpers:\nnone\n" in plan_check.pack(plan, ["01.2"], repo, base)
 
 
 def test_pack_function_context_over_cap(tmp_path):
