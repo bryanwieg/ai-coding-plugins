@@ -1,0 +1,14 @@
+{
+  "checked": "2026-11-30",
+  "source": "https://artificialanalysis.ai",
+  "attribution": "Data: Artificial Analysis (https://artificialanalysis.ai)",
+  "rows": [
+    {"creator": "Maker A", "model": "Model A 1", "effort": "low", "name": "Model A 1 (Low)", "released": "2026-10-14", "intelligence_index": 28.6, "benchmark_run_cost_usd": 91.17, "price_in_per_1m_usd": 3, "price_out_per_1m_usd": 15, "output_tokens_per_second": 71.3},
+    {"creator": "Maker A", "model": "Model A 1", "effort": "medium", "name": "Model A 1 (Medium)", "released": "2026-10-14", "intelligence_index": 44.9, "benchmark_run_cost_usd": 213.4, "price_in_per_1m_usd": 3, "price_out_per_1m_usd": 15, "output_tokens_per_second": 71.3},
+    {"creator": "Maker A", "model": "Model A 1", "effort": "high", "name": "Model A 1 (High)", "released": "2026-10-14", "intelligence_index": 49.3, "benchmark_run_cost_usd": 388.9, "price_in_per_1m_usd": 3, "price_out_per_1m_usd": 15, "output_tokens_per_second": 71.3},
+    {"creator": "Maker A", "model": "Model A 1", "effort": "xhigh", "name": "Model A 1 (Xhigh)", "released": "2026-10-14", "intelligence_index": 63.8, "benchmark_run_cost_usd": 702.6, "price_in_per_1m_usd": 3, "price_out_per_1m_usd": 15, "output_tokens_per_second": 71.3},
+    {"creator": "Maker A", "model": "Model B 2", "effort": null, "name": "Model B 2", "released": "2026-10-14", "intelligence_index": 55.5, "benchmark_run_cost_usd": 1210.7, "price_in_per_1m_usd": 15, "price_out_per_1m_usd": 75, "output_tokens_per_second": 58.9},
+    {"creator": "Maker A", "model": "Model B 2", "effort": "high", "name": "Model B 2 (High)", "released": "2026-10-14", "intelligence_index": 61.7, "benchmark_run_cost_usd": 1843.2, "price_in_per_1m_usd": 15, "price_out_per_1m_usd": 75, "output_tokens_per_second": 58.9},
+    {"creator": "Maker C", "model": "Model C 3", "effort": "medium", "name": "Model C 3 (Medium)", "released": "2026-10-14", "intelligence_index": 49.3, "benchmark_run_cost_usd": 147.3, "price_in_per_1m_usd": 1.25, "price_out_per_1m_usd": 10, "output_tokens_per_second": 112.6}
+  ]
+}
