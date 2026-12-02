@@ -43,7 +43,9 @@
         "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["index", "status"],
           "properties": {"index": {"type": "integer", "minimum": 0},
-            "status": {"enum": ["open", "fixed", "asked", "answered", "noted"]}}}},
+            "status": {"enum": ["open", "fixed", "asked", "answered", "noted", "mismeasured"]},
+            "pass": {"enum": ["conformance", "structure", "reuse"]}, "round": {"enum": [1, 2]}}}},
+        "review_restarts": {"type": "integer", "minimum": 0},
         "halt": {"type": ["object", "null"], "additionalProperties": false,
           "required": ["step", "stage", "reason", "detail", "next"],
           "properties": {

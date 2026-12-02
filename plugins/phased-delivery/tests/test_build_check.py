@@ -455,6 +455,29 @@ def test_finish_phase(repo):
     assert git(repo, "status", "--porcelain") == ""
 
 
+def test_finish_reads_pass_files(repo):
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    record(repo, "01.1")
+    bc(repo, "commit", PHASE, "01.1")
+    (repo / "src/b.txt").write_text("b2\n")
+    record(repo, "01.2", "haiku", "high")
+    bc(repo, "commit", PHASE, "01.2")
+    structure = {"type": "structure", "kind": "limit", "level": "high", "severity": "should-fix", "stage": "01.1",
+                 "file": "src/a.txt", "line": 1, "evidence": "statements 40 of 25", "action": "fix"}
+    write_json(repo / PHASE / "review.json", REVIEW)
+    write_json(repo / PHASE / "review-structure-r2.json", {"findings": [structure], "verdict": "not-ready"})
+    result = bc(repo, "finish", PHASE)
+    assert result.returncode == 1
+    assert "review-structure-r2.json" in result.stdout and "severity blocking" in result.stdout
+
+    write_json(repo / PHASE / "review-structure-r2.json",
+               {"findings": [{**structure, "severity": "blocking"}], "verdict": "not-ready"})
+    result = bc(repo, "finish", PHASE)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert {f"{PHASE}/review.json", f"{PHASE}/review-structure-r2.json"} <= set(changed(repo))
+
+
 def test_fix_commit(repo):
     bc(repo, "start", PHASE)
     build_a(repo)

@@ -98,6 +98,12 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(HERE, "..", "skills", "implement-in-phases")
+REVIEW_FILES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
+                ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
+                ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json"}
+PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern"},
+                  "leftover": {"orphan", "unreferenced", "residue"},
+                  "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
@@ -135,6 +141,23 @@ def load_checked(path, schema_name, label):
     schema = json.load(open(os.path.join(SKILL, schema_name)))
     errs = plan_check.validate(data, schema)
     return (None if errs else data), [{"file": label, "where": w or "/", "msg": m} for w, m in errs]
+
+
+def practice_problems(label, i, f):
+    """The practice finding rules review.schema.json cannot state: its type's kind, a level, high is blocking."""
+    kinds = PRACTICE_KINDS.get(f["type"], set())
+    rules = [(kinds and f.get("kind") not in kinds, f"kind {f.get('kind')!r} is not one of {sorted(kinds)}"),
+             (kinds and "level" not in f, f"a {f['type']} finding needs a level"),
+             (f.get("level") == "high" and f["severity"] != "blocking", "a high finding needs severity blocking")]
+    return [{"file": label, "where": f"/findings/{i}", "msg": m} for broken, m in rules if broken]
+
+
+def load_review(path):
+    """(data, problems) of one review file: its schema, then the practice finding rules."""
+    label = os.path.basename(path)
+    data, problems = load_checked(path, "review.schema.json", label)
+    rules = sum((practice_problems(label, i, f) for i, f in enumerate(data["findings"] if data else [])), [])
+    return (None if rules else data), problems + rules
 
 
 def checked_phase(pdir):
@@ -520,7 +543,8 @@ def cmd_finish(a):
     pdir, plan_dir, pj, stages = read_phase(a.phase_dir)
     top = toplevel(a.repo)
     if not a.stopped:
-        _, review_problems = load_checked(os.path.join(pdir, "review.json"), "review.schema.json", "review")
+        present = [n for n in REVIEW_FILES.values() if n == "review.json" or os.path.isfile(os.path.join(pdir, n))]
+        review_problems = sum((load_review(os.path.join(pdir, n))[1] for n in present), [])
         states = {sid: plan_check.stage_status(s) for sid, s in stages.items()}
         unbuilt = [{"file": f"{sid}.json", "where": sid,
                     "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}
