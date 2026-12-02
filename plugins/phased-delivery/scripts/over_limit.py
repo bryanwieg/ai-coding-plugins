@@ -23,16 +23,19 @@ def plan_limits(repo, plan_dir, r):
         return measure.LIMITS
 
 
-def problems(sid, brief, repo, limits):
-    """(where, kind, message) rows: an over-limit warning per value of the brief's edit files past its limit that
-    the brief's allow does not cover, and a cite error per allow entry whose citation is not found."""
+def add_problems(sid, s, repo, r):
+    """Adds to r an over-limit warning per value of the stage's edit files past s["limits"] that the brief's allow
+    does not cover, and a cite error per allow entry whose citation is not found."""
+    brief = s["brief"]
     allow = brief.get("allow", [])
-    over = [f for f in over_limits(repo, edit_paths(repo, brief), limits) if not measure.allowed(f, allow)]
-    return [(f"{sid}/files", "over-limit",
+    over = [f for f in over_limits(repo, edit_paths(repo, brief), s["limits"]) if not measure.allowed(f, allow)]
+    rows = [(f"{sid}/files", "over-limit",
              f"{f['file']}{':' + f['name'] if f['name'] else ''} {f['metric']} {f['value']}/{f['limit']} "
              "before the stage") for f in over] + \
         [(f"{sid}/allow/{i}", "cite", f"{a['cites']['where']} (shows {a['cites']['shows']!r}) is not found")
          for i, a in enumerate(allow) if not cited(repo, a["cites"])]
+    for where, kind, msg in rows:
+        r.add(s["file"], where, kind, msg)
 
 
 def edit_paths(repo, brief):
