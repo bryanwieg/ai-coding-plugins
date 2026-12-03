@@ -90,14 +90,14 @@ def rejected(stream: str) -> dict | None:
     return {"window": WINDOWS[key], "used": used, "resets_at": resets}
 
 
-def wait_under_limit(streams: list[str], clock: Clock, say, limit: float = LIMIT) -> None:
+def wait_under_limit(streams: list[str], clock: Clock, say) -> None:
     """Sleep on CLOCK until no window is at or over LIMIT, saying why each time it waits."""
     while True:
-        hit = over(streams, limit, clock.now())
+        hit = over(streams, LIMIT, clock.now())
         if not hit:
             return
         name, used, resets = hit
         at = datetime.datetime.fromtimestamp(resets, datetime.timezone.utc)
-        say(f"Claude's {name} is {used:g}% used (limit {limit:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
+        say(f"Claude's {name} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
         clock.sleep(max(60.0, resets - clock.now() + 60))
         streams = []  # a reset makes the old streams' readings stale; the status line or the next call reads anew

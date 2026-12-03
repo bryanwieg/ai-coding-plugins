@@ -66,8 +66,9 @@ def check_usage(tmp_path, monkeypatch):
     wait_under_limit([stream], clock, said.append)
     assert said == ["Claude's 5h window is 96% used (limit 95%); waiting until it resets at 2026-12-03 11:00 UTC"]
     assert clock.now() > RESETS
+    under = rate_limit_stream(tmp_path / "under.jsonl", "allowed", 0.94)
     clock, said = FakeClock(START), []
-    wait_under_limit([stream], clock, said.append, limit=97.0)
+    wait_under_limit([under], clock, said.append)
     assert said == [] and clock.now() == START
     assert rejected(stream) is None
     refused = rate_limit_stream(tmp_path / "refused.jsonl", "rejected", 1)
