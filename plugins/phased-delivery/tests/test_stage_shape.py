@@ -4,8 +4,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pytest
-
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
@@ -81,7 +79,6 @@ def measured(root, kind):
     return {(f["kind"], f.get("metric")) for f in map(json.loads, lines)}
 
 
-@pytest.mark.xfail(strict=True, reason="scaffold_stage is a mock until 06.3")
 def test_scaffold_findings_dropped(tmp_path):
     scaffold_kinds = ("residue", "unused_param"), ("unreferenced", "references")
     assert set(scaffold_kinds) <= measured(tmp_path / "internals", "internals")

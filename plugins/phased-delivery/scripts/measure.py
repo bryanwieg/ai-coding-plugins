@@ -43,6 +43,7 @@ NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Mat
 BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 RESIDUE_LEVELS = {"unused_local": "high", "unreachable": "high", "change_comment": "low"}
+SCAFFOLD_FINDINGS = {("unreferenced", "references"), ("residue", "unused_param")}
 _spec = importlib.util.spec_from_file_location("duplicates", os.path.join(os.path.dirname(__file__), "duplicates.py"))
 duplicates = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(duplicates)
@@ -404,11 +405,17 @@ def stage_scope(brief, existing):
 
 
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):
-    """measure() of the stage's brief files, less the preexisting paths and the plan directory's."""
+    """measure() of the stage's brief files, less the preexisting paths and the plan directory's; in a scaffold
+    stage without the unreferenced and unused-parameter findings."""
     plan_rel = os.path.relpath(os.path.realpath(plan_dir), top)
     paths = [f["path"] for f in brief["files"]
              if f["path"] not in preexisting and not (f["path"] + "/").startswith(plan_rel + "/")]
-    return measure(top, base, paths, practice_settings.load_settings(top, plan_dir), stage_scope(brief, existing))
+    result = measure(top, base, paths, practice_settings.load_settings(top, plan_dir), stage_scope(brief, existing))
+    # a scaffold stage's mock bodies ignore their parameters and wait for callers; the phase review, measured
+    # separately, still finds any mock left at the phase's end
+    scaffold = plan_check.sibling("stage_shape").scaffold_stage(brief.get("kind"))
+    return {**result, "findings": [f for f in result["findings"]
+                                   if not (scaffold and (f["kind"], f["metric"]) in SCAFFOLD_FINDINGS)]}
 
 
 def read_json(path):
