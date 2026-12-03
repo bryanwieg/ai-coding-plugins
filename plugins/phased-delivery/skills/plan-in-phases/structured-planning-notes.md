@@ -256,8 +256,9 @@ and the scores drifted from the code as the plan was revised. Decisions:
   context lines and change lines from them, the files and citations. A
   plan reviewer reports a wrong fact as `load-fact-wrong`.
 - **Needs are levels per dimension.** load.py maps the facts to coding,
-  comprehension, context and thinking needs from 0 to 2; the router matches
-  them to candidate levels in the routing table, so no guide names a model.
+  comprehension and context needs from 0 to 2, and a thinking need equal to
+  the thinking-item count; the router matches them to candidate levels in
+  the routing table, so no guide names a model.
 - **Old briefs convert.** A brief with scores and no `load` is converted
   when read (reasoning from the scores at 2, thinking from K); the reviser
   writes its `load` when it next touches it.
