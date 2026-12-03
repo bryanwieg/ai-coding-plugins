@@ -92,13 +92,29 @@ def check_real_plans(tmp_path):
             assert read.plan == plan_json and read.phases, plan_dir
 
 
+# Reaches a $ref (outcome sources), pattern (outcome id, finding stage) and minItems (phases, brief files) rule.
+DEEP = {"outcomes": [{"id": "X", "sources": [{"doc": 1}]}], "phases": [], "brief": {"files": []},
+        "findings": [{"stage": "1", "severity": "huge"}]}
+
+
+def schema_of(path):
+    """The schema plan-check validates a real plan file against; None for build.json, which has none."""
+    kinds = {"plan.json": 0, "phase.json": 1, "build.json": None}
+    index = 3 if path.name.startswith("review") else kinds.get(path.name, 2)
+    return None if index is None else json.loads(SCHEMAS[index].read_text())
+
+
 def check_validate_parity():
-    """validate gives plan-check's (path, problem) pairs against each schema."""
+    """validate gives plan-check's (path, problem) pairs against each schema and on every real plan file."""
     validate = old_validate()
     for schema_path in SCHEMAS:
         schema = json.loads(schema_path.read_text())
-        for data in ({}, {"brief": {"title": 3}, "record": [], "extra": 1}, {"findings": [{"line": -1}], "verdict": 2}):
+        for data in ({}, {"brief": {"title": 3}, "record": [], "extra": 1}, {"findings": [{"line": -1}], "verdict": 2},
+                     DEEP):
             assert files.validate(data, schema) == validate(data, schema), (schema_path.name, data)
+    for path in real_files():
+        schema, data = schema_of(path), json.loads(path.read_text())
+        assert schema is None or files.validate(data, schema) == validate(data, schema), path
 
 
 def check_paths(tmp_path):
