@@ -368,7 +368,7 @@ def test_record_saves_measured(repo, tmp_path, monkeypatch):
     assert json.loads(failed.stdout)["measured"] == [finding("high"), finding("low")]
     assert json.loads((tmp_path / "args.json").read_text()) == [
         "HEAD", ["src/a.txt", "src/done.txt"], {"helpers": [], "limits": {"params": 9}, "premium_reviser": True},
-        {"allow": allow, "contract_paths": ["src/mod.py"]}]
+        {"allow": allow, "contract_paths": ["src/mod.py"], "provided": []}]
     accepted = stub_record(finding("medium"))
     assert accepted.returncode == 0, accepted.stdout + accepted.stderr
     first, second = stage_file(repo, "01.1")["record"]["attempts"]

@@ -792,7 +792,8 @@ def phase_measure(c, stages, rec, kind):
     existing = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["existing"]
     scopes = [build_check.measurer.stage_scope(b, existing) for b in briefs]
     scope = {"allow": sum((s["allow"] for s in scopes), []),
-             "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), [])))}
+             "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), []))),
+             "provided": sorted(set(sum((s["provided"] for s in scopes), [])))}
     result = build_check.measurer.measure(c.top, rec["start_commit"], paths,
                                           practice_settings.load_settings(c.top, c.plan_dir), scope)
     return ([f for f in result["findings"] if (f["kind"] in STRUCTURE_MEASURED) == (kind == "structure")],

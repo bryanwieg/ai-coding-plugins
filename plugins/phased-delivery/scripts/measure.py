@@ -63,7 +63,8 @@ _forbid_spec.loader.exec_module(forbidden)
 def measure(top, base, paths, settings, scope):
     """{findings, not_measured} of the paths' change from base to the working tree under top.
 
-    settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path]}.
+    settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path], and
+    optionally provided: [name] of functions and classes the stage provides, never reported unreferenced}.
     """
     kept = [p for p in paths if not plan_check.is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
@@ -87,6 +88,8 @@ def measure(top, base, paths, settings, scope):
                 + duplicates.duplicate_findings(top, kept, listed, base_text)
                 + candidate_findings(top, listed, olds, news))
     # forbid is never allowed: only a helper's interface or exempt glob removes it.
+    provided = set(scope.get("provided", []))
+    findings = [f for f in findings if not (f["kind"] == "unreferenced" and f["name"].rsplit(".", 1)[-1] in provided)]
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])]
             + forbidden.forbidden_findings(top, kept, settings["helpers"], base_text),
             "not_measured": [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
@@ -405,10 +408,14 @@ def is_high(result):
 
 
 def stage_scope(brief, existing):
-    """The brief's allow and the file part of each plan.json existing contract its uses name."""
+    """The brief's allow, the file part of each plan.json existing contract its uses name, and the functions and
+    classes it provides: a contract is named only when something outside the stage uses it, so it is not unreferenced
+    while that user is still to be built."""
     used = set(brief["uses"])
+    shapes = (re.match(r"\s*(\w+)\s*\(", c["shape"]) for c in brief["provides"] if c["kind"] in ("function", "class"))
     return {"allow": brief.get("allow", []),
-            "contract_paths": sorted({e["path"].split(":")[0] for e in existing if e["name"] in used})}
+            "contract_paths": sorted({e["path"].split(":")[0] for e in existing if e["name"] in used}),
+            "provided": sorted({m.group(1) for m in shapes if m})}
 
 
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):
