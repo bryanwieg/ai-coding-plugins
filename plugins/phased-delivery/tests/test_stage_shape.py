@@ -118,3 +118,17 @@ def test_small_phase(tmp_path):
         assert found == ([] if built else [("01", "error")]), rows
         if not built:
             assert "merge it into phase 02" in next(x["msg"] for x in rows if x["kind"] == "small-phase")
+
+
+def test_check_later(tmp_path):
+    # 01.1's check greps app/b.py, which 01.2 edits after it: a fix of 01.1 would rerun it on 01.2's change
+    contract = {"kind": "function", "name": "scaffold", "shape": "scaffold(path, size) -> None", "used_by": ["01.2"]}
+    first = stage("skeleton+interfaces", "first", "app/a.py", "30-150", provides=[contract])
+    first["brief"]["checks"] = ["grep -q scaffold app/a.py", "grep -q 'run' app/b.py"]
+    second = stage("internals", "after 01.1", "app/b.py", "30-150", uses=["scaffold"], tests=[OUTCOME_TEST])
+    write_plan(tmp_path, {"01-work/01.1.json": first, "01-work/01.2.json": second})
+    p = subprocess.run([sys.executable, SCRIPTS / "plan-check.py", str(tmp_path / "plan"), "--repo", str(tmp_path)],
+                       capture_output=True, text=True)
+    rows = [json.loads(x) for x in p.stdout.splitlines()[:-1]]
+    assert [(x["where"], x["level"]) for x in rows if x["kind"] == "check-later"] == [("01.1", "warning")], rows
+    assert "app/b.py" in next(x["msg"] for x in rows if x["kind"] == "check-later")

@@ -1,7 +1,10 @@
 """plan-check's stage-shape rules and the gate's scaffold test: a work phase opens with a scaffold stage before
 its internals stages (`layers`), a stage under 80 non-test lines sharing a file or contract with another of its
 phase is flagged (`small-stage`), a work phase under 150 non-test lines in a plan with other work phases is an
-error (`small-phase`), and a scaffold stage's mock bodies are not residue."""
+error (`small-phase`), a stage check naming a file a later stage of its phase edits is flagged (`check-later`),
+and a scaffold stage's mock bodies are not residue."""
+import re
+
 import load
 
 SMALL = 80  # estimated non-test lines under which a stage sharing work with another should merge into it
@@ -18,7 +21,8 @@ def shape_findings(plan, stages, pos):
     phases = [(ph, {sid: stages[sid] for sid in ordered if stages[sid]["phase"] == ph["phase"]})
               for ph in plan["phases"]]
     work = [(ph, staged) for ph, staged in phases if ph["kind"] != "docs"]
-    return sum((layers(ph, staged, built) + small_stages(ph, staged, built) for ph, staged in phases), []) \
+    return sum((layers(ph, staged, built) + small_stages(ph, staged, built) + checks_later(ph, staged, built, pos)
+                for ph, staged in phases), []) \
         + small_phases(work, built)
 
 
@@ -48,6 +52,22 @@ def small_stages(ph, stages, built):
             found.append({"file": f"{ph['dir']}/{sid}.json", "where": sid, "kind": "small-stage", "level": "warning",
                           "msg": f"stage {sid} changes about {lines} non-test lines and shares files or contracts "
                                  f"with {', '.join(shared)}; merge it into one of them"})
+    return found
+
+
+def checks_later(ph, stages, built, pos):
+    """A `check-later` warning for each stage not yet built whose check command names a file that a stage built after
+    it in the phase edits: a fix reruns every check after the later stages, so the check fails on their change."""
+    found = []
+    for sid, s in stages.items():
+        # test files are left out: a later stage turning on the tests a scaffold stage wrote is the intended flow
+        named = {t.split("::")[0] for c in s["brief"].get("checks", []) for t in re.split(r"[\s'\"]+", c)
+                 if "/" in t and not load.is_test(t.split("::")[0])}
+        later = sorted({f["path"] for k, o in stages.items() if pos[k] > pos[sid] for f in o["brief"]["files"]} & named)
+        if sid not in built and later:
+            found.append({"file": f"{ph['dir']}/{sid}.json", "where": sid, "kind": "check-later", "level": "warning",
+                          "msg": f"stage {sid}'s checks name {', '.join(later)}, which a later stage of the phase edits; "
+                                 "a fix reruns these checks after it, so check only this stage's own files and tests"})
     return found
 
 
