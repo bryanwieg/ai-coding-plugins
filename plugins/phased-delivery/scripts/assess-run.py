@@ -12,7 +12,6 @@ import calendar
 from collections import Counter
 import glob
 import importlib.util
-import json
 import os
 import re
 import subprocess
@@ -239,17 +238,9 @@ def read_text(path):
         return f.read()
 
 
-def parse_line(line):
-    try:
-        entry = json.loads(line)
-    except ValueError:
-        return None
-    return entry if isinstance(entry, dict) else None
-
-
 def read_transcript(path):
     """(raw line, entry or None when the line is not a JSON object) of each non-empty line."""
-    return [(line, parse_line(line)) for line in read_text(path).splitlines() if line.strip()]
+    return [(line, assess_load.parsed(line)) for line in read_text(path).splitlines() if line.strip()]
 
 
 def session_of(path):

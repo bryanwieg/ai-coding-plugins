@@ -6,18 +6,17 @@ import glob
 import json
 import os
 import re
-import subprocess
 
 import fable_week
 import load
 import route_call
+import usage_gate
 
 MIN_BUILDS = 15  # a candidate gets observed levels only from this many first builds
 MIN_AT_LEVEL = 5
 CLEAN_SHARE = 0.6
 OBSERVED_NEEDS = ("comprehension", "context")
 FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-WINDOWS = ("seven_day", "five_hour")
 
 
 def attempts_of(s):
@@ -29,8 +28,17 @@ def first_build(s):
 
 
 def has_commit(repo, commit):
-    return bool(repo and commit) and subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{commit}^{{commit}}"],
-                                                    capture_output=True).returncode == 0
+    return bool(repo and commit and load.git(repo, "rev-parse", "--verify", "-q", f"{commit}^{{commit}}"))
+
+
+def brief_load(brief, repo, base):
+    """The brief's load at BASE, or None when REPO lacks BASE or load cannot measure the brief (old-schema briefs)."""
+    if not has_commit(repo, base):
+        return None
+    try:
+        return route_call.stage_load(brief, repo, base)
+    except (KeyError, ValueError):
+        return None
 
 
 def parsed(line):
@@ -85,7 +93,7 @@ def stage_row(plan_dir, ph, sid, s, repo):
     first = first_build(s)
     base = ph.rec.get("start_commit")
     routed = first.get("routed")
-    computed = None if routed or not has_commit(repo, base) else route_call.stage_load(s["brief"], repo, base)
+    computed = None if routed else brief_load(s["brief"], repo, base)
     return {"stage": sid, "name": (routed or {}).get("name"), "load": routed or computed,
             "pair": f"{first['model']} {first['effort']}",
             "clean": first["result"] == "accepted" and not any(a["fix"] for a in attempts_of(s)),
@@ -170,22 +178,14 @@ def observed(rows, table):
 
 def write_observed(path, rows, table):
     doc = {"checked": datetime.date.today().isoformat(), "min_builds": MIN_BUILDS, "candidates": observed(rows, table)}
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(json.dumps(doc, indent=2) + "\n")
-
-
-def reading(event):
-    """{window: (percent used, resetsAt)} of one rate-limit event."""
-    windows = (event.get("rate_limit_info") or {}).get("unifiedWindows") or {}
-    return {k: (100 * float(windows[k]["utilization"]), windows[k]["resetsAt"]) for k in WINDOWS if k in windows}
+    fable_week.save(path, doc)
 
 
 def call_facts(folder):
     entries = events(os.path.join(folder, "stream.jsonl"))
     init = next((e for e in entries if e.get("type") == "system" and e.get("subtype") == "init"), {})
     costs = [e.get("total_cost_usd") or 0 for e in entries if e.get("type") == "result"]
-    return {"readings": [reading(e) for e in entries if e.get("type") == "rate_limit_event"],
+    return {"readings": [usage_gate.windows_of(e) for e in entries if e.get("type") == "rate_limit_event"],
             "cost": costs[-1] if costs else 0, "fable": "fable" in str(init.get("model", "")).lower()}
 
 

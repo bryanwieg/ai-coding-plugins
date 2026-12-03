@@ -50,12 +50,17 @@ def stream_reading(path):
         return None
     try:
         event = json.loads(found)
-        windows = event["rate_limit_info"]["unifiedWindows"]
         written = datetime.datetime.fromisoformat(event["written_at"].replace("Z", "+00:00")).timestamp()
-        return written, {k: (100 * float(windows[k]["utilization"]), float(windows[k]["resetsAt"]))
-                         for k in WINDOWS if isinstance(windows.get(k), dict)}
-    except (TypeError, ValueError, KeyError):
+        return written, windows_of(event)
+    except (TypeError, ValueError, KeyError, AttributeError):
         return None
+
+
+def windows_of(event):
+    """{window: (percent used, resets_at)} of one rate-limit event; {} when it holds no window."""
+    windows = (event.get("rate_limit_info") or {}).get("unifiedWindows") or {}
+    return {k: (100 * float(windows[k]["utilization"]), float(windows[k]["resetsAt"]))
+            for k in WINDOWS if isinstance(windows.get(k), dict)}
 
 
 def newest(streams):
