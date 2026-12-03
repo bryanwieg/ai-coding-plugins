@@ -100,14 +100,18 @@ names its level:
 1. **skeleton:** the files, entry points and wiring exist, inactive or stubbed.
 2. **interfaces:** signatures, inputs and outputs, data formats and mock
    bodies, so the phase's flow can be traced end to end.
-3. **internals:** the real logic, one behavior per stage, so a phase may
+3. **internals:** the real logic, grouped by area or file, so a phase may
    have several.
 4. **integration:** switch the new work on, retire what it replaces.
 
-Skip the levels a phase does not need, and merge adjacent levels into one
-stage when that is the clearer unit, joined by `+` in order
-(`skeleton+interfaces`, `skeleton+interfaces+internals`). Stages of the docs
-phase have kind `docs`, never joined with another level. In a full plan,
+Skip the levels a phase does not need. A work phase with two or more stages of
+kind internals opens with one phase-wide stage of kind `skeleton+interfaces`
+that builds the phase's files and contracts with mock bodies; it is never
+merged with internals, and [stage-kinds.md](stage-kinds.md) gives its brief
+shape. Other adjacent levels may be merged into one stage when that is the
+clearer unit, joined by `+` in order (`skeleton+interfaces`,
+`internals+integration`). Stages of the docs phase have kind `docs`, never
+joined with another level. In a full plan,
 `plan-check.py` checks the levels along the phase's build order: a stage's
 first level may not be earlier than the last level of any stage built
 before it in the phase. Stages built in parallel share a position, so
@@ -170,8 +174,8 @@ hand. The shared files are `models.md`, the plan's model table, and the
    forbid: [regex], interface: {where, shows}, exempt: [glob]}`; add a
    shared helper the plan creates to the registry; put in `exempt` the
    documents that quote a `forbid` pattern. `limits` overrides the values
-   the gate measures against; `premium_reviser: false` turns off the top+
-   reviser pair.
+   the gate measures against; `premium_reviser: false` turns off the
+   premium reviser (the `top` role's revise).
    When plan-check warns `over-limit` for a stage's edited file, add a stage
    before it that refactors that code with behaviour unchanged, or, when a
    contract forces the value, an `allow` entry in the brief citing that
@@ -216,8 +220,8 @@ plugin, two directories above this skill's directory) checks it and renders
 
 The script decides what can be checked without judgment: that every
 contract a stage uses has a provider, the build order, that
-files exist or are created first, outcome coverage, tiers from the scores,
-quotes and citations, and the no-code and length rules. Do not re-check
+files exist or are created first, outcome coverage, each stage's load and
+needs from its facts, quotes and citations, and the no-code and length rules. Do not re-check
 those by hand; spend the reading on what needs judgment. If Python is not
 available, write the JSON all the same, following the two guides for each
 field, check each item above by reading, and tell the user that `plan.md`
@@ -252,9 +256,10 @@ session's context. Before each round, run `python3 scripts/usage_gate.py`
 (in this plugin): exit 5 means Claude's 5-hour or weekly window is at 95%
 or more, so wait until the reset it prints before dispatching. Give it [plan-reviewer.md](plan-reviewer.md) unchanged,
 with its inputs filled in; that file holds what counts as a finding, where
-to look and the report format. Use the `top` candidate from the plan's
-`models.md`, or `top+` when the plan holds a `top+` stage (a `top` stage
-with a total of 12 or more, or K = 2).
+to look and the report format. Use the `review` pick from the plan's
+`models.md`, or the `top` pick when a stage's needs meet the driver's top
+rule: coding, comprehension and context all 2, or coding 2 with two or
+more thinking items (model-selection.md, "Roles").
 
 The reviewer reports only the finding types plan-reviewer.md lists, each
 with evidence, and may recommend going back to change earlier phases, even

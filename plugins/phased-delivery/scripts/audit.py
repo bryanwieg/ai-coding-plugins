@@ -2,7 +2,7 @@
 """Measure a whole repository against the practice limits and rank its hotspots.
 
 Usage:
-  audit.py --repo DIR [--hotspots N] [--review --available PATH [--profiles PATH]] [--out PATH]
+  audit.py --repo DIR [--hotspots N] [--review --available PATH [--table PATH]] [--out PATH]
 
 Prints a Markdown report: ## Hotspots (the N files and functions with the
 highest score, default 10), ## Findings (every finding, by file) and
@@ -10,8 +10,8 @@ highest score, default 10), ## Findings (every finding, by file) and
 so no finding compares with a base. A score sums 1 per low, 3 per medium
 and 9 per high finding. --out also writes the report to PATH, which must be
 outside DIR. --review runs the structure and reuse reviewer guides headless
-(claude-build.sh, on the middle pair select-models.py routes from the
---available models) on each of the top N hotspots, in a temporary copy of
+(claude-build.sh, on the pair select-models.py routes for the pass role
+from the --available models) on each of the top N hotspots, in a temporary copy of
 DIR's listed files, and adds their findings under each hotspot as refactor
 suggestions; a pass that exits non-zero or writes no valid review file is
 noted as not reviewed. Settings come from DIR's .phased-delivery/helpers.json. Never
@@ -40,7 +40,6 @@ WEIGHTS = {"low": 1, "medium": 3, "high": 9}
 DROPPED_METRICS = {"outside_import"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUIDES = os.path.join(HERE, "..", "skills", "implement-in-phases")
-MIDDLE_SCORES = "J1R1C1K1P1V1S1"  # the practice passes' pair, as run-phase.py routes them
 PASSES = ("structure", "reuse")
 
 
@@ -76,10 +75,10 @@ def finding_line(f):
     return f"- {f['level']} {f['kind']} {site}: {f['metric']} {f['value']}/{f['limit']}{detail}"
 
 
-def route(available, profiles):
-    """The middle pair {model, effort, cap_usd} of the AVAILABLE models."""
+def route(available, table):
+    """The pass role's pair {model, effort, cap_usd} of the AVAILABLE models."""
     r = subprocess.run([sys.executable, os.path.join(HERE, "select-models.py"), "route", available,
-                        *(["--profiles", profiles] if profiles else []), "--scores", MIDDLE_SCORES],
+                        *(["--table", table] if table else []), "--role", "pass"],
                        capture_output=True, text=True, check=True)
     return json.loads(r.stdout)
 
@@ -138,18 +137,23 @@ def inside(path, top):
     return os.path.commonpath([os.path.realpath(path), top]) == top
 
 
-def main(argv):
+def parse_args(argv):
     p = argparse.ArgumentParser(prog="audit.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--repo", required=True)
     p.add_argument("--hotspots", type=int, default=10)
     p.add_argument("--review", action="store_true")
     p.add_argument("--available")
-    p.add_argument("--profiles")
+    p.add_argument("--table")
     p.add_argument("--out")
     a = p.parse_args(argv)
     if a.review and not a.available:
         p.error("--review needs --available")
+    return a
+
+
+def main(argv):
+    a = parse_args(argv)
     top = os.path.realpath(subprocess.run(["git", "-C", a.repo, "rev-parse", "--show-toplevel"], capture_output=True,
                                           text=True, check=True).stdout.strip())
     if a.out and inside(a.out, top):
@@ -161,7 +165,7 @@ def main(argv):
         print(f"audit.py: {e}", file=sys.stderr)
         return 2
     result = measure_all(top, settings)
-    reviews = review(top, result["hotspots"][:a.hotspots], route(a.available, a.profiles)) if a.review else ()
+    reviews = review(top, result["hotspots"][:a.hotspots], route(a.available, a.table)) if a.review else ()
     text = report(result, a.hotspots, reviews)
     print(text, end="")
     if a.out:

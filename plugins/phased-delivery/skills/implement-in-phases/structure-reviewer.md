@@ -1,8 +1,7 @@
 # Structure reviewer directions
 
 Give this file, unchanged, to a new subagent that runs the structure pass of
-a phase review, followed by the inputs below. Use the middle pair
-`select-models.py route` prints. It must not be an agent that built any
+a phase review, followed by the inputs below. Use the pick `select-models.py route --role pass` prints. It must not be an agent that built any
 stage of the phase.
 
 Inputs the orchestrator fills in:

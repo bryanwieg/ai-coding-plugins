@@ -106,6 +106,13 @@ of the pack hold what the gate measures against:
   command prints each measured finding as `[measure-NN.n] <finding JSON>`
   and each file it could not measure on stderr, and exits 1 on a high
   finding as on a failed check.
+- In a stage of kind skeleton, interfaces or skeleton+interfaces, write
+  only files, signatures, wiring and mock bodies that return the brief's
+  fixed values or raise NotImplementedError, and the outcome tests marked
+  expected-fail; never the logic, which the later internals stages write.
+  There the gate does not report a mock body's unused parameters or a new
+  definition nothing calls yet, so keep such definitions; the phase review
+  still finds any mock left at the phase's end.
 - Collapse scope: collapse or reorganize the functions the stage edits and
   the functions they reference when the check command reports a finding on
   one of them; otherwise change such a function only when that lowers a

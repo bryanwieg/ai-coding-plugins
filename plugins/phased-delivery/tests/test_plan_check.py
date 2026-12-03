@@ -101,10 +101,10 @@ def test_renders_layout(tmp_path):
     md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "# Phase 01: rate limit" in md
     assert "## 01.1 limiter" in md and "## 01.2 wire it in" in md
-    assert "| 01.2 | g | middle | after 01.1 | planned |" in md
+    assert "| 01.2 | g | coding:0,comprehension:1,context:0,thinking:1 | after 01.1 | planned |" in md
     assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" in md
     assert "- Counts live in memory. Reason: single process" in md
-    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
+    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md
     assert [p.name for p in decoy.parent.iterdir()] == ["plan.json"] and decoy.read_text() == "not json"
 
 
@@ -114,7 +114,7 @@ def test_format_two_renders(tmp_path):
     md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "- `app/ratelimit.py` (create, 30-150): holds check_rate" in md
     assert "- `app/views.py` (edit, under 30): login calls check_rate" in md
-    assert "Model basis: J1 R1 C1 K1 P1 V0 S0 = 5 -> middle" in md
+    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md
 
 
 def test_old_format_one_error(tmp_path):
@@ -193,7 +193,8 @@ def test_code_in_prose_is_a_warning(tmp_path):
         {"given": "five failures", "when": "a sixth", "then": "`if n == 5 return False`"}))
     code, rows, summary = run(tmp_path, files)
     assert code == 0
-    assert [x["kind"] for x in rows] == ["code"] and rows[0]["level"] == "warning"
+    # the fixture's old-form briefs add load warnings, and its small 01.2 shares check_rate with 01.1
+    assert [(x["kind"], x["level"]) for x in rows if x["kind"] not in ("load", "small-stage")] == [("code", "warning")]
 
 
 def test_valid_citation_passes(tmp_path):
@@ -265,41 +266,43 @@ def test_repository_checks_skip_done_stages(tmp_path):
         ("01.2", "files"), ("01.2", "cite")}, rows
 
 
-def test_score_minimums(tmp_path):
-    def scores(*changes):
-        _, rows, _ = run(tmp_path, changed(lambda f: [c(f) for c in changes]))
-        return sorted((x["where"], x["msg"].split(":")[0]) for x in rows if x["kind"] == "score")
+def test_load_measured_in_repo_option(tmp_path):
+    # a plan kept outside the repository it plans for is measured in --repo, not in the plan folder's repository
+    code = tmp_path / "code"
+    (code / "app").mkdir(parents=True)
+    (code / "app" / "views.py").write_text("def login():\n    return render()\n" + "pass\n" * 1000)
+    commit_base(code)
+    status, rows, _ = run(tmp_path, FILES, "--repo", str(code))
+    assert status == 0, rows
+    assert "context lines 1002" in (tmp_path / "plan" / P1 / "phase.md").read_text()
 
-    def below(f):
-        # 01.1's check_rate is used by 01.2; 01.2 has no checks and deletes files, five paths in all
-        brief(f, "01.1")["model_basis"]["C"] = 1
-        brief(f, "01.2")["checks"] = []
-        brief(f, "01.2")["files"] += [{"path": f"app/v{i}.py", "action": "delete", "role": "r", "lines": "under 30"}
-                                      for i in range(3)]
-        brief(f, "01.2")["model_basis"].update(R=0, K=0)
 
-    def eleven_paths(f):
-        brief(f, "01.2")["context"]["code_read"] += [{"where": f"app/c{i}.py:1", "shows": "x", "fact": "f"}
-                                                     for i in range(6)]
-        brief(f, "01.2")["model_basis"]["R"] = 1
+def test_load_rendered_and_checked(tmp_path):
+    def new_form(f):
+        brief(f, "01.1")["load"] = {"pattern": {"where": "app/views.py:1-2", "shows": "def login"},
+                                    "choices": ["algorithm"], "relies_on": [], "semantics": [], "after_run": False,
+                                    "retires": []}
+        brief(f, "01.1")["behaviour"] = [{"given": "g", "when": "w", "then": "t", "target": "check_rate"}]
+        brief(f, "01.1").pop("model_basis")
 
-    def deletes_test(f):
-        brief(f, "01.2")["tests"].append({"test": "tests/test_old.py", "kind": "integration", "action": "deletes",
-                                          "proves": "p"})
-        brief(f, "01.2")["model_basis"]["K"] = 0
+    def broken(f):
+        new_form(f)
+        brief(f, "01.1")["behaviour"].append({"given": "g", "when": "w", "then": "t"})
+        brief(f, "01.1")["load"]["relies_on"] = [{"where": "app/views.py:1", "shows": "def logout", "fact": "f"}]
+        brief(f, "01.2").pop("model_basis")
 
-    def built(f):
-        for sid in ("01.1", "01.2"):
-            f[f"{P1}{sid}.json"]["record"]["commit"] = "abc1234"
-
-    (tmp_path / "app").mkdir()
-    for i in range(3):
-        (tmp_path / "app" / f"v{i}.py").write_text("")
-    assert scores(below) == [("01.1", "C is 1, below the minimum 2"), ("01.2", "K is 0, below the minimum 1"),
-                             ("01.2", "R is 0, below the minimum 1"), ("01.2", "V is 0, below the minimum 2")]
-    assert ("01.2", "R is 1, below the minimum 2") in scores(below, eleven_paths)
-    assert scores(deletes_test) == [("01.2", "K is 0, below the minimum 1")]
-    assert scores(below, built) == []
+    code, rows, _ = run(tmp_path, changed(new_form))
+    assert code == 0, rows
+    assert [(x["where"], x["level"]) for x in rows if x["kind"] == "load"] == [("01.2", "warning")]
+    md = (tmp_path / "plan" / P1 / "phase.md").read_text()
+    assert "Load: reasoning 1, span 2, context lines 0, thinking 0, change lines 90; " \
+           "needs coding:1,comprehension:0,context:0,thinking:0" in md
+    assert "| 01.1 | g | coding:1,comprehension:0,context:0,thinking:0 | first | planned |" in md
+    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md and "Model basis" not in md and "tier" not in md
+    code, rows, _ = run(tmp_path, changed(broken))
+    assert code == 1
+    assert sorted((x["where"], x["kind"]) for x in rows if x["level"] == "error") == [
+        ("01.1/behaviour/2", "load"), ("01.1/load", "cite"), ("01.2", "load")], rows
 
 
 def test_stage_checks_exclude_suite(tmp_path):
@@ -435,7 +438,7 @@ def test_stage_kinds_in_order(tmp_path):
         assert code == 1 and "schema" in kinds(rows), (bad, rows)
     code, rows, _ = run(tmp_path, with_kinds("integration", "internals"))
     assert code == 1 and kinds(rows) == {"order"}, rows
-    for good in (("skeleton+interfaces+internals", "integration"), ("internals", "internals")):
+    for good in (("skeleton+interfaces+internals", "integration"), ("interfaces", "interfaces")):
         code, rows, _ = run(tmp_path, with_kinds(*good))
         assert code == 0, (good, rows)
 
@@ -824,8 +827,8 @@ def phased(depends, stages):
         f["plan.json"]["phases"] = [{"phase": n, "dir": P1[:-1] if n == "01" else f"{n}-p", "name": n,
                                      "kind": "docs" if n == last else "work", "depends_on": d}
                                     for n, d in sorted(depends.items())]
-        for sid in ("01.1", "01.2"):
-            brief(f, sid)["kind"] = "internals"
+        # 01.1 opens the work phase 01, so its internals stage passes the layers rule
+        brief(f, "01.1")["kind"], brief(f, "01.2")["kind"] = "skeleton+interfaces", "internals"
         for sid, s in stages.items():
             f[f"{sid[:2]}-p/phase.json"] = PHASE
             f[f"{sid[:2]}-p/{sid}.json"] = s
@@ -863,12 +866,15 @@ def test_independent_phases_listed(tmp_path):
 
 
 def test_stage_over_budget(tmp_path):
-    # edits weigh 5 + 2, the create 1: 8, the budget; one more small create tips it over
+    # edits weigh 5 + 2 + 2 + 0.5, the create 2.5: 12, the budget; one more small create (0.25) tips it over
     files = [{"path": "app/views.py", "action": "edit", "role": "r", "lines": "over 150"},
              {"path": "app/forms.py", "action": "edit", "role": "r", "lines": "30-150"},
-             {"path": "app/ratelimit.py", "action": "create", "role": "r", "lines": "30-150"}]
+             {"path": "app/models.py", "action": "edit", "role": "r", "lines": "30-150"},
+             {"path": "app/urls.py", "action": "edit", "role": "r", "lines": "under 30"},
+             {"path": "app/ratelimit.py", "action": "create", "role": "r", "lines": "over 150"}]
     (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "forms.py").write_text("")
+    for name in ("forms.py", "models.py", "urls.py"):
+        (tmp_path / "app" / name).write_text("")
 
     def sizes(extra, *flags):
         f = changed(lambda f: brief(f, "01.2").update(files=files + extra))
@@ -879,7 +885,7 @@ def test_stage_over_budget(tmp_path):
     assert at == []
     over, summary = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}])
     assert [(x["level"], x["where"]) for x in over] == [("error", "01.2")]
-    assert "8.5" in over[0]["msg"] and "budget 8" in over[0]["msg"] and "split" in over[0]["msg"]
+    assert "12.25" in over[0]["msg"] and "budget 12" in over[0]["msg"] and "split" in over[0]["msg"]
     assert P1 + "phase.md" not in summary["rendered"]
     outline, _ = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}],
                        "--outline")

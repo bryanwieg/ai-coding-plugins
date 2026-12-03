@@ -1,8 +1,10 @@
 # Phase reviewer directions
 
 Give this file, unchanged, to a new subagent that reviews a built phase,
-followed by the inputs below. Use the pair `select-models.py route
---review` prints, on `models-available-codex.json` when the routing rule in
+followed by the inputs below. Use the pick `select-models.py route --role
+review` prints, or `--role top` when the driver's rule holds (a stage of
+the phase needs 2 on coding, comprehension and context, or coding 2 with
+two or more thinking items), on `models-available-codex.json` when the routing rule in
 [codex.md](../plan-in-phases/codex.md) sends the review
 to Codex. It must not be an agent that built any stage of the phase.
 
@@ -84,7 +86,7 @@ types below are the same for every kind.
 
 | Type | Report it when | Not this |
 | --- | --- | --- |
-| `untraced-change` | a changed line maps to no stage brief, including a change in the plan directory that the phase's Notes do not record (revisions, re-scores and regenerated model files are recorded there; the `record` parts of the JSON, the rendered `plan.md` and `phase.md`, `review.json` and `work-report.md` need no note) | a line the brief's goal needs; a change that keeps behaviour to a function the stage edits, or to a function referenced only in the stage's file that the stage's code calls (collapsing it into its caller) |
+| `untraced-change` | a changed line maps to no stage brief, including a change in the plan directory that the phase's Notes do not record (revisions, rewritten `load` facts and regenerated model files are recorded there; the `record` parts of the JSON, the rendered `plan.md` and `phase.md`, `review.json` and `work-report.md` need no note) | a line the brief's goal needs; a change that keeps behaviour to a function the stage edits, or to a function referenced only in the stage's file that the stage's code calls (collapsing it into its caller) |
 | `internal-check` | a validation or error check on data this code produced or received through a settled contract | a check at an external input a brief lists |
 | `bug` | the code does something a brief's goal, contract or behaviour rule says it must not, or breaks a caller or another stage's contract; shown by a run or a cited line | behaviour the brief leaves to the builder |
 | `not-done` | a "Done when" item or the phase's "After" does not hold | an item you could only check by reading and have no reason to doubt |
@@ -117,7 +119,8 @@ Write the review file named in the inputs as JSON in
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`
-    fix is built on the `small` model first.
+    fix is routed as a build, with its stage's needs and the finding's
+    change lines.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
 Then, in your reply, a line `**Handoff**` on its own, followed by at most 50

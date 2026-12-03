@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""assess-run.py PLAN_DIR [--repo R] [--transcripts DIR]: print a plan's fact sheet as Markdown; writes nothing.
+"""assess-run.py PLAN_DIR [--repo R] [--transcripts DIR] [--table T] [--observed [PATH] [--plans DIR]]: print a
+plan's fact sheet as Markdown.
 
 Gathers every fact about one plan's build from plan.json, each phase's phase.json, stage files and
 review files, and stage-stats.sh over the plan's commits. Works on a partly built plan: what is not
-recorded says None., not built or unknown. Exits 2 when plan.json is missing or unreadable."""
+recorded says None., not built or unknown. Exits 2 when plan.json is missing or unreadable. Writes nothing unless
+--observed: then also the observed levels (default the selector's path) and the Fable week's rates, from every plan
+under --plans (default PLAN_DIR's parent); T maps a recorded pick name to its candidate."""
 import argparse
 import calendar
 from collections import Counter
@@ -17,6 +20,9 @@ import sys
 import time
 from types import SimpleNamespace
 
+import assess_load
+import router
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
@@ -24,11 +30,14 @@ _spec.loader.exec_module(plan_check)
 _spec = importlib.util.spec_from_file_location("build_check", os.path.join(HERE, "build-check.py"))
 build_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_check)
+_spec = importlib.util.spec_from_file_location("select_models", os.path.join(HERE, "select-models.py"))
+select_models = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(select_models)
 
 TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 WINDOWS = ("Planning", "Build session")
 SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings",
-            "Process feedback", "Planning sessions", "Work by model")
+            "Process feedback", "Planning sessions", "Load and routing", "Work by model")
 
 
 def read_phase(plan_dir, entry):
@@ -40,13 +49,21 @@ def read_phase(plan_dir, entry):
               if os.path.isdir(pdir) else {})
     reviews = {key: plan_check.read_json(os.path.join(pdir, n)) for key, n in build_check.REVIEW_FILES.items()
                if os.path.isfile(os.path.join(pdir, n))}
-    return SimpleNamespace(id=entry["phase"], name=entry["name"], rec=pj["record"],
+    return SimpleNamespace(id=entry["phase"], name=entry["name"], dir=entry["dir"], rec=pj["record"],
                            notes=pj["brief"].get("notes", []), stages=stages, reviews=reviews)
 
 
-def attempts(ph):
-    """(stage id, attempt) of every attempt of the phase, in stage order."""
-    return [(sid, a) for sid, s in ph.stages.items() for a in build_check.attempts_of(s)]
+def plan_phases(plan_dir):
+    return [read_phase(plan_dir, entry) for entry in plan_check.read_json(os.path.join(plan_dir, "plan.json"))["phases"]]
+
+
+def write_observed(args):
+    """--observed: observed levels and the Fable rates from every plan under --plans."""
+    top = args.plans or os.path.dirname(os.path.abspath(args.plan_dir))
+    plan_dirs = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(top, "*", "plan.json")))
+    rows = [row for d in plan_dirs for row in assess_load.stage_rows(d, plan_phases(d))]
+    assess_load.write_observed(args.observed, rows, router.load_table(args.table))
+    assess_load.relearn(plan_dirs)
 
 
 def seconds_of(stamp):
@@ -82,7 +99,7 @@ def known_sum(entries, key):
 def time_section(phases):
     lines = []
     for ph in phases:
-        tries = [a for _, a in attempts(ph)]
+        tries = [a for _, a in assess_load.attempts(ph)]
         timed = tries + ph.rec.get("runs", [])
         entries = timed + ph.rec.get("suite", [])
         starts = [seconds_of(x["started"]) for x in entries if "started" in x]
@@ -106,8 +123,17 @@ def time_section(phases):
 
 def calls(phases):
     """(role, where, entry) of every call: build and fix attempts, review, prepare and revise runs."""
-    return [*(("fix" if a["fix"] else "build", sid, a) for ph in phases for sid, a in attempts(ph)),
-            *((r["stage"], ph.id, r) for ph in phases for r in ph.rec.get("runs", []))]
+    tried = sum(map(assess_load.attempts, phases), [])
+    return [*(("fix" if a["fix"] else "build", sid, a) for sid, a in tried),
+            *((r["stage"], pid, r) for pid, r in recorded(phases, "runs"))]
+
+
+def recorded(phases, key):
+    """(phase id, entry) of each entry of the phases' record lists KEY."""
+    found = []
+    for ph in phases:
+        found.extend((ph.id, x) for x in ph.rec.get(key, []))
+    return found
 
 
 def token_table(head, rows):
@@ -134,8 +160,8 @@ def tokens_section(phases):
 
 
 def failures_section(phases):
-    tried = [(sid, a) for ph in phases for sid, a in attempts(ph)]
-    suites = [(ph.id, s) for ph in phases for s in ph.rec.get("suite", []) if s["exit"] != 0]
+    tried = sum(map(assess_load.attempts, phases), [])
+    suites = [(pid, s) for pid, s in recorded(phases, "suite") if s["exit"] != 0]
     if not tried and not suites:
         return []
     counts = Counter(a["result"] for _, a in tried)
@@ -204,8 +230,10 @@ def work_section(phases, repo):
     started = [ph.rec["start_commit"] for ph in phases if ph.rec.get("start_commit")]
     if not started:
         return None
-    ours = [c for ph in phases for c in [ph.rec.get("built"), *(s["record"].get("commit") for s in ph.stages.values()),
-                                         *(a["commit"] for _, a in attempts(ph))] if c]
+    commits = [a["commit"] for _, a in sum(map(assess_load.attempts, phases), [])]
+    for ph in phases:
+        commits.extend([ph.rec.get("built"), *(s["record"].get("commit") for s in ph.stages.values())])
+    ours = [c for c in commits if c]
     git = ["git", "-C", repo, "rev-list", "-n", "1", "--topo-order", *ours]
     last = subprocess.run(git, capture_output=True, text=True, check=True).stdout.strip() if ours else started[0]
     return subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{started[0]}..{last}"], cwd=repo,
@@ -217,17 +245,9 @@ def read_text(path):
         return f.read()
 
 
-def parse_line(line):
-    try:
-        entry = json.loads(line)
-    except ValueError:
-        return None
-    return entry if isinstance(entry, dict) else None
-
-
 def read_transcript(path):
     """(raw line, entry or None when the line is not a JSON object) of each non-empty line."""
-    return [(line, parse_line(line)) for line in read_text(path).splitlines() if line.strip()]
+    return [(line, assess_load.parsed(line)) for line in read_text(path).splitlines() if line.strip()]
 
 
 def session_of(path):
@@ -346,19 +366,25 @@ def main():
     p.add_argument("plan_dir")
     p.add_argument("--repo", default=".")
     p.add_argument("--transcripts", default=os.path.expanduser("~/.claude/projects"))
+    p.add_argument("--table", default=select_models.DEFAULT_TABLE)
+    p.add_argument("--observed", nargs="?", const=select_models.default_observed())
+    p.add_argument("--plans")
     args = p.parse_args()
     plan_path = os.path.join(args.plan_dir, "plan.json")
     try:
         plan = plan_check.read_json(plan_path)
     except (OSError, ValueError) as e:
         sys.exit(print(f"assess-run.py: cannot read {plan_path}: {e}", file=sys.stderr) or 2)
-    phases = [read_phase(args.plan_dir, entry) for entry in plan["phases"]]
+    phases = plan_phases(args.plan_dir)
     bodies = [plan_section(plan, phases), time_section(phases), tokens_section(phases), failures_section(phases),
               halts_section(phases), revisions_section(phases), findings_section(phases), feedback_section(phases),
-              planning_section(phases, args.plan_dir, args.repo, args.transcripts)]
+              planning_section(phases, args.plan_dir, args.repo, args.transcripts),
+              assess_load.load_section(args.plan_dir, phases, args.repo)]
     work = work_section(phases, args.repo)
     print(f"# Assessment facts: {plan['description']}\n")
     print("\n\n".join([*(section(t, b) for t, b in zip(SECTIONS, bodies)), work or section(SECTIONS[-1], [])]))
+    if args.observed:
+        write_observed(args)
 
 
 if __name__ == "__main__":

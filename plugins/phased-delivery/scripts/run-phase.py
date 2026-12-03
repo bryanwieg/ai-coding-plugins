@@ -2,7 +2,7 @@
 """Run one phase of a plan end to end: prepare, build each stage, review, finish.
 
 Usage:
-  run-phase.py PHASE_DIR [--repo DIR] [--profiles PATH] [--work DIR]
+  run-phase.py PHASE_DIR [--repo DIR] [--table PATH] [--work DIR] [--allow-fable]
 
 PHASE_DIR is a plan's phase folder NN-name, holding phase.json and one stage
 file per stage. The plan's build.json gives the project's instructions, the
@@ -35,7 +35,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import threading
@@ -47,8 +46,8 @@ SNAPSHOT = os.environ.pop("PHASED_DELIVERY_SNAPSHOT", None)  # popped so no chec
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
-build_check, practice_settings, select_models, plugin_snapshot, usage_gate = map(plan_check.sibling, (
-    "build-check", "practice_settings", "select-models", "plugin_snapshot", "usage_gate"))
+build_check, practice_settings, route_call, plugin_snapshot, usage_gate, stream_reads, stage_inputs = map(plan_check.sibling, (
+    "build-check", "practice_settings", "route_call", "plugin_snapshot", "usage_gate", "stream_reads", "stage_inputs"))
 
 # What the session does about each halt before rerunning the driver.
 NEXT = {
@@ -66,7 +65,7 @@ NEXT = {
                      "brief, then rerun.",
     "record-changed": "A model call changed a record, which only the scripts write; the driver has already "
                       "restored it. Check that step's directions, named in the detail, with the user, then rerun.",
-    "models-stale": "Refresh the model profiles as model-selection.md says, then rerun.",
+    "models-stale": "Rerun select-models.py on models-available.json as model-selection.md says, then rerun.",
     "session-only": "Build, record and commit the stage in the session before rerunning: a rerun restores "
                     "uncommitted stage files.",
     "build-error": "The build failed for a reason that is not the model's (sign-in, service): clear the "
@@ -114,10 +113,8 @@ GUIDES = {"conformance": PHASE_REVIEWER,
           "reuse": os.path.join(SKILLS, "implement-in-phases", "reuse-reviewer.md")}
 PRACTICE_PASSES = ("structure", "reuse")
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
-MIDDLE_SCORES = "J1R1C1K1P1V1S1"  # a total of 7 with no 2: the practice passes run on the middle pair
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 SIZE_KINDS = ("limit", "growth", "split", "dense")  # measured kinds the reviser resolves before the ladder does
-TOP_PLUS = "J2R2C2K2P2V2S2"  # scores whose --review route is the top+ pair
 PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for its goal; the goal needs more "
                    "stages or functions; a contract or helper of the plan forces the code; the code to change is "
                    "outside the stage's files.")
@@ -255,9 +252,9 @@ def guard(before, keep_briefs):
     return records, briefs
 
 
-def route(c, *options):
-    r = must(py("select-models.py", "route", c.available, *c.profiles, *options), "route")
-    return json.loads(r.stdout)
+def route(c, role, needs=None, request=None):
+    args = route_call.route_args(role, needs, {**(request or {}), "premium_cap_usd": fable_cap(c)})
+    return json.loads(must(py("select-models.py", "route", c.available, *c.table, *args), "route").stdout)
 
 
 def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
@@ -271,10 +268,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     while True:  # a stalled call is undone and run once more; one refused for usage waits for the reset and reruns
         usage_gate.wait(usage_gate.recent_streams(c.work), say)
         os.makedirs(out)
-        given = "\n## Inputs\n\n" + "\n".join(inputs) + "\n"
-        inputs_path = os.path.join(out, "inputs.md")  # the guide goes as GUIDE, cached in the system prompt
-        with open(inputs_path, "w") as f:
-            f.write(given)
+        given, inputs_path = stage_inputs.write_inputs(out, inputs)  # the guide goes as GUIDE, cached in the system prompt
         with open(guide) as g, open(os.path.join(out, "prompt.md"), "w") as f:  # the whole call, for reading
             f.write(g.read() + given)
         print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {out}/progress.log",
@@ -297,8 +291,8 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
             break
         undo_call(c, before, present)
         # recorded after the undo, which puts the plan's files back as they were
-        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed,
-                                    **measures(c, out)}, *flags), "record", (0, 4))
+        must(record_charged(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed,
+                                    **stream_reads.measures(c.top, out)}, *flags), "record", (0, 4))
         before = plan_docs(c.plan_dir)  # the guard's baseline now holds that record
         stall = os.path.join(out, "stall.md")
         with open(stall) as f:
@@ -320,7 +314,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     report_path = os.path.join(out, "report.md")
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
-            "line": last(PROCESS.sub("", text)), **process_feedback(text), "stderr": last(r.stderr), "edited": briefs or bool(added), "folder": out, **timed, **measures(c, out), **speed}
+            "line": last(PROCESS.sub("", text)), **process_feedback(text), "stderr": last(r.stderr), "edited": briefs or bool(added), "folder": out, **timed, **stream_reads.measures(c.top, out), **speed}
 
 
 def undo_call(c, before, present):
@@ -331,118 +325,14 @@ def undo_call(c, before, present):
     restore(c)
 
 
-OPS = set(";&|<>()\n")
-RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
-
-
-def measures(c, out):
-    """{beyond_pack, test_runs} of the call whose folder is OUT, from its stream.jsonl; {} without one."""
-    stream = os.path.join(out, "stream.jsonl")
-    if not os.path.isfile(stream):
-        return {}
-    with open(os.path.join(out, "inputs.md")) as f:
-        excerpts = [(p, int(a), int(b)) for p, a, b in re.findall(r"^### (.+):(\d+)-(\d+)$", f.read(), re.MULTILINE)]
-    reads, runs = [], 0
-    for b in tool_uses(stream):
-        args = b.get("input") or {}
-        if b.get("name") == "Read" and args.get("file_path"):
-            path, first, limit = os.path.join(c.top, args["file_path"]), int(args.get("offset") or 1), args.get("limit")
-            if limit or length(path) is not None:
-                reads += span(c, path, first, first + int(limit or 2000) - 1)
-        elif b.get("name") == "Bash" and args.get("command"):
-            here = c.top
-            for words, out_on in commands(args["command"]):
-                if words[0] == "cd" and len(words) > 1:
-                    here = os.path.join(here, words[1])
-                runs += tested(words)
-                reads += [] if out_on else [x for path, a, z in read_by(words) for x in span(c, os.path.join(here, path), a, z)]
-    beyond = sum(1 for path, a, z in reads for n in range(a, z + 1)
-                 if not any(p == path and x <= n <= y for p, x, y in excerpts))
-    return {"beyond_pack": beyond, "test_runs": runs}
-
-
-def tool_uses(stream):
-    """The tool_use blocks of the stream's assistant events, a subagent's included."""
-    with open(stream) as f:
-        for line in f:
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            message = event.get("message") if isinstance(event, dict) and event.get("type") == "assistant" else None
-            content = message.get("content") if isinstance(message, dict) else None
-            yield from (b for b in content or [] if isinstance(b, dict) and b.get("type") == "tool_use")
-
-
-def length(path):
-    try:
-        with open(path, "rb") as f:
-            return sum(1 for _ in f)
-    except OSError:
-        return None
-
-
-def span(c, path, first, last):
-    """[(path, first, last)] of lines read, the path repository-relative when inside it and LAST clipped to the
-    file's length when it can be read; LAST None is the file's last line, so nothing for a file not readable."""
-    full, size = os.path.normpath(path), length(path)
-    rel = os.path.relpath(full, c.top)
-    key = full if rel == ".." or rel.startswith("../") else rel
-    end = last if size is None else size if last is None else min(last, size)
-    return [] if end is None else [(key, first, end)]
-
-
-def commands(text):
-    """The simple commands of a shell command: (words, whether its output is piped on or redirected with '>')."""
-    # shortcut: a heredoc's body is lexed as commands, and one that does not lex counts nothing; parse heredocs
-    # if builders' Bash calls are miscounted
-    lex = shlex.shlex(text, posix=True, punctuation_chars="".join(OPS))
-    lex.whitespace, lex.whitespace_split = " \t\r", True
-    try:
-        tokens = list(lex)
-    except ValueError:
-        return []
-    found, words, out_on, target = [], [], False, False
-    for tok in tokens + [";"]:
-        if set(tok) <= OPS and ("<" in tok or ">" in tok):
-            fd = words.pop() if ">" in tok and words and words[-1].isdigit() else "1"
-            out_on, target = out_on or (">" in tok and fd == "1"), True
-        elif set(tok) <= OPS:
-            if words:
-                found.append((words, out_on or tok in ("|", "|&")))
-            words, out_on, target = [], False, False
-        elif target:
-            target = False
-        else:
-            words = words + [tok]
-    return found
-
-
-def bare(words):
-    """The words after leading VAR=value assignments and 'timeout N'."""
-    if words and re.match(r"[A-Za-z_]\w*=", words[0]):
-        return bare(words[1:])
-    return bare(words[2:]) if words[:1] == ["timeout"] else words
-
-
-def tested(words):
-    """1 when the simple command runs tests, else 0."""
-    run = bare(words)
-    name, rest = (os.path.basename(run[0]), run[1:]) if run else ("", [])
-    if name in ("python", "python3"):
-        return int(any(rest[i:i + 2] in (["-m", "pytest"], ["-m", "unittest"]) for i in range(len(rest))))
-    return int(name in ("pytest", "py.test", "phpunit") or [name, *rest[:1]] in RUNS or [name, *rest[:2]] == ["npm", "run", "test"])
-
-
-def read_by(words):
-    """(path, first, last or None for the file's last line) of each file a 'sed -n' range or a plain 'cat' prints."""
-    if words[0] == "sed" and len(words) > 3 and words[1] == "-n":
-        m = re.fullmatch(r"(\d+)(?:,(\d+|\$))?p", words[2])
-        last = None if not m or m.group(2) == "$" else int(m.group(2) or m.group(1))
-        return [(p, int(m.group(1)), last) for p in words[3:]] if m else []
-    if words[0] == "cat" and not any(w.startswith("-") for w in words[1:]):
-        return [(p, 1, None) for p in words[1:]]
-    return []
+def record_charged(c, what, pair, res, *flags):
+    """record, with the routed load of a build or fix; a premium call is charged to the Fable week, its
+    cap when its cost is unknown (a stall), the most it could have cost."""
+    routed = ["--routed", route_call.routed_json(pair, pair["load"])] if "load" in pair else []
+    logged = record(c, what, pair, res, *flags, *routed)
+    cost = build_check.number(str(res["cost"]))
+    route_call.charge(pair, pair["cap_usd"] if cost is None else cost, {**route_call.where(c.plan_dir, c.pdir), "stage": what})
+    return logged
 
 
 def record(c, what, pair, res, *flags):
@@ -481,14 +371,23 @@ def reject(c, sid, why):
     say(f"stage {sid}: rejected: {why}")
 
 
-def stage_pair(c, brief, *steps):
-    """The stage's routed pair, from its brief's scores and the premium spend."""
-    spent = must(py("build-check.py", "spend", c.pdir), "spend").stdout.strip()
-    return route(c, "--scores", scores_of(brief), "--premium-spent", spent, *steps)
+def stage_pair(c, brief, inputs, steps, found=None):
+    """The build role's pair for the brief's needs at the phase's start with the prompt of INPUTS, STEPS up or down,
+    with its load; a fix of FOUND findings takes its change lines from them."""
+    tokens = route_call.prompt_tokens(STAGE_BUILDER, inputs)
+    start = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
+    load = route_call.stage_load(brief, c.top, start, tokens)
+    lines = load["dims"]["change_lines"] if found is None else route_call.fix_change_lines(load["dims"], found)
+    request = {**steps, "change_lines": lines, "prompt_tokens": tokens}
+    return {**route(c, "build", load["needs"], request), "load": {**load, "dims": {**load["dims"], "change_lines": lines}}}
 
 
-def scores_of(brief):
-    return "".join(f"{k}{brief['model_basis'][k]}" for k in plan_check.MEASURES)
+def fable_cap(c):
+    """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off."""
+    cap, why = route_call.premium_cap_for(c.plan_dir, c.pdir, c.work, c.allow_fable)
+    if why:
+        say(why)
+    return cap
 
 
 def set_findings(c, findings):
@@ -532,10 +431,17 @@ def check_plan(c):
 def context_pack(c, sids, function_context=False):
     """The context pack of those stages, its diff since the phase's start commit."""
     base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
-    return plan_check.pack(c.plan_dir, sids, c.top, base, function_context=function_context) + handoffs(c)
+    return plan_check.pack(c.plan_dir, sids, c.top, base, function_context=function_context) + \
+        stage_inputs.join_handoffs([text for _, text in handoffs(c)], stage_inputs.HANDOFFS_CAP)
 
 
-HANDOFF_CAP, HANDOFFS_CAP = 50, 300
+def stage_split(c, sid):
+    """The stage's inputs: inline what it always needs, the rest for the call folder's context.md."""
+    base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
+    return stage_inputs.split_inputs(c.plan_dir, sid, c.top, base, handoffs(c))
+
+
+HANDOFF_CAP = 50
 
 
 def keep_handoff(res, failed=False):
@@ -574,7 +480,7 @@ def run_folders(c, phase_dir):
 
 
 def handoffs(c):
-    """The earlier handoffs for a call's inputs: its dependencies' from their last review on, then the phase's own."""
+    """A call's earlier handoffs as (phase, text): its dependencies' from their last review on, then the phase's own."""
     phases = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"]
     dirs = {p["phase"]: p["dir"] for p in phases}
     mine = next(p for p in phases if p["dir"] == os.path.basename(c.pdir))
@@ -582,15 +488,11 @@ def handoffs(c):
     for d in mine["depends_on"]:
         paths = call_files(run_folders(c, dirs[d]), "handoff.md")
         reviews = [i for i, p in enumerate(paths) if os.path.basename(os.path.dirname(p)).endswith("-review")]
-        others += paths[reviews[-1] if reviews else 0:]
+        others += [(d, p) for p in paths[reviews[-1] if reviews else 0:]]
     works = run_folders(c, os.path.basename(c.pdir))
-    own = call_files(works if c.work in works else [*works, c.work], "handoff.md")
-    texts = [open(p).read().rstrip("\n") for p in sorted(others, key=call_order) + own]
-    sizes = [len(t.splitlines()) for t in texts]
-    # the oldest of other phases go first, as they come first
-    dropped = next(i for i in range(len(texts) + 1) if sum(sizes[i:]) <= HANDOFFS_CAP)
-    note = [f"({dropped} earlier handoffs dropped to keep them under {HANDOFFS_CAP} lines)"] if dropped else []
-    return "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(note + texts[dropped:]) if texts else ""
+    own = [(mine["phase"], p) for p in call_files(works if c.work in works else [*works, c.work], "handoff.md")]
+    # the oldest of other phases go first, as they come first, so a cap drops them first
+    return [(d, open(p).read().rstrip("\n")) for d, p in sorted(others, key=lambda x: call_order(x[1])) + own]
 
 
 def revise(c, problem, what="revise", sid=None, pair=None):
@@ -598,8 +500,8 @@ def revise(c, problem, what="revise", sid=None, pair=None):
 
     WHAT is 'prepare' for the run before any stage, 'revise' for one after the stage SID failed; PAIR is the
     top pair unless given."""
-    pair = pair or route(c, "--scores", "J0R0C0K0P0V0S0", "--review")
-    scoped = ["- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])] if sid else \
+    pair = pair or route(c, "review")
+    scoped = ["- Stage packet:", "", stage_split(c, sid)] if sid else \
         ["", context_pack(c, sorted(read_stages(c.pdir)))]
     inputs = [f"- Phase folder: `{c.pdir}`", f"- Problem: {problem}", c.instructions,
               f"- The plugin's guides (absolute paths): `{os.path.join(SKILLS, 'plan-in-phases')}` holds "
@@ -609,7 +511,7 @@ def revise(c, problem, what="revise", sid=None, pair=None):
     keep_handoff(res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    must(record(c, what, pair, res), "record")
+    must(record_charged(c, what, pair, res), "record")
     word = re.fullmatch(r"Result: (revised|unchanged)", res["line"])
     if not word:  # an escalate line, or none
         raise Halt("escalated", res["line"] or "the reviser's report has no result line")
@@ -641,7 +543,7 @@ def pre_phase(c, stages):
     runs = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("runs", [])
     attempted = any(s["record"].get("attempts") for s in stages.values())
     if not prepared(runs) and not attempted:
-        current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.profiles)
+        current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.table)
         if current.returncode:
             raise Halt("models-stale", last(current.stdout + current.stderr))
         if (why := prepare_reason(c)) is None:
@@ -685,15 +587,14 @@ def practice_line(f):
 
 
 def premium_pair(c):
-    """The top+ pair when a stage's second practice revision may take it, else None: premium_reviser is on, the
-    phase's premium spend is under budget and no revise of the phase ran on that pair."""
+    """The top pair when a stage's second practice revision may take it, else None: premium_reviser is on and no
+    revise of the phase ran on that pair; Fable within its weekly room."""
     if not practice_settings.load_settings(c.top, c.plan_dir)["premium_reviser"]:
         return None
-    pair = route(c, "--scores", TOP_PLUS, "--review")
-    spent = float(must(py("build-check.py", "spend", c.pdir), "spend").stdout)
+    pair = route(c, "top")
     runs = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("runs", [])
     used = any(x["stage"] == "revise" and (x["model"], x["effort"]) == (pair["model"], pair["effort"]) for x in runs)
-    return pair if spent < select_models.PREMIUM_BUDGET_USD and not used else None
+    return None if used else pair
 
 
 def practice_failed(c, sid, practiced, lines):
@@ -746,18 +647,18 @@ def build(c, sid, s, times, practiced):
         return failed(c, sid, times, "revise-capped", "its builds both failed and reached their budget", high, practiced)
     if practice_now(brief, tried, high):
         return failed(c, sid, times, None, "measured", high, practiced)
-    pair = stage_pair(c, brief, *(["--up", up] if up else ["--down", down]))
+    fix = bool(rec.get("commit"))  # reopened: rebuilt against the new brief as a fix
+    earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it against the brief in the packet"] if fix else []
+    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(high_of(rec["attempts"][-1]) if rec.get("attempts") else [], tried),
+              check_command(c, sid), "- Stage packet:", "", stage_split(c, sid)]
+    pair = stage_pair(c, brief, inputs, {"up": up, "down": down})
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]), "can-try", (0, 1)).returncode:
         return failed(c, sid, times, "revise-capped", high=high, practiced=practiced,
                       why=f"every model pair of its ladder was tried; the last attempt: {tried[-1]['why'] if tried else ''}")
-    fix = bool(rec.get("commit"))  # reopened: rebuilt against the new brief as a fix
-    earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it against the brief in the packet"] if fix else []
-    inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(high_of(rec["attempts"][-1]) if rec.get("attempts") else [], tried),
-              check_command(c, sid), "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
-    logged = record(c, sid, pair, res, *(["--fix", "--fix-tests"] if fix else []))
+    logged = record_charged(c, sid, pair, res, *(["--fix", "--fix-tests"] if fix else []))
     if logged.returncode == 4:
         raise Halt("build-error", res["stderr"])
     accepted = must(logged, "record", (0, 1, 3)).returncode == 0
@@ -858,15 +759,12 @@ def review_suite(c):
 
 
 def conformance_inputs(c, stages, rec, path):
-    """(pair, inputs) of the conformance pass: the suite runs (or is reused) first; top, or top+ for the hardest phases."""
+    """(pair, inputs) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest phases."""
     suite = review_suite(c) if c.suite else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
-    named = {part for s in stages.values() for part in (s["brief"].get("kind") or "").split("+") if part}
+    named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+")) - {""}
     kinds = [k for k in plan_check.LEVELS if k in named]
-    # the phase's hardest stage decides between top and top+
-    hardest = max((s["brief"]["model_basis"] for s in stages.values()),
-                  key=lambda mb: (plan_check.hardest(mb), plan_check.tier(mb)[0]))
-    pair = route(c, "--scores", scores_of({"model_basis": hardest}), "--review")
+    pair = review_pair(c, stages, rec)
     inputs = [f"- Phase folder: `{c.pdir}`",
               f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`",
               "- Edits that were present before the phase and are not part of it: "
@@ -876,6 +774,12 @@ def conformance_inputs(c, stages, rec, path):
               "- Stage kinds in this phase: " + (", ".join(kinds) or "none"), f"- {suite}", "",
               context_pack(c, sorted(stages), function_context=True)]
     return pair, inputs
+
+
+def review_pair(c, stages, rec):
+    """The top pair when a stage of the phase needs it, else the review pair."""
+    needs = [route_call.stage_load(s["brief"], c.top, rec["start_commit"])["needs"] for s in stages.values()]
+    return route(c, "top" if route_call.is_top(needs) else "review")
 
 
 def phase_measure(c, stages, rec, kind):
@@ -931,16 +835,18 @@ def practice_inputs(c, stages, rec, path, kind, rnd):
               c.instructions, f"- Round: {rnd}", *measured(c, stages, rec, kind),
               *(reuse_lines(c) if kind == "reuse" else []), f"- Review file to write: `{path}`", "",
               context_pack(c, sorted(stages), function_context=True)]
-    return route(c, "--scores", MIDDLE_SCORES), inputs
+    return route(c, "pass"), inputs
 
 
-def review(c, stages, kind, rnd):
-    """Run one review pass, which writes its review file."""
+def review(c, stages, kind, rnd, standard=False):
+    """Run one review pass, which writes its review file; a premium one stopped at its cap reruns once on the
+    STANDARD review pick."""
     name = build_check.REVIEW_FILES[(kind, rnd)]
     path = os.path.join(c.pdir, name)
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
-    pair, inputs = (conformance_inputs(c, stages, rec, path) if kind == "conformance"
-                    else practice_inputs(c, stages, rec, path, kind, rnd))
+    routed, inputs = (conformance_inputs(c, stages, rec, path) if kind == "conformance"
+                      else practice_inputs(c, stages, rec, path, kind, rnd))
+    pair = route(c, "review") if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     res = call(c, name[:-5], GUIDES[kind], inputs, pair, False, "review")
     keep_handoff(res)
@@ -948,7 +854,10 @@ def review(c, stages, kind, rnd):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    must(record(c, "review", pair, res), "record")
+    must(record_charged(c, "review", pair, res), "record")
+    if res["exit"] == 8 and pair["premium"] and not standard:
+        say(f"{name[:-5]}: the premium call reached its cost cap; again on the standard review pick")
+        return review(c, stages, kind, rnd, True)
     if res["exit"] == 8:
         raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
 
@@ -1024,17 +933,23 @@ def commit(c, sid):
     return done
 
 
-def fix_try(c, sid, pair, found, high):
-    """One fix build on PAIR for the FOUND findings, committed: (why it failed or '', its high measured findings); a
-    failed one is undone. HIGH, the last try's high measured findings, are shown to it."""
+def fix_inputs(c, sid, found, high):
+    """The fix build's inputs for the FOUND findings; HIGH, the last try's high measured findings, are shown to it."""
     listed = [f"  - `{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
               f"    - Action: {f['action']}" for f in found]
-    inputs = [c.instructions, "- Findings:", *listed, *previous_lines(high), check_command(c, sid),
-              "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
+    return [c.instructions, "- Findings:", *listed, *previous_lines(high), check_command(c, sid),
+            "- Stage packet:", "", stage_split(c, sid)]
+
+
+def fix_try(c, sid, s, found, steps):
+    """One fix build of the stage S for the FOUND findings, routed as a build STEPS (up, the last try's high
+    findings), committed: (why it failed or '', its high measured findings, its pair); a failed one is undone."""
+    inputs = fix_inputs(c, sid, found, steps[1])
+    pair = stage_pair(c, s["brief"], inputs, {"up": steps[0]}, found)
     res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
     # a bug or test finding may need a regression test or a test repair outside the brief
     tests = any(f["type"] in ("bug", "test") for f in found)
-    logged = must(record(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
+    logged = must(record_charged(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
     why = ((stopped and (stopped.group(1) or "the builder stopped")) or (res["edited"] and "edited the plan")
            or {0: "", 4: res["stderr"]}.get(logged.returncode, last(logged.stdout)))
@@ -1042,47 +957,41 @@ def fix_try(c, sid, pair, found, high):
         why = "the fix changed none of the stage's files"
     keep_handoff(res, bool(why))
     if not why:
-        return "", []
+        return "", [], pair
     if logged.returncode == 0:
         reject(c, sid, why)
     restore(c)
-    return why, [] if logged.returncode == 4 else high_of(json.loads(last(logged.stdout)))
+    return why, [] if logged.returncode == 4 else high_of(json.loads(last(logged.stdout))), pair
 
 
 def fix(c, sid, s, found, routed=False):
     """One fix build of the stage for all its FOUND findings, committed: None, or the problem lines for the reviser.
 
-    When every finding is local the small pick is tried first, then the stage's pick. When ROUTED, a failure there
-    with a practice finding or high measured findings goes by their kinds: a size kind to the reviser, another up
-    the stage's ladder first, then to the reviser; else it halts fix-failed."""
-    pairs = [stage_pair(c, s["brief"])]
-    if all(f.get("size") == "local" for f in found):
-        small = stage_pair(c, {"model_basis": dict.fromkeys(plan_check.MEASURES, 0)})
-        if (small["model"], small["effort"]) != (pairs[0]["model"], pairs[0]["effort"]):
-            pairs.insert(0, small)
-    why, high = "", []
-    for pair in pairs:
-        # rebuilt for each try, so a failed try's handoff reaches the next one
-        why, high = fix_try(c, sid, pair, found, high)
-        if not why:
-            return None
-        if pair is not pairs[-1]:
-            say(f"fix {sid}: {why}; again on the stage's pair")
+    It is routed as a build, then once more one step up. When ROUTED, a failure there with a practice finding or high
+    measured findings goes by their kinds: a size kind to the reviser, another further up the ladder first, then to
+    the reviser; else it halts fix-failed."""
+    why, high, below = fix_try(c, sid, s, found, (0, []))
+    if not why:
+        return None
+    say(f"fix {sid}: {why}; again one step up")
+    why, high, below = fix_try(c, sid, s, found, (1, high))
+    if not why:
+        return None
     practiced = [f for f in found if f["type"] in build_check.PRACTICE_KINDS]
     kinds = {f["kind"] for f in [*practiced, *high]}
     if not (routed and kinds):
         raise Halt("fix-failed", "\n".join([f"{sid}: {why}", *(describe(f, "open") for f in found)]))
     climb = not kinds & set(SIZE_KINDS)
-    below, up = pairs[-1], 1
+    up = 2
     while climb:
-        pair = stage_pair(c, s["brief"], "--up", up)
+        pair = stage_pair(c, s["brief"], fix_inputs(c, sid, found, high), {"up": up}, found)
         # a ladder moved fewer steps than asked repeats its last pair: it is used up
         climb = (pair["model"], pair["effort"]) != (below["model"], below["effort"])
         # a pair the stage's build already took at this revision is passed over, not the end of the ladder
         if climb and not must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]),
                               "can-try", (0, 1)).returncode:
             say(f"fix {sid}: {why}; up the stage's ladder")
-            why, high = fix_try(c, sid, pair, found, high)
+            why, high, _ = fix_try(c, sid, s, found, (up, high))
             if not why:
                 return None
         below, up = pair, up + 1
@@ -1289,7 +1198,7 @@ def run(a):
     top = build_check.toplevel(a.repo)
     c = SimpleNamespace(
         a=a, pdir=pdir, plan_dir=plan_dir, top=top, work=work,
-        available=os.path.join(plan_dir, "models-available.json"), profiles=["--profiles", a.profiles] if a.profiles else [],
+        available=os.path.join(plan_dir, "models-available.json"), table=["--table", a.table] if a.table else [], allow_fable=a.allow_fable,
         subject_suffix=a.build["subject_suffix"], suite=a.build["suite"],
         trailers=sum((["--extra-trailer", line] for line in a.build["trailers"]), []),
         instructions="- Project instructions: " + (", ".join(f"`{os.path.join(top, p)}`" for p in a.build["instructions"]) or "none"))
@@ -1317,7 +1226,8 @@ def parse_args(argv):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("phase_dir")
     p.add_argument("--repo", default=".")
-    p.add_argument("--profiles")
+    p.add_argument("--table")
+    p.add_argument("--allow-fable", action="store_true", help="lift the weekly Fable checks for this run")
     p.add_argument("--work")
     a = p.parse_args(argv)
     if not os.path.isfile(os.path.join(a.phase_dir, "phase.json")):

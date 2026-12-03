@@ -213,3 +213,28 @@ margin and costs less, so no premium pair would run).
   Every halt's `next` was enough to answer it.
 - **Not exercised:** a failing build and the ladder, a budget stop, and the
   revise cap.
+
+## Load routing replaced tiers (2026-12-03)
+
+The driver routed each stage by a tier read off seven scores in the brief,
+and each review or pass by a stand-in score string that encoded its role as
+a fake stage. Neither was measured: a planner's score could not be checked
+against the code, and the tiers mapped to model profiles that went stale
+when the offered models changed. The model-selector plan replaced both:
+
+- **Briefs carry `load` facts.** Reasoning items, span, context lines,
+  thinking items and change lines are counted from the brief and the
+  repository, so a reviewer can check them; load.py turns them into needs
+  per dimension, and an old-form brief is converted when read.
+- **Calls route by role.** `build` (builds and fixes, by the stage's
+  needs), `pass` (the structure and reuse passes and the audit), `review`
+  (prepare, revise and phase reviews) and `top` (the premium reviser and
+  the review of a phase whose stage meets route_call.is_top).
+- **A local fix routes as a build** with the finding's change lines, not
+  on a fixed cheapest model first.
+- **Levels come from the routing table**, and from observed levels once
+  assess-run.py `--observed` has seen enough first builds; a change in
+  either makes every plan's models.md stale.
+- **Each build and fix records what it was routed with**, so the commit
+  trailer and the assessment read the needs routing used instead of
+  recomputing them from a brief that may have changed since.

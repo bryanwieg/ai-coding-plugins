@@ -1,9 +1,10 @@
 # Plan reviewer directions
 
 Give this file, unchanged, to each plan-review subagent, followed by the
-inputs below. Use a new subagent every round, on the `top` candidate
-from the plan's `models.md`, or `top+` when the plan holds a `top+` stage
-(see [model-selection.md](model-selection.md)).
+inputs below. Use a new subagent every round, on the `review` pick
+from the plan's `models.md`, or the `top` pick when a stage's needs meet
+the driver's top rule (see [model-selection.md](model-selection.md),
+"Roles").
 
 Inputs the orchestrator fills in:
 
@@ -36,8 +37,8 @@ no better alternative, report nothing for it.
 `scripts/plan-check.py` has already checked what needs no judgment: every
 contract a stage uses has a provider, providers are built
 before users, edited files exist or are created first, parallel stages
-share no file, every outcome has a test written before it must pass, tiers
-follow the scores, spec and design quotes appear in the documents, cited
+share no file, every outcome has a test written before it must pass, each
+stage's needs follow its load facts, spec and design quotes appear in the documents, cited
 code lines exist and show what they claim, and no brief holds code. Do not
 re-check those. Implementation revises each phase against the code before
 building it, gates each stage by its files and checks, and reviews the
@@ -85,20 +86,26 @@ only if it is one of the finding types below.
   reason a run-through cannot cover it, tests duplicating what an outcome
   test already proves, and tests likely to be slow or flaky against the
   budget in [test-planning.md](test-planning.md).
-- **Order:** order and parallel marks match the dependencies.
+- **Order:** order and parallel marks match the dependencies. Layering: a
+  work phase with two or more internals stages opens with its phase-wide
+  `skeleton+interfaces` stage (stage-kinds.md, Opening stage), and a stage
+  that plan-check warns `small-stage` for is reported when it could merge
+  with a stage it shares a file or contract with (phase-guide.md, Budget).
 - **Simplicity and rules:** no stage checks internal data, adds unrequested
   tooling or dependencies, or breaks a project rule or limit.
 - **Model table:** `models-available.json` reflects what the tool offers
   (check the source it names), and `models.md` is the selector's output for
-  it and current against the profiles: `scripts/select-models.py check
+  it and current against the routing table: `scripts/select-models.py check
   <plan>/models.md` exits 0 (exit 1: out of date, the selector must be
   rerun). Read the Matches and Excluded lists for wrong or missing
   matches. If the selector could not run, check the fallback was used as model-selection.md describes, with no
-  thinking level above its model's ceiling. Briefs and stage tables use tiers, never model
-  names or effort levels.
-- **Model choice:** each brief's `Model basis` scores match the code and the
-  criteria in [model-selection.md](model-selection.md), the overrides are
-  applied, and the stage table agrees. Report any measure scored too low.
+  thinking level above its model's ceiling. Briefs and stage tables hold load facts and
+  needs, never model names or effort levels.
+- **Load facts:** each brief's `load` facts match the code and the rules in
+  [model-selection.md](model-selection.md) ("The five dimensions"): each
+  `relies_on` fact holds at its cited lines, each `pattern` shows what it
+  claims, and no choice, semantics item or run-dependent step the work
+  needs is left out. Report any fact that understates the stage.
 - **Bugs:** logic in the briefs that would produce wrong behavior.
 
 ## What counts as a finding
@@ -114,8 +121,9 @@ only if it is one of the finding types below.
 | `contradicts-code` | a contract or assumption is false about existing code, so a phase cannot work as planned; cite the line | a detail a builder will notice when opening the file |
 | `outcome-untestable` | an outcome test cannot be written or made to pass at its planned stages, or does not go through the real entry point | a test you would structure differently |
 | `order-wrong` | a stage depends on work a later stage builds, or a phase leaves the repository incoherent | a parallel mark that could be added |
+| `layering` | a work phase with two or more internals stages does not open with its `skeleton+interfaces` stage, or a stage plan-check warns `small-stage` for could merge with a stage it shares a file or contract with | a stage you would split or merge by taste |
 | `model-table` | `models.md` is not the selector's output for `models-available.json`, or the fallback was misapplied | |
-| `score-too-low` | a `Model basis` measure is scored lower than the code and model-selection.md support | a score you would put one higher by taste |
+| `load-fact-wrong` | a brief's `load` fact is false about the code, or leaves out a reasoning or thinking item the code and model-selection.md show holds | an item you would add by taste |
 | `over-specified` | a brief dictates code: function bodies, expressions, statement order, private helpers | precise interfaces, routes, formats or rules |
 
 Examples (from an unrelated feature, login rate limiting):
@@ -136,9 +144,9 @@ Mark each finding with when it must be dealt with:
   a new round follows.
 - `build`: the mistake stays inside one stage and the build settles it
   anyway: the phase's prepare run, which checks every brief against the
-  code before building and re-scores `Model basis`, or the stage's
+  code before building and corrects its `load` facts, or the stage's
   builder. For example a detail of one brief that the code contradicts, a
-  score one step too low, an over-specified brief. The planner records it
+  missing load fact, an over-specified brief. The planner records it
   in that phase's `notes` and does not start a new round for it.
 
 When unsure, mark it `now`.

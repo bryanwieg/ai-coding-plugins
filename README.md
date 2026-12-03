@@ -53,60 +53,100 @@ phased plans only with the implement-in-phases skill.
 
 ### Models
 
-The skills never name models. Each plan records tiers (`small`, `middle`,
-`top`) and each stage's seven scores. Size is not a score and never raises
-the model: it is a per-stage weight budget, and a stage over it is split.
-The planner lists the models and
-thinking levels the running tool offers in the plan's
+The skills never name models. Each stage's brief records its load, and the
+router reads its needs from it: `reasoning` (the judgment facts the brief
+holds: no pattern to follow, a choice to make, a target with three or more
+behaviours, a cited file no check covers, a subtle semantic, a step after
+the run), `span` (the modules and contracts it touches), `context lines` (the
+lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
+untested edited module, a deletion or retired contract, a security semantic,
+no checks, five or more behaviours) and `change lines` (the midpoints of its
+files' line bands). Size never raises the model: change lines set the build's
+token cap. Needs follow from the load: coding is `reasoning` at most 2;
+comprehension is 2 for four or more modules, otherwise 0 under a span of 4,
+1 under 7 and 2 from 7; context is 0 under 1,000 lines, 1 under 3,000 and 2
+from 3,000, and at least 1 for a prompt of 20,000 tokens or more; thinking is
+the count of `thinking` facts. A brief that holds the old seven scores in
+`model_basis` and no `load` is converted when read. The planner lists the
+models and thinking levels the running tool offers in the plan's
 `models-available.json`, and `plugins/phased-delivery/scripts/select-models.py`
-turns that into the plan's `models.md`, the per-tier summary. The script,
-not the agent, does the matching and the math: only benchmarked thinking
-levels count, Codex models never run above `max` thinking and Claude models
-never above `high` (Haiku up to `xhigh`), and each tier gets the cheapest
-model and thinking level that scores close enough to the best available.
+writes the plan's `models.md` from the routing table.
 
-The script reads `plugins/phased-delivery/model-profiles.json`: one entry
-per model and thinking level with its scores, prices, speed, a premium or
-standard price class and what each step up in thinking level gains and
-costs. `.github/workflows/model-report.yml` fetches the free
-[Artificial Analysis](https://artificialanalysis.ai) API once a week
-(`model-report.md` is the same data for people) and rebuilds and commits
-the profiles only when the model list or a price changes; a change to
-scores alone is ignored. The workflow needs the repository secret
-`ARTIFICIAL_ANALYSIS_API_KEY`; run it by hand from the Actions tab to
-create the first profiles. The selector uses the profiles at any age and
-writes their fingerprint into `models.md`; at the start of each phase the
-implementer runs `select-models.py check` and reruns the selector only when
-the profiles changed. When the profiles are missing, or Python is
-unavailable, the skills fall back to the tools' own model descriptions. The
-scripts use only the Python standard library.
+`plugins/phased-delivery/scripts/routing-table.py` writes `routing-table.json`
+from two sources, joined by model and thinking level (low, medium, high): the
+free [Artificial Analysis](https://artificialanalysis.ai) API
+(`model-report.json`, with `model-report.md` for people), which gives each
+model's intelligence index, list prices and output speed, and Cognition's
+[FrontierCode](https://cognition.com/frontiercode) page, whose per-level
+results `fetch-frontiercode.py` reads from the data embedded in it. Each
+candidate in the table keeps its name, a premium flag (output price of $30 or
+more per million tokens), its prices, its coding and intelligence levels, its
+ranks, and its cost and time relative to the best. No source score, cost per
+rollout or token count is kept. The script writes only when the table's
+fingerprint changes. `.github/workflows/model-report.yml` fetches both sources
+weekly and commits the table when it changed. The workflow needs the
+repository secret `ARTIFICIAL_ANALYSIS_API_KEY`; run it by hand from the
+Actions tab to create the first table. The selector writes the table's
+fingerprint and a hash of the observed levels into `models.md`; at the start of each phase the implementer runs
+`select-models.py check` and reruns the selector only when the table or the observed levels changed.
+When the table is missing or Python is unavailable, the planner uses the
+fallback in
+[model-selection.md](plugins/phased-delivery/skills/plan-in-phases/model-selection.md).
+The scripts use only the Python standard library.
 
-At each dispatch, `select-models.py route` picks one model and thinking
-level for the stage from its scores: only pairs on the score/cost frontier,
-no thinking step that gains under 2 points for more than 1.5 times the
-cost, lower thinking for mechanical stages, a larger model at lower
-thinking for design work, faster models for long or wide work and one step
-up for risk. Claude stages and phase reviews are then built headless by
-`plugins/phased-delivery/scripts/claude-build.sh` (`claude -p`), stopped at
-a dollar cap: 150k tokens for `small`, 400k for `middle`, 1M for `top` and `top+`, at
-the pair's input price. The first budget stop of a stage's revision runs
-the reviser, which may split an `internals` stage; an unchanged brief, or a
-later stop of the same revision, is retried one step down the frontier. A
-stage that fails its checks is retried one step up. Premium models
-(output price of $30 or more per million tokens) are never used below
-`top`, except as a retry after a failed build once the standard pairs run
-out; `top` comes only from a total score of 9 or more. Fable is picked at
-medium thinking at most. The most capable pair is
-kept for `top+`: a `top` stage with a total of 12 or more or the highest
-risk (K2); other `top` stages get the pair one below it, never premium
-while a standard pair is that good, and step up only when a build fails. They get $10 per phase; past that, builds use none.
-Reviews run on `top`, or on `top+` for a phase with a `top+` stage, and
-their cost counts against that budget. The builder may edit files and runs only the commands
-your project's permission rules allow; set
-`CLAUDE_BUILD_PERMISSIONS=bypassPermissions` only when Claude Code already
-runs in a sandbox container (the ai-coding sandbox image sets it). Every cap is at least $0.25, since a cheap
-model's cap at its input price alone would round to a cent. The caps and
-cutoffs are not yet calibrated.
+At each dispatch, `select-models.py route --role ROLE --needs ...` picks one
+candidate the tool offers: `build` for a stage's build and its fixes, `review`
+for the phase review and its prepare and revise steps, `top` for the phase
+review when any of its stages needs 2 on coding, comprehension and context, or
+coding 2 with thinking 2 or more, and for the premium reviser, and `pass` for
+the two practice passes, which need coding, comprehension and context at 1 and
+no thinking. Only candidates at `high` thinking or below count (Fable at
+`medium` at most). A candidate qualifies when each of its levels meets the
+need (a null level meets none), and its coding level is 1 or more unless
+every need is 0. Comprehension and context are the table's intelligence level
+until `assess-run.py --observed` writes observed levels for a candidate, which
+route then uses. A build takes, among the standard (not premium) qualifying
+candidates whose expected time is within 1.5 times the fastest, the lowest
+expected cost: its own cost plus the failure share (0.25, 0.4 or 0.6, by the
+highest need) of the cheapest qualifying candidate with a higher coding level.
+A thinking need of 1 or more moves the pick one thinking level up on the same
+model when that qualifies. When nothing qualifies, the candidate with the
+highest levels on the unmet needs is taken. `--up N` moves the pick to the
+cheapest qualifying candidate with a higher coding level, N times; a premium
+candidate only with `--up 2` or more and a Fable cap above 0; `--down N`
+moves it to the next cheaper candidate. The `review` role takes the cheapest
+standard candidate with intelligence level 2. `top` takes the best
+intelligence rank, and a premium candidate only while the Fable cap is above 0.
+
+Each call has a dollar cap: its token cap at the pair's input price, and at
+least $0.25, since a cheap model's cap at its input price alone would round
+to a cent. A build's token cap is 15 tokens per prompt token times 1 plus its
+change lines over 50, between 150k and 1.5M; a pass's is 400k, and a review's
+or the top pair's is 1M. Claude stages and phase reviews are built headless by
+`plugins/phased-delivery/scripts/claude-build.sh` (`claude -p`). The first
+budget stop of a stage's revision runs the reviser, which may split an
+`internals` stage; an unchanged brief, or a later stop of the same revision,
+is retried on the next cheaper candidate (`--down 1`). A stage that fails its checks is
+retried one step up. The caps and cutoffs are not yet calibrated.
+
+Premium candidates (output price of $30 or more per million tokens; among
+Claude models only Fable) draw on a weekly budget, the Fable week. Their use is
+capped at 50% of the week's usage. A plan gets 4.1% of the week (50% over 12.25 plans a
+week), split across its phases, and a phase's room is what is left of the
+plan's share and of the week. A premium call's cap is that room at the learned
+rate, which starts at 0.10% per dollar times a Fable weight of 1.4, and is 0
+(Fable off) below $3.50. Each premium call's dollar cost times that rate is
+added to the week's record, `fable-week.json` under
+`$XDG_CONFIG_HOME/phased-delivery` (`~/.config` when unset). `assess-run.py
+--observed` relearns the rate and weight from the plans' own records. When
+Fable is off, `run-phase.py` routes no premium call and says why in its feed
+(`week share spent`, `phase share spent` or `room under one useful call`);
+`--allow-fable` lifts the check for one run.
+
+The builder may edit files and runs only the commands your project's
+permission rules allow; set `CLAUDE_BUILD_PERMISSIONS=bypassPermissions` only
+when Claude Code already runs in a sandbox container (the ai-coding sandbox
+image sets it).
 
 Each call's folder holds `live.log` (`tail -f` it to watch the call as it
 runs), `progress.log` (one line per event) and `commands/` (each command's
@@ -161,8 +201,8 @@ plan's stages may come in any order. `plugins/phased-delivery/scripts/plan-check
 judgment (each contract listed by its provider and users, each phase's
 `depends_on` against the contracts its stages use, build order, the stage
 kind order in a full plan, one final docs phase that updates the
-documentation the change made stale, files, outcome coverage, tiers,
-score minimums for stages not yet built, spec and design quotes, code
+documentation the change made stale, files, outcome coverage, the load
+of each stage, spec and design quotes, code
 citations, found by their shows words with line numbers as hints, no code
 in briefs). It also warns, never failing a run: `script-tests` for a
 tracked test file that names a file the stage edits but is in neither the
@@ -171,8 +211,15 @@ that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
 in common. The rendered files are never edited. The plan reviewer reports only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run).
-It uses only the Python standard library; without Python, the planner
-checks by reading.
+A work phase not yet built whose two or more stages with internals do not open with a
+`skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
+stage estimated under 80 non-test lines that shares a file or contract with
+another stage of its phase is a `small-stage` warning. A builder's folder holds
+`inputs.md`: its brief, the contracts it uses, the decisions for its phase, the
+phase's notes and handoffs, and the code it edits or cites. `context.md` holds
+every decision, the whole context pack and every handoff under a numbered table
+of contents, and `inputs.md` names it. It uses only the Python standard library;
+without Python, the planner checks by reading.
 
 ### Build checks
 
@@ -182,8 +229,8 @@ stage files and raises the `revision` of each changed brief, and
 a phase folder: it gates each build with the stage file's files and check
 commands, refuses a model and thinking level already tried for the stage at
 its current revision (a brief changed without a higher revision is an
-error), lets the session build only a stage marked `session_only`, sums the
-premium spend for routing, and makes each stage, fix and phase commit with
+error), lets the session build only a stage marked `session_only`, prints the cost of
+the Fable (premium) attempts, and makes each stage, fix and phase commit with
 its trailers. The builder runs the stage's checks with `build-check.py
 checks` as its last step, and the gate reuses that run instead of running
 the checks again when it passed, for the brief's commands, on the same tree
@@ -330,7 +377,7 @@ commits: conformance (`phase-reviewer.md`, on the review route, writing
 `review.json`), structure (`structure-reviewer.md`, `review-structure.json`)
 and leftovers and reuse (`reuse-reviewer.md`, `review-reuse.json`, also given
 the builders' `Reuse:` report lines). The two practice passes run on the
-pair routed for the scores `J1R1C1K1P1V1S1` and get the phase's files
+pair routed with `--role pass` and get the phase's files
 measured from its start commit. Each adds the findings the measurer cannot
 see, or marks a measured one `mismeasured`, and every reviewer looks for a
 better alternative: one that lowers a measured value, raises none past its
@@ -352,9 +399,9 @@ or an orphan defined outside the brief's files, goes to the reviser as a
 `practice: stage NN.n` problem, and other kinds climb the builder ladder
 first. A review fix that fails is routed the same way in round 1, and a
 failed fix may restart the review once per phase. The stage's second
-practice revision runs the reviser on the top+ pair, once per phase, only
-when `premium_reviser` is on (the default) and the premium spend is under
-its budget. A reviser answer of `unchanged` or `escalate`, or a third
+practice revision runs the reviser on the top pair, once per phase, only
+when `premium_reviser` is on (the default) and the Fable week has room (see
+Models). A reviser answer of `unchanged` or `escalate`, or a third
 practice revision, halts `practice-unresolved`: the session then revises
 the whole plan once for those findings and reruns, and a second such halt on
 the stage stops for you to review the run and the skill.
@@ -387,9 +434,11 @@ Each call's report may end with a `Handoff` section of at most 50 lines for
 later sessions. The driver keeps it as `handoff.md` in the call's folder and
 gives a phase's later calls its own handoffs. A dependent phase gets its
 dependency's review handoff, the pruned summary, and any after it, or all of
-that phase's handoffs when it has no review handoff. A call's inputs carry at
-most 300 lines of handoffs; past that the earliest are dropped, dependencies'
-first, and the pack says how many.
+that phase's handoffs when it has no review handoff. A review, prepare or
+practice call's inputs carry at most 300 lines of handoffs; past that the
+earliest are dropped, dependencies' first, and the pack says how many. A build,
+fix or stage-revise call carries its own phase's handoffs inline, up to 150
+lines; `context.md` in its folder holds every handoff, uncapped.
 
 Some tools, Codex among them, let subagents use a different model only when the
 user asks. To allow it, add to the project's `AGENTS.md` or `CLAUDE.md`:
@@ -399,13 +448,13 @@ Use phased-delivery model selection to choose subagent models.
 ```
 
 Without that line, subagents inherit the session's model and only the effort
-level follows the tier. If your account lacks a model the tool lists, say so
+level follows the routing. If your account lacks a model the tool lists, say so
 in the project instructions (for example "Fable is not available on this
 account") and the planner leaves it out.
 
-`small` is only for mechanical stages (no judgment, no dependent steps,
+Only mechanical stages get a cheap pick (no judgment, no dependent steps,
 checked by commands); the cheapest models copy precise changes well but
-misreport their own actions, so the implementer checks `small` work itself.
+misreport their own actions, so the implementer checks that work itself.
 
 ### Building with Codex from Claude Code
 
@@ -459,7 +508,7 @@ start (the ai-coding sandbox already sets it).
 ### Tracking which model did what
 
 implement-in-phases commits each stage on its own (`build-check.py commit`), with trailers for the
-stage, plan, tier, model, effort, attempt, token count, cost and seconds
+stage, plan, model, effort, attempt, token count, cost and seconds
 (`Seconds:`, `unknown` when untimed), the lines read beyond the context pack
 (`Beyond-Pack:`), the test runs (`Test-Runs:`), the output tokens
 (`Output-Tokens:`) and the model's API seconds (`Model-Seconds:`), each
@@ -473,7 +522,7 @@ spent, time spent (the Time column; commits without `Seconds:` count as
 unknown), lines read beyond the pack (Beyond pack), test runs (Test runs),
 wasted tokens, build tokens per stage and output tokens per second of model
 time (Out tok/s), and a short reading of which models earned
-their tier.
+their place in routing.
 The tables come from a script you can run on any range yourself:
 
 ```

@@ -1,0 +1,1580 @@
+{
+  "format": 1,
+  "fingerprint": "c101df6062608b19dcea1afe8f17c6f9ee9e90dac37543586a2020d65b461675",
+  "checked": "2026-11-30",
+  "attribution": "Data: Artificial Analysis (https://artificialanalysis.ai); FrontierCode: Cognition (https://cognition.com/frontiercode)",
+  "floors": {
+    "coding": [
+      0.41,
+      0.67,
+      0.78
+    ],
+    "intelligence": [
+      0.48,
+      0.78,
+      0.83
+    ]
+  },
+  "candidates": [
+    {
+      "creator": "Anthropic",
+      "model": "Claude Fable 5.1",
+      "effort": "low",
+      "name": "Claude Fable 5.1 (Low, Default Fallback)",
+      "released": "2026-09-01",
+      "premium": true,
+      "price_in": 10,
+      "price_out": 50,
+      "levels": {
+        "coding": 0,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 26,
+        "intelligence": 21
+      },
+      "cost_rel": 130.0,
+      "time_rel": 5.6
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Fable 5.1",
+      "effort": "medium",
+      "name": "Claude Fable 5.1 (Medium, Default Fallback)",
+      "released": "2026-09-01",
+      "premium": true,
+      "price_in": 10,
+      "price_out": 50,
+      "levels": {
+        "coding": 0,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 24,
+        "intelligence": 17
+      },
+      "cost_rel": 170.0,
+      "time_rel": 7.0
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Fable 5.1",
+      "effort": "high",
+      "name": "Claude Fable 5.1 (High, Default Fallback)",
+      "released": "2026-09-01",
+      "premium": true,
+      "price_in": 10,
+      "price_out": 50,
+      "levels": {
+        "coding": 0,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 18,
+        "intelligence": 13
+      },
+      "cost_rel": 230.0,
+      "time_rel": 10.0
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Fable 5.2",
+      "effort": "low",
+      "name": "Claude Fable 5.2 (Low, Default Fallback)",
+      "released": "2026-11-09",
+      "premium": true,
+      "price_in": 8,
+      "price_out": 40,
+      "levels": {
+        "coding": 1,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 11,
+        "intelligence": 7
+      },
+      "cost_rel": 110.0,
+      "time_rel": 3.6
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Fable 5.2",
+      "effort": "medium",
+      "name": "Claude Fable 5.2 (Medium, Default Fallback)",
+      "released": "2026-11-09",
+      "premium": true,
+      "price_in": 8,
+      "price_out": 40,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 6,
+        "intelligence": 4
+      },
+      "cost_rel": 130.0,
+      "time_rel": 4.3
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Fable 5.2",
+      "effort": "high",
+      "name": "Claude Fable 5.2 (High, Default Fallback)",
+      "released": "2026-11-09",
+      "premium": true,
+      "price_in": 8,
+      "price_out": 40,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 1,
+        "intelligence": 1
+      },
+      "cost_rel": 370.0,
+      "time_rel": 11.0
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Haiku 5.5",
+      "effort": "low",
+      "name": "Claude Haiku 5.5 (Low)",
+      "released": "2026-10-07",
+      "premium": false,
+      "price_in": 0.1,
+      "price_out": 0.5,
+      "levels": {
+        "coding": -1,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": 40,
+        "intelligence": 31
+      },
+      "cost_rel": 2.8,
+      "time_rel": 3.0
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Haiku 5.5",
+      "effort": "medium",
+      "name": "Claude Haiku 5.5 (Medium)",
+      "released": "2026-10-07",
+      "premium": false,
+      "price_in": 0.1,
+      "price_out": 0.5,
+      "levels": {
+        "coding": -1,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": 36,
+        "intelligence": 29
+      },
+      "cost_rel": 4.2,
+      "time_rel": 4.4
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Haiku 5.5",
+      "effort": "high",
+      "name": "Claude Haiku 5.5 (High)",
+      "released": "2026-10-07",
+      "premium": false,
+      "price_in": 0.1,
+      "price_out": 0.5,
+      "levels": {
+        "coding": 0,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 30,
+        "intelligence": 26
+      },
+      "cost_rel": 6.0,
+      "time_rel": 6.0
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 4.8",
+      "effort": "low",
+      "name": "Claude Opus 4.8 (low)",
+      "released": "2026-05-28",
+      "premium": false,
+      "price_in": 5,
+      "price_out": 25,
+      "levels": {
+        "coding": -1,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 42,
+        "intelligence": null
+      },
+      "cost_rel": 180.0,
+      "time_rel": null
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 4.8",
+      "effort": "medium",
+      "name": "Claude Opus 4.8 (medium)",
+      "released": "2026-05-28",
+      "premium": false,
+      "price_in": 5,
+      "price_out": 25,
+      "levels": {
+        "coding": -1,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 38,
+        "intelligence": null
+      },
+      "cost_rel": 240.0,
+      "time_rel": null
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 4.8",
+      "effort": "high",
+      "name": "Claude Opus 4.8 (high)",
+      "released": "2026-05-28",
+      "premium": false,
+      "price_in": 5,
+      "price_out": 25,
+      "levels": {
+        "coding": -1,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 39,
+        "intelligence": null
+      },
+      "cost_rel": 270.0,
+      "time_rel": null
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 5",
+      "effort": "low",
+      "name": "Claude Opus 5 (Low)",
+      "released": "2026-07-24",
+      "premium": false,
+      "price_in": 5,
+      "price_out": 25,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 29,
+        "intelligence": null
+      },
+      "cost_rel": 140.0,
+      "time_rel": 5.7
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 5",
+      "effort": "medium",
+      "name": "Claude Opus 5 (Medium)",
+      "released": "2026-07-24",
+      "premium": false,
+      "price_in": 5,
+      "price_out": 25,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 21,
+        "intelligence": null
+      },
+      "cost_rel": 230.0,
+      "time_rel": 8.3
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 5",
+      "effort": "high",
+      "name": "Claude Opus 5 (High)",
+      "released": "2026-07-24",
+      "premium": false,
+      "price_in": 5,
+      "price_out": 25,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 17,
+        "intelligence": null
+      },
+      "cost_rel": 360.0,
+      "time_rel": 12.0
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 5.5",
+      "effort": "low",
+      "name": "Claude Opus 5.5 (Low, Default Fallback)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 4,
+      "price_out": 20,
+      "levels": {
+        "coding": -1,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 34,
+        "intelligence": 23
+      },
+      "cost_rel": 32.0,
+      "time_rel": 2.2
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 5.5",
+      "effort": "medium",
+      "name": "Claude Opus 5.5 (Medium, Default Fallback)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 4,
+      "price_out": 20,
+      "levels": {
+        "coding": 1,
+        "intelligence": 1
+      },
+      "ranks": {
+        "coding": 14,
+        "intelligence": 12
+      },
+      "cost_rel": 74.0,
+      "time_rel": 4.7
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Opus 5.5",
+      "effort": "high",
+      "name": "Claude Opus 5.5 (High, Default Fallback)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 4,
+      "price_out": 20,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 10,
+        "intelligence": 9
+      },
+      "cost_rel": 110.0,
+      "time_rel": 6.4
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Sonnet 5",
+      "effort": "low",
+      "name": "Claude Sonnet 5 (Low)",
+      "released": "2026-06-30",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Sonnet 5",
+      "effort": "medium",
+      "name": "Claude Sonnet 5 (Medium)",
+      "released": "2026-06-30",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Sonnet 5",
+      "effort": "high",
+      "name": "Claude Sonnet 5 (High)",
+      "released": "2026-06-30",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Sonnet 5.5",
+      "effort": "low",
+      "name": "Claude Sonnet 5.5 (Low, Default Fallback)",
+      "released": "2026-09-28",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": -1,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": 43,
+        "intelligence": 28
+      },
+      "cost_rel": 16.0,
+      "time_rel": 1.4
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Sonnet 5.5",
+      "effort": "medium",
+      "name": "Claude Sonnet 5.5 (Medium, Default Fallback)",
+      "released": "2026-09-28",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": -1,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 33,
+        "intelligence": 25
+      },
+      "cost_rel": 21.0,
+      "time_rel": 1.7
+    },
+    {
+      "creator": "Anthropic",
+      "model": "Claude Sonnet 5.5",
+      "effort": "high",
+      "name": "Claude Sonnet 5.5 (High, Default Fallback)",
+      "released": "2026-09-28",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 0,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 23,
+        "intelligence": 19
+      },
+      "cost_rel": 46.0,
+      "time_rel": 3.3
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5",
+      "effort": "low",
+      "name": "GPT-5 (Low)",
+      "released": "2025-08-07",
+      "premium": false,
+      "price_in": 1.25,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5",
+      "effort": "medium",
+      "name": "GPT-5 (Medium)",
+      "released": "2025-08-07",
+      "premium": false,
+      "price_in": 1.25,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5",
+      "effort": "high",
+      "name": "GPT-5 (High)",
+      "released": "2025-08-07",
+      "premium": false,
+      "price_in": 1.25,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5 Codex",
+      "effort": "high",
+      "name": "GPT-5 Codex (High)",
+      "released": "2025-09-23",
+      "premium": false,
+      "price_in": 1.25,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5 mini",
+      "effort": "medium",
+      "name": "GPT-5 mini (Medium)",
+      "released": "2025-08-07",
+      "premium": false,
+      "price_in": 0.25,
+      "price_out": 2,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5 mini",
+      "effort": "high",
+      "name": "GPT-5 mini (High)",
+      "released": "2025-08-07",
+      "premium": false,
+      "price_in": 0.25,
+      "price_out": 2,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5 nano",
+      "effort": "medium",
+      "name": "GPT-5 nano (Medium)",
+      "released": "2025-08-07",
+      "premium": false,
+      "price_in": 0.05,
+      "price_out": 0.4,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5 nano",
+      "effort": "high",
+      "name": "GPT-5 nano (High)",
+      "released": "2025-08-07",
+      "premium": false,
+      "price_in": 0.05,
+      "price_out": 0.4,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.1",
+      "effort": "high",
+      "name": "GPT-5.1 (High)",
+      "released": "2025-11-13",
+      "premium": false,
+      "price_in": 1.25,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.1 Codex",
+      "effort": "high",
+      "name": "GPT-5.1 Codex (High)",
+      "released": "2025-11-13",
+      "premium": false,
+      "price_in": 1.25,
+      "price_out": 10,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.1 Codex mini",
+      "effort": "high",
+      "name": "GPT-5.1 Codex mini (High)",
+      "released": "2025-11-13",
+      "premium": false,
+      "price_in": 0.25,
+      "price_out": 2,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.2",
+      "effort": "medium",
+      "name": "GPT-5.2 (Medium)",
+      "released": "2025-12-11",
+      "premium": false,
+      "price_in": 1.75,
+      "price_out": 14,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.4",
+      "effort": "low",
+      "name": "GPT-5.4 (Low)",
+      "released": "2026-03-05",
+      "premium": false,
+      "price_in": 2.5,
+      "price_out": 15,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.4 mini",
+      "effort": "medium",
+      "name": "GPT-5.4 mini (Medium)",
+      "released": "2026-03-17",
+      "premium": false,
+      "price_in": 0.75,
+      "price_out": 4.5,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.4 nano",
+      "effort": "medium",
+      "name": "GPT-5.4 nano (Medium)",
+      "released": "2026-03-17",
+      "premium": false,
+      "price_in": 0.2,
+      "price_out": 1.25,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.5",
+      "effort": "low",
+      "name": "GPT-5.5 (Low)",
+      "released": "2026-04-23",
+      "premium": true,
+      "price_in": 5,
+      "price_out": 30,
+      "levels": {
+        "coding": -1,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 44,
+        "intelligence": null
+      },
+      "cost_rel": 86.0,
+      "time_rel": 2.3
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.5",
+      "effort": "medium",
+      "name": "GPT-5.5 (Medium)",
+      "released": "2026-04-23",
+      "premium": true,
+      "price_in": 5,
+      "price_out": 30,
+      "levels": {
+        "coding": -1,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 35,
+        "intelligence": null
+      },
+      "cost_rel": 130.0,
+      "time_rel": 3.4
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.5",
+      "effort": "high",
+      "name": "GPT-5.5 (High)",
+      "released": "2026-04-23",
+      "premium": true,
+      "price_in": 5,
+      "price_out": 30,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 28,
+        "intelligence": null
+      },
+      "cost_rel": 170.0,
+      "time_rel": 4.4
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Luna",
+      "effort": "low",
+      "name": "GPT-5.6 Luna (Low)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 0.2,
+      "price_out": 1.2,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Luna",
+      "effort": "medium",
+      "name": "GPT-5.6 Luna (Medium)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 0.2,
+      "price_out": 1.2,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Luna",
+      "effort": "high",
+      "name": "GPT-5.6 Luna (High)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 0.2,
+      "price_out": 1.2,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Sol",
+      "effort": "low",
+      "name": "GPT-5.6 Sol (Low)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 4,
+      "price_out": 20,
+      "levels": {
+        "coding": -1,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 37,
+        "intelligence": null
+      },
+      "cost_rel": 63.0,
+      "time_rel": 1.5
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Sol",
+      "effort": "medium",
+      "name": "GPT-5.6 Sol (Medium)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 4,
+      "price_out": 20,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 27,
+        "intelligence": null
+      },
+      "cost_rel": 100.0,
+      "time_rel": 2.3
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Sol",
+      "effort": "high",
+      "name": "GPT-5.6 Sol (High)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 4,
+      "price_out": 20,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 20,
+        "intelligence": null
+      },
+      "cost_rel": 140.0,
+      "time_rel": 3.1
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Terra",
+      "effort": "low",
+      "name": "GPT-5.6 Terra (Low)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 12,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Terra",
+      "effort": "medium",
+      "name": "GPT-5.6 Terra (Medium)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 12,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-5.6 Terra",
+      "effort": "high",
+      "name": "GPT-5.6 Terra (High)",
+      "released": "2026-07-09",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 12,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Astra",
+      "effort": "low",
+      "name": "GPT-6 Astra (Low)",
+      "released": "2026-09-03",
+      "premium": true,
+      "price_in": 10,
+      "price_out": 50,
+      "levels": {
+        "coding": 1,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 15,
+        "intelligence": 16
+      },
+      "cost_rel": 110.0,
+      "time_rel": 3.0
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Astra",
+      "effort": "medium",
+      "name": "GPT-6 Astra (Medium)",
+      "released": "2026-09-03",
+      "premium": true,
+      "price_in": 10,
+      "price_out": 50,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 9,
+        "intelligence": 10
+      },
+      "cost_rel": 150.0,
+      "time_rel": 4.4
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Astra",
+      "effort": "high",
+      "name": "GPT-6 Astra (High)",
+      "released": "2026-09-03",
+      "premium": true,
+      "price_in": 10,
+      "price_out": 50,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 5,
+        "intelligence": 5
+      },
+      "cost_rel": 190.0,
+      "time_rel": 5.8
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Luna",
+      "effort": "low",
+      "name": "GPT-6 Luna (Low)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 0.1,
+      "price_out": 0.5,
+      "levels": {
+        "coding": -1,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": 45,
+        "intelligence": 33
+      },
+      "cost_rel": 1.0,
+      "time_rel": 1.0
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Luna",
+      "effort": "medium",
+      "name": "GPT-6 Luna (Medium)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 0.1,
+      "price_out": 0.5,
+      "levels": {
+        "coding": -1,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": 32,
+        "intelligence": 32
+      },
+      "cost_rel": 4.0,
+      "time_rel": 4.2
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Luna",
+      "effort": "high",
+      "name": "GPT-6 Luna (High)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 0.1,
+      "price_out": 0.5,
+      "levels": {
+        "coding": -1,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": 31,
+        "intelligence": 30
+      },
+      "cost_rel": 5.0,
+      "time_rel": 5.6
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Sol",
+      "effort": "low",
+      "name": "GPT-6 Sol (Low)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": -1,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 41,
+        "intelligence": null
+      },
+      "cost_rel": 18.0,
+      "time_rel": 1.1
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Sol",
+      "effort": "medium",
+      "name": "GPT-6 Sol (Medium)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 25,
+        "intelligence": null
+      },
+      "cost_rel": 36.0,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6 Sol",
+      "effort": "high",
+      "name": "GPT-6 Sol (High)",
+      "released": "2026-09-22",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 0,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": 22,
+        "intelligence": null
+      },
+      "cost_rel": 47.0,
+      "time_rel": 2.7
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.1 Sol",
+      "effort": "low",
+      "name": "GPT-6.1 Sol (Low)",
+      "released": "2026-09-29",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 0,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 19,
+        "intelligence": 23
+      },
+      "cost_rel": 15.0,
+      "time_rel": 3.5
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.1 Sol",
+      "effort": "medium",
+      "name": "GPT-6.1 Sol (Medium)",
+      "released": "2026-09-29",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 0,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 16,
+        "intelligence": 14
+      },
+      "cost_rel": 21.0,
+      "time_rel": 5.2
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.1 Sol",
+      "effort": "high",
+      "name": "GPT-6.1 Sol (High)",
+      "released": "2026-09-29",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 1,
+        "intelligence": 1
+      },
+      "ranks": {
+        "coding": 12,
+        "intelligence": 11
+      },
+      "cost_rel": 28.0,
+      "time_rel": 7.4
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.1 Terra",
+      "effort": "low",
+      "name": "GPT-6.1 Terra (Low)",
+      "released": "2026-10-26",
+      "premium": false,
+      "price_in": 1,
+      "price_out": 5,
+      "levels": {
+        "coding": null,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": 27
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.1 Terra",
+      "effort": "medium",
+      "name": "GPT-6.1 Terra (Medium)",
+      "released": "2026-10-26",
+      "premium": false,
+      "price_in": 1,
+      "price_out": 5,
+      "levels": {
+        "coding": null,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": 22
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.1 Terra",
+      "effort": "high",
+      "name": "GPT-6.1 Terra (High)",
+      "released": "2026-10-26",
+      "premium": false,
+      "price_in": 1,
+      "price_out": 5,
+      "levels": {
+        "coding": null,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": 18
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.2 Astra",
+      "effort": "low",
+      "name": "GPT-6.2 Astra (Low)",
+      "released": "2026-11-17",
+      "premium": true,
+      "price_in": 8,
+      "price_out": 40,
+      "levels": {
+        "coding": 2,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 8,
+        "intelligence": 15
+      },
+      "cost_rel": 62.0,
+      "time_rel": 3.4
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.2 Astra",
+      "effort": "medium",
+      "name": "GPT-6.2 Astra (Medium)",
+      "released": "2026-11-17",
+      "premium": true,
+      "price_in": 8,
+      "price_out": 40,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 3,
+        "intelligence": 3
+      },
+      "cost_rel": 110.0,
+      "time_rel": 5.9
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.2 Astra",
+      "effort": "high",
+      "name": "GPT-6.2 Astra (High)",
+      "released": "2026-11-17",
+      "premium": true,
+      "price_in": 8,
+      "price_out": 40,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "cost_rel": 170.0,
+      "time_rel": 9.8
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.2 Sol",
+      "effort": "low",
+      "name": "GPT-6.2 Sol (Low)",
+      "released": "2026-11-17",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 1,
+        "intelligence": 0
+      },
+      "ranks": {
+        "coding": 13,
+        "intelligence": 20
+      },
+      "cost_rel": 17.0,
+      "time_rel": 2.7
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.2 Sol",
+      "effort": "medium",
+      "name": "GPT-6.2 Sol (Medium)",
+      "released": "2026-11-17",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 7,
+        "intelligence": 8
+      },
+      "cost_rel": 30.0,
+      "time_rel": 4.5
+    },
+    {
+      "creator": "OpenAI",
+      "model": "GPT-6.2 Sol",
+      "effort": "high",
+      "name": "GPT-6.2 Sol (High)",
+      "released": "2026-11-17",
+      "premium": false,
+      "price_in": 2,
+      "price_out": 10,
+      "levels": {
+        "coding": 2,
+        "intelligence": 2
+      },
+      "ranks": {
+        "coding": 4,
+        "intelligence": 6
+      },
+      "cost_rel": 38.0,
+      "time_rel": 6.1
+    },
+    {
+      "creator": "OpenAI",
+      "model": "gpt-oss-120b",
+      "effort": "low",
+      "name": "gpt-oss-120b (Low)",
+      "released": "2025-08-05",
+      "premium": false,
+      "price_in": 0.15,
+      "price_out": 0.6,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "gpt-oss-120b",
+      "effort": "high",
+      "name": "gpt-oss-120b (High)",
+      "released": "2025-08-05",
+      "premium": false,
+      "price_in": 0.15,
+      "price_out": 0.6,
+      "levels": {
+        "coding": null,
+        "intelligence": -1
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": 34
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "gpt-oss-20b",
+      "effort": "low",
+      "name": "gpt-oss-20b (Low)",
+      "released": "2025-08-05",
+      "premium": false,
+      "price_in": 0.07,
+      "price_out": 0.3,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "gpt-oss-20b",
+      "effort": "high",
+      "name": "gpt-oss-20b (High)",
+      "released": "2025-08-05",
+      "premium": false,
+      "price_in": 0.05,
+      "price_out": 0.22,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "o3-mini",
+      "effort": "high",
+      "name": "o3-mini (High)",
+      "released": "2025-01-31",
+      "premium": false,
+      "price_in": null,
+      "price_out": null,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    },
+    {
+      "creator": "OpenAI",
+      "model": "o4-mini",
+      "effort": "high",
+      "name": "o4-mini (High)",
+      "released": "2025-04-16",
+      "premium": false,
+      "price_in": null,
+      "price_out": null,
+      "levels": {
+        "coding": null,
+        "intelligence": null
+      },
+      "ranks": {
+        "coding": null,
+        "intelligence": null
+      },
+      "cost_rel": null,
+      "time_rel": null
+    }
+  ]
+}

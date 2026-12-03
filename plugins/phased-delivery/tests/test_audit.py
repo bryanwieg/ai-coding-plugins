@@ -109,9 +109,9 @@ def test_audit_review(tmp_path):
              *({"files": {f".audit-reviews/{i // 2 + 1:02d}-{('structure', 'reuse')[i % 2]}.json": empty}}
                for i in range(3, 20))]
 
-    available = tmp_path / "available.json"  # the model profiles.json holds for the middle pair
+    available = tmp_path / "available.json"  # the fixture table's only offered row is the pass pick
     available.write_text(json.dumps({"tool": "claude-code", "subagent_model_choice": "allowed",
-                                     "models": [{"id": "gpt-9-sol", "efforts": ["high"]}]}))
+                                     "models": [{"id": "gpt-9-sol", "efforts": ["high"], "match": "Model C"}]}))
 
     def review_run(*args):
         plan = tmp_path / "steps.json"
@@ -119,8 +119,8 @@ def test_audit_review(tmp_path):
         Path(f"{plan}.calls").unlink(missing_ok=True)
         env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CLAUDE_PLAN": str(plan)}
         r = subprocess.run(["python3", str(SCRIPTS / "audit.py"), "--repo", str(repo), "--review", "--available",
-                            str(available), "--profiles",
-                            str(TESTS / "fixtures" / "profiles.json"), *args], capture_output=True, text=True, env=env)
+                            str(available), "--table",
+                            str(TESTS / "fixtures" / "routing-table.json"), *args], capture_output=True, text=True, env=env)
         assert r.returncode == 0, r.stderr
         return r.stdout, len(Path(f"{plan}.calls").read_text().splitlines())
 

@@ -1,11 +1,14 @@
 import calendar
 import json
+import os
 import subprocess
 import sys
 import time
 
+import pytest
+
 from test_run_phase import (BUILD_ONE, BUILD_TWO, FAILED_TWO, PHASE, PLAN, PLAN_DIR, PRACTICE, REVIEW, REVISED_NOTHING,
-                            SCRIPTS, STAGES, drive, make_repo, raise_two, read)
+                            SCRIPTS, STAGES, TABLE, drive, make_repo, raise_two, read)
 
 
 def assess(repo, transcripts):
@@ -22,7 +25,7 @@ def sections(text):
 
 
 TITLES = ["Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings", "Process feedback",
-          "Planning sessions", "Work by model"]
+          "Planning sessions", "Load and routing", "Work by model"]
 
 
 def test_fact_sheet_of_built_phase(tmp_path):
@@ -141,3 +144,122 @@ def test_no_transcripts_unknown(tmp_path):
     (tmp_path / "empty").mkdir()
     found = sections(assess(repo, tmp_path / "empty"))
     assert found["Planning sessions"] == f"unknown: no transcript under {tmp_path / 'empty'} names {repo / PLAN_DIR}"
+
+
+def tried(model, result="accepted", fix=False, routed=None, premium=False, cost=1.0):
+    entry = {"revision": 1, "n": 1, "fix": fix, "model": model, "effort": "high", "result": result, "why": "",
+             "tokens": 10, "cost": cost, "premium": premium, "commit": ""}
+    return {**entry, "routed": routed} if routed else entry
+
+
+def routed(name, comprehension, context=0):
+    dims = {"reasoning": 1, "span": 5, "modules": 2, "context_lines": 300, "thinking": 0, "change_lines": 90}
+    return {"name": name, "needs": {"coding": 1, "comprehension": comprehension, "context": context, "thinking": 0},
+            "dims": dims}
+
+
+def write_plan(folder, stages, runs=()):
+    """A plan of one phase 01 holding STAGES ({id: attempts}) and the phase's RUNS."""
+    plan = {"description": folder.name, "size": {"verdict": "full"},
+            "phases": [{"phase": "01", "dir": "01-a", "name": "A"}]}
+    files = {"plan.json": plan, "01-a/phase.json": {"brief": {}, "record": {"runs": list(runs)}},
+             **{f"01-a/{sid}.json": {"brief": {"revision": 1}, "record": {"attempts": a}} for sid, a in stages.items()}}
+    for name, doc in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(json.dumps(doc))
+
+
+def limits(week, hour, resets=1796299200):
+    windows = {"seven_day": {"utilization": week, "resetsAt": resets},
+               "five_hour": {"utilization": hour, "resetsAt": resets - 1}}
+    return {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": windows}}
+
+
+def call(model, cost, *events):
+    return [{"type": "system", "subtype": "init", "model": model}, *events,
+            {"type": "result", "total_cost_usd": cost}]
+
+
+def route(available, *observed):
+    result = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", available, "--role", "build",
+                             "--needs", "coding:1,comprehension:2,context:0,thinking:0", "--table", TABLE, *observed],
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)["name"]
+
+
+def test_load_section_and_observed(tmp_path):
+    plans = tmp_path / "plans"
+    d = "Model D (high)"
+    # 15 first builds of Model D across two plans: comprehension 2 clean 3 of 5, comprehension 0 clean 10 of 10
+    ten = {f"01.{i}": [tried("d", routed=routed(d, 0))] for i in range(1, 6)}
+    ten |= {"01.6": [tried("d", "failed", routed=routed(d, 2)), tried("d")],
+            "01.7": [tried("d", routed=routed(d, 2)), tried("d", fix=True)],
+            "01.8": [tried("d", routed=routed(d, 2))], "01.9": [tried("d", routed=routed(d, 2))],
+            "01.10": [tried("d", routed=routed(d, 2, context=1))],
+            "01.11": [tried("fable", premium=True, cost=4.0, routed=routed("Model Fable (medium)", 2))],
+            "01.12": [tried("old")], "01.13": []}
+    review = {**tried("fable", premium=True, cost=2.0), "stage": "review"}
+    write_plan(plans / "one", ten, [review])
+    write_plan(plans / "two", {f"01.{i}": [tried("d", routed=routed(d, 0))] for i in range(1, 6)})
+    run = plans / "one" / "runs" / "01-a" / "20261201T000000Z"
+    answer = {"type": "assistant", "message": {"usage": {"input_tokens": 2, "cache_creation_input_tokens": 300,
+                                                         "cache_read_input_tokens": 700, "output_tokens": 9}}}
+    write_jsonl(run / "01-build-01.1" / "stream.jsonl",
+                call("claude-opus-5-5", 2.0, {"type": "assistant", "message": {}}, answer, limits(0.20, 0.10),
+                     limits(0.21, 0.12)))
+    write_jsonl(run / "02-review" / "stream.jsonl", call("claude-fable-5-2", 2.0, limits(0.21, 0.12),
+                                                         limits(0.23, 0.18)))
+    # 01.6 read Notes (Read, lines 14-15) and Handoffs (sed, 20-21) of its context.md; 01.7 read none; 01.8 has none
+    titles = ["Decisions", "Notes", "Pack", "Handoffs"]
+    context = ["# Reference for 01.6", "", *(f"{n}. {t} (line {4 + 4 * n})" for n, t in enumerate(titles, 1)), "",
+               *(line for n, t in enumerate(titles, 1) for line in (f"## {n}. {t}", "", f"text {n}", ""))]
+    for sid in ("01.6", "01.7", "01.8"):
+        folder = run / f"03-build-{sid}"
+        folder.mkdir(parents=True)
+        (folder / "inputs.md").write_text("x" * 123)
+        if sid != "01.8":
+            (folder / "context.md").write_text("\n".join(context))
+    path = str(run / "03-build-01.6" / "context.md")
+    uses = [{"type": "tool_use", "name": "Read", "input": {"file_path": path, "offset": 14, "limit": 2}},
+            {"type": "tool_use", "name": "Bash", "input": {"command": f"sed -n 20,21p {path}"}}]
+    write_jsonl(run / "03-build-01.6" / "stream.jsonl", [{"type": "assistant", "message": {"content": uses}}])
+    # both windows reset inside this run's first call and its second has one reading: nothing here is learned from
+    later = plans / "two" / "runs" / "01-a" / "20261202T000000Z"
+    write_jsonl(later / "01-build-01.1" / "stream.jsonl",
+                call("claude-fable-5-2", 100.0, limits(0.5, 0.5), limits(0.01, 0.9, resets=1796904000)))
+    write_jsonl(later / "02-review" / "stream.jsonl", call("claude-opus-5-5", 50.0, limits(0.3, 0.3, resets=1796904000)))
+    available = tmp_path / "available.json"
+    available.write_text(json.dumps({"tool": "claude-code", "subagent_model_choice": "allowed", "models": [
+        {"id": "d", "efforts": ["high"], "match": "Model D"}, {"id": "c", "efforts": ["high"], "match": "Model C"}]}))
+    assert route(available) == "Model C (high)"
+
+    result = subprocess.run([sys.executable, SCRIPTS / "assess-run.py", plans / "one", "--repo", tmp_path,
+                             "--transcripts", tmp_path / "none", "--table", TABLE, "--observed"], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    found = sections(result.stdout)
+    assert list(found) == TITLES
+    body = found["Load and routing"]
+    assert body.startswith(f"### {d}\n")
+    assert ("- 01.1: dims reasoning 1, span 5, modules 2, context_lines 300, thinking 0, change_lines 90; "
+            "needs coding:1,comprehension:0,context:0,thinking:0; d high; clean; first turn 1002 tokens; "
+            "inputs unknown; context.md read: no file") in body
+    assert "- 01.6: dims" in body and ("; d high; not clean; first turn unknown; inputs 123 characters; "
+                                       "context.md read: ## 2. Notes, ## 4. Handoffs") in body
+    assert "first turn unknown; inputs 123 characters; context.md read: none\n- 01.8" in body
+    assert "first turn unknown; inputs 123 characters; context.md read: no file\n- 01.9" in body
+    assert "- 01.12: dims unknown; needs unknown; old high; clean; first turn unknown" in body
+    assert "### unknown\n\n- 01.12" in body and "01.13" not in body
+    assert "Clean first builds by highest need: 0 0 of 0" not in body
+    assert "Clean first builds by highest need: 1 5 of 5, 2 4 of 6, unknown 1 of 1" in body
+    assert f"Clean first builds by routed name: {d} 8 of 10, Model Fable (medium) 1 of 1, unknown 1 of 1" in body
+    # (4 + 2) dollars at the starting 0.10 percent per dollar times the Fable weight 1.4
+    assert "- Fable weekly percent, phase 01: 0.84 of its share 4.08" in body
+    assert "- Fable weekly percent, plan: 0.84 of its share 4.08" in body
+
+    config = os.environ["XDG_CONFIG_HOME"] + "/phased-delivery"
+    levels = json.loads(open(config + "/assessments/observed-levels.json").read())
+    assert levels["candidates"] == {"Model D high": {"comprehension": 2, "context": 0, "builds": 15}}
+    assert route(available) == d
+    rates = json.loads(open(config + "/fable-week.json").read())["rates"]
+    # the week moved 3 points on 2 + 2 x 1.4 dollars; the 5-hour window 6 points a Fable dollar, 1 an other dollar
+    assert rates == {"percent_per_usd": pytest.approx(3 / 4.8), "fable_weight": pytest.approx(3.0)}

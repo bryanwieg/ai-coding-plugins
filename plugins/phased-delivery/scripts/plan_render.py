@@ -7,12 +7,16 @@ import os
 _plan_spec = importlib.util.spec_from_file_location("plan_check", os.path.join(os.path.dirname(__file__), "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_plan_spec)
 _plan_spec.loader.exec_module(plan_check)
-tier, stage_status, phase_status = plan_check.tier, plan_check.stage_status, plan_check.phase_status
+stage_status, phase_status = plan_check.stage_status, plan_check.phase_status
 outcome_rows, registry, flatten = plan_check.outcome_rows, plan_check.registry, plan_check.flatten
-MEASURES = plan_check.MEASURES
+load = plan_check.sibling("load")
 
 def bullets(items, fmt):
     return [f"- {fmt(x)}" for x in items] or ["none"]
+
+
+def decision_line(x):
+    return f"{x['id']}: {x['text']} Reason: {x['reason']}"
 
 
 def check_lines(stages, commands):
@@ -32,6 +36,26 @@ def contract_lines(sid, brief, contracts, existing):
     used = [f"- {c['kind']} `{c['name']}` (uses; {c['provided_by']}): {c['shape']}"
             for c in (sources[n] for n in brief["uses"] if n in sources)]
     return mine + used or ["none"]
+
+
+def with_loads(repo, phases, nums):
+    """The phases, each stage of those in NUMS with its load dimensions at the phase's base in REPO."""
+    bases, loaded = plan_check.phase_bases(repo, phases), []
+    for ph, pj, found in phases:
+        base = bases[ph["phase"]] or "HEAD"
+        loaded.append((ph, pj, {sid: {**s, "dims": load.dimensions(s["brief"], repo, base)} for sid, s in found.items()}
+                       if ph["phase"] in nums else found))
+    return loaded
+
+
+def needs_cell(s):
+    return load.needs_arg(load.needs(s["dims"]))
+
+
+def load_line(s):
+    d = s["dims"]
+    return (f"Load: reasoning {d['reasoning']}, span {d['span']}, context lines {d['context_lines']}, "
+            f"thinking {d['thinking']}, change lines {d['change_lines']}; needs {needs_cell(s)}")
 
 
 def phase_rows(found, stages):
@@ -61,9 +85,7 @@ def render_stage(sid, s, plan, stages, proves):
     L += ["", "Done when:"] + bullets(b["done_when"], str)
     L += ["", "Checks:"] + bullets(b["checks"], lambda x: f"`{x}`")
     L += ["", "Out of scope:"] + bullets(b["out_of_scope"], str)
-    total, t, why = tier(b["model_basis"])
-    L += ["", "Model basis: " + " ".join(f"{m}{b['model_basis'][m]}" for m in MEASURES)
-          + f" = {total} -> {t}" + (f" (override: {why})" if why else "")]
+    L += ["", load_line(s)]
     return L
 
 
@@ -74,7 +96,7 @@ def render_phase(ph, pj, found, plan, stages):
     proves = {t["test"]: outcomes.get(t["outcome"], t["outcome"]) for t in rows}
     L = [f"# Phase {num}: {ph['name']}", "",
          "Implement with the implement-in-phases skill; do not build from this file",
-         "without it. Model tiers map to models in [models.md](../models.md).",
+         "without it. Each stage's needs map to models in [models.md](../models.md).",
          f"Status: {phase_status(pj['record'], found)}", f"Before: {d['before']}", f"After: {d['after']}", "",
          f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}", "", "## Assumptions"]
     L += bullets(d["assumptions"], lambda a: f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
@@ -83,8 +105,8 @@ def render_phase(ph, pj, found, plan, stages):
     L += ["", "## Outcome tests", f"Budget: {d['test_budget']}", "",
           "| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"]
     L += [f"| {proves[t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
-    L += ["", "## Stages", "", "| Stage | Goal | Tier | Order | Status | Kind |", "| --- | --- | --- | --- | --- | --- |"]
-    L += [f"| {sid} | {s['brief']['goal']} | {tier(s['brief']['model_basis'])[1]} | {s['brief']['order']} | "
+    L += ["", "## Stages", "", "| Stage | Goal | Needs | Order | Status | Kind |", "| --- | --- | --- | --- | --- | --- |"]
+    L += [f"| {sid} | {s['brief']['goal']} | {needs_cell(s)} | {s['brief']['order']} | "
           f"{stage_status(s)} | {s['brief'].get('kind', '-')} |" for sid, s in found.items()]
     for sid, s in found.items():
         L += render_stage(sid, s, plan, stages, proves)
@@ -130,11 +152,11 @@ def render_overview(plan, phases, stages):
     return "\n".join(L) + "\n"
 
 
-def write(plan_dir, plan, phases, nums):
+def write(plan_dir, plan, phases, nums, repo):
     # writes phase.md for the phases in nums, then plan.md; returns the names written, relative to plan_dir
     stages = flatten(phases)
     texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
-             for ph, pj, found in phases if ph["phase"] in nums}
+             for ph, pj, found in with_loads(repo, phases, nums) if ph["phase"] in nums}
     texts["plan.md"] = render_overview(plan, phases, stages)
     for name, text in texts.items():
         with open(os.path.join(plan_dir, name), "w") as f:

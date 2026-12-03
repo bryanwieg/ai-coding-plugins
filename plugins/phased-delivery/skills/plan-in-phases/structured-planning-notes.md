@@ -242,3 +242,25 @@ model now splits the other way. Decisions from the design grill:
   unchanged continues down the model ladder.
 - **Review per phase.** Implementation reviews the phase's diff once and
   gates each stage on its checks, rather than reviewing every stage's diff.
+
+## Load facts replaced the model basis (2026-12-03)
+
+A brief's `model_basis` held seven scores (P, J, R, C, K, S, V), each 0 to
+2, that the planner chose by judgment; the scores were added up, with
+overrides, to pick a tier, and the tier a model. Plan reviews could only argue with a score, not check it,
+and the scores drifted from the code as the plan was revised. Decisions:
+
+- **Facts, not scores.** A brief's `load` records facts (pattern,
+  choices, relies_on, semantics, after_run, retires) and each behaviour
+  item a `target`; load.py counts the reasoning and thinking items, span,
+  context lines and change lines from them, the files and citations. A
+  plan reviewer reports a wrong fact as `load-fact-wrong`.
+- **Needs are levels per dimension.** load.py maps the facts to coding,
+  comprehension and context needs from 0 to 2, and a thinking need equal to
+  the thinking-item count; the router matches them to candidate levels in
+  the routing table, so no guide names a model.
+- **Old briefs convert.** A brief with scores and no `load` is converted
+  when read (reasoning from the scores at 2, thinking from K); the reviser
+  writes its `load` when it next touches it.
+- **A split stage counts its own load**, so each part routes by what it
+  holds rather than by the original's.

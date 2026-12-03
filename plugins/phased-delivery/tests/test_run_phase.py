@@ -13,7 +13,8 @@ from test_build_check import strict_problems
 
 TESTS = Path(__file__).resolve().parent
 SCRIPTS = TESTS.parent / "scripts"
-PROFILES = TESTS / "fixtures" / "profiles.json"
+TABLE = TESTS / "fixtures" / "routing-table.json"
+MATCHES = dict(zip(("luna", "terra", "sol", "astra", "nova"), ("Model A", "Model B", "Model C", "Model E", "Model Fable")))
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -25,7 +26,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
 
 # One pair only, so a stage's ladder is used up by its first failed build.
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
-             "models": [{"id": "gpt-9-sol", "efforts": ["high"]}]}
+             "models": [{"id": "gpt-9-sol", "efforts": ["high"], "match": "Model C"}]}
 
 PLAN = {"format": 2, "description": "Demo", "goal": "one and two exist.", "why": "w",
         "size": {"verdict": "full", "evidence": ["two stages"]},
@@ -119,7 +120,7 @@ def build_repo(r, plan, stages):
         (r / PLAN_DIR / name).parent.mkdir(exist_ok=True)
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     subprocess.run([sys.executable, SCRIPTS / "select-models.py", r / PLAN_DIR / "models-available.json",
-                    "--profiles", PROFILES, "--out", r / PLAN_DIR / "models.md"], check=True, capture_output=True)
+                    "--table", TABLE, "--out", r / PLAN_DIR / "models.md"], check=True, capture_output=True)
     subprocess.run([sys.executable, SCRIPTS / "plan-check.py", r / PLAN_DIR, "--repo", r], check=True,
                    capture_output=True)
     git(r, "init", "-q")
@@ -162,7 +163,7 @@ def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), wor
         env["CLAUDE_BUILD_STALL"] = str(stall)
     if task_stall:
         env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
-    result = subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
+    result = subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--table", TABLE,
                              *(["--work", tmp / "work"] if work else []), *options], cwd=repo, env=env,
                             capture_output=True, text=True)
     assert not strict or strict_problems(repo) == [], strict_problems(repo)
@@ -486,7 +487,7 @@ def test_builds_in_order(tmp_path):
                                {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs",
                                 "depends_on": ["01"]}]}
     r = make_repo(tmp_path, plan, {
-        "01-demo/01.1.json": kinded(STAGES["01.1"], "internals"),
+        "01-demo/01.1.json": kinded(STAGES["01.1"], "skeleton+interfaces"),
         "01-demo/01.2.json": kinded(STAGES["01.2"], "integration", order="after 01.3"),
         "01-demo/01.3.json": kinded(stage("Write three", "after 01.1", "src/three.txt"), "internals"),
         "02-docs/phase.json": PHASE_JSON,
@@ -525,57 +526,112 @@ def test_plan_outside_repo(repo):
     assert git(repo, "status", "--porcelain") == ""
 
 
-@pytest.mark.parametrize("basis, pair", [
-    (dict.fromkeys("JRCKPVS", 0), ["gpt-9-sol", "medium"]),              # no top+ stage: the review is top
-    (dict(zip("JRCKPVS", (1, 1, 1, 2, 2, 2, 1))), ["gpt-9-astra", "high"]),  # 01.2 is top+: so is the review
-])
-def test_review_routed_by_hardest_stage(repo, basis, pair):
+def five_models(repo, basis=None):
+    """REPO offering five models of five efforts, with 01.2's model_basis set to BASIS when given."""
     plan = repo / PLAN_DIR
-    # the routing tests' full set: with fewer pairs, top can reach top+'s pick (top is never below middle+)
     (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": ["low", "medium", "high", "xhigh", "max"]}
+        {"id": f"gpt-9-{name}", "efforts": ["low", "medium", "high", "xhigh", "max"], "match": MATCHES[name]}
         for name in ("luna", "terra", "sol", "astra", "nova")]}))
-    two = json.loads((plan / "01-demo/01.2.json").read_text())
-    two["brief"]["model_basis"] = basis
-    (plan / "01-demo/01.2.json").write_text(json.dumps(two))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+    if basis:
+        two = json.loads((plan / "01-demo/01.2.json").read_text())
+        two["brief"]["model_basis"] = basis
+        (plan / "01-demo/01.2.json").write_text(json.dumps(two))
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
         subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
     git(repo, "add", ".")
-    git(repo, "commit", "-q", "-m", "two pairs")
+    git(repo, "commit", "-q", "-m", "five models")
+
+
+def made_pairs(repo):
+    """The (model, effort) of each claude call of the last drive."""
+    made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    return [(x[x.index("--model") + 1], x[x.index("--effort") + 1]) for x in made]
+
+
+TOP_BASIS = dict(zip("JRCKPVS", (2, 1, 1, 2, 2, 2, 2)))  # coding 2 with two thinking items: its phase review is top
+
+
+# the top review may take Fable: the fresh week has room for this phase
+@pytest.mark.parametrize("basis, pair", [(None, None), (TOP_BASIS, ("gpt-9-nova", "medium"))])
+def test_review_routed_by_hardest_stage(repo, basis, pair):
+    five_models(repo, basis)
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
-    review = json.loads((repo.parent / "steps.json.calls").read_text().splitlines()[3])
-    assert [review[review.index("--model") + 1], review[review.index("--effort") + 1]] == pair
+    assert made_pairs(repo)[3] == (pair or review_pair(repo, "review"))
 
 
-def test_local_fix_tries_small_pick_first(repo):
-    plan = repo / PLAN_DIR
-    (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": ["low", "medium", "high", "xhigh", "max"]}
-        for name in ("luna", "terra", "sol", "astra", "nova")]}))
-    one = json.loads((plan / "01-demo/01.1.json").read_text())
-    one["brief"]["model_basis"]["J"] = 1  # middle: its pick is not the small one
-    (plan / "01-demo/01.1.json").write_text(json.dumps(one))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
-                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
-        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
-    git(repo, "add", ".")
-    git(repo, "commit", "-q", "-m", "more pairs")
+def test_routes_by_load(repo):
+    five_models(repo)
     finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
-               "line": 1, "evidence": "e", "action": "remove", "size": "local"}
-    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+               "line": 1, "evidence": "e" * 90000, "action": "remove", "size": "local"}
+    second = {**finding, "line": 2, "evidence": "e"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding, second], "verdict": "ready"})},
               "report": "Reviewed."}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
-    # the small pick changes nothing and is undone; the stage's pick makes the fix
+    # the first fix changes nothing and is undone; the second, one step up, makes the fix; the long evidence puts
+    # the fix prompt over the context threshold, so the fix routes off the build's pair
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, {"report": "Result: done"}, fixed])
     assert result.returncode == 0, result.stdout + result.stderr
-    made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
-    pairs = [[x[x.index("--model") + 1], x[x.index("--effort") + 1]] for x in (made[1], made[6], made[7])]
-    assert pairs[1] == ["gpt-9-terra", "low"] and pairs[2] == pairs[0] != pairs[1], pairs
-    assert (repo / "src/one.txt").read_text() == "one, fixed\n"
-    assert "again on the stage's pair" in result.stderr
-    assert "Earlier-Attempt: gpt-9-terra low" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
+    pairs = made_pairs(repo)
+    assert pairs[0] == review_pair(repo, "review") and pairs[3] == review_pair(repo, "review")
+    assert pairs[4] == pairs[5] == review_pair(repo, "pass")
+    assert pairs[1] != pairs[6] != pairs[7]
+    assert "again one step up" in result.stderr
+    built, *fixes = [x["routed"] for x in read(repo, "01.1.json")["record"]["attempts"]]
+    assert built["needs"] == dict(coding=0, comprehension=0, context=0, thinking=0)
+    assert [x["needs"]["context"] for x in fixes] == [1, 1]
+    # two local findings: the fix's own change lines, not the stage's planned 15
+    assert built["dims"]["change_lines"] == 15 and [x["dims"]["change_lines"] for x in fixes] == [30, 30]
+
+
+def review_pair(repo, role, *more):
+    out = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", repo / PLAN_DIR / "models-available.json",
+                          "--table", TABLE, "--role", role, *more], check=True, capture_output=True, text=True)
+    pair = json.loads(out.stdout)
+    return pair["model"], pair["effort"]
+
+
+def test_old_form_brief_builds(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
+    assert result.returncode == 0, result.stdout + result.stderr
+    one = read(repo, "01.1.json")
+    assert "load" not in one["brief"] and one["record"]["commit"]
+    assert one["record"]["attempts"][0]["routed"]["needs"]["coding"] == 0
+
+
+def test_fable_week_gates_premium(repo):
+    sys.path.insert(0, str(SCRIPTS))
+    import fable_week
+    five_models(repo, TOP_BASIS)
+    path = Path(os.environ["XDG_CONFIG_HOME"]) / "phased-delivery" / "fable-week.json"
+    spent = {**fable_week.new_week(None, fable_week.START_RATES), "used": 50.0}
+    fable_week.save(path, spent)
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Fable off: week share spent" in result.stderr
+    assert all(model != "gpt-9-nova" for model, _ in made_pairs(repo))
+    shared = make_repo(repo.parent / "shared", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    five_models(shared, TOP_BASIS)
+    share = {"plan": os.path.realpath(shared / PLAN_DIR), "phase": "01-demo", "stage": "01.1",
+             "model": "gpt-9-nova", "effort": "medium", "cost": 1.0, "percent": fable_week.PLAN_PERCENT}
+    fable_week.save(path, {**fable_week.new_week(None, fable_week.START_RATES), "used": fable_week.PLAN_PERCENT,
+                           "calls": [share]})
+    result = drive(shared, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Fable off: phase share spent" in result.stderr
+    assert all(model != "gpt-9-nova" for model, _ in made_pairs(shared))
+    fresh = make_repo(repo.parent / "allowed", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    five_models(fresh, TOP_BASIS)
+    # the Fable review stops at its cost cap: charged, then run once more on the standard review pick
+    capped = [*steps[:3], {**REVIEW, "exit": 8}, *steps[3:]]
+    result = drive(fresh, capped, options=["--allow-fable"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert made_pairs(fresh)[3][0] == "gpt-9-nova" and made_pairs(fresh)[4] == review_pair(fresh, "review")
+    assert "again on the standard review pick" in result.stderr
+    charged = [x for x in json.loads(path.read_text())["calls"] if x["plan"] == os.path.realpath(fresh / PLAN_DIR)]
+    assert charged and all(x["percent"] == pytest.approx(x["cost"] * 0.10 * 1.4) for x in charged)
 
 
 def test_one_fix_call_per_stage(repo):
@@ -736,9 +792,9 @@ def many_pairs(base, stages, **build):
     plan = repo / PLAN_DIR
     efforts = ["low", "medium", "high", "xhigh", "max"]
     (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+        {"id": f"gpt-9-{name}", "efforts": efforts, "match": MATCHES[name]} for name in ("luna", "terra", "sol", "astra", "nova")]}))
     (plan / "build.json").write_text(json.dumps({**BUILD, **build}))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
         subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
     git(repo, "add", ".")
@@ -796,13 +852,6 @@ def revise_pairs(repo):
     return [(x["model"], x["effort"]) for x in read(repo, "phase.json")["record"]["runs"] if x["stage"] == "revise"]
 
 
-def review_pair(repo, scores):
-    out = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", repo / PLAN_DIR / "models-available.json",
-                          "--profiles", PROFILES, "--scores", scores, "--review"], check=True, capture_output=True, text=True)
-    pair = json.loads(out.stdout)
-    return pair["model"], pair["effort"]
-
-
 def test_top_plus_rationed(tmp_path):
     big = written("big", chained("big", 40))
     steps = [REVISED_NOTHING, big, big, raise_one(2), big, big, REVISED_NOTHING]
@@ -813,9 +862,12 @@ def test_top_plus_rationed(tmp_path):
         assert result.returncode == 10, result.stdout + result.stderr
         assert halt(repo) == ("practice-unresolved", "01.1")
         pairs.append(revise_pairs(repo))
-    top, top_plus = review_pair(repo, "J0R0C0K0P0V0S0"), review_pair(repo, "J2R2C2K2P2V2S2")
+    top, top_plus = review_pair(repo, "review"), review_pair(repo, "top", "--premium-cap-usd", "inf")
     assert top != top_plus
     assert pairs == [[top, top_plus], [top, top]]
+    # the premium reviser's revise is charged to the Fable week
+    week = json.loads((Path(os.environ["XDG_CONFIG_HOME"]) / "phased-delivery" / "fable-week.json").read_text())
+    assert [(x["stage"], x["model"], x["effort"]) for x in week["calls"]] == [("revise", *top_plus)]
 
 
 def test_failed_practice_fix_routing(repo, tmp_path):
@@ -823,8 +875,9 @@ def test_failed_practice_fix_routing(repo, tmp_path):
     raised = practice(structure=[high])[0]
     failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
     done = {**raised, "files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})}}
-    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix, raise_one(2),
-             BUILD_ONE, raised, failed_fix, done]
+    # each fix fails twice: on its build's pair, then once more one step up
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix, failed_fix,
+             raise_one(2), BUILD_ONE, raised, failed_fix, failed_fix, done]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == len(steps)
@@ -845,7 +898,7 @@ def test_failed_practice_fix_routing(repo, tmp_path):
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": [bug], "verdict": "not-ready"})},
               "report": "Reviewed."}
     steps = [REVISED_NOTHING, written("big", chained("big", 3)), review, *PRACTICE, written("big", chained("big", 40)),
-             REVISED_NOTHING]
+             written("big", chained("big", 40)), REVISED_NOTHING]
     result = drive(code, steps)
     assert result.returncode == 10, result.stdout + result.stderr
     assert calls(code) == len(steps)
@@ -969,9 +1022,9 @@ def test_stalled_call_is_undone_and_run_again(repo):
     result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 2}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=0.5)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == 7
-    # the stall is recorded as an error, not a try of the pair, at its cap for the premium spend
+    # the stall is recorded as an error, not a try of the pair, at the cap the build was routed with
     stall, built = read(repo, "01.1.json")["record"]["attempts"]
-    assert (stall["result"], stall["exit"], stall["cost"], stall["cap"]) == ("error", 7, None, 0.75)
+    assert (stall["result"], stall["exit"], stall["cost"], stall["cap"]) == ("error", 7, None, built["cap"])
     assert built["result"] == "accepted"
     # the stalled try's folder is kept beside the rerun's
     work = repo.parent / "work"
@@ -1055,12 +1108,13 @@ def test_budget_stop_goes_to_reviser(repo):
     # several pairs, so a middle stage has a step down its ladder
     efforts = ["low", "medium", "high", "xhigh", "max"]
     (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+        {"id": f"gpt-9-{name}", "efforts": efforts, "match": MATCHES[name]} for name in ("luna", "terra", "sol", "astra", "nova")]}))
     for sid in ("01.1", "01.2"):
         s = json.loads((plan / f"01-demo/{sid}.json").read_text())
-        s["brief"]["model_basis"]["J"] = 1  # middle
+        # coding need 1 with one thinking item: routed a thinking step up, so a step down is left
+        s["brief"]["model_basis"].update(J=2, K=1)
         (plan / f"01-demo/{sid}.json").write_text(json.dumps(s))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
         subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
     git(repo, "add", ".")
@@ -1217,7 +1271,10 @@ def three_phases(tmp_path, phase_json=PHASE_JSON, code_read=()):
                                {"phase": "02", "dir": "02-more", "name": "More", "kind": "work", "depends_on": []},
                                {"phase": "03", "dir": "03-docs", "name": "Docs", "kind": "docs",
                                 "depends_on": ["01", "02"]}]}
-    work = {f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}} for sid, s in STAGES.items()}
+    # 01.1 opens phase 01 as its skeleton+interfaces stage, so the phase passes plan-check's layers rule
+    opening = {"01.1": "skeleton+interfaces"}
+    work = {f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": opening.get(sid, "internals")}}
+            for sid, s in STAGES.items()}
     three, four = stage("Write three", "first", "src/three.txt"), stage("Write four", "first", "src/four.txt")
     three["brief"]["kind"] = "internals"
     for s in (three, four):
@@ -1242,12 +1299,29 @@ def test_dependent_phase_gets_review_summary(tmp_path):
                        ("03-docs", phase_steps("03-docs", "src/four.txt"))):
         result = drive(r, run, phase=f"{PLAN_DIR}/{phase}", work=False)
         assert result.returncode == 0, result.stdout + result.stderr
-    texts = {d: [p.read_text() for p in (r / PLAN_DIR / "runs" / d).glob("*/*/inputs.md")]
+    # a build's other phases' handoffs are in its context.md; the other calls still get them inline
+    texts = {d: [p.read_text() + (p.parent / "context.md").read_text() if p.parent.name.endswith("-build-03.1")
+                 else p.read_text() for p in (r / PLAN_DIR / "runs" / d).glob("*/*/inputs.md")]
              for d in ("02-more", "03-docs")}
     assert len(texts["02-more"]) == 5 and len(texts["03-docs"]) == 5
     assert not any("of 01" in t for t in texts["02-more"])
     assert all("Handoff from review:\nreview summary of 01" in t and "build note of 01" not in t
                for t in texts["03-docs"])
+
+
+def test_build_call_context_file(tmp_path):
+    r = three_phases(tmp_path)
+    folder = r / PLAN_DIR / "runs" / "01-demo" / "20260101T000000Z" / "01-review"
+    folder.mkdir(parents=True)
+    (r / PLAN_DIR / "runs" / ".gitignore").write_text("*\n")
+    (folder / "handoff.md").write_text("Handoff from review:\nreview summary of 01\n")
+    result = drive(r, phase_steps("03-docs", "src/four.txt"), phase=PLAN_DIR + "/03-docs")
+    assert result.returncode == 0, result.stdout + result.stderr
+    [build] = [p for p in (tmp_path / "work").iterdir() if p.name.endswith("-build-03.1")]
+    inline, reference = (build / "inputs.md").read_text(), (build / "context.md").read_text()
+    assert inline.splitlines()[-1].startswith(f"- Reference: `{build / 'context.md'}`"), inline
+    assert "Write four" in inline and "review summary of 01" not in inline
+    assert reference.startswith("# Reference for 03.1\n") and "review summary of 01" in reference
 
 
 def test_handoffs_capped(tmp_path):

@@ -147,14 +147,28 @@ def test_accepted_stage_commit(repo):
     assert sorted(changed(repo)) == ["src/a.txt", "src/done.txt"]
     msg = message(repo)
     assert msg.startswith("01.1 Write a")
-    for line in ("Stage: 01.1", f"Plan: {PHASE}", "Tier: middle", "Tool: claude-code", "Model: opus",
+    for line in ("Stage: 01.1", f"Plan: {PHASE}", "Needs: coding:0,comprehension:0,context:0,thinking:0", "Tool: claude-code", "Model: opus",
                  "Effort: high", "Attempt: 1", "Tokens: 1200", "Cost: 0.40", "Tool-Calls: 7",
                  "Co-Authored-By: x <x@example.invalid>"):
         assert line in msg
     assert "| opus | high | claude-code | 1 | 1/1 |" in stats(repo)
     text = phase_md(repo)
-    assert "| 01.1 | Write a | middle | first | done |" in text
+    assert "| 01.1 | Write a | coding:0,comprehension:0,context:0,thinking:0 | first | done |" in text
     assert "Status: in progress (stages done: 01.1)" in text
+
+
+def test_routed_needs_recorded(repo):
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    routed = {"name": "Claude Opus 5.5 high", "needs": {"coding": 2, "comprehension": 1, "context": 0, "thinking": 1},
+              "dims": {"reasoning": 2, "span": 5, "modules": 2, "context_lines": 400, "thinking": 1,
+                       "change_lines": 90}}
+    built = record(repo, "01.1", "opus", "high", 0, "1200", "0.40", "--routed", json.dumps(routed))
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert stage_file(repo, "01.1")["record"]["attempts"][0]["routed"] == routed
+    done = bc(repo, "commit", PHASE, "01.1")
+    assert done.returncode == 0, done.stderr
+    assert "Needs: coding:2,comprehension:1,context:0,thinking:1" in message(repo)
 
 
 def test_record_times(repo):
@@ -477,7 +491,8 @@ def test_finish_phase(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     text = phase_md(repo)
     assert f"Status: built {stage_commit}" in text
-    assert "| 01.1 | Write a | middle | first | done |" in text and "| 01.2 | Write b | middle+ | after 01.1 | done |" in text
+    assert "| 01.1 | Write a | coding:0,comprehension:0,context:0,thinking:0 | first | done |" in text and \
+        "| 01.2 | Write b | coding:0,comprehension:0,context:0,thinking:0 | after 01.1 | done |" in text
     assert f"Phase: {PHASE}" in message(repo)
     assert set(changed(repo)) >= {PHASE_MD, f"{PHASE}/phase.json", f"{PHASE}/01.1.json", f"{PHASE}/review.json",
                                    f"{PLAN_DIR}/plan.md"}
@@ -527,7 +542,7 @@ def test_fix_commit(repo):
         assert bc(repo, "commit", PHASE, "01.1").returncode == 0
         assert "Fixes-Stage: 01.1" in message(repo)
         assert changed(repo) == (["src/a.txt"] if content else [])
-        assert f"| 01.1 | Write a, revision {revision} | middle | first | done |" in phase_md(repo)
+        assert f"| 01.1 | Write a, revision {revision} | coding:0,comprehension:0,context:0,thinking:0 | first | done |" in phase_md(repo)
 
 
 def test_fix_may_change_tests(repo):
