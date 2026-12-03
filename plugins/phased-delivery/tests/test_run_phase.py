@@ -1299,12 +1299,29 @@ def test_dependent_phase_gets_review_summary(tmp_path):
                        ("03-docs", phase_steps("03-docs", "src/four.txt"))):
         result = drive(r, run, phase=f"{PLAN_DIR}/{phase}", work=False)
         assert result.returncode == 0, result.stdout + result.stderr
-    texts = {d: [p.read_text() for p in (r / PLAN_DIR / "runs" / d).glob("*/*/inputs.md")]
+    # a build's other phases' handoffs are in its context.md; the other calls still get them inline
+    texts = {d: [p.read_text() + (p.parent / "context.md").read_text() if p.parent.name.endswith("-build-03.1")
+                 else p.read_text() for p in (r / PLAN_DIR / "runs" / d).glob("*/*/inputs.md")]
              for d in ("02-more", "03-docs")}
     assert len(texts["02-more"]) == 5 and len(texts["03-docs"]) == 5
     assert not any("of 01" in t for t in texts["02-more"])
     assert all("Handoff from review:\nreview summary of 01" in t and "build note of 01" not in t
                for t in texts["03-docs"])
+
+
+def test_build_call_context_file(tmp_path):
+    r = three_phases(tmp_path)
+    folder = r / PLAN_DIR / "runs" / "01-demo" / "20260101T000000Z" / "01-review"
+    folder.mkdir(parents=True)
+    (r / PLAN_DIR / "runs" / ".gitignore").write_text("*\n")
+    (folder / "handoff.md").write_text("Handoff from review:\nreview summary of 01\n")
+    result = drive(r, phase_steps("03-docs", "src/four.txt"), phase=PLAN_DIR + "/03-docs")
+    assert result.returncode == 0, result.stdout + result.stderr
+    [build] = [p for p in (tmp_path / "work").iterdir() if p.name.endswith("-build-03.1")]
+    inline, reference = (build / "inputs.md").read_text(), (build / "context.md").read_text()
+    assert inline.splitlines()[-1].startswith(f"- Reference: `{build / 'context.md'}`"), inline
+    assert "Write four" in inline and "review summary of 01" not in inline
+    assert reference.startswith("# Reference for 03.1\n") and "review summary of 01" in reference
 
 
 def test_handoffs_capped(tmp_path):

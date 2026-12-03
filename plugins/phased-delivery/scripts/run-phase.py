@@ -46,8 +46,8 @@ SNAPSHOT = os.environ.pop("PHASED_DELIVERY_SNAPSHOT", None)  # popped so no chec
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
-build_check, practice_settings, route_call, plugin_snapshot, usage_gate, stream_reads = map(plan_check.sibling, (
-    "build-check", "practice_settings", "route_call", "plugin_snapshot", "usage_gate", "stream_reads"))
+build_check, practice_settings, route_call, plugin_snapshot, usage_gate, stream_reads, stage_inputs = map(plan_check.sibling, (
+    "build-check", "practice_settings", "route_call", "plugin_snapshot", "usage_gate", "stream_reads", "stage_inputs"))
 
 # What the session does about each halt before rerunning the driver.
 NEXT = {
@@ -268,10 +268,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     while True:  # a stalled call is undone and run once more; one refused for usage waits for the reset and reruns
         usage_gate.wait(usage_gate.recent_streams(c.work), say)
         os.makedirs(out)
-        given = "\n## Inputs\n\n" + "\n".join(inputs) + "\n"
-        inputs_path = os.path.join(out, "inputs.md")  # the guide goes as GUIDE, cached in the system prompt
-        with open(inputs_path, "w") as f:
-            f.write(given)
+        given, inputs_path = stage_inputs.write_inputs(out, inputs)  # the guide goes as GUIDE, cached in the system prompt
         with open(guide) as g, open(os.path.join(out, "prompt.md"), "w") as f:  # the whole call, for reading
             f.write(g.read() + given)
         print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {out}/progress.log",
@@ -434,10 +431,17 @@ def check_plan(c):
 def context_pack(c, sids, function_context=False):
     """The context pack of those stages, its diff since the phase's start commit."""
     base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
-    return plan_check.pack(c.plan_dir, sids, c.top, base, function_context=function_context) + handoffs(c)
+    return plan_check.pack(c.plan_dir, sids, c.top, base, function_context=function_context) + \
+        stage_inputs.join_handoffs([text for _, text in handoffs(c)], stage_inputs.HANDOFFS_CAP)
 
 
-HANDOFF_CAP, HANDOFFS_CAP = 50, 300
+def stage_split(c, sid):
+    """The stage's inputs: inline what it always needs, the rest for the call folder's context.md."""
+    base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
+    return stage_inputs.split_inputs(c.plan_dir, sid, c.top, base, handoffs(c))
+
+
+HANDOFF_CAP = 50
 
 
 def keep_handoff(res, failed=False):
@@ -476,7 +480,7 @@ def run_folders(c, phase_dir):
 
 
 def handoffs(c):
-    """The earlier handoffs for a call's inputs: its dependencies' from their last review on, then the phase's own."""
+    """A call's earlier handoffs as (phase, text): its dependencies' from their last review on, then the phase's own."""
     phases = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"]
     dirs = {p["phase"]: p["dir"] for p in phases}
     mine = next(p for p in phases if p["dir"] == os.path.basename(c.pdir))
@@ -484,15 +488,11 @@ def handoffs(c):
     for d in mine["depends_on"]:
         paths = call_files(run_folders(c, dirs[d]), "handoff.md")
         reviews = [i for i, p in enumerate(paths) if os.path.basename(os.path.dirname(p)).endswith("-review")]
-        others += paths[reviews[-1] if reviews else 0:]
+        others += [(d, p) for p in paths[reviews[-1] if reviews else 0:]]
     works = run_folders(c, os.path.basename(c.pdir))
-    own = call_files(works if c.work in works else [*works, c.work], "handoff.md")
-    texts = [open(p).read().rstrip("\n") for p in sorted(others, key=call_order) + own]
-    sizes = [len(t.splitlines()) for t in texts]
-    # the oldest of other phases go first, as they come first
-    dropped = next(i for i in range(len(texts) + 1) if sum(sizes[i:]) <= HANDOFFS_CAP)
-    note = [f"({dropped} earlier handoffs dropped to keep them under {HANDOFFS_CAP} lines)"] if dropped else []
-    return "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(note + texts[dropped:]) if texts else ""
+    own = [(mine["phase"], p) for p in call_files(works if c.work in works else [*works, c.work], "handoff.md")]
+    # the oldest of other phases go first, as they come first, so a cap drops them first
+    return [(d, open(p).read().rstrip("\n")) for d, p in sorted(others, key=lambda x: call_order(x[1])) + own]
 
 
 def revise(c, problem, what="revise", sid=None, pair=None):
@@ -501,7 +501,7 @@ def revise(c, problem, what="revise", sid=None, pair=None):
     WHAT is 'prepare' for the run before any stage, 'revise' for one after the stage SID failed; PAIR is the
     top pair unless given."""
     pair = pair or route(c, "review")
-    scoped = ["- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])] if sid else \
+    scoped = ["- Stage packet:", "", stage_split(c, sid)] if sid else \
         ["", context_pack(c, sorted(read_stages(c.pdir)))]
     inputs = [f"- Phase folder: `{c.pdir}`", f"- Problem: {problem}", c.instructions,
               f"- The plugin's guides (absolute paths): `{os.path.join(SKILLS, 'plan-in-phases')}` holds "
@@ -650,7 +650,7 @@ def build(c, sid, s, times, practiced):
     fix = bool(rec.get("commit"))  # reopened: rebuilt against the new brief as a fix
     earlier = [f"- Earlier commit: `{rec['commit']}` built this stage from an earlier brief; rebuild it against the brief in the packet"] if fix else []
     inputs = [c.instructions, "- Anything else the brief links to: none", *earlier, *previous_lines(high_of(rec["attempts"][-1]) if rec.get("attempts") else [], tried),
-              check_command(c, sid), "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
+              check_command(c, sid), "- Stage packet:", "", stage_split(c, sid)]
     pair = stage_pair(c, brief, inputs, {"up": up, "down": down})
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]), "can-try", (0, 1)).returncode:
@@ -938,7 +938,7 @@ def fix_inputs(c, sid, found, high):
     listed = [f"  - `{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
               f"    - Action: {f['action']}" for f in found]
     return [c.instructions, "- Findings:", *listed, *previous_lines(high), check_command(c, sid),
-            "- Stage packet:", "", plan_check.packet(c.plan_dir, sid), context_pack(c, [sid])]
+            "- Stage packet:", "", stage_split(c, sid)]
 
 
 def fix_try(c, sid, s, found, steps):

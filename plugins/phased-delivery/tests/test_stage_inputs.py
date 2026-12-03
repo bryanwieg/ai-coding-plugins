@@ -60,7 +60,6 @@ def plan(tmp_path):
     return tmp_path
 
 
-@pytest.mark.xfail(strict=True, reason="split_inputs is a mock until 06.4")
 def test_inline_and_reference(plan):
     handoffs = [("01", "Phase one handed this off."), ("02", "Phase two handed this off.")]
     split = stage_inputs.split_inputs(str(plan / "plan"), "02.1", str(plan), "HEAD", handoffs)
