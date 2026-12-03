@@ -581,9 +581,9 @@ def test_routes_by_load(repo):
     assert all(x["routed"]["dims"]["change_lines"] >= 0 for x in tries)
 
 
-def review_pair(repo, role):
+def review_pair(repo, role, *more):
     out = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", repo / PLAN_DIR / "models-available.json",
-                          "--table", TABLE, "--role", role], check=True, capture_output=True, text=True)
+                          "--table", TABLE, "--role", role, *more], check=True, capture_output=True, text=True)
     pair = json.loads(out.stdout)
     return pair["model"], pair["effort"]
 
@@ -845,7 +845,7 @@ def test_top_plus_rationed(tmp_path):
         assert result.returncode == 10, result.stdout + result.stderr
         assert halt(repo) == ("practice-unresolved", "01.1")
         pairs.append(revise_pairs(repo))
-    top, top_plus = review_pair(repo, "review"), review_pair(repo, "top")
+    top, top_plus = review_pair(repo, "review"), review_pair(repo, "top", "--premium-cap-usd", "inf")
     assert top != top_plus
     assert pairs == [[top, top_plus], [top, top]]
 
@@ -855,8 +855,9 @@ def test_failed_practice_fix_routing(repo, tmp_path):
     raised = practice(structure=[high])[0]
     failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
     done = {**raised, "files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})}}
-    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix, raise_one(2),
-             BUILD_ONE, raised, failed_fix, done]
+    # each fix fails twice: on its build's pair, then once more one step up
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix, failed_fix,
+             raise_one(2), BUILD_ONE, raised, failed_fix, failed_fix, done]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == len(steps)
@@ -877,7 +878,7 @@ def test_failed_practice_fix_routing(repo, tmp_path):
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": [bug], "verdict": "not-ready"})},
               "report": "Reviewed."}
     steps = [REVISED_NOTHING, written("big", chained("big", 3)), review, *PRACTICE, written("big", chained("big", 40)),
-             REVISED_NOTHING]
+             written("big", chained("big", 40)), REVISED_NOTHING]
     result = drive(code, steps)
     assert result.returncode == 10, result.stdout + result.stderr
     assert calls(code) == len(steps)
@@ -1001,9 +1002,9 @@ def test_stalled_call_is_undone_and_run_again(repo):
     result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 2}, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE], stall=0.5)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == 7
-    # the stall is recorded as an error, not a try of the pair, at its cap for the premium spend
+    # the stall is recorded as an error, not a try of the pair, at the cap the build was routed with
     stall, built = read(repo, "01.1.json")["record"]["attempts"]
-    assert (stall["result"], stall["exit"], stall["cost"], stall["cap"]) == ("error", 7, None, 0.75)
+    assert (stall["result"], stall["exit"], stall["cost"], stall["cap"]) == ("error", 7, None, built["cap"])
     assert built["result"] == "accepted"
     # the stalled try's folder is kept beside the rerun's
     work = repo.parent / "work"
@@ -1090,7 +1091,8 @@ def test_budget_stop_goes_to_reviser(repo):
         {"id": f"gpt-9-{name}", "efforts": efforts, "match": MATCHES[name]} for name in ("luna", "terra", "sol", "astra", "nova")]}))
     for sid in ("01.1", "01.2"):
         s = json.loads((plan / f"01-demo/{sid}.json").read_text())
-        s["brief"]["model_basis"]["J"] = 1  # middle
+        # coding need 1 with one thinking item: routed a thinking step up, so a step down is left
+        s["brief"]["model_basis"].update(J=2, K=1)
         (plan / f"01-demo/{sid}.json").write_text(json.dumps(s))
     for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
