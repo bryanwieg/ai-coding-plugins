@@ -412,8 +412,7 @@ def check_kinds(plan, stages, pos, r):
             if later:
                 r.add(G, sid, "order", f"kind {kind} is built after {', '.join(later)}, of a later level; "
                       f"within a phase stage kinds follow the order {', '.join(LEVELS[:4])}")
-    for x in sibling("stage_shape").shape_findings(plan, stages, pos):
-        r.add(x["file"], x["where"], x["kind"], x["msg"], x["level"])
+    r.items += sibling("stage_shape").shape_findings(plan, stages, pos)
 
 def check_quote(file, where, src, docs, r):
     if src["doc"] not in docs:
