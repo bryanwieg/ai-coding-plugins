@@ -1271,7 +1271,10 @@ def three_phases(tmp_path, phase_json=PHASE_JSON, code_read=()):
                                {"phase": "02", "dir": "02-more", "name": "More", "kind": "work", "depends_on": []},
                                {"phase": "03", "dir": "03-docs", "name": "Docs", "kind": "docs",
                                 "depends_on": ["01", "02"]}]}
-    work = {f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": "internals"}} for sid, s in STAGES.items()}
+    # 01.1 opens phase 01 as its skeleton+interfaces stage, so the phase passes plan-check's layers rule
+    opening = {"01.1": "skeleton+interfaces"}
+    work = {f"01-demo/{sid}.json": {**s, "brief": {**s["brief"], "kind": opening.get(sid, "internals")}}
+            for sid, s in STAGES.items()}
     three, four = stage("Write three", "first", "src/three.txt"), stage("Write four", "first", "src/four.txt")
     three["brief"]["kind"] = "internals"
     for s in (three, four):

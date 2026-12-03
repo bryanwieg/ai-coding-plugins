@@ -55,7 +55,6 @@ def plan_check(root, first_kind, built=False):
     return p.returncode, [json.loads(x) for x in p.stdout.splitlines()][:-1]
 
 
-@pytest.mark.xfail(strict=True, reason="shape_findings is a mock until 06.2")
 def test_layers_and_small_stage(tmp_path):
     (tmp_path / "README.md").write_text("readme\n")
     code, rows = plan_check(tmp_path, "internals")

@@ -193,8 +193,8 @@ def test_code_in_prose_is_a_warning(tmp_path):
         {"given": "five failures", "when": "a sixth", "then": "`if n == 5 return False`"}))
     code, rows, summary = run(tmp_path, files)
     assert code == 0
-    # the fixture's old-form briefs add load warnings
-    assert [(x["kind"], x["level"]) for x in rows if x["kind"] != "load"] == [("code", "warning")]
+    # the fixture's old-form briefs add load warnings, and its small 01.2 shares check_rate with 01.1
+    assert [(x["kind"], x["level"]) for x in rows if x["kind"] not in ("load", "small-stage")] == [("code", "warning")]
 
 
 def test_valid_citation_passes(tmp_path):
@@ -438,7 +438,7 @@ def test_stage_kinds_in_order(tmp_path):
         assert code == 1 and "schema" in kinds(rows), (bad, rows)
     code, rows, _ = run(tmp_path, with_kinds("integration", "internals"))
     assert code == 1 and kinds(rows) == {"order"}, rows
-    for good in (("skeleton+interfaces+internals", "integration"), ("internals", "internals")):
+    for good in (("skeleton+interfaces+internals", "integration"), ("interfaces", "interfaces")):
         code, rows, _ = run(tmp_path, with_kinds(*good))
         assert code == 0, (good, rows)
 
@@ -827,8 +827,8 @@ def phased(depends, stages):
         f["plan.json"]["phases"] = [{"phase": n, "dir": P1[:-1] if n == "01" else f"{n}-p", "name": n,
                                      "kind": "docs" if n == last else "work", "depends_on": d}
                                     for n, d in sorted(depends.items())]
-        for sid in ("01.1", "01.2"):
-            brief(f, sid)["kind"] = "internals"
+        # 01.1 opens the work phase 01, so its internals stage passes the layers rule
+        brief(f, "01.1")["kind"], brief(f, "01.2")["kind"] = "skeleton+interfaces", "internals"
         for sid, s in stages.items():
             f[f"{sid[:2]}-p/phase.json"] = PHASE
             f[f"{sid[:2]}-p/{sid}.json"] = s
@@ -866,12 +866,15 @@ def test_independent_phases_listed(tmp_path):
 
 
 def test_stage_over_budget(tmp_path):
-    # edits weigh 5 + 2, the create 1: 8, the budget; one more small create tips it over
+    # edits weigh 5 + 2 + 2 + 0.5, the create 2.5: 12, the budget; one more small create (0.25) tips it over
     files = [{"path": "app/views.py", "action": "edit", "role": "r", "lines": "over 150"},
              {"path": "app/forms.py", "action": "edit", "role": "r", "lines": "30-150"},
-             {"path": "app/ratelimit.py", "action": "create", "role": "r", "lines": "30-150"}]
+             {"path": "app/models.py", "action": "edit", "role": "r", "lines": "30-150"},
+             {"path": "app/urls.py", "action": "edit", "role": "r", "lines": "under 30"},
+             {"path": "app/ratelimit.py", "action": "create", "role": "r", "lines": "over 150"}]
     (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "forms.py").write_text("")
+    for name in ("forms.py", "models.py", "urls.py"):
+        (tmp_path / "app" / name).write_text("")
 
     def sizes(extra, *flags):
         f = changed(lambda f: brief(f, "01.2").update(files=files + extra))
@@ -882,7 +885,7 @@ def test_stage_over_budget(tmp_path):
     assert at == []
     over, summary = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}])
     assert [(x["level"], x["where"]) for x in over] == [("error", "01.2")]
-    assert "8.5" in over[0]["msg"] and "budget 8" in over[0]["msg"] and "split" in over[0]["msg"]
+    assert "12.25" in over[0]["msg"] and "budget 12" in over[0]["msg"] and "split" in over[0]["msg"]
     assert P1 + "phase.md" not in summary["rendered"]
     outline, _ = sizes([{"path": "tests/test_limit.py", "action": "create", "role": "r", "lines": "under 30"}],
                        "--outline")

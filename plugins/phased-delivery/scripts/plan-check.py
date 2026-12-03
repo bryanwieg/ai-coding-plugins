@@ -58,8 +58,8 @@ SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "c
              "event": 300, "cli": 300, "format": 400, "route": 500, "other": 200}
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
-WEIGHTS = {"under 30": 1, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
-STAGE_BUDGET = 8
+WEIGHTS = {"under 30": 0.5, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
+STAGE_BUDGET = 12
 FORMAT = 2
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
@@ -412,6 +412,12 @@ def check_kinds(plan, stages, pos, r):
             if later:
                 r.add(G, sid, "order", f"kind {kind} is built after {', '.join(later)}, of a later level; "
                       f"within a phase stage kinds follow the order {', '.join(LEVELS[:4])}")
+    built = {sid for sid, s in stages.items() if s["record"].get("commit")}
+    ordered = sorted(stages, key=pos.get)
+    phases = [(ph, None, {sid: stages[sid] for sid in ordered if stages[sid]["phase"] == ph["phase"]})
+              for ph in plan["phases"]]
+    for x in sibling("stage_shape").shape_findings(plan, phases, built):
+        r.add(x["file"], x["where"], x["kind"], x["msg"], x["level"])
 
 def check_quote(file, where, src, docs, r):
     if src["doc"] not in docs:
