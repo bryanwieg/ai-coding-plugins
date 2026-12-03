@@ -8,7 +8,6 @@ SCRIPTS = PLUGIN / "scripts"
 # D1: lowest first; a module imports only its own layer or lower ones. The package root holds no layer's code.
 LAYERS = {"data": 1, "rules": 2, "measure": 2, "effects": 3, "render": 4, "services": 5, "cli": 6}
 LEGACY = "pd/effects/legacy.py"
-MOCK_RETURNS = {"return", "return None", "return {}", "return []", "return ()"}
 
 
 def old_scripts(scripts):
@@ -115,18 +114,6 @@ def load_audit():
     return audit
 
 
-def mock(function):
-    """True when the body, past its docstring, is empty, returns an empty literal or raises NotImplementedError."""
-    body = [s for s in function.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
-    return not body or len(body) == 1 and (ast.unparse(body[0]) in MOCK_RETURNS or isinstance(body[0], ast.Raise)
-                                            and "NotImplementedError" in ast.unparse(body[0]))
-
-
-def mocks(top, file):
-    tree = ast.parse((Path(top) / file).read_text())
-    return {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and mock(n)}
-
-
 def test_audit_clean(monkeypatch):
     audit = load_audit()
     top = subprocess.run(["git", "-C", str(PLUGIN), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
@@ -137,6 +124,4 @@ def test_audit_clean(monkeypatch):
     monkeypatch.setattr(audit, "listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
     result = audit.measure_all(top, audit.practice_settings.load_settings(top, None))
     assert result["not_measured"] == []
-    # As the gate does for a scaffold stage: a mock body ignores its parameters until an internals stage fills it.
-    assert [f for f in result["findings"] if f["level"] in ("high", "medium")
-            and not (f["metric"] == "unused_param" and f["name"] in mocks(top, f["file"]))] == []
+    assert [f for f in result["findings"] if f["level"] in ("high", "medium")] == []
