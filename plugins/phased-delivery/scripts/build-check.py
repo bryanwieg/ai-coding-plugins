@@ -398,7 +398,7 @@ def cmd_record(a):
             **{k: v for k, v in (("started", a.started), ("seconds", a.seconds),
                                  ("beyond_pack", a.beyond_pack), ("test_runs", a.test_runs),
                                  ("output_tokens", a.output_tokens), ("model_seconds", a.model_seconds),
-                                 ("feedback", a.feedback))
+                                 ("feedback", a.feedback), ("routed", a.routed))
                if v is not None}}
     if a.stage in ("review", "prepare", "revise"):
         run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
@@ -502,6 +502,14 @@ def git_commit(top, files, subject, trailers):
     return git(top, "rev-parse", "--short", "HEAD").strip()
 
 
+def needs_trailer(x, brief, at):
+    """The attempt's routed needs; for an attempt recorded before routing by needs, the brief's at AT (repo, base)."""
+    load = plan_check.sibling("load")
+    if x.get("routed"):
+        return load.needs_arg(x["routed"]["needs"])
+    return load.needs_arg(load.needs(load.dimensions(brief, *at)))
+
+
 def cmd_commit(a):
     pdir, plan_dir, pj, stages = read_phase(a.phase_dir)
     s = stage_of(stages, a.stage)
@@ -519,7 +527,7 @@ def cmd_commit(a):
                and y["result"] in ("failed", "stopped", "rejected") and not y["commit"]]
     trailers = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {a.stage}",
                 f"Plan: {rel(top, pdir)}",
-                f"Tier: {plan_check.tier(s['brief']['model_basis'])[1]}", f"Tool: {x['tool']}",
+                f"Needs: {needs_trailer(x, s['brief'], (top, pj['record']['start_commit']))}", f"Tool: {x['tool']}",
                 f"Model: {x['model']}", f"Effort: {x['effort']}", f"Attempt: {len(earlier) + 1}",
                 f"Tokens: {count(x['tokens'])}", f"Cost: {amount(x['cost'])}",
                 f"Tool-Calls: {count(x['tool_calls'])}", f"Seconds: {count(x.get('seconds'))}",
@@ -606,6 +614,7 @@ def record_options(sub, staged):
         s.add_argument(k, type=whole)
     s.add_argument("--reuse")
     s.add_argument("--feedback")
+    s.add_argument("--routed", type=json.loads, help="the needs and dimensions the attempt was routed with")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
 
 
