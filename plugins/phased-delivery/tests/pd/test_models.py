@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from pd.effects.fakes import FakeClock, FakeRunner, Spawn
+from pd.effects.fakes import FakeClock, FakeProc, FakeRunner, Spawn
 from pd.effects.models import Models
 from pd.effects.system import Completed
 
@@ -66,7 +66,9 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     assert result.line == "Result: done"
 
 
-def test_stalls_on_fake_clock(tmp_path):
+def test_stalls_on_fake_clock(tmp_path, monkeypatch):
+    stopped, stop = [], FakeProc.stop_group
+    monkeypatch.setattr(FakeProc, "stop_group", lambda proc: stopped.append(proc) or stop(proc))
     began = time.monotonic()
     result, _, clock, folder = call(tmp_path, [Spawn([INIT, 400.0, RESULT], code=-15), Completed(0, "", "")])
     assert time.monotonic() - began < 1
@@ -77,3 +79,4 @@ def test_stalls_on_fake_clock(tmp_path):
         "Stopped: no progress for 300 s while the model was working (CLAUDE_BUILD_STALL)")
     assert (folder / "stalled").exists()
     assert (folder / "report.md").read_text() == ""
+    assert len(stopped) == 1  # the call's process group

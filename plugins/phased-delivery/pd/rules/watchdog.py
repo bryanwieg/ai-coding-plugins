@@ -117,10 +117,10 @@ def stall_text(why: str, state: dict, now: float, limits: dict, logs: list) -> s
 def _timeline(why: str, state: dict) -> list[str]:
     stops = state["stops"]
     earlier = stops[:-1] if why == "hung" else stops
-    return [f"- {at:.0f} s: {text}" for at, text in sorted(
-        [(at, f"{'entered' if n else 'the call started in'} state `{name}`")
-         for n, (at, name) in enumerate(state["changes"])]
-        + [(at, f"stopped command `{name}`: no output for {WATCHDOG['hung'].limit[-1]}") for at, name, _ in earlier])]
+    entered = [(at, f"{'entered' if n else 'the call started in'} state `{name}`")
+               for n, (at, name) in enumerate(state["changes"])]
+    stopped = [(at, f"stopped command `{name}`: no output for {WATCHDOG['hung'].limit[-1]}") for at, name, _ in earlier]
+    return [f"- {at:.0f} s: {text}" for at, text in sorted(entered + stopped)]
 
 
 def _since(row: Row, state: dict) -> float:
