@@ -55,3 +55,18 @@ def test_premium_cap_and_charge(tmp_path, monkeypatch):
                                     "percent": 2.0 * fable_week.percent_per_usd(charged)}
     assert json.loads(route_call.routed_json(PAIR, {"needs": NEEDS, "dims": {"span": 5}})) == {
         "name": PAIR["name"], "needs": NEEDS, "dims": {"span": 5}}
+
+
+def test_premium_cap_for(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    plan = tmp_path / "plan"
+    (plan / "02-two").mkdir(parents=True)
+    (plan / "plan.json").write_text(json.dumps({"phases": [{}, {}]}))
+    where = route_call.where(plan / ".", plan / "02-two")
+    assert where == {"plan": os.path.realpath(plan), "phase": "02-two"}
+    assert route_call.premium_cap_for(plan, plan / "02-two", tmp_path / "work", True) == (math.inf, "")
+    assert route_call.premium_cap_for(plan, plan / "02-two", tmp_path / "work", False) == \
+        route_call.premium_cap({**where, "plan_phases": 2}, [], False)
+    fable_week.save(route_call.fable_path(), {**fable_week.load(route_call.fable_path(), None), "used": 50.0})
+    assert route_call.premium_cap_for(plan, plan / "02-two", tmp_path / "work", False) == (
+        0.0, "Fable off: week share spent")

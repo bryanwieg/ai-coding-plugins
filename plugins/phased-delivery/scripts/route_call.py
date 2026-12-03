@@ -34,8 +34,8 @@ def fix_change_lines(dims, found):
 
 
 def is_top(needs):
-    return any(all(n[k] == 2 for k in ("coding", "comprehension", "context"))
-               or (n["coding"] == 2 and n["thinking"] >= 2) for n in needs)
+    return any(min(n["coding"], n["comprehension"], n["context"]) == 2 or (n["coding"] == 2 and n["thinking"] >= 2)
+               for n in needs)
 
 
 def fable_path():
@@ -58,6 +58,17 @@ def premium_cap(where, streams, allow):
     room = fable_week.room(record, where["plan"], where["plan_phases"], where["phase"])
     cap = fable_week.cap_usd(record, room)
     return cap, "" if cap else f"Fable off: {off_reason(record, room)}"
+
+
+def where(plan_dir, pdir):
+    """The plan and phase a Fable call is charged to: plans are told apart by the plan folder's absolute path."""
+    return {"plan": os.path.realpath(plan_dir), "phase": os.path.basename(os.path.realpath(pdir))}
+
+
+def premium_cap_for(plan_dir, pdir, work, allow):
+    with open(os.path.join(plan_dir, "plan.json"), encoding="utf-8") as f:
+        phases = len(json.load(f)["phases"])
+    return premium_cap({**where(plan_dir, pdir), "plan_phases": phases}, usage_gate.recent_streams(work), allow)
 
 
 def route_args(role, needs, request):

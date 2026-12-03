@@ -610,9 +610,12 @@ def test_fable_week_gates_premium(repo):
     assert all(model != "gpt-9-nova" for model, _ in made_pairs(repo))
     fresh = make_repo(repo.parent / "allowed", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
     five_models(fresh, TOP_BASIS)
-    result = drive(fresh, steps, options=["--allow-fable"])
+    # the Fable review stops at its cost cap: charged, then run once more on the standard review pick
+    capped = [*steps[:3], {**REVIEW, "exit": 8}, *steps[3:]]
+    result = drive(fresh, capped, options=["--allow-fable"])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert made_pairs(fresh)[3][0] == "gpt-9-nova"
+    assert made_pairs(fresh)[3][0] == "gpt-9-nova" and made_pairs(fresh)[4] == review_pair(fresh, "review")
+    assert "again on the standard review pick" in result.stderr
     week = json.loads(path.read_text())
     assert week["calls"] and week["used"] > 50
 

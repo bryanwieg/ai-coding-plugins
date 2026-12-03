@@ -65,7 +65,7 @@ NEXT = {
                      "brief, then rerun.",
     "record-changed": "A model call changed a record, which only the scripts write; the driver has already "
                       "restored it. Check that step's directions, named in the detail, with the user, then rerun.",
-    "models-stale": "Refresh the model profiles as model-selection.md says, then rerun.",
+    "models-stale": "Rerun select-models.py on models-available.json as model-selection.md says, then rerun.",
     "session-only": "Build, record and commit the stage in the session before rerunning: a rerun restores "
                     "uncommitted stage files.",
     "build-error": "The build failed for a reason that is not the model's (sign-in, service): clear the "
@@ -294,7 +294,7 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
             break
         undo_call(c, before, present)
         # recorded after the undo, which puts the plan's files back as they were
-        must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed,
+        must(record_charged(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed,
                                     **stream_reads.measures(c.top, out)}, *flags), "record", (0, 4))
         before = plan_docs(c.plan_dir)  # the guard's baseline now holds that record
         stall = os.path.join(out, "stall.md")
@@ -328,15 +328,15 @@ def undo_call(c, before, present):
     restore(c)
 
 
-def record(c, what, pair, res, *flags):
-    """build-check.py record, with the routed load of a build or fix; a premium call is charged to the Fable week."""
+def record_charged(c, what, pair, res, *flags):
+    """record, with the routed load of a build or fix; a premium call is charged to the Fable week."""
     routed = ["--routed", route_call.routed_json(pair, pair["load"])] if "load" in pair else []
-    logged = record_call(c, what, pair, res, *flags, *routed)
-    route_call.charge(pair, build_check.number(str(res["cost"])), {**fable_where(c), "stage": what})
+    logged = record(c, what, pair, res, *flags, *routed)
+    route_call.charge(pair, build_check.number(str(res["cost"])), {**route_call.where(c.plan_dir, c.pdir), "stage": what})
     return logged
 
 
-def record_call(c, what, pair, res, *flags):
+def record(c, what, pair, res, *flags):
     """build-check.py record --live: its [check-] lines go to stderr as it writes them; the result keeps the rest."""
     stage = what not in ("review", "prepare", "revise")
     line = res.get("line", "")
@@ -386,16 +386,9 @@ def phase_record(c):
     return plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
 
 
-def fable_where(c):
-    """The plan and phase a Fable call is charged to: plans are told apart by the plan folder's absolute path."""
-    return {"plan": os.path.realpath(c.plan_dir), "phase": os.path.basename(os.path.realpath(c.pdir))}
-
-
 def fable_cap(c):
     """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off."""
-    phases = len(plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"])
-    cap, why = route_call.premium_cap({**fable_where(c), "plan_phases": phases}, usage_gate.recent_streams(c.work),
-                                      c.allow_fable)
+    cap, why = route_call.premium_cap_for(c.plan_dir, c.pdir, c.work, c.allow_fable)
     if why:
         say(why)
     return cap
@@ -666,7 +659,7 @@ def build(c, sid, s, times, practiced):
                       why=f"every model pair of its ladder was tried; the last attempt: {tried[-1]['why'] if tried else ''}")
     say(f"stage {sid}: build")
     res = call(c, f"build-{sid}", STAGE_BUILDER, inputs, pair, True, sid, *(["--fix"] if fix else []))
-    logged = record(c, sid, pair, res, *(["--fix", "--fix-tests"] if fix else []))
+    logged = record_charged(c, sid, pair, res, *(["--fix", "--fix-tests"] if fix else []))
     if logged.returncode == 4:
         raise Halt("build-error", res["stderr"])
     accepted = must(logged, "record", (0, 1, 3)).returncode == 0
@@ -770,7 +763,7 @@ def conformance_inputs(c, stages, rec, path):
     """(pair, inputs) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest phases."""
     suite = review_suite(c) if c.suite else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
-    named = {part for s in stages.values() for part in (s["brief"].get("kind") or "").split("+") if part}
+    named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+")) - {""}
     kinds = [k for k in plan_check.LEVELS if k in named]
     pair = review_pair(c, stages, rec)
     inputs = [f"- Phase folder: `{c.pdir}`",
@@ -862,8 +855,8 @@ def review(c, stages, kind, rnd, standard=False):
         os.remove(path)  # a review cut short is not a review; the rerun reviews again
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    must(record(c, "review", pair, res), "record")
-    if res["exit"] == 8 and pair["premium"]:
+    must(record_charged(c, "review", pair, res), "record")
+    if res["exit"] == 8 and pair["premium"] and not standard:
         say(f"{name[:-5]}: the premium call reached its cost cap; again on the standard review pick")
         return review(c, stages, kind, rnd, True)
     if res["exit"] == 8:
@@ -957,7 +950,7 @@ def fix_try(c, sid, s, found, steps):
     res = call(c, f"fix-{sid}", STAGE_BUILDER, inputs, pair, True, sid, "--fix")
     # a bug or test finding may need a regression test or a test repair outside the brief
     tests = any(f["type"] in ("bug", "test") for f in found)
-    logged = must(record(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
+    logged = must(record_charged(c, sid, pair, res, "--fix", *(["--fix-tests"] if tests else [])), "record", (0, 1, 3, 4))
     stopped = re.match(r"Result: stopped:?\s*(.*)", res["line"])
     why = ((stopped and (stopped.group(1) or "the builder stopped")) or (res["edited"] and "edited the plan")
            or {0: "", 4: res["stderr"]}.get(logged.returncode, last(logged.stdout)))
