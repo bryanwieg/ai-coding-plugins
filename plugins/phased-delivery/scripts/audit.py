@@ -137,7 +137,7 @@ def inside(path, top):
     return os.path.commonpath([os.path.realpath(path), top]) == top
 
 
-def main(argv):
+def parse_args(argv):
     p = argparse.ArgumentParser(prog="audit.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--repo", required=True)
@@ -149,6 +149,11 @@ def main(argv):
     a = p.parse_args(argv)
     if a.review and not a.available:
         p.error("--review needs --available")
+    return a
+
+
+def main(argv):
+    a = parse_args(argv)
     top = os.path.realpath(subprocess.run(["git", "-C", a.repo, "rev-parse", "--show-toplevel"], capture_output=True,
                                           text=True, check=True).stdout.strip())
     if a.out and inside(a.out, top):

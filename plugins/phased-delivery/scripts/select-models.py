@@ -307,8 +307,7 @@ def render(available, table, observed, offered):
 
 def check_main(args):
     if len(args) not in (1, 3) or args[1:2] not in ([], ["--table"]):
-        print(__doc__, file=sys.stderr)
-        return 2
+        usage_error()
     table = load_table(args[2] if len(args) == 3 else DEFAULT_TABLE)
     if table is None:
         return 3
