@@ -55,7 +55,12 @@ def bash_reads(top, command):
 def outside(read, excerpts):
     """The count of the lines of READ (path, first, last) in no excerpt."""
     path, a, z = read
-    return sum(1 for n in range(a, z + 1) if not any(p == path and x <= n <= y for p, x, y in excerpts))
+    return sum(1 for n in range(a, z + 1) if not excerpted(path, n, excerpts))
+
+
+def excerpted(path, n, excerpts):
+    """Whether line N of PATH is in an excerpt (path, first, last)."""
+    return any(p == path and x <= n <= y for p, x, y in excerpts)
 
 
 def tool_uses(stream):
