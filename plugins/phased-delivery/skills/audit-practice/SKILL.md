@@ -1,6 +1,6 @@
 ---
 name: audit-practice
-description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test .py and .go file, rank the hotspots by their findings, have the structure and reuse reviewers suggest refactors for the top 10 on the middle pair, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
+description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test .py and .go file, rank the hotspots by their findings, have the structure and reuse reviewers suggest refactors for the top 10 on the `pass` role's pick, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
 ---
 
 # Audit practice
@@ -36,7 +36,8 @@ python3 <plugin>/scripts/audit.py --repo <repo top> --review \
   --available <temporary folder>/models-available.json --out <report path>
 ```
 
-`<plugin>` is this skill's folder two levels up. Add `--hotspots N` only
+`<plugin>` is this skill's folder two levels up. audit.py routes every
+review call with the `pass` role (`select-models.py route --role pass`). Add `--hotspots N` only
 when the user asks for a number other than 10. The measured part always
 covers every listed non-test `.py` and `.go` file; the review covers the
 top N hotspots, one structure and one reuse call each, every call in a

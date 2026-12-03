@@ -17,12 +17,21 @@ plan file, a record, a transcript or a plugin file.
 Run, from the repository:
 
 ```sh
-python3 <plugin>/scripts/assess-run.py <plan dir> --repo <repo top>
+python3 <plugin>/scripts/assess-run.py <plan dir> --repo <repo top> --observed
 ```
 
 Add `--transcripts DIR` only when the transcripts are not under
-`~/.claude/projects`. It prints the fact sheet on stdout and writes nothing;
-exit 2 means plan.json is missing or unreadable: stop and tell the user.
+`~/.claude/projects`. It prints the fact sheet on stdout. With `--observed`
+it also writes the observed levels, learned from every plan under the plan
+directory's parent folder, to
+`${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/observed-levels.json`,
+and relearns the premium weekly budget's rates; both live outside any
+repository. When the observed levels change, every plan's `models.md` goes
+stale: `select-models.py check` exits 1 and the driver halts
+`models-stale` until the plan's model table is written again
+([model-selection.md](../plan-in-phases/model-selection.md), "The routing
+table and the plan's model table"). Exit 2 means plan.json is missing or
+unreadable: stop and tell the user.
 
 Read every section: Plan, Time, Tokens by role, Failures, Halts, Revisions,
 Review findings, Process feedback, Planning sessions, Work by model. A

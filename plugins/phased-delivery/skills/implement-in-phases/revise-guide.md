@@ -49,8 +49,12 @@ code fix.
 - `checks`: shell commands that show the brief's `done_when` holds. Each
   runs with `sh -c` from the repository root and must exit 0. A brief whose
   `done_when` can only be confirmed by reading gets an empty list.
-- `model_basis`: re-score the measures when the brief or the code it
-  touches changed (model-selection.md, "Pick the tier").
+- `load`: check the facts (reasoning, span, context lines, thinking and
+  change lines, each with what it counts) when the brief or the code it
+  touches changed, and rewrite those that no longer hold; write them for an
+  old-form brief, which has scores in place of `load`
+  ([model-selection.md](../plan-in-phases/model-selection.md), "The five
+  dimensions").
 
 Settle each `Review round <n>, at build:` line in the phase's `notes`: a
 plan review left it to this run. Fix the brief it names, then
@@ -84,7 +88,7 @@ phase's last stage and ordered one `after` the other, the first taking the
 original's `order`. The split keeps the stage's contracts, divided among
 the new stages: each provides part of the original's `provides`, uses what
 that part needs, and has its own `files`, each with its `lines`, `checks`
-and `model_basis`; each new stage stays within the budget of
+and its own `load`, counted for its own part; each new stage stays within the budget of
 phase-guide.md ("files").
 Re-point the `order` of the stage that was ordered after the original to
 the last new stage, so the split is built before the integration that
