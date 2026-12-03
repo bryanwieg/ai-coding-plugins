@@ -107,3 +107,20 @@ def test_old_form_converted(repo):
     assert load.dimensions(old, repo, "HEAD") == {**BASE_DIMS, "reasoning": 2, "thinking": 2}
     all_two = {**old, "model_basis": dict.fromkeys("JRCKPVS", 2)}
     assert load.dimensions(all_two, repo, "HEAD")["reasoning"] == 3
+
+
+def test_modules_keyed_by_path(repo):
+    paths = ["a/__init__.py", "b/__init__.py", "x/util.py", "y/util.py", "stage.py", "stage.schema.json",
+             "tests/test_util.py", "tests/test_misc.py"]
+    brief = {**BRIEF, "files": [{**FILE, "path": p, "action": "create"} for p in paths],
+             "context": {**BRIEF["context"], "code_read": []}}
+    # six source files, test_util counting as a util, test_misc as its own module misc
+    assert load.dimensions(brief, repo, "HEAD")["modules"] == 7
+
+
+def test_backticked_citation(repo):
+    def wrapped(cites):
+        return [{**c, "where": f" `{c['where']}` "} for c in cites]
+    brief = varied(relies_on=wrapped(BRIEF["load"]["relies_on"]))
+    brief["context"] = {**BRIEF["context"], "code_read": wrapped(BRIEF["context"]["code_read"])}
+    assert load.dimensions(brief, repo, "HEAD") == BASE_DIMS

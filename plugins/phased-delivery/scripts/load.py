@@ -32,7 +32,7 @@ def module_of(path):
 
 def cited(where):
     """(path, line count) of a citation such as a/b.py:10-20; None when it names no lines."""
-    m = WHERE.match(where)
+    m = WHERE.match(where.strip().strip("`"))
     return (m[1], int(m[3] or m[2]) - int(m[2]) + 1) if m else None
 
 
@@ -52,7 +52,7 @@ def reasoning(brief):
     if load is None:
         return sum(brief["model_basis"][k] == 2 for k in "PJS")
     targets = Counter(b.get("target") for b in brief["behaviour"])
-    outside = [r["where"].split(":", 1)[0] for r in load["relies_on"]]
+    outside = [r["where"].strip().strip("`").split(":", 1)[0] for r in load["relies_on"]]
     return sum([load["pattern"] is None, bool(load["choices"]),
                 any(n >= 3 for t, n in targets.items() if t is not None),
                 any(not check_covers(brief["checks"], p) for p in outside),
@@ -60,9 +60,11 @@ def reasoning(brief):
 
 
 def modules(brief):
+    """A source file is its path without the extension; a test file is the source file whose stem it names, else that stem."""
     cites = [cited(c["where"]) for c in brief["context"]["code_read"]]
-    paths = [f["path"] for f in brief["files"]] + [c[0] for c in cites if c]
-    return {module_of(p) for p in paths if not p.endswith(DOCS)}
+    paths = [p for p in [f["path"] for f in brief["files"]] + [c[0] for c in cites if c] if not p.endswith(DOCS)]
+    sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
+    return {sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
 
 
 def untested(repo, base, path):
