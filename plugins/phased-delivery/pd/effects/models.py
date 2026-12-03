@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+from functools import partial
 from typing import NamedTuple
 
 from pd.data.files import load_json
@@ -36,12 +37,13 @@ class CallResult(NamedTuple):
 
 
 class Models:
-    """Runs claude -p through runner in the repository repo, timed by clock."""
+    """Runs claude -p through runner in the repository repo, timed by clock; say tells the user of a warning."""
 
     def __init__(self, runner: Runner, clock: Clock, repo: str):
         self.runner = runner
         self.clock = clock
         self.repo = repo
+        self.say = partial(print, file=sys.stderr)  # as usage.wait_under_limit's say; a service may replace it
         self._fixed = None  # (settings JSON, thinking-display flags), read on the first call
 
     def call(self, guide: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
@@ -59,10 +61,10 @@ class Models:
                "--max-budget-usd", str(pair["cap_usd"]), "--settings", settings,
                "--tools", "Bash,Read,Edit,Write,LSP", "--strict-mcp-config", "--disable-slash-commands", *think,
                "--append-system-prompt-file", os.path.abspath(guide), "--exclude-dynamic-system-prompt-sections",
-               "--permission-mode", os.environ.get("CLAUDE_BUILD_PERMISSIONS", "acceptEdits"),
+               "--permission-mode", os.environ.get("CLAUDE_BUILD_PERMISSIONS") or "acceptEdits",
                "--no-session-persistence", "--output-format", "stream-json", "--verbose",
                "--include-partial-messages", "--forward-subagent-text"]
-        env = _child_env(folder)
+        env = _child_env(folder, self.say)
         watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner)
         status, results, stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
@@ -74,7 +76,7 @@ class Models:
             # claude knows it (it then rejects the invalid value, naming the option; otherwise --version runs)
             probe = self.runner.run(["claude", "--thinking-display", "check", "--version"], self.repo, stdin="")
             known = "--thinking-display" in probe.out + probe.err
-            self._fixed = (json.dumps(plugin_settings()), ["--thinking-display", "summarized"] if known else [])
+            self._fixed = (json.dumps(plugin_settings(self.say)), ["--thinking-display", "summarized"] if known else [])
         return self._fixed
 
 
@@ -108,7 +110,7 @@ def _is_lsp(config: str, key: str, installs: list) -> bool:
     return any("lspServers" in m for m in manifests + entries)
 
 
-def plugin_settings() -> dict:
+def plugin_settings(say) -> dict:
     """The builders' --settings: every installed plugin off but language servers and CLAUDE_BUILD_PLUGINS' own.
 
     phased-delivery is always off; when the plugin list or settings cannot be read, only it is, with a warning.
@@ -121,17 +123,15 @@ def plugin_settings() -> dict:
         kept = {k for k in installed if k in listed or _is_lsp(config, k, installed[k] or [])} - {OWN}
         plugins = {k: (user[k] if k in kept else False) for k in installed if k not in kept or k in user}
     except (ValueError, KeyError, TypeError, AttributeError) as error:
-        print(f"pd.effects.models: cannot read the plugin list or settings ({error}); only phased-delivery is off",
-              file=sys.stderr)
+        say(f"pd.effects.models: cannot read the plugin list or settings ({error}); only phased-delivery is off")
         return {"enabledPlugins": {OWN: False}}
     return {"enabledPlugins": {**plugins, OWN: False}}
 
 
-def _child_env(folder: str) -> dict:
+def _child_env(folder: str, say) -> dict:
     """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh."""
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
-        print("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written",
-              file=sys.stderr)
+        say("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written")
         return {k: v for k, v in os.environ.items() if k != "CLAUDE_BUILD_COMMANDS"}
     commands = os.path.join(os.path.abspath(folder), "commands")
     os.makedirs(commands, exist_ok=True)

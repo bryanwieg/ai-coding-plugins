@@ -115,3 +115,12 @@ def test_logs_followed_once_a_tick(tmp_path):
     clock.advance(watcher.tick)
     watcher.check()
     assert watcher.logs["01"].size == log.stat().st_size
+
+
+def test_empty_permissions_default(tmp_path, monkeypatch):
+    # claude-build.sh's ${CLAUDE_BUILD_PERMISSIONS:-acceptEdits}: a set but empty value falls back too
+    monkeypatch.setenv("CLAUDE_BUILD_PERMISSIONS", "")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    _, runner, _, _ = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")])
+    cmd = next(c[0] for c in runner.calls if c[0][:2] == ["claude", "-p"])
+    assert has(cmd, ["--permission-mode", "acceptEdits"])
