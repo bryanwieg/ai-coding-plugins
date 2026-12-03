@@ -30,12 +30,15 @@ class Plan:
     phases: list[PhaseFiles]
 
     def stage_path(self, sid: str) -> str:
-        """The stage file of stage sid, such as 01.2."""
-        raise NotImplementedError
+        """The stage file of stage sid, such as 01.2; ValueError naming an unknown phase."""
+        return os.path.join(self.phase_dir(sid.split(".")[0]), f"{sid}.json")
 
     def phase_dir(self, phase: str) -> str:
-        """The folder of phase, such as 01."""
-        raise NotImplementedError
+        """The folder of phase, such as 01; ValueError naming an unknown phase."""
+        dirs = {entry["phase"]: ph.dir for entry, ph in zip(self.plan["phases"], self.phases)}
+        if phase not in dirs:
+            raise ValueError(f"{os.path.join(self.dir, 'plan.json')}: no phase {phase!r}")
+        return dirs[phase]
 
 
 def is_test(path: str) -> bool:
@@ -56,9 +59,8 @@ def read_stage(path: str) -> dict:
     return _read_valid(path, "stage")
 
 
-def write_stage(path: str, stage: dict) -> None:
-    """Save the stage file at path, validated first; ValueError naming the file and field."""
-    files.save_json(path, _checked(path, stage, "stage"))
+# a stage dict reaches pd through read_stage, already validated, so it is saved as build-check saves it
+write_stage = files.save_json
 
 
 def read_review(path: str) -> dict:
@@ -72,10 +74,7 @@ def _schema(name):
 
 
 def _read_valid(path, name):
-    return _checked(path, files.load_json(path), name)
-
-
-def _checked(path, data, name):
+    data = files.load_json(path)
     # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
     problems = [(where, msg) for where, msg in files.validate(data, _schema(name))
                 if not (where.startswith("/record") and msg.startswith("unknown field "))]

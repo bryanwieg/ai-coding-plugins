@@ -45,7 +45,13 @@ def round_trips(path, tmp_path):
     return out.read_bytes() == (json.dumps(json.loads(path.read_text()), indent=1) + "\n").encode()
 
 
-def test_round_trip_and_errors(tmp_path):
+# A phase.json the phase schema accepts, for reading the fixture plan with read_plan.
+PHASE = {"brief": {"role": "r", "why": "w", "how": "h", "before": "b", "after": "a", "assumptions": [],
+                   "test_budget": "t", "notes": []}, "record": {}}
+
+
+def check_fixture_layouts(tmp_path):
+    """Each kind of file pd saves round-trips byte-identical in indent 1 and is normalized from indent 2."""
     for rel, data in FIXTURES.items():
         current = tmp_path / "indent1" / rel
         current.parent.mkdir(parents=True, exist_ok=True)
@@ -58,8 +64,10 @@ def test_round_trip_and_errors(tmp_path):
         assert current.read_bytes() == before, rel
         files.save_json(str(older), files.load_json(str(older)))
         assert older.read_bytes() == before, rel
-    for path in real_files():
-        assert round_trips(path, tmp_path), path
+
+
+def check_fixture_plan(tmp_path):
+    """The fixture plan and stage save byte-identical; the indent-2 review keeps its findings, normalized."""
     copy = tmp_path / "fixture-copy"
     copy.mkdir()
     files.save_json(str(copy / "plan.json"), files.load_json(str(FIXTURE / "plan.json")))
@@ -71,18 +79,48 @@ def test_round_trip_and_errors(tmp_path):
     assert (copy / "review.json").read_text() == json.dumps(stored, indent=1) + "\n"
     assert stored["findings"] == json.loads((FIXTURE / "01-one" / "review.json").read_text())["findings"]
 
+
+def check_real_plans(tmp_path):
+    """Every real plan file round-trips; every real plan today's schema accepts reads with read_plan."""
+    for path in real_files():
+        assert round_trips(path, tmp_path), path
     validate = old_validate()
-    for schema_path in SCHEMAS:
-        schema = json.loads(schema_path.read_text())
-        for data in ({}, {"brief": {"title": 3}, "record": [], "extra": 1}, {"findings": [{"line": -1}], "verdict": 2}):
-            assert files.validate(data, schema) == validate(data, schema), (schema_path.name, data)
     for plan_dir in sorted(p.parent for p in PLANS.glob("*/plan.json")):
         plan_json = json.loads((plan_dir / "plan.json").read_text())
         if not validate(plan_json, json.loads(SCHEMAS[0].read_text())):
             read = plan.read_plan(str(plan_dir))
             assert read.plan == plan_json and read.phases, plan_dir
 
-    review = tmp_path / "indent1" / "runs/01-data/review.json"
+
+def check_validate_parity():
+    """validate gives plan-check's (path, problem) pairs against each schema."""
+    validate = old_validate()
+    for schema_path in SCHEMAS:
+        schema = json.loads(schema_path.read_text())
+        for data in ({}, {"brief": {"title": 3}, "record": [], "extra": 1}, {"findings": [{"line": -1}], "verdict": 2}):
+            assert files.validate(data, schema) == validate(data, schema), (schema_path.name, data)
+
+
+def check_paths(tmp_path):
+    """phase_dir and stage_path of the fixture plan; an unknown phase is named."""
+    copy = tmp_path / "paths"
+    (copy / "01-one").mkdir(parents=True)
+    (copy / "plan.json").write_bytes((FIXTURE / "plan.json").read_bytes())
+    files.save_json(str(copy / "01-one" / "phase.json"), PHASE)
+    read = plan.read_plan(str(copy))
+    rows = [(read.phase_dir("01"), str(copy / "01-one")),
+            (read.stage_path("01.2"), str(copy / "01-one" / "01.2.json"))]
+    for got, want in rows:
+        assert got == want
+    for call, arg in ((read.phase_dir, "02"), (read.stage_path, "02.1")):
+        with pytest.raises(ValueError, match=r"plan\.json.*'02'"):
+            call(arg)
+
+
+def check_errors(tmp_path):
+    """A missing, broken or invalid file fails naming the file and, for an invalid one, the field."""
+    review = tmp_path / "review.json"
+    review.write_text(json.dumps(FIXTURES["runs/01-data/review.json"], indent=1) + "\n")
     assert plan.read_review(str(review)) == FIXTURES["runs/01-data/review.json"]
     bad_review = tmp_path / "review-structure.json"
     bad_review.write_text(json.dumps({"findings": [], "verdict": "maybe"}, indent=1) + "\n")
@@ -96,3 +134,14 @@ def test_round_trip_and_errors(tmp_path):
     broken.write_text('{"format": 3,')
     with pytest.raises(ValueError, match=r"plan\.json"):
         files.load_json(str(broken))
+    with pytest.raises(ValueError, match=r"missing\.json"):
+        files.load_json(str(tmp_path / "missing.json"))
+
+
+def test_round_trip_and_errors(tmp_path):
+    check_fixture_layouts(tmp_path)
+    check_fixture_plan(tmp_path)
+    check_real_plans(tmp_path)
+    check_validate_parity()
+    check_paths(tmp_path)
+    check_errors(tmp_path)
