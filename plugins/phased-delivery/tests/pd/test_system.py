@@ -1,0 +1,80 @@
+"""O4: the real Runner and Git, and usage readings waited on the fake clock."""
+
+import datetime
+import json
+import os
+import signal
+
+from pd.effects.fakes import FakeClock
+from pd.effects.system import Git, Runner
+from pd.effects.usage import rejected, wait_under_limit
+
+START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+RESETS = START + 3600
+
+
+def rate_limit_stream(path, status, five_hour):
+    event = {"type": "rate_limit_event", "written_at": "2026-12-03T10:00:00Z",
+             "rate_limit_info": {"status": status, "unifiedWindows": {
+                 "five_hour": {"utilization": five_hour, "resetsAt": RESETS},
+                 "seven_day": {"utilization": 0.2, "resetsAt": RESETS + 86400}}}}
+    path.write_text(json.dumps({"type": "system"}) + "\n" + json.dumps(event) + "\n")
+    return str(path)
+
+
+def check_child(tmp_path):
+    proc = Runner().spawn(["sh", "-c", "echo one; echo two; sleep 30 & sleep 30"], str(tmp_path), None, None)
+    read = proc.lines(0.1)
+    got = [next(read), next(read), next(read)]
+    assert got == ["one\n", "two\n", None]
+    proc.stop_group()
+    assert proc.wait() == -signal.SIGTERM
+    try:
+        os.killpg(proc.popen.pid, 0)
+        alive = True
+    except ProcessLookupError:
+        alive = False
+    assert not alive, "a child of the stopped group still runs"
+
+
+def check_git(tmp_path):
+    runner = Runner()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@example.com"],
+                ["git", "config", "user.name", "t"]):
+        assert runner.run(cmd, str(repo)).code == 0
+    (repo / "a.txt").write_text("a\n")
+    git = Git(str(repo), runner)
+    assert git.changed_paths() == ["a.txt"]
+    first = git.commit(["a.txt"], "add a")
+    assert git.changed_paths() == []
+    assert git.head().startswith(first)
+    (repo / "a.txt").write_text("b\n")
+    (repo / "new.txt").write_text("n\n")
+    assert sorted(git.changed_paths()) == ["a.txt", "new.txt"]
+    assert "+b" in git.diff(first, ["a.txt"])
+    second = git.commit(["a.txt"], "change a")
+    assert second != first
+    assert git.show("HEAD", "a.txt") == "b\n"
+    assert git.show(first, "a.txt") == "a\n"
+    assert git.changed_paths() == ["new.txt"]
+
+
+def check_usage(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))  # no status line reading
+    stream = rate_limit_stream(tmp_path / "stream.jsonl", "allowed", 0.96)
+    clock, said = FakeClock(START), []
+    wait_under_limit([stream], clock, said.append)
+    assert said == ["Claude's 5h window is 96% used (limit 95%); waiting until it resets at 2026-12-03 11:00 UTC"]
+    assert clock.now() > RESETS
+    assert rejected(stream) is None
+    refused = rate_limit_stream(tmp_path / "refused.jsonl", "rejected", 1)
+    assert rejected(refused) == {"window": "5h window", "used": 100.0, "resets_at": RESETS}
+    assert rejected(str(tmp_path / "missing.jsonl")) is None
+
+
+def test_runner_git_usage(tmp_path, monkeypatch):
+    check_child(tmp_path)
+    check_git(tmp_path)
+    check_usage(tmp_path, monkeypatch)
