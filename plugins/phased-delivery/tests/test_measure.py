@@ -265,7 +265,7 @@ def chain(name, local, n, start=0):
 
 
 def test_duplicate_and_candidates(tmp_path):
-    twelve, thirty, untracked, called, short, brackets, php, candidate = repos(tmp_path, 8)
+    twelve, thirty, untracked, called, short, brackets, php, candidate, data = repos(tmp_path, 9)
 
     def duplicates(repo, base, change):
         code, findings, _ = gate(repo, base, change)
@@ -288,6 +288,9 @@ def test_duplicate_and_candidates(tmp_path):
     page = "".join(f"echo $row{i} . ' ' . $col{i};\n" for i in range(8))
     assert duplicates(php, {"web/a.php": f"<?php\n{page}"}, {"web/b.php": "<?php\n" + page.replace(" . ", ".  ")}) == (
         0, [("web/b.php", 1, 9, "low", "same as web/a.php:1")])
+    # generated data repeats its keys: a JSON table copied twice is no duplicate finding
+    rows = "".join(f'  {{"model": "m{i}", "effort": "high", "level": {i}}},\n' for i in range(12))
+    assert duplicates(data, {"data/a.json": f"[\n{rows}]\n"}, {"data/b.json": f"[\n{rows}]\n"}) == (0, [])
     _, findings, _ = gate(candidate, {"src/conf.py": "def read_config(path):\n    return open(path).read()\n"},
                           {"src/load.py": "def load_config(path):\n    return path.strip()\n"})
     assert [(f["name"], f["level"], f["detail"]) for f in findings if f["kind"] == "candidate"] == [
