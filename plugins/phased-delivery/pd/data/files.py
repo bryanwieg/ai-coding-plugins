@@ -1,4 +1,8 @@
-"""JSON files as pd reads and writes them: every save is indent 1 with a trailing newline."""
+"""JSON files as pd reads and writes them, and their validation.
+
+Every save is indent 1 with a trailing newline. validate checks data against the plugin's JSON schemas
+and gives plan-check's (field path, problem) pairs.
+"""
 
 import json
 import re
