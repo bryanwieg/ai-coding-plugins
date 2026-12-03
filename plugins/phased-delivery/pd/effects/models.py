@@ -7,7 +7,6 @@ import sys
 from functools import partial
 from typing import NamedTuple
 
-from pd.data.files import load_json
 from pd.effects import stream_reads
 from pd.effects.commands import Watch, blocks, short, stop_commands, write
 from pd.effects.system import Clock, Proc, Runner
@@ -93,10 +92,15 @@ def write_inputs(folder: str, inputs: list[str], reference: str | None) -> str:
     return given
 
 
+def _load(path: str):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def _read(path: str) -> dict:
     try:
-        value = load_json(path)
-    except ValueError:
+        value = _load(path)
+    except (OSError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -118,11 +122,11 @@ def plugin_settings(say) -> dict:
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     listed = os.environ.get("CLAUDE_BUILD_PLUGINS", "").replace(",", " ").split()
     try:
-        installed = dict(load_json(os.path.join(config, "plugins", "installed_plugins.json"))["plugins"])
+        installed = dict(_load(os.path.join(config, "plugins", "installed_plugins.json"))["plugins"])
         user = _read(os.path.join(config, "settings.json")).get("enabledPlugins") or {}
         kept = {k for k in installed if k in listed or _is_lsp(config, k, installed[k] or [])} - {OWN}
         plugins = {k: (user[k] if k in kept else False) for k in installed if k not in kept or k in user}
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         say(f"pd.effects.models: cannot read the plugin list or settings ({error}); only phased-delivery is off")
         return {"enabledPlugins": {OWN: False}}
     return {"enabledPlugins": {**plugins, OWN: False}}
