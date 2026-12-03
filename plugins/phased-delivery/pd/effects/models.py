@@ -8,8 +8,7 @@ from typing import NamedTuple
 
 from pd.data.files import load_json
 from pd.effects import stream_reads
-from pd.effects.commands import Watch, stop_commands
-from pd.effects.commands import blocks as _blocks, short as _short, write as _write
+from pd.effects.commands import Watch, blocks, short, stop_commands, write
 from pd.effects.system import Clock, Proc, Runner
 from pd.rules.watchdog import WATCHDOG
 
@@ -54,7 +53,7 @@ class Models:
         """
         given = write_inputs(folder, inputs, reference)
         with open(guide) as g:
-            _write(os.path.join(folder, "prompt.md"), g.read() + given)  # the whole call, for reading
+            write(os.path.join(folder, "prompt.md"), g.read() + given)  # the whole call, for reading
         settings, think = self._fixed_flags()
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
                "--max-budget-usd", str(pair["cap_usd"]), "--settings", settings,
@@ -86,9 +85,9 @@ def write_inputs(folder: str, inputs: list[str], reference: str | None) -> str:
                "each under a numbered heading listed at its top; read a section only when the inputs above do not "
                "answer a question."] if reference is not None else []
     given = "\n## Inputs\n\n" + "\n".join([*inputs, *pointer]) + "\n"
-    _write(os.path.join(folder, "inputs.md"), given)
+    write(os.path.join(folder, "inputs.md"), given)
     if reference is not None:
-        _write(context, reference)
+        write(context, reference)
     return given
 
 
@@ -142,12 +141,11 @@ def _child_env(folder: str) -> dict:
 def _follow(proc: Proc, folder: str, watcher: Watch) -> tuple:
     """(exit status, result events, (stop reason, stall.md) or None) of the call, its stream written into the
     call files as it comes and judged by watcher."""
-    tick = min(1, min(watcher.limits.values()) / 4)  # checks often enough for the short limits tests use
     for name in ("stalled", "stall.md"):
         _remove(os.path.join(folder, name))
     stream, why = _Stream(folder), None
     try:
-        for line in proc.lines(tick):
+        for line in proc.lines(watcher.tick):
             event = stream.take(line) if line is not None else None
             if event is not None:  # a stderr line is no progress, as in claude-stream.py
                 watcher.heard(event)
@@ -170,9 +168,9 @@ def _remove(path: str) -> None:
 
 def _stalled(folder: str, why: str, text: str) -> CallResult:
     """A stalled call's outcome: stalled, stall.md and an empty report.md written, its usage UNKNOWN."""
-    _write(os.path.join(folder, "stalled"), "")
-    _write(os.path.join(folder, "stall.md"), text)
-    _write(os.path.join(folder, "report.md"), "")
+    write(os.path.join(folder, "stalled"), "")
+    write(os.path.join(folder, "stall.md"), text)
+    write(os.path.join(folder, "report.md"), "")
     return CallResult(WATCHDOG[why].exit, *(UNKNOWN,) * 6, "", "")
 
 
@@ -182,7 +180,7 @@ def _result(status: int, results: list, folder: str) -> CallResult:
     tokens, output = _tokens(found)
     cost, api_ms, text = found.get("total_cost_usd"), found.get("duration_api_ms"), found.get("result")
     report = text if isinstance(text, str) else ""
-    _write(os.path.join(folder, "report.md"), report)
+    write(os.path.join(folder, "report.md"), report)
     return CallResult(_exit(status, results), tokens, round(cost, 2) if isinstance(cost, (int, float)) else UNKNOWN,
                       output, round(api_ms / 1000) if isinstance(api_ms, (int, float)) else UNKNOWN,
                       UNKNOWN, UNKNOWN, report,
@@ -226,7 +224,7 @@ def _last(text: str) -> str:
 def _tool_line(block: dict) -> str:
     args = block.get("input") or {}
     what = next((args[k] for k in ("command", "file_path", "pattern", "description", "prompt") if k in args), "")
-    return f"{block.get('name')}: {_short(what, 160)}"
+    return f"{block.get('name')}: {short(what, 160)}"
 
 
 def progress(event: dict) -> list[str]:
@@ -236,15 +234,15 @@ def progress(event: dict) -> list[str]:
         cost = event.get("total_cost_usd")
         return [f"result: {event.get('subtype')}" + (f", ${cost:.2f}" if isinstance(cost, (int, float)) else "")]
     lines = []
-    for b in _blocks(event):
+    for b in blocks(event):
         if kind == "assistant" and b.get("type") == "thinking" and b.get("thinking"):
-            lines.append(f"thinking: {_short(b['thinking'])}")
+            lines.append(f"thinking: {short(b['thinking'])}")
         elif kind == "assistant" and b.get("type") == "text" and b.get("text", "").strip():
-            lines.append(f"says: {_short(b['text'])}")
+            lines.append(f"says: {short(b['text'])}")
         elif kind == "assistant" and b.get("type") == "tool_use":
             lines.append(_tool_line(b))
         elif kind == "user" and b.get("type") == "tool_result" and b.get("is_error"):
-            lines.append(f"tool error: {_short(b.get('content'), 160)}")
+            lines.append(f"tool error: {short(b.get('content'), 160)}")
     return lines
 
 
@@ -259,9 +257,9 @@ def live(event: dict, prefix: str) -> list[tuple]:
         return [(str(delta.get("thinking") or delta.get("text") or ""), False)]
     if kind != "assistant":
         return []
-    calls = [(f"{prefix}-- {_tool_line(b)}", True) for b in _blocks(event) if b.get("type") == "tool_use"]
+    calls = [(f"{prefix}-- {_tool_line(b)}", True) for b in blocks(event) if b.get("type") == "tool_use"]
     # the session's own text has already arrived as deltas; a subagent's comes only in whole events
-    said = [(prefix + str(b.get("thinking") or b.get("text") or ""), True) for b in _blocks(event)
+    said = [(prefix + str(b.get("thinking") or b.get("text") or ""), True) for b in blocks(event)
             if prefix and b.get("type") in ("thinking", "text")]
     return said + calls
 
@@ -307,7 +305,7 @@ class _Stream:
                 self.midline = not piece.endswith("\n")
         self._put("progress.log", "".join(f"{prefix}{x}\n" for x in progress(event)))
         self.agents.update({b.get("id"): (b.get("input") or {}).get("description", "subagent")
-                            for b in _blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"})
+                            for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"})
         if event.get("type") == "result":
             self.results.append(event)
         return event

@@ -42,6 +42,8 @@ class Watch:
     def __init__(self, commands: str | None, limits: dict, clock: Clock, runner: Runner):
         self.commands, self.limits, self.clock, self.runner = commands, limits, clock, runner
         self.began, self.now = clock.monotonic(), 0.0
+        self.tick = min(1, min(limits.values()) / 4)  # checks often enough for the short limits tests use
+        self.followed = float("-inf")  # seconds into the call of the last follow of the command logs
         self.state = {"tasks": {}, "changes": [(0, current({}))], "heard": 0, "grown": 0, "covered": False,
                       "quiet": {}, "stops": [], "said": ""}
         self.calls = {}    # tool_use id -> command, of the Bash tool calls
@@ -66,7 +68,8 @@ class Watch:
     def check(self) -> str | None:
         """The stop reason now, or None; the hung commands the call outlives are stopped alone."""
         self.now = self.clock.monotonic() - self.began
-        if self.commands:
+        # once a tick, not on every stream line: a follow rereads the logs and scans the processes
+        if self.commands and self.now >= self.followed + self.tick:
             self._follow_logs()
         why = verdict(self.state, self.now, self.limits)
         if why not in (None, "hung"):
@@ -75,7 +78,9 @@ class Watch:
         room = 2 - len(stops)  # the third stop ends the call
         for number in found[:room]:
             self._stop(number)
-        self.state = {**self.state, "stops": [*stops, *((self.now, short(self.logs[n].command, 160),
+        # stopped ones leave quiet now, not at the next follow, so a check before it does not stop them again
+        quiet = {n: at for n, at in self.state["quiet"].items() if n not in found[:room]}
+        self.state = {**self.state, "quiet": quiet, "stops": [*stops, *((self.now, short(self.logs[n].command, 160),
                                                           self.state["quiet"][n]) for n in found[:room + 1])]}
         return why
 
@@ -91,6 +96,7 @@ class Watch:
 
     def _follow_logs(self) -> None:
         mark, wall = _mark(self.commands), self.clock.now()
+        self.followed = self.now
         self.logs = _read_logs(self.commands, self.logs, self.now)
         groups = {n: _group(self.commands, n) for n, x in self.logs.items() if not x.ended}
         # a log without its end line whose group is gone ended without one: never stopped, never counted
@@ -122,7 +128,7 @@ def _command(block: dict) -> str:
 
 def _read_logs(commands: str, logs: dict, now: float) -> dict:
     """logs, NN -> _Log, with each log in commands that has not ended read again at now seconds into the call."""
-    # shortcut: rereads each running log whole every tick; read on from an offset if logs grow large
+    # shortcut: rereads each running log whole once a tick; read on from an offset if logs grow large
     numbers = [name[:-4] for name in sorted(os.listdir(commands)) if name.endswith(".log")]
     read = {n: _read_log(os.path.join(commands, f"{n}.log"), now) for n in numbers
             if not (n in logs and logs[n].ended)}

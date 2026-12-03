@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from pd.effects.commands import Watch
 from pd.effects.fakes import FakeClock, FakeProc, FakeRunner, Spawn
 from pd.effects.models import Models
 from pd.effects.system import Completed
@@ -98,3 +99,19 @@ def test_command_output_timed_on_fake_clock(tmp_path, monkeypatch):
     assert result.exit == 7
     assert (tmp_path / "call" / "stall.md").read_text().startswith(
         "Stopped: no progress for 900 s while running the command `make test`")
+
+
+def test_logs_followed_once_a_tick(tmp_path):
+    # check() runs after every stream line; the logs are reread only when a tick has passed since the last follow
+    log = tmp_path / "01.log"
+    log.write_text("-- start 0 make test\n")
+    clock = FakeClock(1000.0)
+    watcher = Watch(str(tmp_path), LIMITS, clock, FakeRunner(clock, []))
+    watcher.check()
+    with log.open("a") as f:
+        f.write("more output\n")
+    watcher.check()
+    assert watcher.logs["01"].size == len("-- start 0 make test\n")
+    clock.advance(watcher.tick)
+    watcher.check()
+    assert watcher.logs["01"].size == log.stat().st_size
