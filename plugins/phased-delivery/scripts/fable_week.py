@@ -37,11 +37,26 @@ def read(path):
 
 def load(path, resets_at=None):
     record = read(path)
+    week = current(record, resets_at)
+    # a reset time first known now is kept, so a week created by a charge can end
+    if resets_at is not None and week != record:
+        save(path, week)
+    return week
+
+
+def current(record, resets_at):
     if record is None:
         return new_week(resets_at, START_RATES)
-    if record["resets_at"] is not None and record["resets_at"] <= time.time():
+    if record["resets_at"] is None:
+        return {**record, "resets_at": resets_at}
+    if record["resets_at"] <= time.time():
         return new_week(resets_at, record["rates"])
-    return {**record, "resets_at": record["resets_at"] if record["resets_at"] is not None else resets_at}
+    return record
+
+
+def stored(path):
+    """The record as the file holds it: a charge or new rates never start a week, only load does."""
+    return read(path) or new_week(None, START_RATES)
 
 
 def save(path, record):
@@ -69,7 +84,7 @@ def cap_usd(record, room):
 
 
 def charge(path, call):
-    record = load(path)
+    record = stored(path)
     percent = call["cost"] * percent_per_usd(record)
     charged = {**record, "used": record["used"] + percent, "calls": [*record["calls"], {**call, "percent": percent}]}
     save(path, charged)
@@ -77,5 +92,5 @@ def charge(path, call):
 
 
 def set_rates(path, percent_per_usd, fable_weight):
-    record = load(path)
+    record = stored(path)
     save(path, {**record, "rates": {"percent_per_usd": percent_per_usd, "fable_weight": fable_weight}})

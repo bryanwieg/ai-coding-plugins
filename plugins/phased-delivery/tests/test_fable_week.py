@@ -16,11 +16,15 @@ def call(plan, cost, stage="04.1"):
 def test_charge_room_and_cap(tmp_path):
     path = tmp_path / "fable-week.json"
     future = time.time() + 86400
-    week = fable_week.load(path, future)
-    assert week == {"resets_at": future, "used": 0.0, "rates": fable_week.START_RATES, "calls": []}
+    assert fable_week.load(path, future) == {"resets_at": future, "used": 0.0, "rates": fable_week.START_RATES,
+                                             "calls": []}
+    path.unlink()
 
-    path.write_text(json.dumps(week))
+    # a charge into no file leaves the reset time unknown; the next load with one keeps it, so the week can end
     first = fable_week.charge(path, call("/plans/a", 3.60))
+    assert json.loads(path.read_text())["resets_at"] is None
+    assert fable_week.load(path, future)["calls"] == first["calls"]
+    assert json.loads(path.read_text())["resets_at"] == future
     assert first["calls"][0]["percent"] == pytest.approx(0.504)
     assert first["used"] == pytest.approx(0.504)
 
