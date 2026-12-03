@@ -88,9 +88,11 @@ alone and belongs to the docs phase only. Optional in the schema; required
 in full plans, not in quick ones. The check runs along the phase's build
 order: a stage's first level may not be earlier than the last level of any
 stage built before it in the phase, and parallel partners share a position.
-- Good: `"kind": "internals"` for one stage replacing a mock; two such
-  stages in a row are fine.
-- Bad: `"kind": "interfaces"` after a stage of kind `skeleton+internals`.
+- Good: `"kind": "skeleton+interfaces"` as the first stage of a phase with
+  two or more internals stages, then `"kind": "internals"` for each area's
+  stage (stage-kinds.md, Opening stage).
+- Bad: `"kind": "interfaces"` after a stage of kind `skeleton+internals`; two
+  `internals` stages in a phase with no opening stage before them.
 
 ## order
 `first`, `after NN.n` or `parallel with NN.n`, naming a stage that comes
@@ -105,17 +107,21 @@ file, `under 30`, `30-150` or `over 150`. The stage has no `lines` of its
 own; a quick plan is re-scored from these (mode-guide.md, "Re-scoring"). Edit and delete paths must exist (or be created by an earlier
 stage); create paths must not. Stages that run in parallel share no file.
 `role` is one sentence naming the contracts the file holds afterwards.
+An internals stage's edits should add up to about 100-300 changed lines by
+these estimates, so it groups the edits of one area or file (stage-kinds.md,
+Internals).
 - Good: `{"path": "app/ratelimit.py", "action": "create", "role":
   "holds check_rate and the RateLimited error", "lines": "30-150"}`
 - Bad: a role listing the edits inside the file step by step.
 - A stage that removes the last use of a definition in another file lists
   that file and its tests, so the definition goes in the same stage.
 
-**Budget.** An edited file weighs 1 for `under 30`, 2 for `30-150` and 5
+**Budget.** An edited file weighs 0.5 for `under 30`, 2 for `30-150` and 5
 for `over 150`; a created or deleted file weighs half that. A stage's
-weight is the sum over its files, and the script rejects a stage over 8:
-one call must hold it, and size is not a reason for a bigger model. Split
-a stage over the budget:
+weight is the sum over its files, and the script rejects a stage over 12:
+one call must hold it, and size is not a reason for a bigger model. Edits
+of `under 30` to several files belong in one stage, since at 0.5 each they
+fit the budget together. Split a stage over the budget:
 - by contract or by behaviour, one stage per part;
 - mechanical edits (renames, copy-the-pattern changes) in their own stage
   with the example named as its `pattern`. That removes only the

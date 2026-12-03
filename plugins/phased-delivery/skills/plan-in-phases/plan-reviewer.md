@@ -86,7 +86,11 @@ only if it is one of the finding types below.
   reason a run-through cannot cover it, tests duplicating what an outcome
   test already proves, and tests likely to be slow or flaky against the
   budget in [test-planning.md](test-planning.md).
-- **Order:** order and parallel marks match the dependencies.
+- **Order:** order and parallel marks match the dependencies. Layering: a
+  work phase with two or more internals stages opens with its phase-wide
+  `skeleton+interfaces` stage (stage-kinds.md, Opening stage), and a stage
+  that plan-check warns `small-stage` for is reported when it could merge
+  with a stage it shares a file or contract with (phase-guide.md, Budget).
 - **Simplicity and rules:** no stage checks internal data, adds unrequested
   tooling or dependencies, or breaks a project rule or limit.
 - **Model table:** `models-available.json` reflects what the tool offers
@@ -117,6 +121,7 @@ only if it is one of the finding types below.
 | `contradicts-code` | a contract or assumption is false about existing code, so a phase cannot work as planned; cite the line | a detail a builder will notice when opening the file |
 | `outcome-untestable` | an outcome test cannot be written or made to pass at its planned stages, or does not go through the real entry point | a test you would structure differently |
 | `order-wrong` | a stage depends on work a later stage builds, or a phase leaves the repository incoherent | a parallel mark that could be added |
+| `layering` | a work phase with two or more internals stages does not open with its `skeleton+interfaces` stage, or a stage plan-check warns `small-stage` for could merge with a stage it shares a file or contract with | a stage you would split or merge by taste |
 | `model-table` | `models.md` is not the selector's output for `models-available.json`, or the fallback was misapplied | |
 | `load-fact-wrong` | a brief's `load` fact is false about the code, or leaves out a reasoning or thinking item the code and model-selection.md show holds | an item you would add by taste |
 | `over-specified` | a brief dictates code: function bodies, expressions, statement order, private helpers | precise interfaces, routes, formats or rules |

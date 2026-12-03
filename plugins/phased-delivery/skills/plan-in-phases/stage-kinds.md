@@ -38,20 +38,40 @@ A merged stage follows the part for each of its levels.
   runs through the mocks, marked expected-fail where the mocks cannot
   produce the outcome yet.
 
-**Internals.** One behavior per stage, so a phase may have several.
-- Settle: one behavior behind a fixed contract: the algorithm or approach,
-  the existing code it reuses, edge cases it handles, which outcome tests it
-  makes pass, and any other test it needs under
+**Opening stage.** A work phase with two or more stages of kind internals
+opens with one stage of kind `skeleton+interfaces` that covers the whole
+phase, not one area of it. Its brief has a fixed shape:
+- Settle: the scaffold signature of every contract the phase builds that a
+  later stage uses. These signatures are fixed here; later stages consume them.
+- Read: what the skeleton and interfaces parts above read, and the phase's
+  outcome tests.
+- Assumptions to check: those of the skeleton and interfaces parts above.
+- Done when: the project builds and its existing tests pass, the phase's entry
+  point runs end to end through its mock bodies, returning fixed or
+  pass-through data, and every outcome test of the phase is written and runs,
+  marked expected-fail where the mocks cannot produce the outcome yet.
+
+The stage is never merged with internals: its mock bodies are what the
+internals stages replace, one area at a time, so a stage that also builds
+logic would hide them.
+
+**Internals.** The real logic for one area or file, grouped so that a stage
+changes about 100-300 lines; a phase may have several. Split an area into more
+than one stage only when its parts touch no common file or contract, or need a
+different model.
+- Settle: the behavior behind the contracts the stage provides or uses: the
+  algorithm or approach for each, the existing code it reuses, edge cases it
+  handles, which outcome tests it makes pass, and any other test it needs under
   [test-planning.md](test-planning.md).
-- Read: the contract and mock it replaces, the code it calls, existing
+- Read: the contracts and mocks it replaces, the code it calls, existing
   helpers that already do part of the job, and the tests of that code.
-- Assumptions to check: that the contract covers everything the real logic needs,
-  that existing helpers behave as their names suggest, performance or data
-  size limits that matter.
-- Done when: the mock is replaced, the outcome tests it names have their
-  expected-fail marks removed and pass, its other tests pass, and the
-  contract is unchanged. If the real logic needs a different contract, that
-  is a revision of the stage that provides it, not a local change.
+- Assumptions to check: that the contracts cover everything the real logic
+  needs, that existing helpers behave as their names suggest, performance or
+  data size limits that matter.
+- Done when: the mock bodies it replaces are gone, the outcome tests it names
+  have their expected-fail marks removed and pass, its other tests pass, and
+  the contracts are unchanged. If the real logic needs a different contract,
+  that is a revision of the stage that provides it, not a local change.
 
 **Integration.**
 - Settle: how the new work is switched on, what old code, configuration and

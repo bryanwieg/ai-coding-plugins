@@ -100,14 +100,18 @@ names its level:
 1. **skeleton:** the files, entry points and wiring exist, inactive or stubbed.
 2. **interfaces:** signatures, inputs and outputs, data formats and mock
    bodies, so the phase's flow can be traced end to end.
-3. **internals:** the real logic, one behavior per stage, so a phase may
+3. **internals:** the real logic, grouped by area or file, so a phase may
    have several.
 4. **integration:** switch the new work on, retire what it replaces.
 
-Skip the levels a phase does not need, and merge adjacent levels into one
-stage when that is the clearer unit, joined by `+` in order
-(`skeleton+interfaces`, `skeleton+interfaces+internals`). Stages of the docs
-phase have kind `docs`, never joined with another level. In a full plan,
+Skip the levels a phase does not need. A work phase with two or more stages of
+kind internals opens with one phase-wide stage of kind `skeleton+interfaces`
+that builds the phase's files and contracts with mock bodies; it is never
+merged with internals, and [stage-kinds.md](stage-kinds.md) gives its brief
+shape. Other adjacent levels may be merged into one stage when that is the
+clearer unit, joined by `+` in order (`skeleton+interfaces`,
+`internals+integration`). Stages of the docs phase have kind `docs`, never
+joined with another level. In a full plan,
 `plan-check.py` checks the levels along the phase's build order: a stage's
 first level may not be earlier than the last level of any stage built
 before it in the phase. Stages built in parallel share a position, so
