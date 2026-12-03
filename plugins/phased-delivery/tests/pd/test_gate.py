@@ -683,8 +683,9 @@ SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_
              finish_reads_pass_files, fix_commit, fix_may_change_tests, rename_from_outside_fails,
              reject_budget_stop_then_retry, revision_resets_ladder, orchestrator_needs_session_only, rebuild_needs_fix,
              invalid_stage_file_after_start, commit_staged_deletion]
-# stats_measures_and_plans reads commits with stage-stats.sh and never runs the gate: it passes against the scaffold
-GATE_FREE = {stats_measures_and_plans}
+# stats_measures_and_plans reads commits with stage-stats.sh and never runs the gate: it passes against the scaffold;
+# the outside-change scenarios fail before measuring, so the real start and record pass them before the command is on
+GATE_FREE = {stats_measures_and_plans, outside_change_fails, rename_from_outside_fails}
 SCAFFOLD = pytest.mark.xfail(strict=True, reason="03.1 scaffold: pd.cli.build_check has mock bodies")
 
 

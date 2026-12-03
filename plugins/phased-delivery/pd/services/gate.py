@@ -1,6 +1,34 @@
 """The gate of a phase's stages: the start state, the record of each attempt and run, the checks, rejection,
 the stage commit, the premium spend and the phase's finish, as build-check does them."""
 
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+
+from pd.data import files
+from pd.data.plan import SCHEMAS, SKILLS
+from pd.data.records import add_attempt, add_run, brief_hash, pin_revision
+from pd.render import gate as render
+from pd.rules import gate as rules
+
+STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
+RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
+OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
+TAIL = 20  # output lines kept of a failing check, for the next try
+TICK = 60.0  # seconds a check's output may be silent before its reader looks again
+
+
+class Refused(ValueError):
+    """The phase failed validation: problems, each printed as one JSON line, and the command's exit."""
+
+    def __init__(self, problems: list[dict], code: int):
+        super().__init__("\n".join(json.dumps(p) for p in problems))
+        self.problems = problems
+        self.code = code
+
 
 class Gate:
     """The gate of the phase in phase_dir, in the git repository at top: git a pd.effects.system.Git, runner its
@@ -12,20 +40,69 @@ class Gate:
         self.git = git
         self.runner = runner
         self.measurer = measurer
+        self.pdir = os.path.realpath(phase_dir)
+        self.plan_dir = os.path.dirname(self.pdir)
 
     def start(self) -> None:
         """Validate the phase and write HEAD and the paths already changed into its record; on resume add the
         paths changed since."""
-        raise NotImplementedError("Gate.start")
+        pj, stages, problems = self._checked()
+        if problems:
+            raise Refused(problems, 5 if all(p["kind"] == "revision" for p in problems) else 1)
+        now, rec = self.git.changed_paths(), pj["record"]
+        if rec.get("start_commit"):
+            # resume: keep paths changed since the last run, so a restore never deletes or reverts them
+            known = set(rec["preexisting"]).union(*map(_brief_files, stages.values()))
+            new = self._outside(now, known)[0]
+            if new:
+                self._save_phase(pj, preexisting=rec["preexisting"] + new)
+            return
+        name = os.path.basename(self.pdir)
+        dirty = sum((_dirty(f"{name}/{sid}.json", sid, s, now) for sid, s in stages.items()), [])
+        if dirty:
+            raise Refused(dirty, 1)
+        self._save_phase(pj, start_commit=self.git.head(), preexisting=now)
 
     def record(self, args) -> dict:
         """Log an attempt, or a review, prepare or revise run, from args (record's options); gate an attempt.
         The printed line: {stage, attempt, result, outside, checks, measured}."""
-        raise NotImplementedError("Gate.record")
+        a = args
+        pj, stages = self._started()
+        base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort, "exit": a.exit_code,
+                "tokens": a.tokens, "cost": a.cost, "cap": a.cap, "tool_calls": a.tool_calls, "premium": a.premium,
+                "why": "", "commit": "", **{k: getattr(a, k) for k in OPTIONAL_FIELDS if getattr(a, k) is not None}}
+        if a.stage in RUNS:
+            run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
+            files.save_json(os.path.join(self.pdir, "phase.json"), add_run(pj, run))
+            return {"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [], "measured": []}
+        s = pin_revision(_buildable(stages, a))
+        uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
+        allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
+        outside, tests_outside = self._outside(self.git.changed_paths(), allowed, a.fix, a.fix_tests)
+        gated = not a.exit_code and not outside
+        checks, check_fields = self._gate_checks(a, s["brief"]["checks"], gated)
+        found = self._measured(pj, s["brief"]) if gated else {"findings": []}
+        result, why = rules.verdict(a.exit_code, checks, found["findings"], outside)
+        saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,
+                                "measured": found["findings"], "tests_outside": tests_outside})
+        files.save_json(os.path.join(self.pdir, f"{a.stage}.json"), saved)
+        return {"stage": a.stage, "attempt": saved["record"]["attempts"][-1]["n"], "result": result,
+                "outside": outside, "checks": checks, "measured": found["findings"]}
 
     def checks(self, sid: str) -> int:
         """Run stage sid's checks and measure its change, printing each; 0 when all pass and nothing is high."""
-        raise NotImplementedError("Gate.checks")
+        pj, stages = self._started()
+        tree, started = self._fingerprint(), self._utc()
+        brief = _stage_of(stages, sid)["brief"]
+        checks = [self._run_check(c, sid) for c in brief["checks"]]
+        found = self._measured(pj, brief)
+        for line in render.measure_lines(sid, found):
+            print(line, file=sys.stderr, flush=True)
+        commands_dir = os.environ.get("CLAUDE_BUILD_COMMANDS")
+        if commands_dir:
+            files.save_json(os.path.join(os.path.dirname(os.path.normpath(commands_dir)), "checks.json"),
+                            {"stage": sid, "checks": checks, "fingerprint": tree, "started": started})
+        return 1 if any(c["exit"] for c in checks) or self.measurer.is_high(found) else 0
 
     def reject(self, sid: str, why: str) -> None:
         """Mark stage sid's accepted, uncommitted attempt rejected for why."""
@@ -42,3 +119,157 @@ class Gate:
     def finish(self, stopped: bool) -> None:
         """Set the built commit unless stopped, re-render and commit the plan directory."""
         raise NotImplementedError("Gate.finish")
+
+    def _checked(self):
+        """(phase.json, {stage id: stage file}, problems): the schemas, then the revision check; ValueError for a
+        folder that is not a phase's."""
+        name = os.path.basename(self.pdir)
+        if not name[:2].isdigit():
+            raise ValueError(f"phase folder must be named NN-name: {self.phase_dir}")
+        if not os.path.isfile(os.path.join(self.pdir, "phase.json")):
+            raise ValueError(f"missing {os.path.join(self.phase_dir, 'phase.json')}")
+        pj, problems = _load_checked(os.path.join(self.pdir, "phase.json"), "phase", f"{name}/phase.json")
+        loaded = {n[:-5]: _load_checked(os.path.join(self.pdir, n), "stage", f"{name}/{n}")
+                  for n in sorted((n for n in os.listdir(self.pdir) if STAGE_FILE.fullmatch(n)),
+                                  key=lambda n: [int(x) for x in n[:-5].split(".")])}
+        stages = {sid: s for sid, (s, _) in loaded.items() if s is not None}
+        missing = [] if loaded else [_problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
+        revisions = sum((_revision_problems(sid, s, f"{name}/{sid}.json") for sid, s in stages.items()), [])
+        return pj, stages, problems + sum((found for _, found in loaded.values()), []) + missing + revisions
+
+    def _started(self):
+        """(phase.json, {stage id: stage file}) of a valid, started phase; Refused (exit 5 when only a revision is
+        wrong, else 2) or ValueError otherwise."""
+        pj, stages, problems = self._checked()
+        if problems:
+            # a brief edited without a higher revision keeps exit 5; any other problem is exit 2
+            raise Refused(problems, 5 if all(p["kind"] == "revision" for p in problems) else 2)
+        if not pj["record"].get("start_commit"):
+            raise ValueError(f"{self.phase_dir} has no start_commit: run start first")
+        return pj, stages
+
+    def _save_phase(self, pj, **fields):
+        files.save_json(os.path.join(self.pdir, "phase.json"), {**pj, "record": {**pj["record"], **fields}})
+
+    def _outside(self, changed, allowed, fix=False, fix_tests=False):
+        """(outside, tests_outside) of the changed paths against the allowed ones; caches and the plan folder are
+        never outside."""
+        plan_rel = os.path.relpath(self.plan_dir, self.top)
+        return rules.scope(changed, {"files": [{"path": p} for p in allowed]}, fix, fix_tests, plan_rel)
+
+    def _gate_checks(self, a, commands, gated):
+        """(checks, the attempt's check fields): the builder's checks when reusable, else a run when gated."""
+        clock = self.runner.clock
+        reused = self._reused(a.reuse, a.stage, commands) if gated else []
+        for c in reused if a.live else []:
+            print(render.reused_line(a.stage, c["cmd"]), file=sys.stderr, flush=True)
+        started, begun = self._utc(), clock.monotonic()
+        checks = reused or ([self._run_check(c, a.live and a.stage) for c in commands] if gated else [])
+        times = {"check_started": started, "check_seconds": round(clock.monotonic() - begun)} if checks else {}
+        return checks, {**times, **({"checks_reused": True} if reused else {})}
+
+    def _reused(self, path, sid, commands):
+        if not path or not os.path.exists(path):
+            return []
+        return rules.reused(files.load_json(path), sid, commands, self._fingerprint())
+
+    def _run_check(self, cmd, live_stage):
+        """One check's entry: its command, exit, seconds and, when it failed, its last TAIL output lines; with
+        live_stage, its output streams to stderr as it runs."""
+        begun = self.runner.clock.monotonic()
+        _echo(live_stage, f"$ {cmd}")
+        proc = self.runner.spawn(["sh", "-c", cmd], self.top, None, None)
+        lines = []
+        for line in proc.lines(TICK):
+            if line is not None:
+                lines.append(line.rstrip("\r\n"))
+                _echo(live_stage, lines[-1])
+        code = proc.wait()
+        _echo(live_stage, f"exit {code}")
+        return {"cmd": cmd, "exit": code, "seconds": round(self.runner.clock.monotonic() - begun),
+                "tail": "\n".join(lines[-TAIL:]) if code else ""}
+
+    def _fingerprint(self):
+        """A hash over HEAD and each uncommitted path outside the plan folder with its content hash, or absent."""
+        h = hashlib.sha256(self.git.head().encode())
+        for p in sorted(self._outside(self.git.changed_paths(), ())[0]):
+            h.update(f"\0{p}\0{_content_hash(os.path.join(self.top, p))}".encode())
+        return h.hexdigest()
+
+    def _measured(self, pj, brief):
+        """The measurer's result for the stage's uncommitted change against HEAD."""
+        existing = files.load_json(os.path.join(self.plan_dir, "plan.json"))["existing"]
+        return self.measurer.measure_stage(self.top, "HEAD", self.plan_dir, pj["record"]["preexisting"], brief,
+                                           existing)
+
+    def _utc(self):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.runner.clock.now()))
+
+
+def _problem(file, where, kind, msg):
+    return {"file": file, "where": where, "kind": kind, "msg": msg, "level": "error"}
+
+
+def _load_checked(path, schema, file):
+    """(the file's data or None, problems), as plan-check loads a phase or stage file."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except OSError:
+        return None, [_problem(file, "-", "missing", "not written yet")]
+    except ValueError as e:
+        return None, [_problem(file, "-", "json", f"not valid JSON: {e}")]
+    # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
+    errs = [(w, m) for w, m in files.validate(data, files.load_json(os.path.join(SKILLS, SCHEMAS[schema])))
+            if not (w.startswith("/record") and m.startswith("unknown field "))]
+    return (None if errs else data), [_problem(file, w or "/", "schema", m) for w, m in errs]
+
+
+def _revision_problems(sid, s, file):
+    """plan-check's revision problems of stage sid: a brief changed since its revision was built, or a revision
+    below one already built."""
+    revs, rev = s["record"].get("revisions", {}), s["brief"]["revision"]
+    bad = [n for n in revs if not n.isdecimal()]
+    msgs = [f"stage {sid}: revisions keys {bad} are not revision numbers"] if bad else []
+    if str(rev) in revs and revs[str(rev)] != brief_hash(s["brief"]):
+        msgs.append(f"stage {sid}: the brief changed since revision {rev} was built; raise revision")
+    elif any(int(n) > rev for n in revs if n.isdecimal()):
+        msgs.append(f"stage {sid}: revision {rev} is lower than a revision already built")
+    return [_problem(file, sid, "revision", m) for m in msgs]
+
+
+def _stage_of(stages, sid):
+    if sid not in stages:
+        raise ValueError(f"stage {sid} has no stage file")
+    return stages[sid]
+
+
+def _buildable(stages, a):
+    """Stage a.stage, when a may record a build of it; ValueError (exit 2, nothing logged) otherwise."""
+    s = _stage_of(stages, a.stage)
+    if a.model == "orchestrator" and not s["brief"].get("session_only"):
+        raise ValueError(f"stage {a.stage} is not session_only: the orchestrator may not build it")
+    if s["record"].get("commit") and not a.fix:
+        raise ValueError(f"stage {a.stage} already has a commit: pass --fix to record its rebuild")
+    return s
+
+
+def _dirty(file, sid, s, now):
+    """Start's problem for each of stage sid's brief files already changed (in now) on the first start."""
+    return [{"file": file, "where": sid, "msg": f"stage file already modified: {p}"} for p in _brief_files(s) if p in now]
+
+
+def _brief_files(s):
+    return [f["path"] for f in s["brief"]["files"]]
+
+
+def _content_hash(full):
+    if not os.path.isfile(full):
+        return "absent"
+    with open(full, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _echo(live_stage, text):
+    if live_stage:
+        print(render.check_line(live_stage, text), file=sys.stderr, flush=True)
