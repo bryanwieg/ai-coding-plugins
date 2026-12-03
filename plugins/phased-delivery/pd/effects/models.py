@@ -65,7 +65,7 @@ class Models:
                "--no-session-persistence", "--output-format", "stream-json", "--verbose",
                "--include-partial-messages", "--forward-subagent-text"]
         env = _child_env(folder, self.say)
-        watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner)
+        watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner, _heartbeat(self.say))
         status, results, stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
         return outcome._replace(**stream_reads.measures(self.repo, folder))
@@ -138,6 +138,15 @@ def _child_env(folder: str, say) -> dict:
     return {**os.environ, "CLAUDE_CODE_SHELL_PREFIX": SHELL_LOG, "CLAUDE_BUILD_COMMANDS": commands}
 
 
+def _heartbeat(say) -> int:
+    """CLAUDE_BUILD_HEARTBEAT: the seconds between progress.log's waiting lines."""
+    value = os.environ.get("CLAUDE_BUILD_HEARTBEAT", "30")
+    if value.isascii() and value.isdigit() and int(value) > 0:
+        return int(value)
+    say(f"pd.effects.models: CLAUDE_BUILD_HEARTBEAT must be whole seconds above 0, not {value!r}; using 30")
+    return 30
+
+
 def _follow(proc: Proc, folder: str, watcher: Watch) -> tuple:
     """(exit status, result events, (stop reason, stall.md) or None) of the call, its stream written into the
     call files as it comes and judged by watcher."""
@@ -150,6 +159,7 @@ def _follow(proc: Proc, folder: str, watcher: Watch) -> tuple:
             if event is not None:  # a stderr line is no progress, as in claude-stream.py
                 watcher.heard(event)
             why = watcher.check()
+            stream.note(*watcher.drain())
             if why:
                 break
         stalled = (why, watcher.text(why)) if why else None  # before the stops below end the open commands
@@ -309,6 +319,13 @@ class _Stream:
         if event.get("type") == "result":
             self.results.append(event)
         return event
+
+    def note(self, lines: list[str], shown: list[str]) -> None:
+        """The watcher's progress.log lines and its command output for live.log, each a whole line."""
+        if shown:
+            self._put("live.log", ("\n" if self.midline else "") + "".join(shown))
+            self.midline = False
+        self._put("progress.log", "".join(lines))
 
     def _put(self, name: str, text: str) -> None:
         self.files[name].write(text)

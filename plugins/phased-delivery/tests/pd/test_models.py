@@ -106,7 +106,7 @@ def test_logs_followed_once_a_tick(tmp_path):
     log = tmp_path / "01.log"
     log.write_text("-- start 0 make test\n")
     clock = FakeClock(1000.0)
-    watcher = Watch(str(tmp_path), LIMITS, clock, FakeRunner(clock, []))
+    watcher = Watch(str(tmp_path), LIMITS, clock, FakeRunner(clock, []), 30)
     watcher.check()
     with log.open("a") as f:
         f.write("more output\n")
