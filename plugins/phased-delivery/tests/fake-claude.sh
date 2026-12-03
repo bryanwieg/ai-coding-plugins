@@ -3,7 +3,8 @@
 #
 # FAKE_CLAUDE_PLAN is a file holding a JSON list of steps; each call takes the
 # next one, counted by the lines of "$FAKE_CLAUDE_PLAN.calls" (one line of the
-# call's arguments, as JSON, is added per call). A step, every field optional:
+# call's arguments as JSON, the prompt it read on stdin last as `--stdin TEXT`,
+# is added per call). A step, every field optional:
 #   {"files":  {PATH: TEXT},            files to write
 #    "brief":  {STAGE_FILE: {FIELD: VALUE}},  fields to set in that stage
 #                                       file's brief; its record is kept
@@ -19,6 +20,7 @@
 # exits 1 with a message on stderr and nothing printed.
 # claude-build.sh's probe for --thinking-display: answer as a claude that knows it, without taking a step
 case " $* " in *" --version "*) echo "error: option '--thinking-display <display>' argument is invalid" >&2; exit 1;; esac
+FAKE_CLAUDE_STDIN=$(cat) && export FAKE_CLAUDE_STDIN  # the prompt; the heredoc below takes stdin next
 exec python3 - "$@" <<'PY'
 import json, os, subprocess, sys, time
 
@@ -27,7 +29,7 @@ steps = json.load(open(plan))
 with open(plan + ".calls", "a+") as calls:
     calls.seek(0)
     index = len(calls.readlines())
-    calls.write(json.dumps(sys.argv[1:]) + "\n")
+    calls.write(json.dumps(sys.argv[1:] + ["--stdin", os.environ["FAKE_CLAUDE_STDIN"]]) + "\n")
 if index >= len(steps):
     sys.exit(f"fake claude: call {index + 1} but the plan has {len(steps)} steps")
 step = steps[index]

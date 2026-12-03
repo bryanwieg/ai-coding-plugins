@@ -444,7 +444,8 @@ def call(out, argv):
     with open(out / "stream.jsonl", "wb") as stream, open(out / "stderr.txt", "wb") as errors, \
             open(out / "live.log", "w", encoding="utf-8") as live_log, \
             open(out / "progress.log", "w", encoding="utf-8") as progress_log:
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
+        # stdin passes through: claude-build.sh gives the prompt file there
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors,
                                 start_new_session=True, env=child)
         began = time.monotonic()
         started_at = time.time()
