@@ -47,8 +47,8 @@ SNAPSHOT = os.environ.pop("PHASED_DELIVERY_SNAPSHOT", None)  # popped so no chec
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
-build_check, practice_settings, select_models, plugin_snapshot = map(plan_check.sibling, (
-    "build-check", "practice_settings", "select-models", "plugin_snapshot"))
+build_check, practice_settings, select_models, plugin_snapshot, usage_gate = map(plan_check.sibling, (
+    "build-check", "practice_settings", "select-models", "plugin_snapshot", "usage_gate"))
 
 # What the session does about each halt before rerunning the driver.
 NEXT = {
@@ -267,9 +267,9 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     out = os.path.join(c.work, f"{len(os.listdir(c.work)) + 1:02d}-{label}")
     before = plan_docs(c.plan_dir)
     present = plan_files(c.plan_dir)
-    for n in range(1, 3):  # a call stalled by the model or a command is undone and run once more
-        if n > 1:  # the stalled try's folder is kept beside the rerun's
-            os.rename(out, f"{out}.stalled-{n - 1}")
+    stalls = refusals = 0
+    while True:  # a stalled call is undone and run once more; one refused for usage waits for the reset and reruns
+        usage_gate.wait(usage_gate.recent_streams(c.work), say)
         os.makedirs(out)
         given = "\n## Inputs\n\n" + "\n".join(inputs) + "\n"
         inputs_path = os.path.join(out, "inputs.md")  # the guide goes as GUIDE, cached in the system prompt
@@ -288,12 +288,14 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
         timed = {"started": started, "seconds": round(time.monotonic() - begun)}
         done.set()
         watcher.join()
+        if r.returncode != 0 and usage_gate.rejected(os.path.join(out, "stream.jsonl")):
+            undo_call(c, before, present)
+            refusals += 1
+            os.rename(out, f"{out}.rejected-{refusals}")  # kept beside the rerun's folder
+            continue
         if r.returncode not in (7, 10):
             break
-        for p, doc in before.items():
-            build_check.save(p, doc)
-        restore(c, [build_check.rel(c.top, p) for p in sorted(plan_files(c.plan_dir) - present)])
-        restore(c)
+        undo_call(c, before, present)
         # recorded after the undo, which puts the plan's files back as they were
         must(record(c, what, pair, {"exit": r.returncode, "tokens": "unknown", "cost": "unknown", **timed,
                                     **measures(c, out)}, *flags), "record", (0, 4))
@@ -303,8 +305,10 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
             verdict = f.readline().strip()
         if r.returncode == 10:  # a background task or hung commands would only stall again
             raise Halt("stalled", f"the {label} call stalled: {verdict}; see {stall}")
-    else:
-        raise Halt("stalled", f"the {label} call stalled twice: {verdict}; see {stall}")
+        stalls += 1
+        if stalls == 2:
+            raise Halt("stalled", f"the {label} call stalled twice: {verdict}; see {stall}")
+        os.rename(out, f"{out}.stalled-{stalls}")  # the stalled try's folder is kept beside the rerun's
     records, briefs = guard(before, keep_briefs)
     added = sorted(plan_files(c.plan_dir) - present) if keep_briefs else []  # the reviser may add stage files
     restore(c, [build_check.rel(c.top, p) for p in added])
@@ -317,6 +321,14 @@ def call(c, label, guide, inputs, pair, keep_briefs, what, *flags):
     text = open(report_path).read() if os.path.isfile(report_path) else ""
     return {"exit": r.returncode, "tokens": printed.get("Tokens", "unknown"), "cost": printed.get("Cost", "unknown"),
             "line": last(PROCESS.sub("", text)), **process_feedback(text), "stderr": last(r.stderr), "edited": briefs or bool(added), "folder": out, **timed, **measures(c, out), **speed}
+
+
+def undo_call(c, before, present):
+    """Put the plan's documents back as they were before the call and remove what it changed in the repository."""
+    for p, doc in before.items():
+        build_check.save(p, doc)
+    restore(c, [build_check.rel(c.top, p) for p in sorted(plan_files(c.plan_dir) - present)])
+    restore(c)
 
 
 OPS = set(";&|<>()\n")

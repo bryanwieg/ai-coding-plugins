@@ -980,6 +980,22 @@ def test_stalled_call_is_undone_and_run_again(repo):
     assert (work / stalled.name.removesuffix(".stalled-1") / "report.md").exists()
 
 
+# a call claude refused for usage: its rate-limit event is rejected (the reset already passed, so no wait)
+REFUSED = {"events": [{"type": "rate_limit_event", "written_at": "2026-12-02T23:26:37Z", "rate_limit_info": {
+    "status": "rejected", "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": 1796255400},
+                                             "seven_day": {"utilization": 0.81, "resetsAt": 1796299200}}}}],
+           "report": "", "exit": 1}
+
+
+def test_refused_call_waits_and_runs_again(repo):
+    result = drive(repo, [REVISED_NOTHING, REFUSED, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
+    assert result.returncode == 0, result.stdout + result.stderr
+    # the refused try is not recorded as an attempt, and its folder is kept beside the rerun's
+    assert [x["result"] for x in read(repo, "01.1.json")["record"]["attempts"]] == ["accepted"]
+    refused = next((repo.parent / "work").glob("*-build-01.1.rejected-1"))
+    assert (refused.parent / refused.name.removesuffix(".rejected-1") / "report.md").exists()
+
+
 # a background task the fake lists and never ends
 BACKGROUND = [{"type": "system", "subtype": "background_tasks_changed",
                "tasks": [{"task_id": "b1", "task_type": "local_bash", "description": "Run slow loop"}]}]
