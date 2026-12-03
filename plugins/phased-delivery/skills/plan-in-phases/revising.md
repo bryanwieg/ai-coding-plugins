@@ -36,6 +36,8 @@ not cover or a decision that does not hold:
 5. Raise `revision` by one in the brief of every stage whose brief you
    changed, whatever the change, prose included: `plan-check.py` reports a
    brief that changed since it was built without a higher `revision`.
+   Recheck its `load` facts against the changed brief: they set its needs
+   (model-selection.md, "The five dimensions").
 6. Rerun `plan-check.py <plan dir> --repo <repo>` (with `--phase NN` to
    limit the repository checks to the phase about to be built) and fix
    every error.
@@ -60,7 +62,8 @@ checks nothing else. To convert format 1 to 2:
    trailers the plan's commits already carry.
 3. Give each `files` entry `lines`, estimated from the brief and the code,
    and drop the stage-level `lines`.
-4. Drop `F` from every `model_basis`.
+4. Replace each `model_basis` with a `load` section: the facts
+   phase-guide.md, "load", lists, and a `target` on every behaviour item.
 5. Split each stage over the budget (phase-guide.md, "files").
 6. Raise `revision` by one in every stage whose brief changed.
 7. Run `plan-check.py` and fix what it still reports; this also brings a

@@ -90,7 +90,7 @@ phase not yet built and `plan.json`, once.
 | `builder-stopped` | The builder reported the brief cannot be built, and the reviser changed nothing. | Read the detail; revise the brief and raise its revision. |
 | `brief-changed` | A brief changed without a higher revision. | Raise the stage's revision, or restore the brief. |
 | `record-changed` | A model call changed a record; the driver restored it. | Check the directions named in the detail with the user. |
-| `models-stale` | `models.md` no longer matches the model profiles. | Refresh as [model-selection.md](../plan-in-phases/model-selection.md) says ("Handle what the script reports"). |
+| `models-stale` | `models.md` no longer matches the routing table or the observed levels. | Refresh as [model-selection.md](../plan-in-phases/model-selection.md) says ("Handle what the script reports"). |
 | `session-only` | The stage's brief sets `session_only`. | Build, record and commit it yourself ("A session-only stage", below). |
 | `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Remove the cause in the detail yourself; ask the user only when you cannot. |
 | `stalled` | A model call made no progress for `CLAUDE_BUILD_STALL` seconds (default 300) while the model worked or a command ran, twice, or for `CLAUDE_BUILD_TASK_STALL` seconds (default 1800) while a background task was listed (`claude-build.sh` exit 10), which halts at once; the driver undid its edits and kept each stalled try's folder. | Read the try's `stall.md` and follow [build-guide.md](build-guide.md) "When a call stalls"; check that `claude` works (sign-in, service), then rerun. |
@@ -156,9 +156,9 @@ ignores the plan directory or it is outside the repository), and give the user i
      count against it, and so do review findings on its stages.
    - **Cost** is tokens per `Clean` stage, counting wasted tokens and the
      tokens others spent fixing its work.
-   - Name what the reruns and fixes had in common (the measure that was
-     under-scored, or the kind of mistake), and whether a tier's candidate
-     should change, citing the counts. Too few stages to judge is a valid
+   - Name what the reruns and fixes had in common (a load fact that was
+     wrong, a need set too low, or the kind of mistake), and whether the
+     candidate routed for a need should change, citing the counts. Too few stages to judge is a valid
      answer; say how many.
 3. List any "unknown" token counts and why they are unknown.
 4. After work-report.md is written and committed, run the assess-delivery

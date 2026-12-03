@@ -67,7 +67,7 @@ the cause, the user runs `codex-usage.py --recheck`.
   table above, also write `models-available-codex.json` (`tool`: `codex`, models and efforts from
   `codex debug models`, `subagent_model_choice`: `allowed`, since
   `codex-build.sh` sets the model) and generate `models-codex.md` from it
-  with the selector. All tier rules and ceilings apply unchanged. When
+  with the selector. All routing rules and ceilings apply unchanged. When
   Codex is off, write neither.
 
 ## The routing rule
@@ -83,8 +83,8 @@ hit the limit reports exit 7.
 
 | Claude level (exit) | Codex has room | Codex has no room |
 | --- | --- | --- |
-| on pace (0) or no data (3) | narrow stages (weight 2 or less, R = 0) to Codex | build in session |
-| ahead of pace (1) | stages with weight 4 or less and R <= 1 to Codex | build in session |
+| on pace (0) or no data (3) | narrow stages (weight 2 or less, comprehension and context needs 0) to Codex | build in session |
+| ahead of pace (1) | stages with weight 4 or less, comprehension and context needs at most 1, to Codex | build in session |
 | nearly out (2) | every build stage **and** the phase review to Codex | decided when Codex returns |
 
 Width caps what goes to Codex until Claude is nearly out, because Codex
@@ -92,10 +92,10 @@ models lose track across many files and much data; only when
 the session cannot continue does sparing its quota outweigh that.
 
 - A stage goes to Codex only when `models-codex.md` has a candidate for
-  its tier; otherwise it is built in the session.
-- Codex builds use the pair `route` prints for
-  `models-available-codex.json`, with no cap; a Codex review uses
-  `route --review` on it, through `scripts/codex-build.sh` with
+  its needs; otherwise it is built in the session.
+- Codex builds use the pair `route --role build` prints for
+  `models-available-codex.json` with the stage's needs, with no cap; a
+  Codex review uses `route --role review` on it, through `scripts/codex-build.sh` with
   phase-reviewer.md as the prompt file.
 - **Session-only stages** (those that must write outside the repository;
   their brief sets `session_only`) are built in the session at every
