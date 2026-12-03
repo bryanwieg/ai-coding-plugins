@@ -62,6 +62,16 @@ def test_layers_and_small_stage(tmp_path):
     for first_kind, built in (("skeleton+interfaces", False), ("internals", True)):
         code, rows = plan_check(tmp_path, first_kind, built)
         assert not [x for x in rows if x["kind"] == "layers"], (first_kind, built, rows)
+    # a small scaffold stage that opens the phase is not flagged; the small internals stage still is
+    first = stage("skeleton+interfaces", "first", "app/a.py", "under 30",
+                  provides=[{"kind": "function", "name": "scaffold", "shape": "scaffold(path, size) -> None", "used_by": []}])
+    write_plan(tmp_path, {"01-work/01.1.json": first,
+                          "01-work/01.2.json": stage("internals", "after 01.1", "app/a.py", "under 30", uses=["scaffold"],
+                                                     tests=[OUTCOME_TEST])})
+    p = subprocess.run([sys.executable, SCRIPTS / "plan-check.py", str(tmp_path / "plan"), "--repo", str(tmp_path)],
+                       capture_output=True, text=True)
+    small = [json.loads(x)["where"] for x in p.stdout.splitlines()[:-1] if json.loads(x)["kind"] == "small-stage"]
+    assert small == ["01.2"], p.stdout
 
 
 def measured(root, kind):

@@ -37,13 +37,14 @@ def layers(ph, stages, built):
 
 
 def small_stages(ph, stages, built):
-    """A `small-stage` warning for each stage not yet built estimated under SMALL non-test lines that shares a
-    file or a contract name with another stage of its phase."""
+    """A `small-stage` warning for each stage not yet built, other than a scaffold stage, estimated under SMALL
+    non-test lines that shares a file or a contract name with another stage of its phase."""
     found = []
     for sid, s in stages.items():
         shared = sorted(k for k, o in stages.items() if k != sid and touches(s["brief"]) & touches(o["brief"]))
         lines = size(s["brief"])
-        if sid not in built and shared and lines < SMALL:
+        # a scaffold stage is small by design: the layers rule asks for it
+        if sid not in built and shared and lines < SMALL and not scaffold_stage(s["brief"].get("kind", "")):
             found.append({"file": f"{ph['dir']}/{sid}.json", "where": sid, "kind": "small-stage", "level": "warning",
                           "msg": f"stage {sid} changes about {lines} non-test lines and shares files or contracts "
                                  f"with {', '.join(shared)}; merge it into one of them"})
