@@ -41,8 +41,10 @@ def call(tmp_path, script, reference=None):
     return result, runner, clock, folder
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="02.1 scaffold: Models.call is a mock")
-def test_call_flags_and_files(tmp_path):
+def test_call_flags_and_files(tmp_path, monkeypatch):
+    # a build session sets its own prefix, which Models keeps (and then logs nothing), as claude-stream.py did
+    monkeypatch.delenv("CLAUDE_CODE_SHELL_PREFIX", raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     result, runner, _, folder = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")], reference="# Context\n")
     cmd, cwd, env, stdin = next(c for c in runner.calls if c[0][:2] == ["claude", "-p"])
     assert cwd == str(tmp_path)
