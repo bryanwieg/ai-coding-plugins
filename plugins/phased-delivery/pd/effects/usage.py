@@ -4,7 +4,6 @@ import datetime
 import json
 import os
 
-from pd.data.files import load_json
 from pd.effects.system import Clock
 
 LIMIT = 95.0
@@ -16,7 +15,8 @@ def status_line_reading():
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     path = os.path.join(config, "claude-usage.json")
     try:
-        limits = load_json(path).get("rate_limits") or {}
+        with open(path, encoding="utf-8") as f:
+            limits = json.load(f).get("rate_limits") or {}
         written = os.path.getmtime(path)
         return written, {k: (float(limits[k]["used_percentage"]), float(limits[k]["resets_at"]))
                          for k in WINDOWS if isinstance(limits.get(k), dict)}
