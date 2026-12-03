@@ -124,4 +124,7 @@ def test_audit_clean(monkeypatch):
     monkeypatch.setattr(audit, "listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
     result = audit.measure_all(top, audit.practice_settings.load_settings(top, None))
     assert result["not_measured"] == []
-    assert [f for f in result["findings"] if f["level"] in ("high", "medium")] == []
+    old = (PLUGIN / "scripts").relative_to(Path(top).resolve()).as_posix() + "/"
+    # pd ports parts of the old scripts on purpose; the cutover deletes them and this exception with them
+    ported = lambda f: f["kind"] == "duplicate" and f["detail"].startswith(f"same as {old}")
+    assert [f for f in result["findings"] if f["level"] in ("high", "medium") and not ported(f)] == []
