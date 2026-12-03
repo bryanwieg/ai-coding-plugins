@@ -5,6 +5,8 @@ import os
 import re
 import shlex
 
+from pd.effects.commands import blocks
+
 OPS = set(";&|<>()\n")
 RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
 
@@ -71,9 +73,8 @@ def tool_uses(stream):
                 event = json.loads(line)
             except ValueError:
                 continue
-            message = event.get("message") if isinstance(event, dict) and event.get("type") == "assistant" else None
-            content = message.get("content") if isinstance(message, dict) else None
-            yield from (b for b in content or [] if isinstance(b, dict) and b.get("type") == "tool_use")
+            if isinstance(event, dict) and event.get("type") == "assistant":
+                yield from (b for b in blocks(event) if b.get("type") == "tool_use")
 
 
 def length(path):
