@@ -49,12 +49,12 @@ code fix.
 - `checks`: shell commands that show the brief's `done_when` holds. Each
   runs with `sh -c` from the repository root and must exit 0. A brief whose
   `done_when` can only be confirmed by reading gets an empty list.
-- `load`: check the facts (reasoning, span, context lines, thinking and
-  change lines, each with what it counts) when the brief or the code it
-  touches changed, and rewrite those that no longer hold; write them for an
-  old-form brief, which has scores in place of `load`
+- `load`: check the six `load` fields (phase-guide.md, "load") against
+  the brief and the code when either changed, and rewrite those that no
+  longer hold; for an old-form brief, which has scores in place of `load`,
+  write `load` and a `target` on every behaviour item
   ([model-selection.md](../plan-in-phases/model-selection.md), "The five
-  dimensions").
+  dimensions", for what each field counts toward).
 
 Settle each `Review round <n>, at build:` line in the phase's `notes`: a
 plan review left it to this run. Fix the brief it names, then

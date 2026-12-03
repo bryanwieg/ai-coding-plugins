@@ -246,14 +246,15 @@ model now splits the other way. Decisions from the design grill:
 ## Load facts replaced the model basis (2026-12-03)
 
 A brief's `model_basis` held seven scores (P, J, R, C, K, S, V), each 0 to
-2, that the planner chose by judgment; the hardest score picked a tier and
-the tier a model. Plan reviews could only argue with a score, not check it,
+2, that the planner chose by judgment; the scores were added up, with
+overrides, to pick a tier, and the tier a model. Plan reviews could only argue with a score, not check it,
 and the scores drifted from the code as the plan was revised. Decisions:
 
-- **Facts, not scores.** A brief's `load` names the reasoning items and
-  thinking items that hold, each with its `target`; span, context lines and
-  change lines are counted from the brief's files and citations. A plan
-  reviewer reports a wrong count as `load-fact-wrong`.
+- **Facts, not scores.** A brief's `load` records facts (pattern,
+  choices, relies_on, semantics, after_run, retires) and each behaviour
+  item a `target`; load.py counts the reasoning and thinking items, span,
+  context lines and change lines from them, the files and citations. A
+  plan reviewer reports a wrong fact as `load-fact-wrong`.
 - **Needs are levels per dimension.** load.py maps the facts to coding,
   comprehension, context and thinking needs from 0 to 2; the router matches
   them to candidate levels in the routing table, so no guide names a model.
