@@ -310,7 +310,8 @@ def module_files(path, module, files):
 
 def candidate_findings(top, listed, olds, news):
     """Candidates (low) naming, for each new function but a dunder, each function of its directory's listed Python
-    files at base with the same last name word and parameter count."""
+    files at base with the same last name word and parameter count, unless 3 or more of the directory's files use
+    that last word."""
     was_at, now_at = places(olds), places(news)
     bodies = {c["body"] for c in was_at.values()}
     new = [(p, q, c) for (p, q), c in now_at.items()
@@ -318,10 +319,16 @@ def candidate_findings(top, listed, olds, news):
     dirs = {os.path.dirname(p) for p, _, _ in new}
     others = python_parsed([p for p in listed if p.endswith(".py") and p not in news and os.path.dirname(p) in dirs
                             and os.path.isfile(os.path.join(top, p))], lambda p: read_text(os.path.join(top, p)))[0]
-    pairs = itertools.product(new, places({**others, **olds}).items())
+    existing = places({**others, **olds})
+    # a last word that 3 or more files of a directory use (main, args, `*_of`) is a convention, not a sign of reuse
+    files_by = collections.defaultdict(set)
+    for (ep, eq) in [*existing, *((p, q) for p, q, _ in new)]:
+        files_by[(os.path.dirname(ep), last_word(eq))].add(ep)
+    pairs = itertools.product(new, existing.items())
     return [{**rule_finding("candidate", {"file": p, "line": c["line"], "name": q, "edited": False}, "candidate"),
              "level": "low", "detail": f"{ep}:{eq}"} for (p, q, c), ((ep, eq), e) in pairs
-            if os.path.dirname(ep) == os.path.dirname(p) and last_word(eq) == last_word(q) and e["params"] == c["params"]]
+            if os.path.dirname(ep) == os.path.dirname(p) and last_word(eq) == last_word(q) and e["params"] == c["params"]
+            and len(files_by[(os.path.dirname(p), last_word(q))]) < 3]
 
 
 def last_word(qual):

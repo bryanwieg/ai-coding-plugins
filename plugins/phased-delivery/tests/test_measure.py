@@ -265,7 +265,7 @@ def chain(name, local, n, start=0):
 
 
 def test_duplicate_and_candidates(tmp_path):
-    twelve, thirty, untracked, called, short, brackets, php, candidate, data = repos(tmp_path, 9)
+    twelve, thirty, untracked, called, short, brackets, php, candidate, data, common = repos(tmp_path, 10)
 
     def duplicates(repo, base, change):
         code, findings, _ = gate(repo, base, change)
@@ -295,3 +295,7 @@ def test_duplicate_and_candidates(tmp_path):
                           {"src/load.py": "def load_config(path):\n    return path.strip()\n"})
     assert [(f["name"], f["level"], f["detail"]) for f in findings if f["kind"] == "candidate"] == [
         ("load_config", "low", "src/conf.py:read_config")]
+    # a last word three files share is a convention: a new `main` or `*_of` beside them names no candidate
+    base = {f"src/s{i}.py": f"def main(argv):\n    return {i}\n\n\ndef key_of(row):\n    return row[{i}]\n" for i in range(3)}
+    _, findings, _ = gate(common, base, {"src/new.py": "def main(argv):\n    return 9\n\n\ndef name_of(row):\n    return row.name\n"})
+    assert [f for f in findings if f["kind"] == "candidate"] == []
