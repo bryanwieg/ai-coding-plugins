@@ -5,7 +5,6 @@ Usage:
   select-models.py AVAILABLE.json [--table routing-table.json]
                    [--observed observed-levels.json] [--out models.md]
   select-models.py check MODELS_MD [--table routing-table.json]
-  select-models.py profiles REPORT OUT_DIR
   select-models.py route AVAILABLE.json --role build|pass|review|top
                    [--needs coding:N,comprehension:N,context:N,thinking:N]
                    [--down N | --up N] [--premium-cap-usd USD]
@@ -38,11 +37,6 @@ missing (use the fallback in model-selection.md); 4 no candidate.
 and the observed levels. Exit codes: 0 current; 1 differs or no Table line
 (rerun the selector); 3 table missing.
 
-`profiles` builds OUT_DIR/model-profiles.json from a model-report.json and
-writes it only when the fingerprint of the model list and prices changed.
-It prints the fingerprint and "changed" or "unchanged". Exit codes: 0
-written; 1 unchanged, nothing written; 2 bad or unreadable report.
-
 `route` prints one JSON line with router.py's pick among the offered
 candidates: {model, effort, name, premium, levels, needs, cap_tokens,
 cap_usd, why}. Exit codes: 0 printed; 2 bad input; 3 table missing; 4 the
@@ -63,14 +57,6 @@ EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
 # Thinking is capped at high for every candidate and role: higher levels sprawl and loop in real builds.
 THINKING_CAP = "high"
 DEFAULT_EFFORT = "default"  # report row without a thinking-level suffix
-# A pair is premium when its output price is at least this many dollars per
-# million tokens.
-PREMIUM_PRICE_OUT = 30
-# A step up in thinking level is low gain when it adds fewer intelligence
-# points than this for more than this multiple of the run cost.
-LOW_GAIN_POINTS = 2
-LOW_GAIN_COST_RATIO = 1.5
-PROFILES_FILE = "model-profiles.json"
 NEEDS_FORM = "coding:N,comprehension:N,context:N,thinking:N"
 UNIFORM_NEEDS = (0, 1, 2)
 
@@ -91,17 +77,22 @@ def normalize_effort(effort):
     return re.sub(r"[^a-z0-9]+", "", effort.lower()) if effort else DEFAULT_EFFORT
 
 
+def usage_error(message=""):
+    print(f"{message}{__doc__}", file=sys.stderr)
+    raise SystemExit(2)
+
+
 def parse_args(argv):
     if len(argv) < 2 or argv[1].startswith("-"):
-        raise SystemExit(__doc__)
+        usage_error()
     options = {"available": argv[1], "table": DEFAULT_TABLE, "observed": default_observed(), "out": None}
     rest = argv[2:]
     if len(rest) % 2:
-        raise SystemExit(__doc__)
+        usage_error()
     for flag, value in zip(rest[::2], rest[1::2]):
         key = flag.lstrip("-")
         if key not in options or key == "available":
-            raise SystemExit(f"unknown option {flag}\n{__doc__}")
+            usage_error(f"unknown option {flag}\n")
         options[key] = value
     return options
 
@@ -310,113 +301,6 @@ def render(available, table, observed, offered):
     return "\n".join(lines) + "\n"
 
 
-def fingerprint(rows):
-    """sha256 over the model list and prices; score and run-cost values are left out."""
-    keys = sorted(json.dumps([r["creator"], r["model"], normalize_effort(r.get("effort")),
-                              r.get("intelligence_index") is not None,
-                              r.get("benchmark_run_cost_usd") is not None,
-                              r.get("price_in_per_1m_usd"), r.get("price_out_per_1m_usd")])
-                  for r in rows)
-    return hashlib.sha256("\n".join(keys).encode()).hexdigest()
-
-
-def step_from_lower(pair, lower):
-    """(gain, cost ratio) from the next lower level, or (None, None)."""
-    if lower is None or None in (pair["intelligence"], pair["run_cost_usd"],
-                                 lower["intelligence"], lower["run_cost_usd"]) \
-            or not lower["run_cost_usd"]:
-        return None, None
-    return (round(pair["intelligence"] - lower["intelligence"], 2),
-            round(pair["run_cost_usd"] / lower["run_cost_usd"], 3))
-
-
-def build_pairs(rows):
-    base_pairs = [{
-        "creator": r["creator"], "model": r["model"],
-        "effort": normalize_effort(r.get("effort")), "name": r["name"],
-        "released": r.get("released"),
-        "intelligence": r.get("intelligence_index"),
-        "engineering": r.get("engineering_index"),
-        "run_cost_usd": r.get("benchmark_run_cost_usd"),
-        "price_in": r.get("price_in_per_1m_usd"),
-        "price_out": r.get("price_out_per_1m_usd"),
-        "speed": r.get("output_tokens_per_second"),
-    } for r in rows]
-    ordered = {}
-    for p in base_pairs:
-        if p["effort"] in EFFORT_ORDER:
-            ordered.setdefault((p["creator"], p["model"]), []).append(p)
-
-    def lower_of(pair):
-        below = [p for p in ordered.get((pair["creator"], pair["model"]), [])
-                 if EFFORT_ORDER.index(p["effort"]) < EFFORT_ORDER.index(pair["effort"])]
-        return max(below, key=lambda p: EFFORT_ORDER.index(p["effort"]), default=None)
-
-    pairs = []
-    for p in base_pairs:
-        gain, ratio = step_from_lower(p, lower_of(p)) if p["effort"] in EFFORT_ORDER else (None, None)
-        pairs.append({**p,
-                      "premium": p["price_out"] is not None and p["price_out"] >= PREMIUM_PRICE_OUT,
-                      "gain_from_lower": gain, "cost_ratio_from_lower": ratio,
-                      "low_gain": gain is not None and gain < LOW_GAIN_POINTS
-                      and ratio > LOW_GAIN_COST_RATIO})
-    return pairs
-
-
-def load_profile_report(path):
-    """The report, or raise ValueError saying what is wrong."""
-    try:
-        with open(path) as source:
-            report = json.load(source)
-    except OSError as error:
-        raise ValueError(f"cannot read {path}: {error}")
-    if not isinstance(report, dict) or not isinstance(report.get("rows"), list):
-        raise ValueError("needs a 'rows' list")
-    for key in ("checked", "attribution"):
-        if key not in report:
-            raise ValueError(f"needs '{key}'")
-    for index, row in enumerate(report["rows"]):
-        if not isinstance(row, dict) or not all(row.get(k) for k in ("creator", "model", "name")):
-            raise ValueError(f"row {index} needs creator, model and name")
-    return report
-
-
-def profiles_main(args):
-    if len(args) != 2:
-        print(__doc__, file=sys.stderr)
-        return 2
-    try:
-        return build_profiles(*args)
-    except Exception as error:  # any failure must exit 2: the workflow reads 1 as "unchanged"
-        print(f"bad report or output: {error!r}", file=sys.stderr)
-        return 2
-
-
-def build_profiles(report_path, out_dir):
-    try:
-        report = load_profile_report(report_path)
-    except ValueError as error:
-        print(f"bad report: {error}", file=sys.stderr)
-        return 2
-    new_fingerprint = fingerprint(report["rows"])
-    path = os.path.join(out_dir, PROFILES_FILE)
-    try:
-        with open(path) as source:
-            old_fingerprint = json.load(source).get("fingerprint")
-    except FileNotFoundError:
-        old_fingerprint = None
-    if old_fingerprint == new_fingerprint:
-        print(f"{new_fingerprint} unchanged")
-        return 1
-    profiles = {"fingerprint": new_fingerprint, "source_checked": report["checked"],
-                "attribution": report["attribution"], "pairs": build_pairs(report["rows"])}
-    with open(path, "w") as out:
-        json.dump(profiles, out, indent=2)
-        out.write("\n")
-    print(f"{new_fingerprint} changed")
-    return 0
-
-
 def check_main(args):
     if len(args) not in (1, 3) or args[1:2] not in ([], ["--table"]):
         print(__doc__, file=sys.stderr)
@@ -480,8 +364,6 @@ def route_main(args):
 def main(argv):
     if argv[1:2] == ["route"]:
         return route_main(argv[2:])
-    if argv[1:2] == ["profiles"]:
-        return profiles_main(argv[2:])
     if argv[1:2] == ["check"]:
         return check_main(argv[2:])
     options = parse_args(argv)
