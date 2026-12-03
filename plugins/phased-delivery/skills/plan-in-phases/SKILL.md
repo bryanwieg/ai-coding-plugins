@@ -248,7 +248,9 @@ and the `phase.md` files were not rendered.
 Full plans only; a quick plan has no review subagent. When the whole plan is
 written and the script reports no errors and has rendered every phase, review the plan, not any implementation. Use a fresh reviewing subagent each round,
 since it reads the files as an implementer will, without the planning
-session's context. Give it [plan-reviewer.md](plan-reviewer.md) unchanged,
+session's context. Before each round, run `python3 scripts/usage_gate.py`
+(in this plugin): exit 5 means Claude's 5-hour or weekly window is at 95%
+or more, so wait until the reset it prints before dispatching. Give it [plan-reviewer.md](plan-reviewer.md) unchanged,
 with its inputs filled in; that file holds what counts as a finding, where
 to look and the report format. Use the `top` candidate from the plan's
 `models.md`, or `top+` when the plan holds a `top+` stage (a `top` stage

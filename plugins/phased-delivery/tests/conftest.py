@@ -25,3 +25,5 @@ def pytest_configure(config):
     base.mkdir(parents=True, exist_ok=True)
     if noexec(base):
         raise pytest.UsageError(f"{base} is mounted noexec: pass --basetemp on a mount that can run files")
+    # no test reads the user's saved Claude usage: the driver would wait for a reset at 95% or more
+    os.environ["CLAUDE_CONFIG_DIR"] = tempfile.mkdtemp(prefix="claude-config-", dir=base)
