@@ -24,12 +24,12 @@ CAPPED = {"type": "result", "subtype": "error_max_budget_usd", "total_cost_usd":
 
 
 def run(tmp_path, events, code=0, permissions=None, pause=0, stall=None, thinking=True, child=False,
-        guide=()):
+        guide=(), prompt=None):
     """Run the script with a stub `claude` that records its arguments and prints EVENTS.
 
     THINKING: whether the stub knows --thinking-display (claude-build.sh probes it first).
     CHILD: the stub leaves a process running, its pid in child.pid.
-    GUIDE: the optional seventh argument."""
+    GUIDE: the optional seventh argument. PROMPT: the prompt file, by default prompt.md written here."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "events.jsonl").write_text("not json\n" + "".join(json.dumps(e) + "\n" for e in events))
@@ -39,6 +39,7 @@ def run(tmp_path, events, code=0, permissions=None, pause=0, stall=None, thinkin
              if thinking else "echo 2.1.330; exit 0")
     stub.write_text(f'#!/bin/sh\ncase " $* " in *" --version "*) {probe};; esac\n'
                     f'printf "%s\\n" "$@" > "{tmp_path / "args.txt"}"\n'
+                    f'cat > "{tmp_path / "stdin.txt"}"\n'
                     + (f'sleep 300 > /dev/null 2>&1 & echo $! > "{tmp_path / "child.pid"}"\n' if child else "")
                     + f'echo "claude failed" >&2\ncat "{tmp_path / "events.jsonl"}"\nsleep {pause}\nexit {code}\n')
     stub.chmod(0o755)
@@ -52,7 +53,7 @@ def run(tmp_path, events, code=0, permissions=None, pause=0, stall=None, thinkin
     if stall:
         env["CLAUDE_BUILD_STALL"] = stall
     return subprocess.run(
-        ["sh", SCRIPT, str(tmp_path), str(tmp_path / "prompt.md"), "opus", "high", "2.5", str(tmp_path / "out"), *guide],
+        ["sh", SCRIPT, str(tmp_path), prompt or str(tmp_path / "prompt.md"), "opus", "high", "2.5", str(tmp_path / "out"), *guide],
         env=env, capture_output=True, text=True,
     )
 
@@ -73,7 +74,8 @@ def test_outcomes(tmp_path, events, status, code, message):
     assert result.returncode == code
     assert message in result.stdout + result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
-    assert args[:2] == ["-p", "Build stage 03.1."]
+    # the prompt goes on stdin, not as an argument
+    assert args[:2] == ["-p", "--model"] and (tmp_path / "stdin.txt").read_text() == "Build stage 03.1."
     for flag, value in [("--model", "opus"), ("--effort", "high"), ("--max-budget-usd", "2.5"),
                         ("--permission-mode", "acceptEdits"), ("--output-format", "stream-json"),
                         # no installed_plugins.json under the test HOME: phased-delivery off only
@@ -96,7 +98,7 @@ def test_guide_in_system_prompt(tmp_path):
     args = (tmp_path / "args.txt").read_text().splitlines()
     assert args[args.index("--append-system-prompt-file") + 1] == str(guide)
     assert "--exclude-dynamic-system-prompt-sections" in args
-    assert args[:2] == ["-p", "Build stage 03.1."]
+    assert args[:2] == ["-p", "--model"] and (tmp_path / "stdin.txt").read_text() == "Build stage 03.1."
     assert not any("Stage builder directions." in arg for arg in args)
 
     # six arguments: no guide to append, and the cache flag is passed all the same
@@ -106,6 +108,15 @@ def test_guide_in_system_prompt(tmp_path):
     args = (plain / "args.txt").read_text().splitlines()
     assert "--append-system-prompt-file" not in args
     assert "--exclude-dynamic-system-prompt-sections" in args
+
+
+def test_prompt_over_the_argument_limit(tmp_path):
+    # one command-line argument holds at most 128 KB; the prompt goes on stdin, so its size does not matter
+    big = "x" * 300_000
+    (tmp_path / "big.md").write_text(big)
+    result = run(tmp_path, [BUILT], prompt=str(tmp_path / "big.md"))
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "stdin.txt").read_text() == big
 
 
 def test_usage_lists_exit_codes():
