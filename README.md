@@ -87,8 +87,8 @@ fingerprint changes. `.github/workflows/model-report.yml` fetches both sources
 weekly and commits the table when it changed. The workflow needs the
 repository secret `ARTIFICIAL_ANALYSIS_API_KEY`; run it by hand from the
 Actions tab to create the first table. The selector writes the table's
-fingerprint into `models.md`; at the start of each phase the implementer runs
-`select-models.py check` and reruns the selector only when the table changed.
+fingerprint and a hash of the observed levels into `models.md`; at the start of each phase the implementer runs
+`select-models.py check` and reruns the selector only when the table or the observed levels changed.
 When the table is missing or Python is unavailable, the planner uses the
 fallback in
 [model-selection.md](plugins/phased-delivery/skills/plan-in-phases/model-selection.md).
@@ -96,12 +96,16 @@ The scripts use only the Python standard library.
 
 At each dispatch, `select-models.py route --role ROLE --needs ...` picks one
 candidate the tool offers: `build` for a stage's build and its fixes, `review`
-for the phase review and its prepare and revise steps, and `pass` for the two
-practice passes, which need coding, comprehension and context at 1 and no
-thinking. Only candidates at `high` thinking or below count (Fable at
+for the phase review and its prepare and revise steps, `top` for the phase
+review when any of its stages needs 2 on coding, comprehension and context, or
+coding 2 with thinking 2 or more, and for the premium reviser, and `pass` for
+the two practice passes, which need coding, comprehension and context at 1 and
+no thinking. Only candidates at `high` thinking or below count (Fable at
 `medium` at most). A candidate qualifies when each of its levels meets the
 need (a null level meets none), and its coding level is 1 or more unless
-every need is 0. A build takes, among the standard (not premium) qualifying
+every need is 0. Comprehension and context are the table's intelligence level
+until `assess-run.py --observed` writes observed levels for a candidate, which
+route then uses. A build takes, among the standard (not premium) qualifying
 candidates whose expected time is within 1.5 times the fastest, the lowest
 expected cost: its own cost plus the failure share (0.25, 0.4 or 0.6, by the
 highest need) of the cheapest qualifying candidate with a higher coding level.
@@ -110,8 +114,9 @@ model when that qualifies. When nothing qualifies, the candidate with the
 highest levels on the unmet needs is taken. `--up N` moves the pick to the
 cheapest qualifying candidate with a higher coding level, N times; a premium
 candidate only with `--up 2` or more and a Fable cap above 0; `--down N`
-moves it to the next cheaper candidate. The review takes the cheapest standard
-candidate with intelligence level 2.
+moves it to the next cheaper candidate. The `review` role takes the cheapest
+standard candidate with intelligence level 2. `top` takes the best
+intelligence rank, and a premium candidate only while the Fable cap is above 0.
 
 Each call has a dollar cap: its token cap at the pair's input price, and at
 least $0.25, since a cheap model's cap at its input price alone would round
@@ -121,19 +126,20 @@ or the top pair's is 1M. Claude stages and phase reviews are built headless by
 `plugins/phased-delivery/scripts/claude-build.sh` (`claude -p`). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
-is retried one step down the frontier. A stage that fails its checks is
+is retried on the next cheaper candidate (`--down 1`). A stage that fails its checks is
 retried one step up. The caps and cutoffs are not yet calibrated.
 
-Fable, the one premium model, draws on a weekly budget. Its use is capped at
-50% of the week's usage. A plan gets 4.1% of the week (50% over 12.25 plans a
+Premium candidates (output price of $30 or more per million tokens; among
+Claude models only Fable) draw on a weekly budget, the Fable week. Their use is
+capped at 50% of the week's usage. A plan gets 4.1% of the week (50% over 12.25 plans a
 week), split across its phases, and a phase's room is what is left of the
-plan's share and of the week. A Fable call's cap is that room at the learned
+plan's share and of the week. A premium call's cap is that room at the learned
 rate, which starts at 0.10% per dollar times a Fable weight of 1.4, and is 0
-(Fable off) below $3.50. Each Fable call's dollar cost times that rate is
+(Fable off) below $3.50. Each premium call's dollar cost times that rate is
 added to the week's record, `fable-week.json` under
 `$XDG_CONFIG_HOME/phased-delivery` (`~/.config` when unset). `assess-run.py
 --observed` relearns the rate and weight from the plans' own records. When
-Fable is off, `run-phase.py` routes no Fable call and says why in its feed
+Fable is off, `run-phase.py` routes no premium call and says why in its feed
 (`week share spent`, `phase share spent` or `room under one useful call`);
 `--allow-fable` lifts the check for one run.
 
@@ -428,9 +434,11 @@ Each call's report may end with a `Handoff` section of at most 50 lines for
 later sessions. The driver keeps it as `handoff.md` in the call's folder and
 gives a phase's later calls its own handoffs. A dependent phase gets its
 dependency's review handoff, the pruned summary, and any after it, or all of
-that phase's handoffs when it has no review handoff. A call's inputs carry at
-most 300 lines of handoffs; past that the earliest are dropped, dependencies'
-first, and the pack says how many.
+that phase's handoffs when it has no review handoff. A review, prepare or
+practice call's inputs carry at most 300 lines of handoffs; past that the
+earliest are dropped, dependencies' first, and the pack says how many. A build,
+fix or stage-revise call carries its own phase's handoffs inline, up to 150
+lines; `context.md` in its folder holds every handoff, uncapped.
 
 Some tools, Codex among them, let subagents use a different model only when the
 user asks. To allow it, add to the project's `AGENTS.md` or `CLAUDE.md`:
