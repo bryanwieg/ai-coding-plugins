@@ -271,6 +271,13 @@ def candidate_lines(candidates, observed):
     return [line(c) for c in sorted(candidates, key=lambda c: (c["row"]["cost_rel"] is None, c["row"]["cost_rel"]))]
 
 
+def opt_in_note(available):
+    if available.get("subagent_model_choice") == "allowed":
+        return ""
+    where = f", {available['opt_in_where']}" if available.get("opt_in_where") else ""
+    return f" (opted in: {'yes' if available.get('opted_in') else 'no'}{where})"
+
+
 def render(available, table, observed, offered):
     candidates, excluded, matches = offered
     lines = [
@@ -282,10 +289,7 @@ def render(available, table, observed, offered):
         f"Looked up: {available.get('tool')} {available.get('tool_version', '')}, "
         f"from {available.get('looked_up_from', 'unspecified')}",
         f"{table_line(table, observed)} (data checked {table['checked']}); {table.get('attribution', '')}",
-        f"Subagent model choice: {available.get('subagent_model_choice', 'unspecified')}"
-        + ("" if available.get("subagent_model_choice") == "allowed" else
-           f" (opted in: {'yes' if available.get('opted_in') else 'no'}"
-           f"{', ' + available['opt_in_where'] if available.get('opt_in_where') else ''})"),
+        f"Subagent model choice: {available.get('subagent_model_choice', 'unspecified')}{opt_in_note(available)}",
         *([f"Subagents inherit the session model ({available.get('session_model')}); "
            "routing chooses only its thinking level."] if model_locked(available) else []),
         f"Thinking capped at {THINKING_CAP}; premium candidates left out below (no premium cap here)",
