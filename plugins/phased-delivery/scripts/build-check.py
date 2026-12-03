@@ -589,19 +589,7 @@ def whole(text):
     return int(text)
 
 
-def parse_args(argv):
-    p = argparse.ArgumentParser(prog="build-check.py", description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    phased = argparse.ArgumentParser(add_help=False)
-    phased.add_argument("phase_dir")
-    phased.add_argument("--repo", default=".")
-    staged = argparse.ArgumentParser(add_help=False, parents=[phased])
-    staged.add_argument("stage")
-    sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("start", parents=[phased])
-    s = sub.add_parser("can-try")
-    for k in ("phase_dir", "stage", "model", "effort"):
-        s.add_argument(k)
+def record_options(sub, staged):
     s = sub.add_parser("record", parents=[staged])
     for k in ("--tool", "--model", "--effort"):
         s.add_argument(k, required=True)
@@ -619,6 +607,9 @@ def parse_args(argv):
     s.add_argument("--reuse")
     s.add_argument("--feedback")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
+
+
+def other_options(sub, phased, staged):
     sub.add_parser("checks", parents=[staged])
     s = sub.add_parser("reject")
     for k in ("phase_dir", "stage", "why"):
@@ -631,6 +622,23 @@ def parse_args(argv):
     s = sub.add_parser("finish", parents=[phased])
     s.add_argument("--stopped", action="store_true")
     s.add_argument("--extra-trailer", action="append", default=[])
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="build-check.py", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    phased = argparse.ArgumentParser(add_help=False)
+    phased.add_argument("phase_dir")
+    phased.add_argument("--repo", default=".")
+    staged = argparse.ArgumentParser(add_help=False, parents=[phased])
+    staged.add_argument("stage")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("start", parents=[phased])
+    s = sub.add_parser("can-try")
+    for k in ("phase_dir", "stage", "model", "effort"):
+        s.add_argument(k)
+    record_options(sub, staged)
+    other_options(sub, phased, staged)
     return p.parse_args(argv)
 
 
