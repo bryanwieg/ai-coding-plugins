@@ -1,0 +1,78 @@
+"""O4: Models runs claude -p with today's flags and call-folder files, and its watchdog stops a stalled call on the fake clock."""
+
+import json
+import time
+
+import pytest
+
+from pd.effects.fakes import FakeClock, FakeRunner, Spawn
+from pd.effects.models import Models
+from pd.effects.system import Completed
+
+PAIR = {"model": "claude-sonnet-5-5", "effort": "high", "cap_usd": 3.0}
+# seconds without progress per watchdog state, today's defaults (CLAUDE_BUILD_STALL 300, TASK_STALL 1800, Bash 600)
+LIMITS = {"background": 1800.0, "command": 900.0, "model": 300.0, "hung": 1800.0}
+INIT = json.dumps({"type": "system", "subtype": "init"}) + "\n"
+RESULT = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "built\n\nResult: done",
+                     "total_cost_usd": 1.234, "duration_api_ms": 61400,
+                     "usage": {"input_tokens": 10, "output_tokens": 20, "cache_read_input_tokens": 30,
+                               "cache_creation_input_tokens": 40}}) + "\n"
+# today's claude-build.sh flags, each with its value when it takes one
+FLAGS = [["-p"], ["--model", PAIR["model"]], ["--effort", "high"], ["--max-budget-usd", "3.0"],
+         ["--tools", "Bash,Read,Edit,Write,LSP"], ["--strict-mcp-config"], ["--disable-slash-commands"],
+         ["--exclude-dynamic-system-prompt-sections"], ["--no-session-persistence"],
+         ["--output-format", "stream-json"], ["--verbose"], ["--include-partial-messages"],
+         ["--forward-subagent-text"]]
+
+
+def has(cmd, flag):
+    return any(cmd[i:i + len(flag)] == flag for i in range(len(cmd)))
+
+
+def call(tmp_path, script, reference=None):
+    clock = FakeClock(1000.0)
+    runner = FakeRunner(clock, script)
+    guide = tmp_path / "guide.md"
+    guide.write_text("# Directions\n")
+    folder = tmp_path / "call"
+    folder.mkdir()
+    result = Models(runner, clock, str(tmp_path)).call(str(guide), ["- Stage: 02.1", "- Check: pytest"], reference,
+                                                       PAIR, str(folder), LIMITS)
+    return result, runner, clock, folder
+
+
+@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="02.1 scaffold: Models.call is a mock")
+def test_call_flags_and_files(tmp_path):
+    result, runner, _, folder = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")], reference="# Context\n")
+    cmd, cwd, env, stdin = next(c for c in runner.calls if c[0][:2] == ["claude", "-p"])
+    assert cwd == str(tmp_path)
+    assert [f for f in FLAGS if not has(cmd, f)] == []
+    assert has(cmd, ["--append-system-prompt-file", str(tmp_path / "guide.md")])
+    assert {"--settings", "--permission-mode"} <= set(cmd)
+    assert env["CLAUDE_CODE_SHELL_PREFIX"].endswith("shell-log.sh")
+    assert env["CLAUDE_BUILD_COMMANDS"] == str(folder / "commands")
+    inputs = (folder / "inputs.md").read_text()
+    assert stdin == inputs and "- Stage: 02.1\n- Check: pytest\n" in inputs
+    assert str(folder / "context.md") in inputs and (folder / "context.md").read_text() == "# Context\n"
+    assert (folder / "prompt.md").read_text() == "# Directions\n" + inputs
+    assert {"stream.jsonl", "stderr.txt", "live.log", "progress.log", "report.md", "commands"} <= {
+        p.name for p in folder.iterdir()}
+    assert (folder / "stream.jsonl").read_text() == INIT + RESULT
+    assert (folder / "report.md").read_text() == "built\n\nResult: done"
+    assert (result.exit, result.tokens, result.output_tokens, result.model_seconds) == (0, 100, 20, 61)
+    assert result.cost == pytest.approx(1.23)
+    assert result.line == "Result: done"
+
+
+@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="02.1 scaffold: Models.call is a mock")
+def test_stalls_on_fake_clock(tmp_path):
+    began = time.monotonic()
+    result, _, clock, folder = call(tmp_path, [Spawn([INIT, 400.0, RESULT], code=-15), Completed(0, "", "")])
+    assert time.monotonic() - began < 1
+    assert 1300 <= clock.monotonic() < 1400
+    assert result.exit == 7
+    assert result[1:5] == ("unknown",) * 4
+    assert (folder / "stall.md").read_text().startswith(
+        "Stopped: no progress for 300 s while the model was working (CLAUDE_BUILD_STALL)")
+    assert (folder / "stalled").exists()
+    assert (folder / "report.md").read_text() == ""
