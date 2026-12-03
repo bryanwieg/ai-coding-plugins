@@ -1,4 +1,5 @@
 import importlib.util
+import itertools
 import json
 from pathlib import Path
 
@@ -33,7 +34,8 @@ def real_files():
     """Today's plan, build, phase, stage and review files of the repository's plans, when it holds any."""
     patterns = ("*/plan.json", "*/build.json", "*/[0-9][0-9]-*/phase.json", "*/[0-9][0-9]-*/[0-9][0-9].*.json",
                 "*/runs/**/review*.json")
-    return sorted(p for pattern in patterns for p in PLANS.glob(pattern) if "plugin-" not in str(p))
+    found = itertools.chain.from_iterable(PLANS.glob(pattern) for pattern in patterns)
+    return sorted(p for p in found if "plugin-" not in str(p))
 
 
 def round_trips(path, tmp_path):

@@ -43,11 +43,11 @@ def imported(tree, name, is_package):
 
 
 def script_strings(tree, files):
-    """The string constants that name an old script's file or the scripts folder."""
+    """The string constants that name an old Python script; shell scripts such as shell-log.sh are not old scripts."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             text = node.value
-            if text == "scripts" or "scripts/" in text or text in files or text.endswith(tuple("/" + f for f in files)):
+            if text in files or text.endswith(tuple("/" + f for f in files)):
                 yield text
 
 
@@ -92,6 +92,7 @@ def test_layers_and_legacy(tmp_path):
         "pd/render/text.py": "from ..services import gate\nP = 'scripts/plan-check.py'\n",
         "pd/effects/legacy.py": "import plan_render\nP = 'plan-check.py'\n",
         "pd/effects/git.py": "from pd.effects import legacy\nimport importlib\nS = ('x', 'plan-check.py')\n",
+        "pd/effects/models.py": "import os\nL = os.path.join('p', 'scripts', 'shell-log.sh')\nB = 'scripts/claude-build.sh'\n",
         "pd/cli/run.py": "from pd.services import gate\nfrom pd import data\n",
         "pd/services/gate.py": "from pd import cli\n",
         "pd/extra/thing.py": "",
