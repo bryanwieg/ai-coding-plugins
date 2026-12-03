@@ -329,10 +329,12 @@ def undo_call(c, before, present):
 
 
 def record_charged(c, what, pair, res, *flags):
-    """record, with the routed load of a build or fix; a premium call is charged to the Fable week."""
+    """record, with the routed load of a build or fix; a premium call is charged to the Fable week, its
+    cap when its cost is unknown (a stall), the most it could have cost."""
     routed = ["--routed", route_call.routed_json(pair, pair["load"])] if "load" in pair else []
     logged = record(c, what, pair, res, *flags, *routed)
-    route_call.charge(pair, build_check.number(str(res["cost"])), {**route_call.where(c.plan_dir, c.pdir), "stage": what})
+    cost = build_check.number(str(res["cost"]))
+    route_call.charge(pair, pair["cap_usd"] if cost is None else cost, {**route_call.where(c.plan_dir, c.pdir), "stage": what})
     return logged
 
 
