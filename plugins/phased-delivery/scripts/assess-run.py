@@ -12,6 +12,7 @@ import calendar
 from collections import Counter
 import glob
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -65,11 +66,6 @@ def write_observed(args):
     assess_load.relearn(plan_dirs)
 
 
-def attempts(ph):
-    """(stage id, attempt) of every attempt of the phase, in stage order."""
-    return [(sid, a) for sid, s in ph.stages.items() for a in build_check.attempts_of(s)]
-
-
 def seconds_of(stamp):
     return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
 
@@ -103,7 +99,7 @@ def known_sum(entries, key):
 def time_section(phases):
     lines = []
     for ph in phases:
-        tries = [a for _, a in attempts(ph)]
+        tries = [a for _, a in assess_load.attempts(ph)]
         timed = tries + ph.rec.get("runs", [])
         entries = timed + ph.rec.get("suite", [])
         starts = [seconds_of(x["started"]) for x in entries if "started" in x]
@@ -127,7 +123,7 @@ def time_section(phases):
 
 def calls(phases):
     """(role, where, entry) of every call: build and fix attempts, review, prepare and revise runs."""
-    return [*(("fix" if a["fix"] else "build", sid, a) for ph in phases for sid, a in attempts(ph)),
+    return [*(("fix" if a["fix"] else "build", sid, a) for ph in phases for sid, a in assess_load.attempts(ph)),
             *((r["stage"], ph.id, r) for ph in phases for r in ph.rec.get("runs", []))]
 
 
@@ -155,7 +151,7 @@ def tokens_section(phases):
 
 
 def failures_section(phases):
-    tried = [(sid, a) for ph in phases for sid, a in attempts(ph)]
+    tried = [(sid, a) for ph in phases for sid, a in assess_load.attempts(ph)]
     suites = [(ph.id, s) for ph in phases for s in ph.rec.get("suite", []) if s["exit"] != 0]
     if not tried and not suites:
         return []
@@ -226,7 +222,7 @@ def work_section(phases, repo):
     if not started:
         return None
     ours = [c for ph in phases for c in [ph.rec.get("built"), *(s["record"].get("commit") for s in ph.stages.values()),
-                                         *(a["commit"] for _, a in attempts(ph))] if c]
+                                         *(a["commit"] for _, a in assess_load.attempts(ph))] if c]
     git = ["git", "-C", repo, "rev-list", "-n", "1", "--topo-order", *ours]
     last = subprocess.run(git, capture_output=True, text=True, check=True).stdout.strip() if ours else started[0]
     return subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{started[0]}..{last}"], cwd=repo,
@@ -368,7 +364,7 @@ def main():
         plan = plan_check.read_json(plan_path)
     except (OSError, ValueError) as e:
         sys.exit(print(f"assess-run.py: cannot read {plan_path}: {e}", file=sys.stderr) or 2)
-    phases = [read_phase(args.plan_dir, entry) for entry in plan["phases"]]
+    phases = plan_phases(args.plan_dir)
     bodies = [plan_section(plan, phases), time_section(phases), tokens_section(phases), failures_section(phases),
               halts_section(phases), revisions_section(phases), findings_section(phases), feedback_section(phases),
               planning_section(phases, args.plan_dir, args.repo, args.transcripts),

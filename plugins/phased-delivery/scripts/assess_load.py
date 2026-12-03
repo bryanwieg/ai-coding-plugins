@@ -3,6 +3,7 @@ first-turn context and Fable's weekly percent; and the observed levels and Fable
 
 import datetime
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -12,6 +13,11 @@ import load
 import route_call
 import usage_gate
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location("build_check", os.path.join(HERE, "build-check.py"))
+build_check = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(build_check)
+
 MIN_BUILDS = 15  # a candidate gets observed levels only from this many first builds
 MIN_AT_LEVEL = 5
 CLEAN_SHARE = 0.6
@@ -19,12 +25,13 @@ OBSERVED_NEEDS = ("comprehension", "context")
 FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
-def attempts_of(s):
-    return s["record"].get("attempts", [])
+def attempts(ph):
+    """(stage id, attempt) of every attempt of the phase, in stage order."""
+    return [(sid, a) for sid, s in ph.stages.items() for a in build_check.attempts_of(s)]
 
 
 def first_build(s):
-    return next((a for a in attempts_of(s) if not a["fix"]), None)
+    return next((a for a in build_check.attempts_of(s) if not a["fix"]), None)
 
 
 def has_commit(repo, commit):
@@ -96,7 +103,7 @@ def stage_row(plan_dir, ph, sid, s, repo):
     computed = None if routed else brief_load(s["brief"], repo, base)
     return {"stage": sid, "name": (routed or {}).get("name"), "load": routed or computed,
             "pair": f"{first['model']} {first['effort']}",
-            "clean": first["result"] == "accepted" and not any(a["fix"] for a in attempts_of(s)),
+            "clean": first["result"] == "accepted" and not any(a["fix"] for a in build_check.attempts_of(s)),
             "first_turn": first_turn(os.path.join(plan_dir, "runs", ph.dir), sid)}
 
 
@@ -141,7 +148,7 @@ def charged_cost(x):
 
 def fable_lines(phases):
     rate = fable_week.percent_per_usd(fable_week.load(route_call.fable_path()))
-    used = {ph.id: rate * sum(charged_cost(x) for x in [*(a for s in ph.stages.values() for a in attempts_of(s)),
+    used = {ph.id: rate * sum(charged_cost(x) for x in [*(a for _, a in attempts(ph)),
                                                         *ph.rec.get("runs", [])] if x.get("premium"))
             for ph in phases}
     share = fable_week.PLAN_PERCENT / len(phases)
@@ -203,12 +210,17 @@ def ratio(pairs):
     return rate if rate and rate > 0 else None
 
 
+def run_week(run, weight):
+    """(seven_day change, charged dollars) of one run's calls, a Fable call's cost times WEIGHT."""
+    return (change(sum((c["readings"] for c in run), []), "seven_day"),
+            sum(c["cost"] * (weight if c["fable"] else 1) for c in run))
+
+
 def rates_learned(runs, current):
     """(percent_per_usd, fable_weight) from RUNS, each a list of call facts; a rate with nothing to learn from keeps
     its CURRENT value."""
     weight = current["fable_weight"]
-    week = [(change([r for c in run for r in c["readings"]], "seven_day"),
-             sum(c["cost"] * (weight if c["fable"] else 1) for c in run)) for run in runs]
+    week = [run_week(run, weight) for run in runs]
     calls = [(c["fable"], change(c["readings"], "five_hour"), c["cost"]) for run in runs for c in run]
     fable, other = ([(d, usd) for f, d, usd in calls if f == kind and d is not None] for kind in (True, False))
     per_usd = ratio([(d, usd) for d, usd in week if d is not None])
