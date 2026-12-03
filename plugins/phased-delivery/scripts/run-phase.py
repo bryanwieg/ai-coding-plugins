@@ -1043,6 +1043,14 @@ def review_round(c, stages, rnd, passes):
     # dict keeps each stage in the order of its first finding
     by_stage = {found[k]["stage"]: [j for j in to_fix if found[j]["stage"] == found[k]["stage"]] for k in to_fix}
     for sid, keys in by_stage.items():
+        # an earlier stage's fix may have resolved a measured finding: measure again before fixing it
+        gone = resolved(c, stages, {k: found[k] for k in keys})
+        if gone:
+            mark(c, gone, "fixed")
+            say(f"fix {sid}: findings {', '.join(f'{p} {i}' for p, _, i in gone)} no longer measured")
+            keys = [k for k in keys if k not in gone]
+        if not keys:
+            continue
         say(f"fix {sid}: findings {', '.join(f'{p} {i}' for p, _, i in keys)}")
         try:
             lines = fix(c, sid, stages[sid], [found[k] for k in keys], rnd == 1)
@@ -1057,6 +1065,20 @@ def review_round(c, stages, rnd, passes):
             mark(c, keys, "noted")  # round 2 is the last: its failed fix is only reported
             say(f"fix {sid}: failed in round 2, noted")
     return found
+
+
+MEASURED_KINDS = STRUCTURE_MEASURED | {"orphan", "unreferenced", "residue", "duplicate", "forbidden"}
+
+
+def resolved(c, stages, found):
+    """The keys of FOUND, {key: finding}, whose finding the driver made from a measurement and that a fresh measure of
+    the phase no longer shows on its file; a reviewer's own finding of a measured kind is kept."""
+    measured = {k: f for k, f in found.items() if f.get("by") == "driver" and f.get("kind") in MEASURED_KINDS}
+    if not measured:
+        return []
+    rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
+    now = {(m["file"], m["kind"]) for kind in ("structure", "reuse") for m in phase_measure(c, stages, rec, kind)[0]}
+    return [k for k, f in measured.items() if (f["file"], f["kind"]) not in now]
 
 
 class Restart(Exception):

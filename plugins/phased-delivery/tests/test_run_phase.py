@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -5,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -1349,3 +1351,19 @@ def test_handoffs_capped(tmp_path):
     assert "(3 earlier handoffs dropped to keep them under 300 lines)" in review
     assert [k for k in range(7) if f"seed {k} line" in review] == [3, 4, 5, 6]
     assert "line 50\n(10 more lines cut)" in review
+
+
+def test_stale_measured_finding_is_not_fixed(tmp_path, monkeypatch):
+    # unit: the driver's own measured findings come only from a real measure, which a run-through cannot stage
+    # without real over-limit code; resolved() keeps what the measure still shows and a reviewer's own finding
+    monkeypatch.syspath_prepend(str(SCRIPTS))  # run-phase.py imports its sibling modules, as when run as a script
+    spec = importlib.util.spec_from_file_location("run_phase_under_test", SCRIPTS / "run-phase.py")
+    rp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rp)
+    (tmp_path / "phase.json").write_text(json.dumps({"brief": {}, "record": {"start_commit": "abc"}}))
+    monkeypatch.setattr(rp, "phase_measure", lambda c, stages, rec, kind: (
+        [{"file": "src/a.py", "kind": "limit"}] if kind == "structure" else [], []))
+    found = {("structure", 1, 0): {"file": "src/a.py", "kind": "limit", "by": "driver"},
+             ("structure", 1, 1): {"file": "src/b.py", "kind": "growth", "by": "driver"},
+             ("reuse", 1, 0): {"file": "src/b.py", "kind": "duplicate"}}
+    assert rp.resolved(SimpleNamespace(pdir=str(tmp_path)), {}, found) == [("structure", 1, 1)]
