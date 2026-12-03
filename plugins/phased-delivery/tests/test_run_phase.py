@@ -1277,6 +1277,9 @@ def three_phases(tmp_path, phase_json=PHASE_JSON, code_read=()):
             for sid, s in STAGES.items()}
     three, four = stage("Write three", "first", "src/three.txt"), stage("Write four", "first", "src/four.txt")
     three["brief"]["kind"] = "internals"
+    # the work stages are estimated over 150 lines, so each phase stands for a real phase (small-phase rule)
+    for s in [three, *work.values()]:
+        s["brief"]["files"] = [{**f, "lines": "over 150"} for f in s["brief"]["files"]]
     for s in (three, four):
         s["brief"]["context"]["code_read"] = list(code_read)
     return make_repo(tmp_path, plan, {**work, "01-demo/phase.json": phase_json, "02-more/phase.json": phase_json,
