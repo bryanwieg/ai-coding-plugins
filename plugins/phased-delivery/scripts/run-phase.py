@@ -253,7 +253,7 @@ def guard(before, keep_briefs):
 
 
 def route(c, role, needs=None, request=None):
-    args = route_call.route_args(role, needs, request or {})
+    args = route_call.route_args(role, needs, {**(request or {}), "premium_cap_usd": fable_cap(c)})
     return json.loads(must(py("select-models.py", "route", c.available, *c.table, *args), "route").stdout)
 
 
@@ -381,7 +381,7 @@ def stage_pair(c, brief, inputs, steps, found=None):
     start = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
     load = route_call.stage_load(brief, c.top, start, tokens)
     lines = load["dims"]["change_lines"] if found is None else route_call.fix_change_lines(load["dims"], found)
-    request = {**steps, "change_lines": lines, "prompt_tokens": tokens, "premium_cap_usd": fable_cap(c)}
+    request = {**steps, "change_lines": lines, "prompt_tokens": tokens}
     return {**route(c, "build", load["needs"], request), "load": {**load, "dims": {**load["dims"], "change_lines": lines}}}
 
 
@@ -591,7 +591,7 @@ def premium_pair(c):
     revise of the phase ran on that pair; Fable within its weekly room."""
     if not practice_settings.load_settings(c.top, c.plan_dir)["premium_reviser"]:
         return None
-    pair = route(c, "top", None, {"premium_cap_usd": fable_cap(c)})
+    pair = route(c, "top")
     runs = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("runs", [])
     used = any(x["stage"] == "revise" and (x["model"], x["effort"]) == (pair["model"], pair["effort"]) for x in runs)
     return None if used else pair
@@ -779,7 +779,7 @@ def conformance_inputs(c, stages, rec, path):
 def review_pair(c, stages, rec):
     """The top pair when a stage of the phase needs it, else the review pair."""
     needs = [route_call.stage_load(s["brief"], c.top, rec["start_commit"])["needs"] for s in stages.values()]
-    return route(c, "top", None, {"premium_cap_usd": fable_cap(c)}) if route_call.is_top(needs) else route(c, "review")
+    return route(c, "top" if route_call.is_top(needs) else "review")
 
 
 def phase_measure(c, stages, rec, kind):
