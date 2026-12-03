@@ -139,9 +139,9 @@ def stage_lines(brief):
     """The stage's lines bucket: its own, else the bucket of its non-test files' summed midpoints."""
     if "lines" in brief:
         return brief["lines"]
-    total = sum({"under 30": 15, "30-150": 90, "over 150": 200}[f["lines"]]
-                for f in brief["files"] if not is_test(f["path"]))
-    return "under 30" if total < 30 else "30-150" if total <= 150 else "over 150"
+    buckets = sibling("load").MIDPOINTS
+    total = sum(buckets[f["lines"]] for f in brief["files"] if not is_test(f["path"]))
+    return list(buckets)[sibling("load").band(total, 30, 151)]  # 151: a total of 150 is still 30-150
 
 
 def tier(mb):
@@ -331,7 +331,7 @@ def check_plan(plan, stages, repo, docs, scope, outline, suite, r):
         if c["kind"] == "other":
             r.add(G, w, "other", f"{c['name']}: kind other" + ("" if c.get("other_reason") else " without other_reason"))
     listed = list(pos)  # build order
-    written = {t["test"].strip("`") for s in stages.values() for t in s["brief"].get("tests", [])
+    written = {t["test"].strip("`") for t in itertools.chain.from_iterable(s["brief"].get("tests", []) for s in stages.values())
                if t["kind"] == "outcome" and t["action"] == "writes"}
     for sid, s in stages.items():
         b, G = s["brief"], s["file"]
@@ -375,8 +375,8 @@ def check_plan(plan, stages, repo, docs, scope, outline, suite, r):
                 r.add(G, sid, "ref", f"turns on {t['test']}, which no stage writes")
     # depends_on must equal the earlier phases whose contracts the phase's stages use; docs lists every work phase
     provider = {c["name"]: stages[c["provided_by"]]["phase"] for c in contracts}
-    uses = [(sid, s["phase"], name, provider[name]) for sid, s in stages.items()
-            for name in s["brief"]["uses"] if name in provider]
+    uses = list(itertools.chain.from_iterable([(sid, s["phase"], name, provider[name]) for name in s["brief"]["uses"]
+                                               if name in provider] for sid, s in stages.items()))
     works = [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
     declared = {ph["phase"]: ph["depends_on"] for ph in plan["phases"]}
     for sid, n, name, p in uses:
