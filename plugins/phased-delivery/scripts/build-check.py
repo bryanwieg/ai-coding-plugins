@@ -108,6 +108,7 @@ PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary",
                   "leftover": {"orphan", "unreferenced", "residue"},
                   "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
 TAIL = 20  # output lines kept of a failing check, for the next try
+OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plan_check)
@@ -392,19 +393,13 @@ def cmd_can_try(a):
 
 def cmd_record(a):
     pdir, plan_dir, pj, stages = read_phase(a.phase_dir)
-    base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort,
-            "exit": a.exit_code, "tokens": a.tokens, "cost": a.cost, "cap": a.cap,
-            "tool_calls": a.tool_calls, "premium": a.premium, "why": "", "commit": "",
-            **{k: v for k, v in (("started", a.started), ("seconds", a.seconds),
-                                 ("beyond_pack", a.beyond_pack), ("test_runs", a.test_runs),
-                                 ("output_tokens", a.output_tokens), ("model_seconds", a.model_seconds),
-                                 ("feedback", a.feedback), ("routed", a.routed))
-               if v is not None}}
+    base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort, "exit": a.exit_code,
+            "tokens": a.tokens, "cost": a.cost, "cap": a.cap, "tool_calls": a.tool_calls, "premium": a.premium,
+            "why": "", "commit": "", **{k: getattr(a, k) for k in OPTIONAL_FIELDS if getattr(a, k) is not None}}
     if a.stage in ("review", "prepare", "revise"):
         run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
         save(os.path.join(pdir, "phase.json"), with_record(pj, runs=pj["record"].get("runs", []) + [run]))
-        print(json.dumps({"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [],
-                          "measured": []}))
+        print(json.dumps({"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [], "measured": []}))
         return 0
     if a.model == "orchestrator" and not stage_of(stages, a.stage)["brief"].get("session_only"):
         print(f"stage {a.stage} is not session_only: the orchestrator may not build it", file=sys.stderr)
@@ -424,18 +419,13 @@ def cmd_record(a):
     checks = reused or (run_checks(top, s["brief"]["checks"], a.live and a.stage) if gated else [])
     check_times = {"check_started": check_started, "check_seconds": round(time.monotonic() - check_begun)}
     found = measured(top, plan_dir, pj, s["brief"]) if gated else {"findings": []}
-    if a.exit_code == 8:
-        outcome, code = {"result": "stopped", "why": "budget reached"}, 3
-    elif a.exit_code != 0:
-        outcome, code = {"result": "error", "why": f"build exit {a.exit_code}", "n": 0}, 4
-    elif outside:
-        outcome, code = {"result": "failed", "why": "changed files outside the stage"}, 1
-    elif any(c["exit"] for c in checks):
-        outcome, code = {"result": "failed", "why": "check failed"}, 1
-    elif measurer.is_high(found):
-        outcome, code = {"result": "failed", "why": "measured"}, 1
-    else:
-        outcome, code = {"result": "accepted"}, 0
+    outcome, code = next(rest for hit, *rest in (
+        (a.exit_code == 8, {"result": "stopped", "why": "budget reached"}, 3),
+        (a.exit_code != 0, {"result": "error", "why": f"build exit {a.exit_code}", "n": 0}, 4),
+        (outside, {"result": "failed", "why": "changed files outside the stage"}, 1),
+        (any(c["exit"] for c in checks), {"result": "failed", "why": "check failed"}, 1),
+        (measurer.is_high(found), {"result": "failed", "why": "measured"}, 1),
+        (True, {"result": "accepted"}, 0)) if hit)
     attempt = {"revision": s["brief"]["revision"], **base, "n": len(same) + 1, **outcome,
                **(check_times if checks else {}), **({"checks_reused": True} if reused else {}),
                "checks": checks, "measured": found["findings"], "tests_outside": tests_outside}
@@ -505,9 +495,7 @@ def git_commit(top, files, subject, trailers):
 def needs_trailer(x, brief, at):
     """The attempt's routed needs; for an attempt recorded before routing by needs, the brief's at AT (repo, base)."""
     load = plan_check.sibling("load")
-    if x.get("routed"):
-        return load.needs_arg(x["routed"]["needs"])
-    return load.needs_arg(load.needs(load.dimensions(brief, *at)))
+    return load.needs_arg(x["routed"]["needs"] if x.get("routed") else load.needs(load.dimensions(brief, *at)))
 
 
 def cmd_commit(a):
@@ -525,8 +513,7 @@ def cmd_commit(a):
         return 1
     earlier = [y for y in attempts_of(s) if y["fix"] == x["fix"]
                and y["result"] in ("failed", "stopped", "rejected") and not y["commit"]]
-    trailers = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {a.stage}",
-                f"Plan: {rel(top, pdir)}",
+    trailers = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {a.stage}", f"Plan: {rel(top, pdir)}",
                 f"Needs: {needs_trailer(x, s['brief'], (top, pj['record']['start_commit']))}", f"Tool: {x['tool']}",
                 f"Model: {x['model']}", f"Effort: {x['effort']}", f"Attempt: {len(earlier) + 1}",
                 f"Tokens: {count(x['tokens'])}", f"Cost: {amount(x['cost'])}",
@@ -534,8 +521,7 @@ def cmd_commit(a):
                 f"Beyond-Pack: {count(x.get('beyond_pack'))}", f"Test-Runs: {count(x.get('test_runs'))}",
                 f"Output-Tokens: {count(x.get('output_tokens'))}", f"Model-Seconds: {count(x.get('model_seconds'))}"]
     earlier_lines = [f"Earlier-Attempt: {y['model']} {y['effort']} {count(y['tokens'])} {y.get('seconds', '?')}s "
-                     f"{' '.join(y['why'].split())}"
-                     for y in earlier]
+                     f"{' '.join(y['why'].split())}" for y in earlier]
     subject = f"{a.stage} {s['brief']['title']}" + (f" {a.subject_suffix}" if a.subject_suffix else "")
     sha = git_commit(top, files, subject, trailers + earlier_lines + a.extra_trailer)
     save(os.path.join(pdir, f"{a.stage}.json"),
@@ -602,18 +588,15 @@ def record_options(sub, staged):
     for k in ("--tool", "--model", "--effort"):
         s.add_argument(k, required=True)
     s.add_argument("--exit", type=int, required=True, dest="exit_code")
-    s.add_argument("--tokens", type=number, required=True)
-    s.add_argument("--cost", type=number, required=True)
-    s.add_argument("--cap", type=number)
-    s.add_argument("--tool-calls", type=number)
+    for k in ("--tokens", "--cost", "--cap", "--tool-calls"):
+        s.add_argument(k, type=number, required=k in ("--tokens", "--cost"))
     for k in ("--premium", "--fix", "--fix-tests", "--live"):
         s.add_argument(k, action="store_true")
-    s.add_argument("--started")
     s.add_argument("--seconds", type=int)
     for k in ("--beyond-pack", "--test-runs", "--output-tokens", "--model-seconds"):
         s.add_argument(k, type=whole)
-    s.add_argument("--reuse")
-    s.add_argument("--feedback")
+    for k in ("--started", "--reuse", "--feedback"):
+        s.add_argument(k)
     s.add_argument("--routed", type=json.loads, help="the needs and dimensions the attempt was routed with")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
 
