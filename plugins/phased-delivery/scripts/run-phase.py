@@ -965,7 +965,7 @@ def fix_try(c, sid, s, found, steps):
     return why, [] if logged.returncode == 4 else high_of(json.loads(last(logged.stdout))), pair
 
 
-def fix(c, sid, s, found, routed=False):
+def fix(c, sid, s, found, routed=False, stages=None, moved=False):
     """One fix build of the stage for all its FOUND findings, committed: None, or the problem lines for the reviser.
 
     It is routed as a build, then once more one step up. When ROUTED, a failure there with a practice finding or high
@@ -974,6 +974,9 @@ def fix(c, sid, s, found, routed=False):
     why, high, below = fix_try(c, sid, s, found, (0, []))
     if not why:
         return None
+    outside = re.match(r"outside (.+)", why)
+    if outside:  # no model can fix files the stage does not own: no step up
+        return elsewhere(c, sid, found, [p.strip(" `") for p in outside.group(1).split(",")], routed, stages, moved)
     say(f"fix {sid}: {why}; again one step up")
     why, high, below = fix_try(c, sid, s, found, (1, high))
     if not why:
@@ -998,6 +1001,20 @@ def fix(c, sid, s, found, routed=False):
         below, up = pair, up + 1
     return [*map(practice_line, high),
             *(f"  - {f['level']} {f['kind']} {f['file']}:{f['line']}: {f['evidence']}" for f in practiced)]
+
+
+def elsewhere(c, sid, found, paths, routed, stages, moved):
+    """The fix of SID's FOUND findings that need PATHS outside its files: moved once to the one other stage whose files
+    hold them all, else the problem lines for the reviser (round 1) or a fix-failed halt (round 2, noted)."""
+    owner = None if moved else next((k for k, o in (stages or {}).items() if k != sid
+                                     and set(paths) <= {f["path"] for f in o["brief"]["files"]}), None)
+    if owner:
+        say(f"fix {sid}: the fix needs {', '.join(paths)}, which {owner} owns: fixing there")
+        return fix(c, owner, stages[owner], [{**f, "stage": owner} for f in found], routed, stages, True)
+    line = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
+    if not routed:
+        raise Halt("fix-failed", "\n".join([line, *(describe(f, "open") for f in found)]))
+    return [line]
 
 
 def describe(f, status):
@@ -1053,7 +1070,7 @@ def review_round(c, stages, rnd, passes):
             continue
         say(f"fix {sid}: findings {', '.join(f'{p} {i}' for p, _, i in keys)}")
         try:
-            lines = fix(c, sid, stages[sid], [found[k] for k in keys], rnd == 1)
+            lines = fix(c, sid, stages[sid], [found[k] for k in keys], rnd == 1, stages)
             if lines:
                 restart(c, sid, keys, lines)
             else:

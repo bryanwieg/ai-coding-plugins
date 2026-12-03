@@ -672,6 +672,21 @@ def test_fix_tests_allowed_for_bug_findings(repo, tmp_path):
     assert "Fix test files:\nnone\n" in failed.stdout
 
 
+def test_fix_outside_moves_to_owning_stage(repo):
+    # 01.1's fixer needs src/two.txt, which 01.2 owns: no step up; 01.2's fix makes the change
+    finding = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+               "evidence": "e", "action": "fix"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+              "report": "Reviewed."}
+    outside = {"report": "The fix belongs in two.txt.\nResult: stopped: outside src/two.txt"}
+    fixed = {"files": {"src/two.txt": "two, fixed\n"}, "report": "Fixed.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, outside, fixed])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "which 01.2 owns: fixing there" in result.stderr and "one step up" not in result.stderr
+    assert (repo / "src/two.txt").read_text() == "two, fixed\n"
+    assert "src/two.txt" in git(repo, "log", "--grep=Fixes-Stage: 01.2", "--name-only", "--format=")
+
+
 def test_notes_do_not_halt(repo):
     finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
                "line": 1, "evidence": "kept on purpose", "action": "note"}

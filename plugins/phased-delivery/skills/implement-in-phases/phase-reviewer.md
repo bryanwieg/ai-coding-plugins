@@ -104,7 +104,8 @@ Write the review file named in the inputs as JSON in
   - `type`: one of the types above;
   - `severity`: `blocking` when the phase must not be accepted as it is,
     otherwise `should-fix`;
-  - `stage`: the stage id it belongs to, or `phase` for the phase's After;
+  - `stage`: the stage whose files the fix changes, or `phase` for the phase's After or a fix that changes
+    files of more than one stage (a fix may change only its stage's files);
   - `file` and `line`: where it is (`line` 0 for a whole file);
   - `evidence`: what is wrong and how you know: the run and its output, or
     the brief's words and the code that disagrees; then the better
