@@ -1,0 +1,224 @@
+"""assess-run.py's Load and routing facts: each stage's first build with the load it was routed on, clean rates,
+first-turn context and Fable's weekly percent; and the observed levels and Fable rates --observed writes."""
+
+import datetime
+import glob
+import json
+import os
+import re
+import subprocess
+
+import fable_week
+import load
+import route_call
+
+MIN_BUILDS = 15  # a candidate gets observed levels only from this many first builds
+MIN_AT_LEVEL = 5
+CLEAN_SHARE = 0.6
+OBSERVED_NEEDS = ("comprehension", "context")
+FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+WINDOWS = ("seven_day", "five_hour")
+
+
+def attempts_of(s):
+    return s["record"].get("attempts", [])
+
+
+def first_build(s):
+    return next((a for a in attempts_of(s) if not a["fix"]), None)
+
+
+def has_commit(repo, commit):
+    return bool(repo and commit) and subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{commit}^{{commit}}"],
+                                                    capture_output=True).returncode == 0
+
+
+def parsed(line):
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) else None
+
+
+def events(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+    except OSError:
+        return []
+    return [e for e in map(parsed, lines) if e]
+
+
+def numbered(run):
+    """(number, label, folder) of a run folder's call folders, in number order."""
+    found = [(re.fullmatch(r"(\d+)-(.+)", os.path.basename(p)), p) for p in glob.glob(os.path.join(run, "*"))]
+    return sorted((int(m[1]), m[2], p) for m, p in found if m)
+
+
+def subfolders(folder):
+    """The folders in FOLDER, by name: a plan's runs/<phase dir>/ or a phase's run folders <stamp>/, earliest first."""
+    return sorted(p for p in glob.glob(os.path.join(folder, "*")) if os.path.isdir(p))
+
+
+def call_folders(runs):
+    """(label, folder) of the call folders under a phase's runs folder, in run then number order."""
+    return [(label, p) for run in subfolders(runs) for _, label, p in numbered(run)]
+
+
+def plan_runs(plan_dir):
+    return [run for phase in subfolders(os.path.join(plan_dir, "runs")) for run in subfolders(phase)]
+
+
+def first_turn(runs, sid):
+    """Input, cache creation and cache read tokens of the first answer of the stage's earliest build call, or None."""
+    folders = [p for label, p in call_folders(runs) if label == f"build-{sid}"]
+    entries = events(os.path.join(folders[0], "stream.jsonl")) if folders else []
+    usage = next((e["message"]["usage"] for e in entries
+                  if e.get("type") == "assistant" and (e.get("message") or {}).get("usage")), None)
+    return None if usage is None else sum(usage.get(k) or 0 for k in FIRST_TURN)
+
+
+def stage_row(plan_dir, ph, sid, s, repo):
+    """One stage's first build: the load it was routed on, or for records from before routing the brief's load at
+    the phase's start when REPO holds that commit, else None."""
+    first = first_build(s)
+    base = ph.rec.get("start_commit")
+    routed = first.get("routed")
+    computed = None if routed or not has_commit(repo, base) else route_call.stage_load(s["brief"], repo, base)
+    return {"stage": sid, "name": (routed or {}).get("name"), "load": routed or computed,
+            "pair": f"{first['model']} {first['effort']}",
+            "clean": first["result"] == "accepted" and not any(a["fix"] for a in attempts_of(s)),
+            "first_turn": first_turn(os.path.join(plan_dir, "runs", ph.dir), sid)}
+
+
+def stage_rows(plan_dir, phases, repo=None):
+    staged = [(ph, sid, s) for ph in phases for sid, s in ph.stages.items()]
+    return [stage_row(plan_dir, ph, sid, s, repo) for ph, sid, s in staged if first_build(s)]
+
+
+def grouped(rows, key):
+    groups = {}
+    for row in rows:
+        groups.setdefault(key(row), []).append(row)
+    return groups
+
+
+def row_line(row):
+    found = row["load"]
+    dims = ", ".join(f"{k} {v}" for k, v in found["dims"].items()) if found else "unknown"
+    needs = load.needs_arg(found["needs"]) if found else "unknown"
+    turn = "unknown" if row["first_turn"] is None else f"{row['first_turn']} tokens"
+    return (f"- {row['stage']}: dims {dims}; needs {needs}; {row['pair']}; "
+            f"{'clean' if row['clean'] else 'not clean'}; first turn {turn}")
+
+
+def highest_need(row):
+    return str(max(row["load"]["needs"].values())) if row["load"] else "unknown"
+
+
+def routed_name(row):
+    return row["name"] or "unknown"
+
+
+def rate_line(head, rows, key):
+    groups = grouped(rows, key)
+    return f"{head}: " + ", ".join(f"{k} {sum(r['clean'] for r in g)} of {len(g)}" for k, g in sorted(groups.items()))
+
+
+def charged_cost(x):
+    """A call's cost, or its cap when the cost is unknown, as the driver charges it."""
+    return x["cost"] if x.get("cost") is not None else x.get("cap") or 0
+
+
+def fable_lines(phases):
+    rate = fable_week.percent_per_usd(fable_week.load(route_call.fable_path()))
+    used = {ph.id: rate * sum(charged_cost(x) for x in [*(a for s in ph.stages.values() for a in attempts_of(s)),
+                                                        *ph.rec.get("runs", [])] if x.get("premium"))
+            for ph in phases}
+    share = fable_week.PLAN_PERCENT / len(phases)
+    return [*(f"- Fable weekly percent, phase {pid}: {p:.2f} of its share {share:.2f}" for pid, p in used.items()),
+            f"- Fable weekly percent, plan: {sum(used.values()):.2f} of its share {fable_week.PLAN_PERCENT:.2f}"]
+
+
+def load_section(plan_dir, phases, repo):
+    """The Load and routing section's lines; none when no stage has a first build."""
+    rows = stage_rows(plan_dir, phases, repo)
+    if not rows:
+        return []
+    by_name = grouped(rows, routed_name)
+    pairs = sum(([f"### {name}", "", *map(row_line, group), ""] for name, group in by_name.items()), [])
+    return [*pairs, rate_line("Clean first builds by highest need", rows, highest_need),
+            rate_line("Clean first builds by routed name", rows, routed_name), "", *fable_lines(phases)]
+
+
+def passes(rows):
+    return len(rows) >= MIN_AT_LEVEL and sum(r["clean"] for r in rows) >= CLEAN_SHARE * len(rows)
+
+
+def observed_level(group, need):
+    return max((lv for lv in (0, 1, 2) if passes([r for r in group if r["load"]["needs"][need] == lv])), default=-1)
+
+
+def observed(rows, table):
+    """{'<model> <effort>': levels} of each candidate with MIN_BUILDS first builds routed to it."""
+    keys = {c["name"]: f"{c['model']} {c['effort'].lower()}" for c in table["candidates"]}
+    by_key = grouped([r for r in rows if r["name"] in keys], lambda r: keys[r["name"]])
+    return {key: {**{need: observed_level(group, need) for need in OBSERVED_NEEDS}, "builds": len(group)}
+            for key, group in by_key.items() if len(group) >= MIN_BUILDS}
+
+
+def write_observed(path, rows, table):
+    doc = {"checked": datetime.date.today().isoformat(), "min_builds": MIN_BUILDS, "candidates": observed(rows, table)}
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(doc, indent=2) + "\n")
+
+
+def reading(event):
+    """{window: (percent used, resetsAt)} of one rate-limit event."""
+    windows = (event.get("rate_limit_info") or {}).get("unifiedWindows") or {}
+    return {k: (100 * float(windows[k]["utilization"]), windows[k]["resetsAt"]) for k in WINDOWS if k in windows}
+
+
+def call_facts(folder):
+    entries = events(os.path.join(folder, "stream.jsonl"))
+    init = next((e for e in entries if e.get("type") == "system" and e.get("subtype") == "init"), {})
+    costs = [e.get("total_cost_usd") or 0 for e in entries if e.get("type") == "result"]
+    return {"readings": [reading(e) for e in entries if e.get("type") == "rate_limit_event"],
+            "cost": costs[-1] if costs else 0, "fable": "fable" in str(init.get("model", "")).lower()}
+
+
+def change(readings, window):
+    """The window's first-to-last change in percent; None with one reading or a reset between."""
+    seen = [r[window] for r in readings if window in r]
+    return seen[-1][0] - seen[0][0] if len(seen) > 1 and seen[0][1] == seen[-1][1] else None
+
+
+def ratio(pairs):
+    """Summed change over summed dollars of (change, dollars) PAIRS; None when there is nothing to learn from."""
+    usd = sum(u for _, u in pairs)
+    rate = sum(d for d, _ in pairs) / usd if usd else None
+    # a rate of 0 would leave fable_week dividing by it
+    return rate if rate and rate > 0 else None
+
+
+def rates_learned(runs, current):
+    """(percent_per_usd, fable_weight) from RUNS, each a list of call facts; a rate with nothing to learn from keeps
+    its CURRENT value."""
+    weight = current["fable_weight"]
+    week = [(change([r for c in run for r in c["readings"]], "seven_day"),
+             sum(c["cost"] * (weight if c["fable"] else 1) for c in run)) for run in runs]
+    calls = [(c["fable"], change(c["readings"], "five_hour"), c["cost"]) for run in runs for c in run]
+    fable, other = ([(d, usd) for f, d, usd in calls if f == kind and d is not None] for kind in (True, False))
+    per_usd = ratio([(d, usd) for d, usd in week if d is not None])
+    fable_rate, other_rate = ratio(fable), ratio(other)
+    return (current["percent_per_usd"] if per_usd is None else per_usd,
+            weight if fable_rate is None or other_rate is None else fable_rate / other_rate)
+
+
+def relearn(plan_dirs):
+    """Relearns the Fable week's rates from the call folders of every run of PLAN_DIRS and saves them."""
+    path = route_call.fable_path()
+    runs = [[call_facts(p) for _, _, p in numbered(run)] for run in sum(map(plan_runs, plan_dirs), [])]
+    fable_week.set_rates(path, *rates_learned(runs, fable_week.load(path)["rates"]))

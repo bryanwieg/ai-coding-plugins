@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""assess-run.py PLAN_DIR [--repo R] [--transcripts DIR]: print a plan's fact sheet as Markdown; writes nothing.
+"""assess-run.py PLAN_DIR [--repo R] [--transcripts DIR] [--table T] [--observed [PATH] [--plans DIR]]: print a
+plan's fact sheet as Markdown.
 
 Gathers every fact about one plan's build from plan.json, each phase's phase.json, stage files and
 review files, and stage-stats.sh over the plan's commits. Works on a partly built plan: what is not
-recorded says None., not built or unknown. Exits 2 when plan.json is missing or unreadable."""
+recorded says None., not built or unknown. Exits 2 when plan.json is missing or unreadable. Writes nothing unless
+--observed: then also the observed levels (default the selector's path) and the Fable week's rates, from every plan
+under --plans (default PLAN_DIR's parent); T maps a recorded pick name to its candidate."""
 import argparse
 import calendar
 from collections import Counter
@@ -17,6 +20,9 @@ import sys
 import time
 from types import SimpleNamespace
 
+import assess_load
+import router
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("plan_check", os.path.join(HERE, "plan-check.py"))
 plan_check = importlib.util.module_from_spec(_spec)
@@ -24,11 +30,14 @@ _spec.loader.exec_module(plan_check)
 _spec = importlib.util.spec_from_file_location("build_check", os.path.join(HERE, "build-check.py"))
 build_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(build_check)
+_spec = importlib.util.spec_from_file_location("select_models", os.path.join(HERE, "select-models.py"))
+select_models = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(select_models)
 
 TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 WINDOWS = ("Planning", "Build session")
 SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings",
-            "Process feedback", "Planning sessions", "Work by model")
+            "Process feedback", "Planning sessions", "Load and routing", "Work by model")
 
 
 def read_phase(plan_dir, entry):
@@ -40,8 +49,21 @@ def read_phase(plan_dir, entry):
               if os.path.isdir(pdir) else {})
     reviews = {key: plan_check.read_json(os.path.join(pdir, n)) for key, n in build_check.REVIEW_FILES.items()
                if os.path.isfile(os.path.join(pdir, n))}
-    return SimpleNamespace(id=entry["phase"], name=entry["name"], rec=pj["record"],
+    return SimpleNamespace(id=entry["phase"], name=entry["name"], dir=entry["dir"], rec=pj["record"],
                            notes=pj["brief"].get("notes", []), stages=stages, reviews=reviews)
+
+
+def plan_phases(plan_dir):
+    return [read_phase(plan_dir, entry) for entry in plan_check.read_json(os.path.join(plan_dir, "plan.json"))["phases"]]
+
+
+def write_observed(args):
+    """--observed: observed levels and the Fable rates from every plan under --plans."""
+    top = args.plans or os.path.dirname(os.path.abspath(args.plan_dir))
+    plan_dirs = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(top, "*", "plan.json")))
+    rows = [row for d in plan_dirs for row in assess_load.stage_rows(d, plan_phases(d))]
+    assess_load.write_observed(args.observed, rows, router.load_table(args.table))
+    assess_load.relearn(plan_dirs)
 
 
 def attempts(ph):
@@ -346,6 +368,9 @@ def main():
     p.add_argument("plan_dir")
     p.add_argument("--repo", default=".")
     p.add_argument("--transcripts", default=os.path.expanduser("~/.claude/projects"))
+    p.add_argument("--table", default=select_models.DEFAULT_TABLE)
+    p.add_argument("--observed", nargs="?", const=select_models.default_observed())
+    p.add_argument("--plans")
     args = p.parse_args()
     plan_path = os.path.join(args.plan_dir, "plan.json")
     try:
@@ -355,10 +380,13 @@ def main():
     phases = [read_phase(args.plan_dir, entry) for entry in plan["phases"]]
     bodies = [plan_section(plan, phases), time_section(phases), tokens_section(phases), failures_section(phases),
               halts_section(phases), revisions_section(phases), findings_section(phases), feedback_section(phases),
-              planning_section(phases, args.plan_dir, args.repo, args.transcripts)]
+              planning_section(phases, args.plan_dir, args.repo, args.transcripts),
+              assess_load.load_section(args.plan_dir, phases, args.repo)]
     work = work_section(phases, args.repo)
     print(f"# Assessment facts: {plan['description']}\n")
     print("\n\n".join([*(section(t, b) for t, b in zip(SECTIONS, bodies)), work or section(SECTIONS[-1], [])]))
+    if args.observed:
+        write_observed(args)
 
 
 if __name__ == "__main__":
