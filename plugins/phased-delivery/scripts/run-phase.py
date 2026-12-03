@@ -376,14 +376,11 @@ def stage_pair(c, brief, inputs, steps, found=None):
     """The build role's pair for the brief's needs at the phase's start with the prompt of INPUTS, STEPS up or down,
     with its load; a fix of FOUND findings takes its change lines from them."""
     tokens = route_call.prompt_tokens(STAGE_BUILDER, inputs)
-    load = route_call.stage_load(brief, c.top, phase_record(c)["start_commit"], tokens)
+    start = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]["start_commit"]
+    load = route_call.stage_load(brief, c.top, start, tokens)
     lines = load["dims"]["change_lines"] if found is None else route_call.fix_change_lines(load["dims"], found)
     request = {**steps, "change_lines": lines, "prompt_tokens": tokens, "premium_cap_usd": fable_cap(c)}
     return {**route(c, "build", load["needs"], request), "load": load}
-
-
-def phase_record(c):
-    return plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
 
 
 def fable_cap(c):
@@ -512,7 +509,7 @@ def revise(c, problem, what="revise", sid=None, pair=None):
     keep_handoff(res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    must(record(c, what, pair, res), "record")
+    must(record_charged(c, what, pair, res), "record")
     word = re.fullmatch(r"Result: (revised|unchanged)", res["line"])
     if not word:  # an escalate line, or none
         raise Halt("escalated", res["line"] or "the reviser's report has no result line")

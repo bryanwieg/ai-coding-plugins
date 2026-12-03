@@ -564,21 +564,23 @@ def test_review_routed_by_hardest_stage(repo, basis, pair):
 def test_routes_by_load(repo):
     five_models(repo)
     finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
-               "line": 1, "evidence": "e", "action": "remove", "size": "local"}
+               "line": 1, "evidence": "e" * 90000, "action": "remove", "size": "local"}
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
               "report": "Reviewed."}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
-    # the first fix changes nothing and is undone; the second, one step up, makes the fix
+    # the first fix changes nothing and is undone; the second, one step up, makes the fix; the long evidence puts
+    # the fix prompt over the context threshold, so the fix routes off the build's pair
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, {"report": "Result: done"}, fixed])
     assert result.returncode == 0, result.stdout + result.stderr
     pairs = made_pairs(repo)
     assert pairs[0] == review_pair(repo, "review") and pairs[3] == review_pair(repo, "review")
     assert pairs[4] == pairs[5] == review_pair(repo, "pass")
-    assert pairs[6] == pairs[1] != pairs[7]
+    assert pairs[1] != pairs[6] != pairs[7]
     assert "again one step up" in result.stderr
-    tries = read(repo, "01.1.json")["record"]["attempts"]
-    assert [x["routed"]["needs"] for x in tries] == [dict(coding=0, comprehension=0, context=0, thinking=0)] * 3
-    assert all(x["routed"]["dims"]["change_lines"] >= 0 for x in tries)
+    built, *fixes = [x["routed"] for x in read(repo, "01.1.json")["record"]["attempts"]]
+    assert built["needs"] == dict(coding=0, comprehension=0, context=0, thinking=0)
+    assert [x["needs"]["context"] for x in fixes] == [1, 1]
+    assert [x["dims"]["change_lines"] for x in fixes] == [15, 15]  # one local finding
 
 
 def review_pair(repo, role, *more):
@@ -608,6 +610,16 @@ def test_fable_week_gates_premium(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Fable off: week share spent" in result.stderr
     assert all(model != "gpt-9-nova" for model, _ in made_pairs(repo))
+    shared = make_repo(repo.parent / "shared", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    five_models(shared, TOP_BASIS)
+    share = {"plan": os.path.realpath(shared / PLAN_DIR), "phase": "01-demo", "stage": "01.1",
+             "model": "gpt-9-nova", "effort": "medium", "cost": 1.0, "percent": fable_week.PLAN_PERCENT}
+    fable_week.save(path, {**fable_week.new_week(None, fable_week.START_RATES), "used": fable_week.PLAN_PERCENT,
+                           "calls": [share]})
+    result = drive(shared, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Fable off: phase share spent" in result.stderr
+    assert all(model != "gpt-9-nova" for model, _ in made_pairs(shared))
     fresh = make_repo(repo.parent / "allowed", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
     five_models(fresh, TOP_BASIS)
     # the Fable review stops at its cost cap: charged, then run once more on the standard review pick
@@ -616,8 +628,8 @@ def test_fable_week_gates_premium(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     assert made_pairs(fresh)[3][0] == "gpt-9-nova" and made_pairs(fresh)[4] == review_pair(fresh, "review")
     assert "again on the standard review pick" in result.stderr
-    week = json.loads(path.read_text())
-    assert week["calls"] and week["used"] > 50
+    charged = [x for x in json.loads(path.read_text())["calls"] if x["plan"] == os.path.realpath(fresh / PLAN_DIR)]
+    assert charged and all(x["percent"] == pytest.approx(x["cost"] * 0.10 * 1.4) for x in charged)
 
 
 def test_one_fix_call_per_stage(repo):
@@ -851,6 +863,9 @@ def test_top_plus_rationed(tmp_path):
     top, top_plus = review_pair(repo, "review"), review_pair(repo, "top", "--premium-cap-usd", "inf")
     assert top != top_plus
     assert pairs == [[top, top_plus], [top, top]]
+    # the premium reviser's revise is charged to the Fable week
+    week = json.loads((Path(os.environ["XDG_CONFIG_HOME"]) / "phased-delivery" / "fable-week.json").read_text())
+    assert [(x["stage"], x["model"], x["effort"]) for x in week["calls"]] == [("revise", *top_plus)]
 
 
 def test_failed_practice_fix_routing(repo, tmp_path):
