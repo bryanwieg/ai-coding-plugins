@@ -108,13 +108,14 @@ def test_logs_followed_once_a_tick(tmp_path):
     clock = FakeClock(1000.0)
     watcher = Watch(str(tmp_path), LIMITS, clock, FakeRunner(clock, []), 30)
     watcher.check()
+    assert watcher.drain()[1] == ["| 01 -- start 0 make test\n"]
     with log.open("a") as f:
         f.write("more output\n")
     watcher.check()
-    assert watcher.logs["01"].size == len("-- start 0 make test\n")
+    assert watcher.drain()[1] == []
     clock.advance(watcher.tick)
     watcher.check()
-    assert watcher.logs["01"].size == log.stat().st_size
+    assert watcher.drain()[1] == ["| 01 more output\n"]
 
 
 def test_empty_permissions_default(tmp_path, monkeypatch):

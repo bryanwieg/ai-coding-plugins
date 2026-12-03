@@ -163,7 +163,10 @@ class Watch:
         if self.now - self.beat < self.every:
             return
         self.beat, tasks = self.now, self.state["tasks"]
-        of_task = {k: next((n for n in self.logs if self._task_of(n) == k), None) for k in tasks}
+        first = {}
+        for n in self.logs:
+            first.setdefault(self._task_of(n), n)
+        of_task = {k: first.get(k) for k in tasks}
         loose = [n for n in self.opened if n not in of_task.values()]
         self.lines = [*self.lines,
                       *(f"waiting: {t.description} {_duration(self.now - t.since)}: {self._last(of_task[k])}\n"
