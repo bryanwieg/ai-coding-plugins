@@ -170,8 +170,8 @@ hand. The shared files are `models.md`, the plan's model table, and the
    forbid: [regex], interface: {where, shows}, exempt: [glob]}`; add a
    shared helper the plan creates to the registry; put in `exempt` the
    documents that quote a `forbid` pattern. `limits` overrides the values
-   the gate measures against; `premium_reviser: false` turns off the top+
-   reviser pair.
+   the gate measures against; `premium_reviser: false` turns off the
+   premium reviser (the `top` role's revise).
    When plan-check warns `over-limit` for a stage's edited file, add a stage
    before it that refactors that code with behaviour unchanged, or, when a
    contract forces the value, an `allow` entry in the brief citing that
@@ -216,8 +216,8 @@ plugin, two directories above this skill's directory) checks it and renders
 
 The script decides what can be checked without judgment: that every
 contract a stage uses has a provider, the build order, that
-files exist or are created first, outcome coverage, tiers from the scores,
-quotes and citations, and the no-code and length rules. Do not re-check
+files exist or are created first, outcome coverage, each stage's load and
+needs from its facts, quotes and citations, and the no-code and length rules. Do not re-check
 those by hand; spend the reading on what needs judgment. If Python is not
 available, write the JSON all the same, following the two guides for each
 field, check each item above by reading, and tell the user that `plan.md`
@@ -252,9 +252,10 @@ session's context. Before each round, run `python3 scripts/usage_gate.py`
 (in this plugin): exit 5 means Claude's 5-hour or weekly window is at 95%
 or more, so wait until the reset it prints before dispatching. Give it [plan-reviewer.md](plan-reviewer.md) unchanged,
 with its inputs filled in; that file holds what counts as a finding, where
-to look and the report format. Use the `top` candidate from the plan's
-`models.md`, or `top+` when the plan holds a `top+` stage (a `top` stage
-with a total of 12 or more, or K = 2).
+to look and the report format. Use the `review` pick from the plan's
+`models.md`, or the `top` pick when a stage's needs meet the driver's top
+rule: coding, comprehension and context all 2, or coding 2 with two or
+more thinking items (model-selection.md, "Roles").
 
 The reviewer reports only the finding types plan-reviewer.md lists, each
 with evidence, and may recommend going back to change earlier phases, even

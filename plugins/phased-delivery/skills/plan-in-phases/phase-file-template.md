@@ -45,7 +45,7 @@ Why: what the goal is for
 # Phase NN: <name>
 
 Implement with the implement-in-phases skill; do not build from this file
-without it. Model tiers map to models in [models.md](../models.md).
+without it. Each stage's needs map to models in [models.md](../models.md).
 Status: planned | in progress (stages done: …) | halted: <reason> | built <commit>
 Before: what exists when this phase starts
 After: what exists when it ends (what the user will inspect)
@@ -73,10 +73,10 @@ Budget: <the project's, or ~1 min per stage, a few minutes for the suite>
 
 ## Stages
 
-| Stage | Goal | Tier | Order | Status | Kind |
+| Stage | Goal | Needs | Order | Status | Kind |
 | --- | --- | --- | --- | --- | --- |
-| NN.1 | … | middle | first | planned | skeleton+interfaces |
-| NN.2 | … | `small` | parallel with NN.3 | planned | internals |
+| NN.1 | … | coding:1,comprehension:1,context:0,thinking:0 | first | planned | skeleton+interfaces |
+| NN.2 | … | coding:0,comprehension:0,context:0,thinking:0 | parallel with NN.3 | planned | internals |
 
 ## NN.1 <title>
 <stage brief>
@@ -86,12 +86,13 @@ Budget: <the project's, or ~1 min per stage, a few minutes for the suite>
   the plan's cross-phase decisions that name this phase.
 ```
 
-`Tier` comes from scoring the stage with
-[model-selection.md](model-selection.md); the brief's `Model basis` line
-shows the scores. Plans record tiers, never model names or effort levels;
-`models.md` maps each tier to a current model and thinking level, chosen
-from the benchmark report. The implementer re-scores and makes the final
-choice at dispatch. `Order` says what must come first and what may run in
+`Needs` is computed by the script from the brief's `load` facts, the
+brief's other fields and the repository, as
+[model-selection.md](model-selection.md) ("Needs") describes; the brief's
+`Load:` line shows the dimensions behind it. Plans record load facts,
+never model names or effort levels; `models.md` maps needs to a current
+model and thinking level from the routing table. The driver measures the
+prompt and routes at dispatch. `Order` says what must come first and what may run in
 parallel. The `Status` column and line come from each file's `record`,
 which the build scripts write: a stage is `planned`, `in progress`, `done`
 or `reopened` (its brief's `revision` was raised after it was built).
@@ -128,8 +129,10 @@ Tests:           the outcome tests it writes or turns on, then any other
 Done when:       observable properties of the changed files
 Checks:          the commands that show it is done
 Out of scope:    code beside its files it must not change
-Model basis:     scores per model-selection.md, e.g.
-                 J1 R1 C1 K0 P0 V1 S0 = 4 -> middle
+Load:            rendered from the brief's `load` facts per
+                 model-selection.md, e.g. reasoning 1, span 4, context
+                 lines 620, thinking 0, change lines 90; needs
+                 coding:1,comprehension:1,context:0,thinking:0
 ```
 
 Write decisions, not instructions to decide:
