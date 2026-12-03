@@ -54,8 +54,9 @@ def split_inputs(plan_dir, sid, repo, base, handoffs):
     pack = plan_check.pack(plan_dir, [sid], repo, base)
     inline_pack = pack if len(pack) <= INLINE_PACK_CAP else plan_check.pack(plan_dir, [sid], repo, base, INLINE_PACK_CAP)
     own = join_handoffs([text for p, text in handoffs if p == phase], INLINE_HANDOFFS_CAP)
-    notes = list(itertools.chain.from_iterable([f"Phase {ph['phase']}: {n}" for n in pj["brief"]["notes"]]
-                                               for ph, pj, _ in phases))
+    notes = []
+    for ph, pj, _ in phases:
+        notes += [f"Phase {ph['phase']}: {n}" for n in pj["brief"]["notes"]]
     reference = reference_text(sid, [("Decisions", every), ("Notes", "\n".join(bullets(notes, str))), ("Pack", pack),
                                      ("Handoffs", "\n\n".join(text for _, text in handoffs) or "none")])
     return Split("\n".join([packet, inline_pack]) + own, reference)
