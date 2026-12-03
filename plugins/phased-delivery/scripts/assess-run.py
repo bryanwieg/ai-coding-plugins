@@ -123,8 +123,17 @@ def time_section(phases):
 
 def calls(phases):
     """(role, where, entry) of every call: build and fix attempts, review, prepare and revise runs."""
-    return [*(("fix" if a["fix"] else "build", sid, a) for ph in phases for sid, a in assess_load.attempts(ph)),
-            *((r["stage"], ph.id, r) for ph in phases for r in ph.rec.get("runs", []))]
+    tried = sum(map(assess_load.attempts, phases), [])
+    return [*(("fix" if a["fix"] else "build", sid, a) for sid, a in tried),
+            *((r["stage"], pid, r) for pid, r in recorded(phases, "runs"))]
+
+
+def recorded(phases, key):
+    """(phase id, entry) of each entry of the phases' record lists KEY."""
+    found = []
+    for ph in phases:
+        found.extend((ph.id, x) for x in ph.rec.get(key, []))
+    return found
 
 
 def token_table(head, rows):
@@ -151,8 +160,8 @@ def tokens_section(phases):
 
 
 def failures_section(phases):
-    tried = [(sid, a) for ph in phases for sid, a in assess_load.attempts(ph)]
-    suites = [(ph.id, s) for ph in phases for s in ph.rec.get("suite", []) if s["exit"] != 0]
+    tried = sum(map(assess_load.attempts, phases), [])
+    suites = [(pid, s) for pid, s in recorded(phases, "suite") if s["exit"] != 0]
     if not tried and not suites:
         return []
     counts = Counter(a["result"] for _, a in tried)
@@ -221,8 +230,10 @@ def work_section(phases, repo):
     started = [ph.rec["start_commit"] for ph in phases if ph.rec.get("start_commit")]
     if not started:
         return None
-    ours = [c for ph in phases for c in [ph.rec.get("built"), *(s["record"].get("commit") for s in ph.stages.values()),
-                                         *(a["commit"] for _, a in assess_load.attempts(ph))] if c]
+    commits = [a["commit"] for _, a in sum(map(assess_load.attempts, phases), [])]
+    for ph in phases:
+        commits.extend([ph.rec.get("built"), *(s["record"].get("commit") for s in ph.stages.values())])
+    ours = [c for c in commits if c]
     git = ["git", "-C", repo, "rev-list", "-n", "1", "--topo-order", *ours]
     last = subprocess.run(git, capture_output=True, text=True, check=True).stdout.strip() if ours else started[0]
     return subprocess.run(["sh", os.path.join(HERE, "stage-stats.sh"), f"{started[0]}..{last}"], cwd=repo,

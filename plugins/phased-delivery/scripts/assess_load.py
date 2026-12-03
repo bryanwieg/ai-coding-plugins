@@ -148,9 +148,10 @@ def charged_cost(x):
 
 def fable_lines(phases):
     rate = fable_week.percent_per_usd(fable_week.load(route_call.fable_path()))
-    used = {ph.id: rate * sum(charged_cost(x) for x in [*(a for _, a in attempts(ph)),
-                                                        *ph.rec.get("runs", [])] if x.get("premium"))
-            for ph in phases}
+    used = {}
+    for ph in phases:
+        calls = [a for _, a in attempts(ph)] + ph.rec.get("runs", [])
+        used[ph.id] = rate * sum(charged_cost(x) for x in calls if x.get("premium"))
     share = fable_week.PLAN_PERCENT / len(phases)
     return [*(f"- Fable weekly percent, phase {pid}: {p:.2f} of its share {share:.2f}" for pid, p in used.items()),
             f"- Fable weekly percent, plan: {sum(used.values()):.2f} of its share {fable_week.PLAN_PERCENT:.2f}"]
@@ -222,7 +223,8 @@ def rates_learned(runs, current):
     weight = current["fable_weight"]
     week = [run_week(run, weight) for run in runs]
     calls = [(c["fable"], change(c["readings"], "five_hour"), c["cost"]) for run in runs for c in run]
-    fable, other = ([(d, usd) for f, d, usd in calls if f == kind and d is not None] for kind in (True, False))
+    fable = [(d, usd) for f, d, usd in calls if f and d is not None]
+    other = [(d, usd) for f, d, usd in calls if not f and d is not None]
     per_usd = ratio([(d, usd) for d, usd in week if d is not None])
     fable_rate, other_rate = ratio(fable), ratio(other)
     return (current["percent_per_usd"] if per_usd is None else per_usd,
@@ -232,5 +234,7 @@ def rates_learned(runs, current):
 def relearn(plan_dirs):
     """Relearns the Fable week's rates from the call folders of every run of PLAN_DIRS and saves them."""
     path = route_call.fable_path()
-    runs = [[call_facts(p) for _, _, p in numbered(run)] for run in sum(map(plan_runs, plan_dirs), [])]
+    runs = []
+    for run in sum(map(plan_runs, plan_dirs), []):
+        runs.append([call_facts(p) for _, _, p in numbered(run)])
     fable_week.set_rates(path, *rates_learned(runs, fable_week.load(path)["rates"]))
