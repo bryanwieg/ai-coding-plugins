@@ -118,8 +118,11 @@ one call must hold it, and size is not a reason for a bigger model. Split
 a stage over the budget:
 - by contract or by behaviour, one stage per part;
 - mechanical edits (renames, copy-the-pattern changes) in their own stage
-  with the example named as its `pattern`, so every need stays 0 and the
-  stage tries the cheapest candidate first (model-selection.md, "Needs");
+  with the example named as its `pattern`. That removes only the
+  no-pattern reasoning item: span, context lines, untested files and the
+  other items still count, so the stage tries the cheapest candidate first
+  only when every need and the thinking count are 0 (model-selection.md,
+  "Needs");
 - an edit of over 150 lines to one existing file in a stage alone;
 - tests with the behaviour they prove, never in a stage of their own;
 - a format change across many files as expand, migrate, contract: accept

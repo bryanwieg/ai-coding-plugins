@@ -119,8 +119,9 @@ the weight budget is split, not given a stronger model (phase-guide.md,
 Every call routes by one of four roles, passed to `route` as `--role`:
 
 - **`build`**: stage builds and review fixes, by the stage's needs. A
-  fix's needs are its stage's; its change lines come from the findings
-  (15 per `local` finding, the stage's change lines otherwise).
+  fix's needs are its stage's; its change lines are 15 per `local`
+  finding, plus the stage's change lines once when any finding is not
+  `local`.
 - **`pass`**: the targeted passes and the audit: every need 1, no
   thinking step.
 - **`review`**: the prepare, revise and phase reviews: the cheapest
@@ -268,8 +269,9 @@ which exits 0 when `models.md` is current, 1 when its `Table:` line
 differs or is missing, and 3 when the table is missing. On exit 1 the
 driver halts `models-stale` with the check's last line. A change to the
 routing table, or an `assess-run.py --observed` run that changes the
-observed levels, makes every plan's `models.md` stale at once. The session
-then refreshes `models-available.json` from the tool, reruns the selector,
+observed levels, makes every plan's `models.md` stale at once: `check`
+exits 1 and the driver halts `models-stale` for every plan until its
+selector is rerun. The session then refreshes `models-available.json` from the tool, reruns the selector,
 records the change in the phase's Notes and reruns the driver. Do the same
 when a dispatch fails because a model is unavailable. When the routing
 table is missing, tell the user: the driver cannot route without it, so
