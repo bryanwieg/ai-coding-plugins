@@ -21,6 +21,7 @@ edited whether the code existed at the base.
 import argparse
 import ast
 import collections
+import fnmatch
 import importlib.util
 import itertools
 import json
@@ -79,7 +80,8 @@ def measure(top, base, paths, settings, scope):
                                        lambda p: git(top, "show", f"{base}:{p}"))[0]}
     news = {**go_news, **py_news}
     listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-              if p and not plan_check.is_test(p)]
+              if p and not plan_check.is_test(p)
+              and not any(fnmatch.fnmatch(p, g) for g in settings.get("reference", []))]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings["helpers"]
                                                   if "interface" in h}
     base_text = lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None

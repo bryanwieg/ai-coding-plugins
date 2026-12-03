@@ -173,7 +173,7 @@ hand. The shared files are `models.md`, the plan's model table, and the
    pytest-xdist, add `-n auto` to `suite` so it runs in parallel. The driver
    runs `suite` once per phase, and the review reuses a run that passed on the
    same commit; stage checks never run it. The driver reads it for every phase and stops without it.
-   `build.json` may also hold `helpers`, `limits` and `premium_reviser`
+   `build.json` may also hold `helpers`, `limits`, `premium_reviser` and `reference`
    (format `practice settings`). The registry is the repository's
    `.phased-delivery/helpers.json`, in the same format; `build.json`
    entries override it by name and key. List under `helpers` each helper
@@ -182,7 +182,10 @@ hand. The shared files are `models.md`, the plan's model table, and the
    shared helper the plan creates to the registry; put in `exempt` the
    documents that quote a `forbid` pattern. `limits` overrides the values
    the gate measures against; `premium_reviser: false` turns off the
-   premium reviser (the `top` role's revise).
+   premium reviser (the `top` role's revise). `reference: [glob]` names
+   files the measurer never compares a change against for duplicates and
+   candidates: the old code a rewrite keeps beside the new until it is
+   removed.
    When plan-check warns `over-limit` for a stage's edited file, add a stage
    before it that refactors that code with behaviour unchanged, or, when a
    contract forces the value, an `allow` entry in the brief citing that
