@@ -80,3 +80,21 @@ def test_stalls_on_fake_clock(tmp_path, monkeypatch):
     assert (folder / "stalled").exists()
     assert (folder / "report.md").read_text() == ""
     assert len(stopped) == 1  # the call's process group
+
+
+def test_command_output_timed_on_fake_clock(tmp_path, monkeypatch):
+    # a command log on disk has a real mtime far past the fake clock's; its output must still age on the fake clock
+    monkeypatch.delenv("CLAUDE_CODE_SHELL_PREFIX", raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "call" / "commands").mkdir(parents=True)
+    (tmp_path / "call" / "commands" / "01.log").write_text("-- start 0 make test\nrunning\n")
+    started = json.dumps({"type": "system", "subtype": "task_started", "task_id": "t1", "is_backgrounded": False,
+                          "task_type": "local_bash", "description": "make test"}) + "\n"
+    clock = FakeClock(1000.0)
+    runner = FakeRunner(clock, [Spawn([INIT, started, 1000.0, RESULT], code=-15), Completed(0, "", "")])
+    (tmp_path / "guide.md").write_text("# Directions\n")
+    result = Models(runner, clock, str(tmp_path)).call(str(tmp_path / "guide.md"), ["- Stage: 02.1"], None, PAIR,
+                                                       str(tmp_path / "call"), LIMITS)
+    assert result.exit == 7
+    assert (tmp_path / "call" / "stall.md").read_text().startswith(
+        "Stopped: no progress for 900 s while running the command `make test`")

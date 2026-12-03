@@ -30,7 +30,8 @@ def blocks(event: dict) -> list:
 
 class _Log(NamedTuple):  # a command log, commands/NN.log
     command: str  # as its start line holds it
-    at: float     # epoch seconds of its last write
+    size: int     # characters read
+    at: float     # seconds into the call when it was first seen or last grew, on the injected clock
     ended: bool   # its end line is written
     tail: tuple   # its last 20 output lines
 
@@ -40,7 +41,7 @@ class Watch:
 
     def __init__(self, commands: str | None, limits: dict, clock: Clock, runner: Runner):
         self.commands, self.limits, self.clock, self.runner = commands, limits, clock, runner
-        self.began, self.started_at, self.now = clock.monotonic(), clock.now(), 0.0
+        self.began, self.now = clock.monotonic(), 0.0
         self.state = {"tasks": {}, "changes": [(0, current({}))], "heard": 0, "grown": 0, "covered": False,
                       "quiet": {}, "stops": [], "said": ""}
         self.calls = {}    # tool_use id -> command, of the Bash tool calls
@@ -90,15 +91,15 @@ class Watch:
 
     def _follow_logs(self) -> None:
         mark, wall = _mark(self.commands), self.clock.now()
-        self.logs = _read_logs(self.commands, self.logs)
+        self.logs = _read_logs(self.commands, self.logs, self.now)
         groups = {n: _group(self.commands, n) for n, x in self.logs.items() if not x.ended}
         # a log without its end line whose group is gone ended without one: never stopped, never counted
-        self.opened = {n: self.logs[n].at - self.started_at for n, g in groups.items()
+        self.opened = {n: self.logs[n].at for n, g in groups.items()
                        if g is None or _live_group(g, mark, self.runner)}
         running = {self.logs[n].command for n in self.opened}
         covered = all(self.calls.get(self.links.get(k)) in running
                       for k, t in self.state["tasks"].items() if t.where == "background")
-        grown = max([self.state["grown"], *(self.logs[n].at - self.started_at for n in groups)])
+        grown = max([self.state["grown"], *(self.logs[n].at for n in groups)])
         self.state = {**self.state, "covered": covered, "grown": grown,
                       "quiet": {n: at for n, at in self.opened.items() if groups[n] is not None and n not in self.killing}}
         for g, at in self.killing.values():
@@ -119,25 +120,29 @@ def _command(block: dict) -> str:
     return str((block.get("input") or {}).get("command", "")).replace("\n", "\\n")[:500]
 
 
-def _read_logs(commands: str, logs: dict) -> dict:
-    """logs, NN -> _Log, with each log in commands that has not ended read again."""
+def _read_logs(commands: str, logs: dict, now: float) -> dict:
+    """logs, NN -> _Log, with each log in commands that has not ended read again at now seconds into the call."""
     # shortcut: rereads each running log whole every tick; read on from an offset if logs grow large
     numbers = [name[:-4] for name in sorted(os.listdir(commands)) if name.endswith(".log")]
-    read = {n: _read_log(os.path.join(commands, f"{n}.log")) for n in numbers if not (n in logs and logs[n].ended)}
-    return {**logs, **{n: x for n, x in read.items() if x}}
+    read = {n: _read_log(os.path.join(commands, f"{n}.log"), now) for n in numbers
+            if not (n in logs and logs[n].ended)}
+    # timed on the clock, not the file's mtime, so a fake clock judges command output too
+    return {**logs, **{n: x._replace(at=logs[n].at) if n in logs and logs[n].size == x.size else x
+                       for n, x in read.items() if x}}
 
 
-def _read_log(path: str) -> _Log | None:
-    """The command log at path; None while its start line is not written."""
+def _read_log(path: str, now: float) -> _Log | None:
+    """The command log at path, read at now; None while its start line is not written."""
     with open(path, encoding="utf-8", errors="replace") as f:
-        lines = f.read().splitlines()
+        text = f.read()
+    lines = text.splitlines()
     if not lines:
         return None
     body = lines[1:]
     # a background child's output may follow the end line, so the first one ends the command
     cut = next((i for i, x in enumerate(body) if FOOTER.fullmatch(x)), None)
     output = [x for x in body[:cut] if x != "-- truncated at the cap"]
-    return _Log(lines[0].removeprefix("-- start ").partition(" ")[2], os.path.getmtime(path), cut is not None,
+    return _Log(lines[0].removeprefix("-- start ").partition(" ")[2], len(text), now, cut is not None,
                 tuple(output[-20:]))
 
 
@@ -187,7 +192,7 @@ def stop_commands(commands: str, clock: Clock, runner: Runner) -> None:
     numbers = sorted(name[:-4] for name in os.listdir(commands) if name.endswith(".pid"))
     groups = [(n, g) for n in numbers if (g := _group(commands, n)) is not None and _live_group(g, mark, runner)]
     for n, g in groups:
-        write(os.path.join(commands, f"{n}.stop"), "pd.effects.models: the call ended, so the command was stopped\n")
+        write(os.path.join(commands, f"{n}.stop"), "pd.effects.commands: the call ended, so the command was stopped\n")
         _signal(g, signal.SIGTERM)
     deadline = clock.monotonic() + STOP_GRACE
     while any(_live_group(g, mark, runner) for _, g in groups) and clock.monotonic() < deadline:
