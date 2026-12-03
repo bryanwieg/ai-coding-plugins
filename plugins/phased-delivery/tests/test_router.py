@@ -32,6 +32,11 @@ def test_match_and_choice():
     assert pick()[0] == "Model A (high)"
     # D is cheapest by expected cost but over 1.5 times the fastest expected time
     assert pick(wants=needs(coding=1))[0] == "Model C (medium)"
+    # the top candidate's failure repeats it: 74 + 0.4 x 110 = 118 beats 110 + 0.4 x 110 = 154
+    prices = {"Model C (medium)": (74.0, 4.7), "Model C (high)": (110.0, 6.4)}
+    priced = [{**c, "cost_rel": prices[c["name"]][0], "time_rel": prices[c["name"]][1]}
+              for c in TABLE["candidates"] if c["name"] in prices]
+    assert pick(wants=needs(coding=1), candidates=priced)[0] == "Model C (medium)"
     # F's null intelligence meets no need, even a need of 0
     assert pick(wants=needs(coding=2))[0] == "Model C (high)"
     # a row the tool offers changes the choice; one it does not plays no part

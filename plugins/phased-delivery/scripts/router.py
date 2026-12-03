@@ -64,8 +64,16 @@ def levels_of(c, observed):
             "comprehension": seen.get("comprehension", intelligence), "context": seen.get("context", intelligence)}
 
 
+def meets(c, needs, k):
+    return c["lv"][k] is not None and c["lv"][k] >= needs[k]
+
+
+def met_in(pool, needs, k):
+    return any(meets(c, needs, k) for c in pool)
+
+
 def qualifies(c, needs):
-    met = all(c["lv"][k] is not None and c["lv"][k] >= needs[k] for k in NEEDS)
+    met = all(meets(c, needs, k) for k in NEEDS)
     # below coding level 1 only the lightest stages may try it
     return met and (c["lv"]["coding"] >= 1 or not any(needs.values()))
 
@@ -76,8 +84,12 @@ def dominates(d, c):
     return at_least and d["cost_rel"] <= c["cost_rel"] and better
 
 
+def dominated(c, pool):
+    return any(dominates(d, c) for d in pool)
+
+
 def undominated(pool):
-    return [c for c in pool if not any(dominates(d, c) for d in pool)]
+    return [c for c in pool if not dominated(c, pool)]
 
 
 def higher(c, pool):
@@ -86,9 +98,9 @@ def higher(c, pool):
 
 
 def expected(c, qual, rate):
-    esc = higher(c, qual)
-    return (c["cost_rel"] + rate * esc["cost_rel"], c["time_rel"] + rate * esc["time_rel"]) if esc \
-        else (c["cost_rel"], c["time_rel"])
+    # at the top the last candidate repeats, so a failure there costs the candidate again
+    esc = higher(c, qual) or c
+    return c["cost_rel"] + rate * esc["cost_rel"], c["time_rel"] + rate * esc["time_rel"]
 
 
 def choose(qual, needs):
@@ -100,7 +112,7 @@ def choose(qual, needs):
 
 
 def fallback(pool, needs):
-    unmet = [k for k in NEEDS if not any(c["lv"][k] is not None and c["lv"][k] >= needs[k] for c in pool)]
+    unmet = [k for k in NEEDS if not met_in(pool, needs, k)]
     keys = unmet or list(NEEDS)
     pick = max(pool, key=lambda c: (tuple(level(c["lv"][k]) for k in keys), -c["cost_rel"]))
     return pick, (f"no candidate meets the needs (unmet: {', '.join(keys)}): {pick['name']} "
