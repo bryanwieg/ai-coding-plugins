@@ -60,6 +60,12 @@ def test_escalation_and_premium():
     assert pick(wants=coding, request={"down": 1})[0] == "Model D (high)"
     assert pick(wants=coding, request={"down": 3})[0] == "Model D (high)"
     assert pick(request={"up": 1})[0] == "Model D (high)"
+    # a session locked to Fable with no room in the Fable budget is refused for every role
+    fable = [c for c in TABLE["candidates"] if c["premium"]]
+    for role in ("build", "pass", "review", "top"):
+        with pytest.raises(ValueError, match="only premium candidates are offered"):
+            pick(role, candidates=fable)
+    assert pick("review", candidates=fable, request={"premium_cap_usd": 5})[1]["cap_usd"] == 5
 
 
 def test_roles_caps_observed(tmp_path):

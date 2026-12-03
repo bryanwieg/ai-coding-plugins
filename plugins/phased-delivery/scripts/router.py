@@ -170,6 +170,9 @@ def route(candidates, role, needs, request, observed):
     offered = [dict(c, lv=levels_of(c, observed)) for c in candidates if eligible(c)]
     if not offered:
         raise ValueError("the routing table offers no candidate")
+    if all(c["premium"] for c in offered) and request.get("premium_cap_usd", 0) <= 0:
+        # a $0 cap would stop the call at once: refuse so the driver halts and names --allow-fable
+        raise ValueError("only premium candidates are offered and the Fable budget has no room")
     asked = dict(PASS_NEEDS) if role == "pass" else dict(needs)
     if role == "review":
         pick, why = by_review(offered)
