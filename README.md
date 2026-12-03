@@ -214,7 +214,9 @@ in common. The rendered files are never edited. The plan reviewer reports only a
 A work phase not yet built whose two or more stages with internals do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
 stage estimated under 80 non-test lines that shares a file or contract with
-another stage of its phase is a `small-stage` warning. A builder's folder holds
+another stage of its phase is a `small-stage` warning. A work phase estimated
+under 150 non-test lines in a plan with other work phases is a `small-phase`
+error: each phase pays its own prepare and review. A builder's folder holds
 `inputs.md`: its brief, the contracts it uses, the decisions for its phase, the
 phase's notes and handoffs, and the code it edits or cites. `context.md` holds
 every decision, the whole context pack and every handoff under a numbered table

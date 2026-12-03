@@ -83,3 +83,28 @@ def test_scaffold_findings_dropped(tmp_path):
     scaffold_kinds = ("residue", "unused_param"), ("unreferenced", "references")
     assert set(scaffold_kinds) <= measured(tmp_path / "internals", "internals")
     assert not set(scaffold_kinds) & measured(tmp_path / "scaffold", "skeleton+interfaces")
+
+
+def test_small_phase(tmp_path):
+    # two work phases: 01 estimated at 90 non-test lines merges into 02 (200); a built 01 is left alone
+    phases = [{"phase": "01", "dir": "01-work", "name": "small", "kind": "work", "depends_on": []},
+              {"phase": "02", "dir": "02-more", "name": "big", "kind": "work", "depends_on": []},
+              {"phase": "03", "dir": "03-docs", "name": "docs", "kind": "docs", "depends_on": ["01", "02"]}]
+    for built in (False, True):
+        small = stage("internals", "first", "app/a.py", "30-150")
+        files = {"plan.json": {**PLAN, "phases": phases}, "01-work/phase.json": PHASE, "02-more/phase.json": PHASE,
+                 "03-docs/phase.json": PHASE, "01-work/01.1.json": {**small, "record": {"commit": "abc1234"} if built else {}},
+                 "02-more/02.1.json": stage("internals", "first", "app/b.py", "over 150", tests=[OUTCOME_TEST]),
+                 "03-docs/03.1.json": stage("docs", "first", "README.md", "under 30")}
+        root = tmp_path / str(built)
+        for name, data in files.items():
+            (root / "plan" / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / "plan" / name).write_text(json.dumps(data))
+        (root / "README.md").write_text("readme\n")
+        p = subprocess.run([sys.executable, SCRIPTS / "plan-check.py", str(root / "plan"), "--repo", str(root)],
+                           capture_output=True, text=True)
+        rows = [json.loads(x) for x in p.stdout.splitlines()][:-1]
+        found = [(x["where"], x["level"]) for x in rows if x["kind"] == "small-phase"]
+        assert found == ([] if built else [("01", "error")]), rows
+        if not built:
+            assert "merge it into phase 02" in next(x["msg"] for x in rows if x["kind"] == "small-phase")

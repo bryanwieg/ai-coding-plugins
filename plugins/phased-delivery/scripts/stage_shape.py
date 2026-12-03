@@ -1,9 +1,13 @@
 """plan-check's stage-shape rules and the gate's scaffold test: a work phase opens with a scaffold stage before
 its internals stages (`layers`), a stage under 80 non-test lines sharing a file or contract with another of its
-phase is flagged (`small-stage`), and a scaffold stage's mock bodies are not residue."""
+phase is flagged (`small-stage`), a work phase under 150 non-test lines in a plan with other work phases is an
+error (`small-phase`), and a scaffold stage's mock bodies are not residue."""
 import load
 
 SMALL = 80  # estimated non-test lines under which a stage sharing work with another should merge into it
+# Each phase pays its own prepare, review, passes and suite (reviews averaged about 5.7M tokens a phase in
+# model-selector), so a work phase under this many estimated non-test lines merges into a neighbouring one.
+SMALL_PHASE = 150
 
 
 def shape_findings(plan, stages, pos):
@@ -13,7 +17,9 @@ def shape_findings(plan, stages, pos):
     ordered = sorted(stages, key=pos.get)
     phases = [(ph, {sid: stages[sid] for sid in ordered if stages[sid]["phase"] == ph["phase"]})
               for ph in plan["phases"]]
-    return sum((layers(ph, staged, built) + small_stages(ph, staged, built) for ph, staged in phases), [])
+    work = [(ph, staged) for ph, staged in phases if ph["kind"] != "docs"]
+    return sum((layers(ph, staged, built) + small_stages(ph, staged, built) for ph, staged in phases), []) \
+        + small_phases(work, built)
 
 
 def layers(ph, stages, built):
@@ -36,11 +42,34 @@ def small_stages(ph, stages, built):
     found = []
     for sid, s in stages.items():
         shared = sorted(k for k, o in stages.items() if k != sid and touches(s["brief"]) & touches(o["brief"]))
-        size = sum(load.MIDPOINTS[f["lines"]] for f in s["brief"]["files"] if not load.is_test(f["path"]))
-        if sid not in built and shared and size < SMALL:
+        lines = size(s["brief"])
+        if sid not in built and shared and lines < SMALL:
             found.append({"file": f"{ph['dir']}/{sid}.json", "where": sid, "kind": "small-stage", "level": "warning",
-                          "msg": f"stage {sid} changes about {size} non-test lines and shares files or contracts "
+                          "msg": f"stage {sid} changes about {lines} non-test lines and shares files or contracts "
                                  f"with {', '.join(shared)}; merge it into one of them"})
+    return found
+
+
+def size(brief):
+    """A stage's estimated non-test lines: its files' line bucket midpoints."""
+    return sum(load.MIDPOINTS[f["lines"]] for f in brief["files"] if not load.is_test(f["path"]))
+
+
+def small_phases(work, built):
+    """A `small-phase` error for each work phase not yet built estimated under SMALL_PHASE non-test lines, when the
+    plan has another work phase it could merge into; the message names its neighbouring work phases."""
+    found = []
+    for i, (ph, stages) in enumerate(work):
+        total = sum(size(s["brief"]) for s in stages.values())
+        if len(work) < 2 or built & set(stages) or total >= SMALL_PHASE:
+            continue
+        near = " or ".join(n["phase"] for n, _ in work[max(i - 1, 0):i] + work[i + 1:i + 2])
+        first = next(iter(stages), "")
+        found.append({"file": f"{ph['dir']}/{first}.json" if first else f"{ph['dir']}/phase.json", "where": ph["phase"],
+                      "kind": "small-phase", "level": "error",
+                      "msg": f"phase {ph['phase']} changes about {total} non-test lines in {len(stages)} stage(s); "
+                             f"each phase pays its own prepare and review, so merge it into phase {near}, as "
+                             "stages grouped by area"})
     return found
 
 

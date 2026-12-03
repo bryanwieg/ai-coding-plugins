@@ -811,7 +811,8 @@ def test_split_stage_order(tmp_path):
 
 
 def work(title, path, uses=(), provides=(), action="create"):
-    s = stage(title, "first", "under 30", [{"path": path, "action": action, "role": "r"}], list(provides), list(uses))
+    # estimated over 150 lines, so a phase of one such stage stands for a real phase (small-phase rule)
+    s = stage(title, "first", "over 150", [{"path": path, "action": action, "role": "r"}], list(provides), list(uses))
     s["brief"]["kind"] = "internals"
     return s
 
@@ -829,6 +830,8 @@ def phased(depends, stages):
                                     for n, d in sorted(depends.items())]
         # 01.1 opens the work phase 01, so its internals stage passes the layers rule
         brief(f, "01.1")["kind"], brief(f, "01.2")["kind"] = "skeleton+interfaces", "internals"
+        # and stands for a real phase beside the others (small-phase rule)
+        brief(f, "01.2")["files"] = [{**x, "lines": "over 150"} for x in brief(f, "01.2")["files"]]
         for sid, s in stages.items():
             f[f"{sid[:2]}-p/phase.json"] = PHASE
             f[f"{sid[:2]}-p/{sid}.json"] = s

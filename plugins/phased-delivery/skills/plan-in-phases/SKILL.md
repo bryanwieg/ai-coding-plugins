@@ -90,6 +90,13 @@ stages use. Order the phases so each comes after what it depends on. Each
 phase leaves the repository in a coherent state that the user can inspect
 at its end.
 
+Every phase pays its own prepare, review, passes and suite, so a work phase
+holds work worth that cost: `plan-check.py` reports a `small-phase` error
+for a work phase not yet built whose stages are estimated under 150
+non-test lines in all, when the plan has another work phase. Put
+independent items estimated under 150 lines into one phase as stages
+grouped by area, not into a phase each.
+
 Every plan ends with exactly one docs phase, kind `docs`, which updates or
 removes the documentation the change made stale and depends on every work
 phase; `plan-check.py` rejects a plan without it.
