@@ -66,7 +66,6 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     assert result.line == "Result: done"
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="02.1 scaffold: Models.call is a mock")
 def test_stalls_on_fake_clock(tmp_path):
     began = time.monotonic()
     result, _, clock, folder = call(tmp_path, [Spawn([INIT, 400.0, RESULT], code=-15), Completed(0, "", "")])
