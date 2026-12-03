@@ -34,12 +34,14 @@ def contract_lines(sid, brief, contracts, existing):
     return mine + used or ["none"]
 
 
-def with_loads(plan_dir, phases, nums):
-    """The phases, each stage of those in NUMS with its load dimensions at the phase's base in the plan's repository."""
-    repo = load.git(plan_dir, "rev-parse", "--show-toplevel").strip() or plan_dir
-    bases = plan_check.phase_bases(repo, phases)
-    return [(ph, pj, {sid: {**s, "dims": load.dimensions(s["brief"], repo, bases[ph["phase"]] or "HEAD")}
-                      for sid, s in found.items()} if ph["phase"] in nums else found) for ph, pj, found in phases]
+def with_loads(repo, phases, nums):
+    """The phases, each stage of those in NUMS with its load dimensions at the phase's base in REPO."""
+    bases, loaded = plan_check.phase_bases(repo, phases), []
+    for ph, pj, found in phases:
+        base = bases[ph["phase"]] or "HEAD"
+        loaded.append((ph, pj, {sid: {**s, "dims": load.dimensions(s["brief"], repo, base)} for sid, s in found.items()}
+                       if ph["phase"] in nums else found))
+    return loaded
 
 
 def needs_cell(s):
@@ -146,11 +148,11 @@ def render_overview(plan, phases, stages):
     return "\n".join(L) + "\n"
 
 
-def write(plan_dir, plan, phases, nums):
+def write(plan_dir, plan, phases, nums, repo):
     # writes phase.md for the phases in nums, then plan.md; returns the names written, relative to plan_dir
     stages = flatten(phases)
     texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
-             for ph, pj, found in with_loads(plan_dir, phases, nums) if ph["phase"] in nums}
+             for ph, pj, found in with_loads(repo, phases, nums) if ph["phase"] in nums}
     texts["plan.md"] = render_overview(plan, phases, stages)
     for name, text in texts.items():
         with open(os.path.join(plan_dir, name), "w") as f:

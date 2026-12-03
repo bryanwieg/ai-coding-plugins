@@ -64,8 +64,6 @@ STAGE_BUDGET = 8
 FORMAT = 2
 STAGE_FILE = re.compile(r"^\d\d\.\d+\.json$")
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
-TESTY = re.compile(r"(^|/)tests?/|(^|/)test_|\.test\.|::test_")
-TEST_ENDINGS = ("_test.go", "_test.py", "conftest.py")
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
@@ -86,10 +84,6 @@ TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": 
 def is_type(data, name):
     # a bool is an int in Python, not in JSON
     return isinstance(data, TYPES[name]) and (name == "boolean" or not isinstance(data, bool))
-
-
-def is_test(path):
-    return TESTY.search(path) is not None or path.endswith(TEST_ENDINGS)
 
 
 def validate(data, schema, root=None, path=""):
@@ -146,7 +140,7 @@ def stage_lines(brief):
     if "lines" in brief:
         return brief["lines"]
     total = sum({"under 30": 15, "30-150": 90, "over 150": 200}[f["lines"]]
-                for f in brief["files"] if not TESTY.search(f["path"]))
+                for f in brief["files"] if not is_test(f["path"]))
     return "under 30" if total < 30 else "30-150" if total <= 150 else "over 150"
 
 
@@ -326,7 +320,7 @@ def check_plan(plan, stages, repo, docs, scope, outline, suite, r):
             r.add(F, e["name"], "ref", f"{e['name']}: existing path {path} not found")
     for c in contracts:
         w, G = c["provided_by"], stages[c["provided_by"]]["file"]
-        if not c["users"] and not [u for u in c["used_by"] if c["kind"] == "test-helper" or not TESTY.search(u)]:
+        if not c["users"] and not [u for u in c["used_by"] if c["kind"] == "test-helper" or not is_test(u)]:
             r.add(G, w, "internal", f"{c['name']}: no stage uses it and no user outside the plan other than tests; "
                   "that is internal: leave it out and state what tests observe as behaviour")
         for u in c["users"]:
@@ -578,9 +572,8 @@ def check_load(sid, s, repo, scope, r):
         elif live:
             r.add(F, sid, "load", "model_basis is converted to load; write load facts instead", "warning")
         return
-    for i, x in enumerate(b["behaviour"], 1):
-        if "target" not in x:
-            r.add(F, f"{sid}/behaviour/{i}", "load", f"behaviour item {i} needs a target when the brief has load")
+    for i in [i for i, x in enumerate(b["behaviour"], 1) if "target" not in x]:
+        r.add(F, f"{sid}/behaviour/{i}", "load", f"behaviour item {i} needs a target when the brief has load")
     # a built stage's citations are not checked: fixing one would need a new revision and a rebuild
     for x in [c for c in [b["load"]["pattern"], *b["load"]["relies_on"]] if c and live]:
         check_cite(f"{sid}/load", x, s, repo, r)
@@ -594,14 +587,13 @@ def read_plan(plan_dir):
                     for n in stage_files(os.path.join(plan_dir, ph["dir"]))}) for ph in plan["phases"]]
 
 
-def packet(plan_dir, sid):
+def packet(plan_dir, sid, repo=None):
     """The stage packet, the only plan text a builder is given (a docs stage's holds every outcome), or None if unknown."""
     plan, phases = read_plan(plan_dir)
     stages = flatten(phases)
-    render = sibling("plan_render")
-    for _, pj, found in render.with_loads(plan_dir, phases, [sid[:2]]):
+    for _, pj, found in sibling("plan_render").with_loads(repo or top_level(plan_dir), phases, [sid[:2]]):
         if sid in found:
-            d, docs = pj["brief"], found[sid]["brief"].get("kind") == "docs"
+            d, render, docs = pj["brief"], sibling("plan_render"), found[sid]["brief"].get("kind") == "docs"
             outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
             own = {t["test"].strip("`"): t["proves"] for t in found[sid]["brief"]["tests"] if t["kind"] == "outcome"}
             named = {t["test"]: t["outcome"] for t in outcome_rows(stages) if t["test"] in own}
@@ -720,7 +712,7 @@ def pack(plan_dir, sids, repo, base, cap=PACK_CAP, function_context=False):
     brief_files = list(itertools.chain.from_iterable(stages[sid]["brief"]["files"] for sid in sids))
     cites = dict.fromkeys((x["where"], x["shows"]) for x in
                           itertools.chain.from_iterable(stages[sid]["brief"]["context"]["code_read"] for sid in sids))
-    tests = {f["path"] for f in brief_files if f["action"] == "edit" and f["path"].endswith(".py") and TESTY.search(f["path"])}
+    tests = {f["path"] for f in brief_files if f["action"] == "edit" and f["path"].endswith(".py") and is_test(f["path"])}
     paths = [f["path"] for f in brief_files]
     found = {**{c: relocated(repo, base, *c, paths) for c in cites},
              **dict(itertools.chain.from_iterable(helpers(repo, path).items() for path in sorted(tests)))}
@@ -773,11 +765,18 @@ def sibling(name):
     return module
 
 
+is_test = sibling("load").is_test
+
+
+def top_level(plan_dir):
+    return sibling("load").git(plan_dir, "rev-parse", "--show-toplevel").strip() or plan_dir
+
+
 def render_plan(plan_dir):
     """Re-render plan.md and every phase.md from the JSON as it is, without checks; returns the paths written."""
     plan, phases = read_plan(plan_dir)
     return [os.path.join(plan_dir, n)
-            for n in sibling("plan_render").write(plan_dir, plan, phases, [ph["phase"] for ph in plan["phases"]])]
+            for n in sibling("plan_render").write(plan_dir, plan, phases, [ph["phase"] for ph in plan["phases"]], top_level(plan_dir))]
 
 
 # ---- main
@@ -869,7 +868,7 @@ def main(argv):
     if opts["--pack"] is not None or opts["--packet"] is not None:
         try:
             text = (pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"]) if opts["--pack"] is not None
-                    else packet(plan_dir, opts["--packet"]))
+                    else packet(plan_dir, opts["--packet"], repo))
         except (OSError, ValueError) as e:
             print(e, file=sys.stderr)
             return 2
@@ -911,7 +910,6 @@ def main(argv):
         check_plan(plan, stages, repo, docs, scope, outline, suite, r)
         check_spec_numbers(raw.get("spec", ""), stages, outline, r)
         ids = {x["id"] for x in plan["decisions"]}
-        # each stage carries the limits and its phase's base to check_stage
         limits, bases = sibling("over_limit").plan_limits(repo, plan_dir, r), phase_bases(repo, phases)
         for sid, s in stages.items():
             check_revision(sid, s, r)
@@ -922,7 +920,7 @@ def main(argv):
                 check_phase(f"{ph['dir']}/phase.json", pj["brief"], ids, r)
         clean = [ph["phase"] for ph, pj, _ in phases if pj and not r.errors(ph["dir"] + "/")]
         if clean and not r.errors("plan.json"):
-            rendered = sibling("plan_render").write(plan_dir, plan, phases, clean)
+            rendered = sibling("plan_render").write(plan_dir, plan, phases, clean, repo)
     return report(r, rendered, sorted(docs))
 
 

@@ -266,38 +266,15 @@ def test_repository_checks_skip_done_stages(tmp_path):
         ("01.2", "files"), ("01.2", "cite")}, rows
 
 
-def test_score_minimums(tmp_path):
-    def scores(*changes):
-        _, rows, _ = run(tmp_path, changed(lambda f: [c(f) for c in changes]))
-        return sorted((x["where"], x["msg"].split(":")[0]) for x in rows if x["kind"] == "score")
-
-    def below(f):
-        # 01.1's check_rate is used by 01.2; 01.2 has no checks and deletes files, five paths in all
-        brief(f, "01.1")["model_basis"]["C"] = 1
-        brief(f, "01.2")["checks"] = []
-        brief(f, "01.2")["files"] += [{"path": f"app/v{i}.py", "action": "delete", "role": "r", "lines": "under 30"}
-                                      for i in range(3)]
-        brief(f, "01.2")["model_basis"].update(R=0, K=0)
-
-    def eleven_paths(f):
-        brief(f, "01.2")["context"]["code_read"] += [{"where": f"app/c{i}.py:1", "shows": "x", "fact": "f"}
-                                                     for i in range(6)]
-        brief(f, "01.2")["model_basis"]["R"] = 1
-
-    def deletes_test(f):
-        brief(f, "01.2")["tests"].append({"test": "tests/test_old.py", "kind": "integration", "action": "deletes",
-                                          "proves": "p"})
-        brief(f, "01.2")["model_basis"]["K"] = 0
-
-    def built(f):
-        for sid in ("01.1", "01.2"):
-            f[f"{P1}{sid}.json"]["record"]["commit"] = "abc1234"
-
-    (tmp_path / "app").mkdir()
-    for i in range(3):
-        (tmp_path / "app" / f"v{i}.py").write_text("")
-    # the score minimums are gone
-    assert scores(below) == scores(below, eleven_paths) == scores(deletes_test) == scores(below, built) == []
+def test_load_measured_in_repo_option(tmp_path):
+    # a plan kept outside the repository it plans for is measured in --repo, not in the plan folder's repository
+    code = tmp_path / "code"
+    (code / "app").mkdir(parents=True)
+    (code / "app" / "views.py").write_text("def login():\n    return render()\n" + "pass\n" * 1000)
+    commit_base(code)
+    status, rows, _ = run(tmp_path, FILES, "--repo", str(code))
+    assert status == 0, rows
+    assert "context lines 1002" in (tmp_path / "plan" / P1 / "phase.md").read_text()
 
 
 def test_load_rendered_and_checked(tmp_path):
