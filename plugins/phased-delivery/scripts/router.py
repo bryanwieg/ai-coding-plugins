@@ -171,8 +171,9 @@ def route(candidates, role, needs, request, observed):
     if not offered:
         raise ValueError("the routing table offers no candidate")
     if all(c["premium"] for c in offered) and request.get("premium_cap_usd", 0) <= 0:
-        # a $0 cap would stop the call at once: refuse so the driver halts and names --allow-fable
-        raise ValueError("only premium candidates are offered and the Fable budget has no room")
+        # a $0 cap would stop the call at once: refuse, and the driver's halt detail carries this advice
+        raise ValueError("only premium candidates are offered and the Fable budget has no room: "
+                         "rerun with --allow-fable or use a standard session model")
     asked = dict(PASS_NEEDS) if role == "pass" else dict(needs)
     if role == "review":
         pick, why = by_review(offered)
