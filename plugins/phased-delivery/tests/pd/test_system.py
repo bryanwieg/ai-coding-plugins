@@ -56,8 +56,6 @@ def check_git(tmp_path):
     assert "+b" in git.diff(first, ["a.txt"])
     second = git.commit(["a.txt"], "change a")
     assert second != first
-    assert git.show("HEAD", "a.txt") == "b\n"
-    assert git.show(first, "a.txt") == "a\n"
     assert git.changed_paths() == ["new.txt"]
 
 
@@ -68,6 +66,9 @@ def check_usage(tmp_path, monkeypatch):
     wait_under_limit([stream], clock, said.append)
     assert said == ["Claude's 5h window is 96% used (limit 95%); waiting until it resets at 2026-12-03 11:00 UTC"]
     assert clock.now() > RESETS
+    clock, said = FakeClock(START), []
+    wait_under_limit([stream], clock, said.append, limit=97.0)
+    assert said == [] and clock.now() == START
     assert rejected(stream) is None
     refused = rate_limit_stream(tmp_path / "refused.jsonl", "rejected", 1)
     assert rejected(refused) == {"window": "5h window", "used": 100.0, "resets_at": RESETS}

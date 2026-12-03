@@ -18,11 +18,26 @@ class Completed(NamedTuple):
     err: str
 
 
+class Clock:
+    """Wall time, monotonic time and waiting."""
+
+    def now(self) -> float:
+        """Epoch seconds."""
+        return time.time()
+
+    def monotonic(self) -> float:
+        return time.monotonic()
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
 class Proc:
     """A spawned process, in its own process group."""
 
-    def __init__(self, popen: subprocess.Popen):
+    def __init__(self, popen: subprocess.Popen, clock: Clock):
         self.popen = popen
+        self.clock = clock
 
     def lines(self, tick: float) -> Iterator[str | None]:
         """Each output line, or None after each TICK seconds of silence, until the process ends."""
@@ -56,9 +71,9 @@ class Proc:
         """Stop the process and everything it started: TERM, then KILL what is left after STOP_GRACE."""
         group = self.popen.pid
         _signal_group(group, signal.SIGTERM)
-        deadline = time.monotonic() + STOP_GRACE
-        while _group_live(self.popen) and time.monotonic() < deadline:
-            time.sleep(0.05)
+        deadline = self.clock.monotonic() + STOP_GRACE
+        while _group_live(self.popen) and self.clock.monotonic() < deadline:
+            self.clock.sleep(0.05)
         _signal_group(group, signal.SIGKILL)
         self.popen.wait()
 
@@ -84,7 +99,10 @@ def _group_live(popen: subprocess.Popen) -> bool:
 
 
 class Runner:
-    """Runs commands."""
+    """Runs commands; a spawned process waits on clock."""
+
+    def __init__(self, clock: Clock | None = None):
+        self.clock = clock or Clock()
 
     def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
             timeout: float | None = None) -> Completed:
@@ -100,21 +118,7 @@ class Runner:
             given.seek(0)
             popen = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=given, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, start_new_session=True)
-        return Proc(popen)
-
-
-class Clock:
-    """Wall time, monotonic time and waiting."""
-
-    def now(self) -> float:
-        """Epoch seconds."""
-        return time.time()
-
-    def monotonic(self) -> float:
-        return time.monotonic()
-
-    def sleep(self, seconds: float) -> None:
-        time.sleep(seconds)
+        return Proc(popen, self.clock)
 
 
 class Git:
@@ -145,10 +149,6 @@ class Git:
             if entry[:1] in ("R", "C"):
                 found.append(next(entries))  # the rename's source path: it changed too
         return found
-
-    def show(self, rev: str, path: str) -> str:
-        """The text of path at rev."""
-        return self._git("show", f"{rev}:{path}")
 
     def diff(self, base: str, paths: list[str]) -> str:
         """The diff of paths from base to the working tree."""
