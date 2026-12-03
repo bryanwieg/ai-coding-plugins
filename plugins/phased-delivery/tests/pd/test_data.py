@@ -136,14 +136,14 @@ def check_paths(tmp_path):
 def check_errors(tmp_path):
     """A missing, broken or invalid file fails naming the file and, for an invalid one, the field."""
     review = tmp_path / "review.json"
-    review.write_text(json.dumps(FIXTURES["runs/01-data/review.json"], indent=1) + "\n")
+    files.save_json(str(review), FIXTURES["runs/01-data/review.json"])
     assert plan.read_review(str(review)) == FIXTURES["runs/01-data/review.json"]
     bad_review = tmp_path / "review-structure.json"
-    bad_review.write_text(json.dumps({"findings": [], "verdict": "maybe"}, indent=1) + "\n")
+    files.save_json(str(bad_review), {"findings": [], "verdict": "maybe"})
     with pytest.raises(ValueError, match=r"review-structure\.json.*/verdict"):
         plan.read_review(str(bad_review))
     bad_stage = tmp_path / "01.2.json"
-    bad_stage.write_text(json.dumps({"brief": {"title": 3}, "record": {}}, indent=1) + "\n")
+    files.save_json(str(bad_stage), {"brief": {"title": 3}, "record": {}})
     with pytest.raises(ValueError, match=r"01\.2\.json.*/brief"):
         plan.read_stage(str(bad_stage))
     broken = tmp_path / "plan.json"
