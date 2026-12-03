@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "fingerprint": "made-up",
+  "checked": "2026-12-03",
+  "attribution": "made-up values",
+  "floors": {"coding": [0.41, 0.67, 0.78], "intelligence": [0.48, 0.78, 0.83]},
+  "candidates": [
+    {"creator": "Maker", "model": "Model A", "effort": "low", "name": "Model A (low)", "released": "2026-01-01", "premium": false, "price_in": 0.1, "price_out": 0.5, "levels": {"coding": -1, "intelligence": -1}, "ranks": {"coding": 40, "intelligence": 30}, "cost_rel": 1.0, "time_rel": 1.0},
+    {"creator": "Maker", "model": "Model A", "effort": "high", "name": "Model A (high)", "released": "2026-01-01", "premium": false, "price_in": 0.1, "price_out": 0.5, "levels": {"coding": 0, "intelligence": 0}, "ranks": {"coding": 30, "intelligence": 26}, "cost_rel": 4.0, "time_rel": 5.0},
+    {"creator": "Maker", "model": "Model B", "effort": "high", "name": "Model B (high)", "released": "2026-01-01", "premium": false, "price_in": 0.5, "price_out": 2.5, "levels": {"coding": 0, "intelligence": 0}, "ranks": {"coding": 31, "intelligence": 27}, "cost_rel": 10.0, "time_rel": 2.0},
+    {"creator": "Maker", "model": "Model C", "effort": "medium", "name": "Model C (medium)", "released": "2026-01-01", "premium": false, "price_in": 4, "price_out": 20, "levels": {"coding": 1, "intelligence": 1}, "ranks": {"coding": 14, "intelligence": 12}, "cost_rel": 50.0, "time_rel": 4.0},
+    {"creator": "Maker", "model": "Model C", "effort": "high", "name": "Model C (high)", "released": "2026-01-01", "premium": false, "price_in": 4, "price_out": 20, "levels": {"coding": 2, "intelligence": 2}, "ranks": {"coding": 10, "intelligence": 9}, "cost_rel": 90.0, "time_rel": 6.0},
+    {"creator": "Maker", "model": "Model C", "effort": "xhigh", "name": "Model C (xhigh)", "released": "2026-01-01", "premium": false, "price_in": 4, "price_out": 20, "levels": {"coding": 2, "intelligence": 2}, "ranks": {"coding": 9, "intelligence": 8}, "cost_rel": 120.0, "time_rel": 8.0},
+    {"creator": "Maker", "model": "Model D", "effort": "high", "name": "Model D (high)", "released": "2026-01-01", "premium": false, "price_in": 1, "price_out": 5, "levels": {"coding": 1, "intelligence": 0}, "ranks": {"coding": 20, "intelligence": 15}, "cost_rel": 30.0, "time_rel": 9.0},
+    {"creator": "Maker", "model": "Model F", "effort": "high", "name": "Model F (high)", "released": "2026-01-01", "premium": false, "price_in": 1, "price_out": 5, "levels": {"coding": 2, "intelligence": null}, "ranks": {"coding": 11, "intelligence": null}, "cost_rel": 20.0, "time_rel": 3.0},
+    {"creator": "Maker", "model": "Model E", "effort": "high", "name": "Model E (high)", "released": "2026-01-01", "premium": false, "price_in": 1, "price_out": 5, "levels": {"coding": 2, "intelligence": 2}, "ranks": {"coding": 12, "intelligence": 10}, "cost_rel": null, "time_rel": null},
+    {"creator": "Maker", "model": "Model Fable", "effort": "low", "name": "Model Fable (low)", "released": "2026-01-01", "premium": true, "price_in": 8, "price_out": 40, "levels": {"coding": 1, "intelligence": 2}, "ranks": {"coding": 12, "intelligence": 7}, "cost_rel": 150.0, "time_rel": 4.0},
+    {"creator": "Maker", "model": "Model Fable", "effort": "medium", "name": "Model Fable (medium)", "released": "2026-01-01", "premium": true, "price_in": 8, "price_out": 40, "levels": {"coding": 2, "intelligence": 2}, "ranks": {"coding": 2, "intelligence": 4}, "cost_rel": 200.0, "time_rel": 5.0},
+    {"creator": "Maker", "model": "Model Fable", "effort": "high", "name": "Model Fable (high)", "released": "2026-01-01", "premium": true, "price_in": 8, "price_out": 40, "levels": {"coding": 2, "intelligence": 2}, "ranks": {"coding": 1, "intelligence": 1}, "cost_rel": 400.0, "time_rel": 10.0},
+    {"creator": "Maker", "model": "Model G", "effort": "high", "name": "Model G (high)", "released": "2026-01-01", "premium": false, "price_in": 1, "price_out": 5, "levels": {"coding": 2, "intelligence": 2}, "ranks": {"coding": 5, "intelligence": 5}, "cost_rel": 3.0, "time_rel": 2.0}
+  ]
+}

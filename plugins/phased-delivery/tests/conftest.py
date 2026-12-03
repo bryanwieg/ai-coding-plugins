@@ -9,6 +9,14 @@ def noexec(path):
     return bool(os.statvfs(path).f_flag & os.ST_NOEXEC)
 
 
+@pytest.fixture(autouse=True)
+def config_home(tmp_path, monkeypatch):
+    # no test reads or writes the user's routing records, and no two tests share them
+    home = tmp_path / "config-home"
+    home.mkdir()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home))
+
+
 def pytest_configure(config):
     # Inside a build call claude-stream.py sets these for the builder; a stub call would see the prefix
     # as the user's and log nothing, so the suite runs as it does outside one.
