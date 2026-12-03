@@ -118,7 +118,8 @@ one call must hold it, and size is not a reason for a bigger model. Split
 a stage over the budget:
 - by contract or by behaviour, one stage per part;
 - mechanical edits (renames, copy-the-pattern changes) in their own stage
-  with the example named, so they route to `small`;
+  with the example named as its `pattern`, so every need stays 0 and the
+  stage tries the cheapest candidate first (model-selection.md, "Needs");
 - an edit of over 150 lines to one existing file in a stage alone;
 - tests with the behaviour they prove, never in a stage of their own;
 - a format change across many files as expand, migrate, contract: accept
@@ -194,6 +195,15 @@ a test could check, not a step of the code.
 - Bad: "then iterate the deque, pop entries older than now - 60, compare
   len to 5".
 
+Each item carries `target`: the one function, class, file or contract the
+item's rule is checked against, written the same way in every item that
+shares it (`check_rate`, `app/ratelimit.py`). Three or more items with one
+`target` count as a reasoning item, and five or more items count as a
+thinking item (model-selection.md, "The five dimensions"); keep to four
+items when the fifth is not new behaviour.
+- Good: `{"given": "5 failed attempts ...", "when": "a sixth arrives",
+  "then": "check_rate returns False ...", "target": "check_rate"}`
+
 ## external_inputs
 Trust boundaries this stage may check: data from something this code does
 not control. `source`, the `check`, and what happens `on_failure`. An empty
@@ -241,13 +251,54 @@ text tests that key terms are present or absent, never exact wording.
 ## out_of_scope
 Code or behaviour beside the stage's files that the stage must not change. At most 5.
 
-## model_basis
-The seven scores `J`, `R`, `C`, `K`, `P`, `V` and `S`, each 0–2 per
-model-selection.md; the script adds them up and picks the tier with its
-overrides. For J in this format: internals are always the builder's, so J
-is 1, unless the stage copies a near-identical example the context names
-(0). A J of 2 means the brief leaves an approach or something other code
-sees open: settle it in `provides` and `behaviour` instead.
+## load
+The facts the stage's needs are computed from (model-selection.md, "The
+five dimensions"). Each field is a fact a reviewer can check against the
+code; none is an estimate. All six fields are required, empty when nothing
+applies.
+
+- `pattern`: the code the change copies, `{"where": "path:line-line",
+  "shows": "<what to copy>"}`, or `null` when nothing in the repository is
+  near enough to copy. Cite the example, not the file to change; plan-check
+  checks the citation.
+- `choices`: `algorithm` when the builder picks how a result is computed,
+  `data_structure` when it picks how data is held, both, or `[]` when the
+  brief settles both.
+- `relies_on`: each fact about code outside the stage's files the change
+  depends on, `{"where": "path:line-line", "shows": "<the lines>", "fact":
+  "<what must stay true>"}`. Cite only code the builder must trust without
+  changing it.
+- `semantics`: each of `concurrency`, `ordering`, `format`,
+  `trust_boundary`, `secrets` and `permissions` the change touches:
+  threads or async work; the order of events or writes; a persisted, file
+  or wire format; input from outside the program; keys, tokens or
+  passwords; who may do what.
+- `after_run`: `true` when a step depends on what a run shows (run, read
+  the result, then act), else `false`.
+- `retires`: each code path, option or format the stage removes, `[]` when
+  none.
+
+Example, a stage adding login rate limiting:
+
+```
+"load": {
+  "pattern": {"where": "app/throttle.py:12-40",
+              "shows": "a per-key sliding window kept in a dict of deques"},
+  "choices": [],
+  "relies_on": [{"where": "app/auth.py:30-52",
+                 "shows": "authenticate() returns before any response is written",
+                 "fact": "a failed attempt is known before the reply is sent"}],
+  "semantics": ["trust_boundary"],
+  "after_run": false,
+  "retires": []
+}
+```
+
+Its behaviour items carry `"target": "check_rate"` and `"target":
+"login"`. Settle an open approach in `provides` and `behaviour` rather
+than listing it in `choices`. A brief written before `load` existed holds
+the seven old scores instead; it is converted when read (model-selection.md,
+"Older briefs").
 
 ## session_only
 Optional. `true` for a stage that must be built in the session (see
