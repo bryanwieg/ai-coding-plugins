@@ -13,9 +13,9 @@ is revised (see "Adjust while working").
 ## The five dimensions
 
 The examples follow one stage: login rate limiting, which creates
-`app/ratelimit.py` (30-150 lines) holding `check_rate`, edits
-`app/views/login.py` (under 30 lines, 120 lines long) and
-`tests/test_ratelimit.py` (30-150 lines), and whose context cites
+`app/ratelimit.py` (30-150 lines) holding `check_rate` and
+`tests/test_ratelimit.py` (30-150 lines), edits `app/views/login.py`
+(under 30 lines, 120 lines long), and whose context cites
 `app/throttle.py:12-40`, the sliding window it copies (`pattern`), and
 `app/auth.py:30-52`, which it relies on (`relies_on`). The `load` fields
 are in phase-guide.md, "load".
