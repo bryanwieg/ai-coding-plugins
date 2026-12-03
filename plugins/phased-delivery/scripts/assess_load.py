@@ -4,13 +4,16 @@ first-turn context and Fable's weekly percent; and the observed levels and Fable
 import datetime
 import glob
 import importlib.util
+import itertools
 import json
+import math
 import os
 import re
 
 import fable_week
 import load
 import route_call
+import stream_reads
 import usage_gate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +26,7 @@ MIN_AT_LEVEL = 5
 CLEAN_SHARE = 0.6
 OBSERVED_NEEDS = ("comprehension", "context")
 FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+TOC = re.compile(r"(\d+)\. (.+) \(line (\d+)\)")  # a context.md table of contents line
 
 
 def attempts(ph):
@@ -85,13 +89,43 @@ def plan_runs(plan_dir):
     return [run for phase in subfolders(os.path.join(plan_dir, "runs")) for run in subfolders(phase)]
 
 
-def first_turn(runs, sid):
-    """Input, cache creation and cache read tokens of the first answer of the stage's earliest build call, or None."""
-    folders = [p for label, p in call_folders(runs) if label == f"build-{sid}"]
-    entries = events(os.path.join(folders[0], "stream.jsonl")) if folders else []
+def first_folder(runs, sid):
+    """The stage's earliest build call folder, or None."""
+    return next((p for label, p in call_folders(runs) if label == f"build-{sid}"), None)
+
+
+def first_turn(folder):
+    """Input, cache creation and cache read tokens of the first answer of the call in FOLDER, or None."""
+    entries = events(os.path.join(folder, "stream.jsonl")) if folder else []
     usage = next((e["message"]["usage"] for e in entries
                   if e.get("type") == "assistant" and (e.get("message") or {}).get("usage")), None)
     return None if usage is None else sum(usage.get(k) or 0 for k in FIRST_TURN)
+
+
+def inputs_size(folder):
+    """The characters of FOLDER's inputs.md, or None without one."""
+    path = os.path.join(folder, "inputs.md") if folder else ""
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return len(f.read())
+
+
+def context_read(folder):
+    """The headings of FOLDER's context.md whose lines its call read, in heading order; None without context.md.
+    Sections come from the table of contents, since a handoff in the file may hold a '## ' line of its own."""
+    path = os.path.join(folder, "context.md") if folder else ""
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        listed = [m.groups() for m in map(TOC.fullmatch, itertools.takewhile(bool, f.read().splitlines()[2:])) if m]
+    starts = [int(line) for _, _, line in listed]
+    stream = os.path.join(folder, "stream.jsonl")
+    uses = stream_reads.tool_uses(stream) if os.path.isfile(stream) else []
+    found = itertools.chain.from_iterable(stream_reads.tool_reads(folder, b)[0] for b in uses)
+    reads = [r for r in found if r[0] == "context.md"]
+    return [f"## {n}. {title}" for (n, title, _), a, z in zip(listed, starts, [s - 1 for s in starts[1:]] + [math.inf])
+            if any(x <= z and y >= a for _, x, y in reads)]
 
 
 def stage_row(plan_dir, ph, sid, s, repo):
@@ -101,10 +135,11 @@ def stage_row(plan_dir, ph, sid, s, repo):
     base = ph.rec.get("start_commit")
     routed = first.get("routed")
     computed = None if routed else brief_load(s["brief"], repo, base)
+    folder = first_folder(os.path.join(plan_dir, "runs", ph.dir), sid)
     return {"stage": sid, "name": (routed or {}).get("name"), "load": routed or computed,
             "pair": f"{first['model']} {first['effort']}",
             "clean": first["result"] == "accepted" and not any(a["fix"] for a in build_check.attempts_of(s)),
-            "first_turn": first_turn(os.path.join(plan_dir, "runs", ph.dir), sid)}
+            "first_turn": first_turn(folder), "inputs": inputs_size(folder), "context_read": context_read(folder)}
 
 
 def stage_rows(plan_dir, phases, repo=None):
@@ -124,8 +159,10 @@ def row_line(row):
     dims = ", ".join(f"{k} {v}" for k, v in found["dims"].items()) if found else "unknown"
     needs = load.needs_arg(found["needs"]) if found else "unknown"
     turn = "unknown" if row["first_turn"] is None else f"{row['first_turn']} tokens"
+    size = "unknown" if row["inputs"] is None else f"{row['inputs']} characters"
+    read = "no file" if row["context_read"] is None else ", ".join(row["context_read"]) or "none"
     return (f"- {row['stage']}: dims {dims}; needs {needs}; {row['pair']}; "
-            f"{'clean' if row['clean'] else 'not clean'}; first turn {turn}")
+            f"{'clean' if row['clean'] else 'not clean'}; first turn {turn}; inputs {size}; context.md read: {read}")
 
 
 def highest_need(row):

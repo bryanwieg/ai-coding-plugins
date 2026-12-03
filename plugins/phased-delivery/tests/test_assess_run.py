@@ -209,6 +209,20 @@ def test_load_section_and_observed(tmp_path):
                      limits(0.21, 0.12)))
     write_jsonl(run / "02-review" / "stream.jsonl", call("claude-fable-5-2", 2.0, limits(0.21, 0.12),
                                                          limits(0.23, 0.18)))
+    # 01.6 read Notes (Read, lines 14-15) and Handoffs (sed, 20-21) of its context.md; 01.7 read none; 01.8 has none
+    titles = ["Decisions", "Notes", "Pack", "Handoffs"]
+    context = ["# Reference for 01.6", "", *(f"{n}. {t} (line {4 + 4 * n})" for n, t in enumerate(titles, 1)), "",
+               *(line for n, t in enumerate(titles, 1) for line in (f"## {n}. {t}", "", f"text {n}", ""))]
+    for sid in ("01.6", "01.7", "01.8"):
+        folder = run / f"03-build-{sid}"
+        folder.mkdir(parents=True)
+        (folder / "inputs.md").write_text("x" * 123)
+        if sid != "01.8":
+            (folder / "context.md").write_text("\n".join(context))
+    path = str(run / "03-build-01.6" / "context.md")
+    uses = [{"type": "tool_use", "name": "Read", "input": {"file_path": path, "offset": 14, "limit": 2}},
+            {"type": "tool_use", "name": "Bash", "input": {"command": f"sed -n 20,21p {path}"}}]
+    write_jsonl(run / "03-build-01.6" / "stream.jsonl", [{"type": "assistant", "message": {"content": uses}}])
     # both windows reset inside this run's first call and its second has one reading: nothing here is learned from
     later = plans / "two" / "runs" / "01-a" / "20261202T000000Z"
     write_jsonl(later / "01-build-01.1" / "stream.jsonl",
@@ -227,8 +241,12 @@ def test_load_section_and_observed(tmp_path):
     body = found["Load and routing"]
     assert body.startswith(f"### {d}\n")
     assert ("- 01.1: dims reasoning 1, span 5, modules 2, context_lines 300, thinking 0, change_lines 90; "
-            "needs coding:1,comprehension:0,context:0,thinking:0; d high; clean; first turn 1002 tokens") in body
-    assert "- 01.6: dims" in body and "; d high; not clean; first turn unknown" in body
+            "needs coding:1,comprehension:0,context:0,thinking:0; d high; clean; first turn 1002 tokens; "
+            "inputs unknown; context.md read: no file") in body
+    assert "- 01.6: dims" in body and ("; d high; not clean; first turn unknown; inputs 123 characters; "
+                                       "context.md read: ## 2. Notes, ## 4. Handoffs") in body
+    assert "first turn unknown; inputs 123 characters; context.md read: none\n- 01.8" in body
+    assert "first turn unknown; inputs 123 characters; context.md read: no file\n- 01.9" in body
     assert "- 01.12: dims unknown; needs unknown; old high; clean; first turn unknown" in body
     assert "### unknown\n\n- 01.12" in body and "01.13" not in body
     assert "Clean first builds by highest need: 0 0 of 0" not in body
