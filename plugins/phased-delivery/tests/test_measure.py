@@ -29,10 +29,10 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "b", "aft
                         "test_budget": "1 s", "notes": []}, "record": {}}
 
 
-def brief(files, allow):
+def brief(files, allow, provides=()):
     return {"revision": 1, "title": "t", "kind": "internals", "order": "first",
             "files": [{"path": p, "action": "edit", "role": "r", "lines": "under 30"} for p in files],
-            "provides": [], "uses": [], "goal": "g", "context": {"builds_on": [], "code_read": [], "design": []},
+            "provides": list(provides), "uses": [], "goal": "g", "context": {"builds_on": [], "code_read": [], "design": []},
             "behaviour": [], "external_inputs": [], "tests": [], "done_when": ["d"], "checks": [],
             "out_of_scope": [], "model_basis": dict.fromkeys("JRCKPVS", 0), **({"allow": allow} if allow else {})}
 
@@ -41,14 +41,14 @@ def git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], env={**os.environ, **GIT_ENV}, capture_output=True, check=True)
 
 
-def gate(repo, base, change, allow=()):
+def gate(repo, base, change, allow=(), provides=()):
     """Commit BASE {path: text} with a one-stage plan over CHANGE's paths, apply CHANGE (None deletes), run checks.
 
     (exit code, findings, paths not measured).
     """
     for path, text in {**base, f"{PHASE}/phase.json": json.dumps(PHASE_JSON),
                        "docs/plan/plan.json": json.dumps(PLAN),
-                       f"{PHASE}/01.1.json": json.dumps({"brief": brief(change, list(allow)), "record": {}})}.items():
+                       f"{PHASE}/01.1.json": json.dumps({"brief": brief(change, list(allow), provides), "record": {}})}.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text(text)
     git(repo, "init", "-q")
@@ -265,7 +265,7 @@ def chain(name, local, n, start=0):
 
 
 def test_duplicate_and_candidates(tmp_path):
-    twelve, thirty, untracked, called, short, brackets, php, candidate = repos(tmp_path, 8)
+    twelve, thirty, untracked, called, short, brackets, php, candidate, data, common = repos(tmp_path, 10)
 
     def duplicates(repo, base, change):
         code, findings, _ = gate(repo, base, change)
@@ -288,7 +288,25 @@ def test_duplicate_and_candidates(tmp_path):
     page = "".join(f"echo $row{i} . ' ' . $col{i};\n" for i in range(8))
     assert duplicates(php, {"web/a.php": f"<?php\n{page}"}, {"web/b.php": "<?php\n" + page.replace(" . ", ".  ")}) == (
         0, [("web/b.php", 1, 9, "low", "same as web/a.php:1")])
+    # generated data repeats its keys: a JSON table copied twice is no duplicate finding
+    rows = "".join(f'  {{"model": "m{i}", "effort": "high", "level": {i}}},\n' for i in range(12))
+    assert duplicates(data, {"data/a.json": f"[\n{rows}]\n"}, {"data/b.json": f"[\n{rows}]\n"}) == (0, [])
     _, findings, _ = gate(candidate, {"src/conf.py": "def read_config(path):\n    return open(path).read()\n"},
                           {"src/load.py": "def load_config(path):\n    return path.strip()\n"})
     assert [(f["name"], f["level"], f["detail"]) for f in findings if f["kind"] == "candidate"] == [
         ("load_config", "low", "src/conf.py:read_config")]
+    # a last word three files share is a convention: a new `main` or `*_of` beside them names no candidate
+    base = {f"src/s{i}.py": f"def main(argv):\n    return {i}\n\n\ndef key_of(row):\n    return row[{i}]\n" for i in range(3)}
+    _, findings, _ = gate(common, base, {"src/new.py": "def main(argv):\n    return 9\n\n\ndef name_of(row):\n    return row.name\n"})
+    assert [f for f in findings if f["kind"] == "candidate"] == []
+
+
+def test_provided_function_not_unreferenced(tmp_path):
+    # a function the stage provides is for a later stage: not unreferenced now; one it does not provide still is
+    plain, provided = repos(tmp_path, 2)
+    change = {"src/rates.py": "def set_rates(path, rate):\n    return path, rate\n"}
+    contract = {"kind": "function", "name": "rates.set_rates", "shape": "set_rates(path: str, rate: float) -> tuple",
+                "used_by": []}
+    kinds = lambda findings: [f["name"] for f in findings if f["kind"] == "unreferenced"]
+    assert kinds(gate(plain, {}, change)[1]) == ["set_rates"]
+    assert kinds(gate(provided, {}, change, provides=[contract])[1]) == []

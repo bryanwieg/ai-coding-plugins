@@ -792,7 +792,8 @@ def phase_measure(c, stages, rec, kind):
     existing = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["existing"]
     scopes = [build_check.measurer.stage_scope(b, existing) for b in briefs]
     scope = {"allow": sum((s["allow"] for s in scopes), []),
-             "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), [])))}
+             "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), []))),
+             "provided": sorted(set(sum((s["provided"] for s in scopes), [])))}
     result = build_check.measurer.measure(c.top, rec["start_commit"], paths,
                                           practice_settings.load_settings(c.top, c.plan_dir), scope)
     return ([f for f in result["findings"] if (f["kind"] in STRUCTURE_MEASURED) == (kind == "structure")],
@@ -964,7 +965,7 @@ def fix_try(c, sid, s, found, steps):
     return why, [] if logged.returncode == 4 else high_of(json.loads(last(logged.stdout))), pair
 
 
-def fix(c, sid, s, found, routed=False):
+def fix(c, sid, s, found, routed=False, stages=None, moved=False):
     """One fix build of the stage for all its FOUND findings, committed: None, or the problem lines for the reviser.
 
     It is routed as a build, then once more one step up. When ROUTED, a failure there with a practice finding or high
@@ -973,6 +974,9 @@ def fix(c, sid, s, found, routed=False):
     why, high, below = fix_try(c, sid, s, found, (0, []))
     if not why:
         return None
+    outside = re.match(r"outside (.+)", why)
+    if outside:  # no model can fix files the stage does not own: no step up
+        return elsewhere(c, sid, found, [p.strip(" `") for p in outside.group(1).split(",")], routed, stages, moved)
     say(f"fix {sid}: {why}; again one step up")
     why, high, below = fix_try(c, sid, s, found, (1, high))
     if not why:
@@ -997,6 +1001,20 @@ def fix(c, sid, s, found, routed=False):
         below, up = pair, up + 1
     return [*map(practice_line, high),
             *(f"  - {f['level']} {f['kind']} {f['file']}:{f['line']}: {f['evidence']}" for f in practiced)]
+
+
+def elsewhere(c, sid, found, paths, routed, stages, moved):
+    """The fix of SID's FOUND findings that need PATHS outside its files: moved once to the one other stage whose files
+    hold them all, else the problem lines for the reviser (round 1) or a fix-failed halt (round 2, noted)."""
+    owner = None if moved else next((k for k, o in (stages or {}).items() if k != sid
+                                     and set(paths) <= {f["path"] for f in o["brief"]["files"]}), None)
+    if owner:
+        say(f"fix {sid}: the fix needs {', '.join(paths)}, which {owner} owns: fixing there")
+        return fix(c, owner, stages[owner], [{**f, "stage": owner} for f in found], routed, stages, True)
+    line = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
+    if not routed:
+        raise Halt("fix-failed", "\n".join([line, *(describe(f, "open") for f in found)]))
+    return [line]
 
 
 def describe(f, status):
@@ -1042,9 +1060,17 @@ def review_round(c, stages, rnd, passes):
     # dict keeps each stage in the order of its first finding
     by_stage = {found[k]["stage"]: [j for j in to_fix if found[j]["stage"] == found[k]["stage"]] for k in to_fix}
     for sid, keys in by_stage.items():
+        # an earlier stage's fix may have resolved a measured finding: measure again before fixing it
+        gone = resolved(c, stages, {k: found[k] for k in keys})
+        if gone:
+            mark(c, gone, "fixed")
+            say(f"fix {sid}: findings {', '.join(f'{p} {i}' for p, _, i in gone)} no longer measured")
+            keys = [k for k in keys if k not in gone]
+        if not keys:
+            continue
         say(f"fix {sid}: findings {', '.join(f'{p} {i}' for p, _, i in keys)}")
         try:
-            lines = fix(c, sid, stages[sid], [found[k] for k in keys], rnd == 1)
+            lines = fix(c, sid, stages[sid], [found[k] for k in keys], rnd == 1, stages)
             if lines:
                 restart(c, sid, keys, lines)
             else:
@@ -1056,6 +1082,20 @@ def review_round(c, stages, rnd, passes):
             mark(c, keys, "noted")  # round 2 is the last: its failed fix is only reported
             say(f"fix {sid}: failed in round 2, noted")
     return found
+
+
+MEASURED_KINDS = STRUCTURE_MEASURED | {"orphan", "unreferenced", "residue", "duplicate", "forbidden"}
+
+
+def resolved(c, stages, found):
+    """The keys of FOUND, {key: finding}, whose finding the driver made from a measurement and that a fresh measure of
+    the phase no longer shows on its file; a reviewer's own finding of a measured kind is kept."""
+    measured = {k: f for k, f in found.items() if f.get("by") == "driver" and f.get("kind") in MEASURED_KINDS}
+    if not measured:
+        return []
+    rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
+    now = {(m["file"], m["kind"]) for kind in ("structure", "reuse") for m in phase_measure(c, stages, rec, kind)[0]}
+    return [k for k, f in measured.items() if (f["file"], f["kind"]) not in now]
 
 
 class Restart(Exception):

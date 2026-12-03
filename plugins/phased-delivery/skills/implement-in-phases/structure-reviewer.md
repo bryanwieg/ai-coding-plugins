@@ -98,7 +98,9 @@ over 1.5 times its limit, `medium` when over 1.25 times, otherwise `low`;
 `low` for a metric with no limit. A high finding has severity
 `blocking`; others `should-fix`. Use action `fix`, or `remove` when the
 alternative only deletes code. Give `size`: `local` when the change is in
-one function and leaves nothing to decide, otherwise `stage`.
+one function and leaves nothing to decide, otherwise `stage`. A finding's `stage` is
+the stage whose files its fix changes; a fix that would change files of more than
+one stage gets `phase`.
 
 ## Round 2
 

@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -5,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -668,6 +670,21 @@ def test_fix_tests_allowed_for_bug_findings(repo, tmp_path):
     assert halt(other)[0] == "fix-failed", failed.stdout + failed.stderr
     assert "outside: tests/test_one.py" in failed.stderr
     assert "Fix test files:\nnone\n" in failed.stdout
+
+
+def test_fix_outside_moves_to_owning_stage(repo):
+    # 01.1's fixer needs src/two.txt, which 01.2 owns: no step up; 01.2's fix makes the change
+    finding = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+               "evidence": "e", "action": "fix"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+              "report": "Reviewed."}
+    outside = {"report": "The fix belongs in two.txt.\nResult: stopped: outside src/two.txt"}
+    fixed = {"files": {"src/two.txt": "two, fixed\n"}, "report": "Fixed.\nResult: done"}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, outside, fixed])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "which 01.2 owns: fixing there" in result.stderr and "one step up" not in result.stderr
+    assert (repo / "src/two.txt").read_text() == "two, fixed\n"
+    assert "src/two.txt" in git(repo, "log", "--grep=Fixes-Stage: 01.2", "--name-only", "--format=")
 
 
 def test_notes_do_not_halt(repo):
@@ -1349,3 +1366,19 @@ def test_handoffs_capped(tmp_path):
     assert "(3 earlier handoffs dropped to keep them under 300 lines)" in review
     assert [k for k in range(7) if f"seed {k} line" in review] == [3, 4, 5, 6]
     assert "line 50\n(10 more lines cut)" in review
+
+
+def test_stale_measured_finding_is_not_fixed(tmp_path, monkeypatch):
+    # unit: the driver's own measured findings come only from a real measure, which a run-through cannot stage
+    # without real over-limit code; resolved() keeps what the measure still shows and a reviewer's own finding
+    monkeypatch.syspath_prepend(str(SCRIPTS))  # run-phase.py imports its sibling modules, as when run as a script
+    spec = importlib.util.spec_from_file_location("run_phase_under_test", SCRIPTS / "run-phase.py")
+    rp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rp)
+    (tmp_path / "phase.json").write_text(json.dumps({"brief": {}, "record": {"start_commit": "abc"}}))
+    monkeypatch.setattr(rp, "phase_measure", lambda c, stages, rec, kind: (
+        [{"file": "src/a.py", "kind": "limit"}] if kind == "structure" else [], []))
+    found = {("structure", 1, 0): {"file": "src/a.py", "kind": "limit", "by": "driver"},
+             ("structure", 1, 1): {"file": "src/b.py", "kind": "growth", "by": "driver"},
+             ("reuse", 1, 0): {"file": "src/b.py", "kind": "duplicate"}}
+    assert rp.resolved(SimpleNamespace(pdir=str(tmp_path)), {}, found) == [("structure", 1, 1)]

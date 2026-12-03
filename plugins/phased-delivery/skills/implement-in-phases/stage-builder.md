@@ -214,7 +214,10 @@ Everything above applies, with these changes:
   the stage's files: add one regression test per `bug` finding, in an
   existing test file, and repair the tests a suite failure or a `test`
   finding names. Nothing else outside the stage's files.
-- If a finding is wrong, or cannot be fixed inside the stage's files and
-  those test files, stop and report.
+- If a finding is wrong, stop and report. If its fix needs files outside
+  the stage's files and those test files, stop with the result line
+  `Result: stopped: outside <path>, <path>` naming every file the fix
+  needs: the driver gives the findings to the stage that owns those
+  files, or to the reviser.
 - Report as above, with each finding's action in place of the "Done when"
   items, and end with the same result line.

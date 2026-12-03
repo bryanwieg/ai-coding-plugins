@@ -13,11 +13,16 @@ IMPORT_LINE = re.compile(r"\s*(from\s+\S+\s+)?import\s")
 BRACKETS = set("()[]{},;: ")
 
 
+# data and document formats repeat keys and phrases by nature (generated JSON, lock files, prose); not code
+DATA = (".json", ".md", ".txt", ".csv", ".yaml", ".yml", ".lock")
+
+
 def duplicate_findings(top, paths, listed, base_text):
     """Duplicate findings of the paths' runs of 6 or more added significant lines whose normalized text matches
     another place in the listed files: low up to 9 lines, medium from 10. base_text(path) is the path's text at the
     base, None when the base has no such file."""
-    texts = {p: t for p, t in ((p, text_of(os.path.join(top, p))) for p in listed) if t is not None}
+    texts = {p: t for p, t in ((p, text_of(os.path.join(top, p))) for p in listed if not p.endswith(DATA))
+             if t is not None}
     lines = {p: significant_lines(t) for p, t in texts.items()}
     bases = {p: base_text(p) for p in paths if p in texts}
     added = {p: added_lines(b or "", texts[p]) for p, b in bases.items()}

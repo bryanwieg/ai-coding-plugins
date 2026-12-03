@@ -63,7 +63,8 @@ _forbid_spec.loader.exec_module(forbidden)
 def measure(top, base, paths, settings, scope):
     """{findings, not_measured} of the paths' change from base to the working tree under top.
 
-    settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path]}.
+    settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path], and
+    optionally provided: [name] of functions and classes the stage provides, never reported unreferenced}.
     """
     kept = [p for p in paths if not plan_check.is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
@@ -87,6 +88,8 @@ def measure(top, base, paths, settings, scope):
                 + duplicates.duplicate_findings(top, kept, listed, base_text)
                 + candidate_findings(top, listed, olds, news))
     # forbid is never allowed: only a helper's interface or exempt glob removes it.
+    provided = set(scope.get("provided", []))
+    findings = [f for f in findings if not (f["kind"] == "unreferenced" and f["name"].rsplit(".", 1)[-1] in provided)]
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])]
             + forbidden.forbidden_findings(top, kept, settings["helpers"], base_text),
             "not_measured": [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
@@ -310,7 +313,8 @@ def module_files(path, module, files):
 
 def candidate_findings(top, listed, olds, news):
     """Candidates (low) naming, for each new function but a dunder, each function of its directory's listed Python
-    files at base with the same last name word and parameter count."""
+    files at base with the same last name word and parameter count, unless 3 or more of the directory's files use
+    that last word."""
     was_at, now_at = places(olds), places(news)
     bodies = {c["body"] for c in was_at.values()}
     new = [(p, q, c) for (p, q), c in now_at.items()
@@ -318,10 +322,16 @@ def candidate_findings(top, listed, olds, news):
     dirs = {os.path.dirname(p) for p, _, _ in new}
     others = python_parsed([p for p in listed if p.endswith(".py") and p not in news and os.path.dirname(p) in dirs
                             and os.path.isfile(os.path.join(top, p))], lambda p: read_text(os.path.join(top, p)))[0]
-    pairs = itertools.product(new, places({**others, **olds}).items())
+    existing = places({**others, **olds})
+    # a last word that 3 or more files of a directory use (main, args, `*_of`) is a convention, not a sign of reuse
+    files_by = collections.defaultdict(set)
+    for (ep, eq) in [*existing, *((p, q) for p, q, _ in new)]:
+        files_by[(os.path.dirname(ep), last_word(eq))].add(ep)
+    pairs = itertools.product(new, existing.items())
     return [{**rule_finding("candidate", {"file": p, "line": c["line"], "name": q, "edited": False}, "candidate"),
              "level": "low", "detail": f"{ep}:{eq}"} for (p, q, c), ((ep, eq), e) in pairs
-            if os.path.dirname(ep) == os.path.dirname(p) and last_word(eq) == last_word(q) and e["params"] == c["params"]]
+            if os.path.dirname(ep) == os.path.dirname(p) and last_word(eq) == last_word(q) and e["params"] == c["params"]
+            and len(files_by[(os.path.dirname(p), last_word(q))]) < 3]
 
 
 def last_word(qual):
@@ -398,10 +408,14 @@ def is_high(result):
 
 
 def stage_scope(brief, existing):
-    """The brief's allow and the file part of each plan.json existing contract its uses name."""
+    """The brief's allow, the file part of each plan.json existing contract its uses name, and the functions and
+    classes it provides: a contract is named only when something outside the stage uses it, so it is not unreferenced
+    while that user is still to be built."""
     used = set(brief["uses"])
+    shapes = (re.match(r"\s*(\w+)\s*\(", c["shape"]) for c in brief["provides"] if c["kind"] in ("function", "class"))
     return {"allow": brief.get("allow", []),
-            "contract_paths": sorted({e["path"].split(":")[0] for e in existing if e["name"] in used})}
+            "contract_paths": sorted({e["path"].split(":")[0] for e in existing if e["name"] in used}),
+            "provided": sorted({m.group(1) for m in shapes if m})}
 
 
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):

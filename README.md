@@ -216,7 +216,12 @@ A work phase not yet built whose two or more stages with internals do not open w
 stage other than that scaffold stage estimated under 80 non-test lines that shares a file or contract with
 another stage of its phase is a `small-stage` warning. A work phase estimated
 under 150 non-test lines in a plan with other work phases is a `small-phase`
-error: each phase pays its own prepare and review. A builder's folder holds
+error: each phase pays its own prepare and review. A stage check naming a
+non-test file that a later stage of its phase edits is a `check-later`
+warning: fixes rerun every check after the later stages. The measurer skips
+data and document files for duplicates, names no candidate for a last word
+three files of a directory share (`main`, `*_of`), and never reports a
+function or class the stage provides as unreferenced. A builder's folder holds
 `inputs.md`: its brief, the contracts it uses, the decisions for its phase, the
 phase's notes and handoffs, and the code it edits or cites. `context.md` holds
 every decision, the whole context pack and every handoff under a numbered table
@@ -400,7 +405,11 @@ stage's next builder sees the last attempt's high findings; a size kind
 or an orphan defined outside the brief's files, goes to the reviser as a
 `practice: stage NN.n` problem, and other kinds climb the builder ladder
 first. A review fix that fails is routed the same way in round 1, and a
-failed fix may restart the review once per phase. The stage's second
+failed fix may restart the review once per phase. A fix whose finding needs
+another stage's files stops with `outside <paths>` and moves, with no step
+up, to the stage that owns them, or to the reviser. Before each stage's fix
+the driver measures again, and a measured finding an earlier fix resolved is
+marked fixed without a call. The stage's second
 practice revision runs the reviser on the top pair, once per phase, only
 when `premium_reviser` is on (the default) and the Fable week has room (see
 Models). A reviser answer of `unchanged` or `escalate`, or a third
