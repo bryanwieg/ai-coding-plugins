@@ -120,12 +120,22 @@ def context_read(folder):
     with open(path, encoding="utf-8") as f:
         listed = [m.groups() for m in map(TOC.fullmatch, itertools.takewhile(bool, f.read().splitlines()[2:])) if m]
     starts = [int(line) for _, _, line in listed]
+    ends = [s - 1 for s in starts[1:]] + [math.inf]
+    reads = context_lines(folder)
+    return [f"## {n}. {title}" for (n, title, _), a, z in zip(listed, starts, ends) if overlaps(reads, a, z)]
+
+
+def context_lines(folder):
+    """The (first, last) line ranges of context.md that the call in FOLDER read."""
     stream = os.path.join(folder, "stream.jsonl")
     uses = stream_reads.tool_uses(stream) if os.path.isfile(stream) else []
     found = itertools.chain.from_iterable(stream_reads.tool_reads(folder, b)[0] for b in uses)
-    reads = [r for r in found if r[0] == "context.md"]
-    return [f"## {n}. {title}" for (n, title, _), a, z in zip(listed, starts, [s - 1 for s in starts[1:]] + [math.inf])
-            if any(x <= z and y >= a for _, x, y in reads)]
+    return [(x, y) for path, x, y in found if path == "context.md"]
+
+
+def overlaps(ranges, a, z):
+    """Whether any (first, last) range of RANGES touches lines A to Z."""
+    return any(x <= z and y >= a for x, y in ranges)
 
 
 def stage_row(plan_dir, ph, sid, s, repo):
