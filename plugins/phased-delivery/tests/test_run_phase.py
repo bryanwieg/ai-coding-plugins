@@ -565,7 +565,8 @@ def test_routes_by_load(repo):
     five_models(repo)
     finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
                "line": 1, "evidence": "e" * 90000, "action": "remove", "size": "local"}
-    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
+    second = {**finding, "line": 2, "evidence": "e"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding, second], "verdict": "ready"})},
               "report": "Reviewed."}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
     # the first fix changes nothing and is undone; the second, one step up, makes the fix; the long evidence puts
@@ -580,7 +581,8 @@ def test_routes_by_load(repo):
     built, *fixes = [x["routed"] for x in read(repo, "01.1.json")["record"]["attempts"]]
     assert built["needs"] == dict(coding=0, comprehension=0, context=0, thinking=0)
     assert [x["needs"]["context"] for x in fixes] == [1, 1]
-    assert [x["dims"]["change_lines"] for x in fixes] == [15, 15]  # one local finding
+    # two local findings: the fix's own change lines, not the stage's planned 15
+    assert built["dims"]["change_lines"] == 15 and [x["dims"]["change_lines"] for x in fixes] == [30, 30]
 
 
 def review_pair(repo, role, *more):

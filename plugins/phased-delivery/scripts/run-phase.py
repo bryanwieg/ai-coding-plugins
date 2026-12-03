@@ -382,7 +382,7 @@ def stage_pair(c, brief, inputs, steps, found=None):
     load = route_call.stage_load(brief, c.top, start, tokens)
     lines = load["dims"]["change_lines"] if found is None else route_call.fix_change_lines(load["dims"], found)
     request = {**steps, "change_lines": lines, "prompt_tokens": tokens, "premium_cap_usd": fable_cap(c)}
-    return {**route(c, "build", load["needs"], request), "load": load}
+    return {**route(c, "build", load["needs"], request), "load": {**load, "dims": {**load["dims"], "change_lines": lines}}}
 
 
 def fable_cap(c):
