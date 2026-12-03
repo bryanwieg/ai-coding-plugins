@@ -1,9 +1,8 @@
-"""Fakes of the effects for tests: a clock that moves only when told, scripted commands and scripted model calls."""
+"""Fakes of the effects for tests: a clock that moves only when told and scripted commands."""
 
 import math
 from typing import NamedTuple
 
-from pd.effects.models import CallResult
 from pd.effects.system import Clock, Completed, Proc, Runner
 
 
@@ -79,16 +78,3 @@ class FakeRunner(Runner):
     def spawn(self, cmd, cwd, env, stdin) -> FakeProc:
         self.calls.append((cmd, cwd, env, stdin))
         return FakeProc(self.clock, self.spawned.pop(0))
-
-
-class FakeModels:
-    """Each call gives the next scripted CallResult; calls records each call's arguments."""
-
-    def __init__(self, results: list[CallResult]):
-        self.results = list(results)
-        self.calls = []
-
-    def call(self, guide, inputs, reference, pair, folder, limits) -> CallResult:
-        self.calls.append({"guide": guide, "inputs": inputs, "reference": reference, "pair": pair,
-                           "folder": folder, "limits": limits})
-        return self.results.pop(0)
