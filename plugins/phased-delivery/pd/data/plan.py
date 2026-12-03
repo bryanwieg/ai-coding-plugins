@@ -2,6 +2,7 @@
 
 import functools
 import os
+import re
 from dataclasses import dataclass
 
 from . import files
@@ -9,6 +10,7 @@ from . import files
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills")
 SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/phase.schema.json",
            "stage": "plan-in-phases/stage.schema.json", "review": "implement-in-phases/review.schema.json"}
+TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,11 @@ class Plan:
     def phase_dir(self, phase: str) -> str:
         """The folder of phase, such as 01."""
         raise NotImplementedError
+
+
+def is_test(path: str) -> bool:
+    """True when path is a test file or lies in a test folder."""
+    return TEST.search(path) is not None
 
 
 def read_plan(dir: str) -> Plan:
