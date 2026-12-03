@@ -292,7 +292,7 @@ def test_driver_passes_guide_separately(repo):
     build = json.loads((repo.parent / "steps.json.calls").read_text().splitlines()[1])
     guide = build[build.index("--append-system-prompt-file") + 1]
     assert Path(guide).name == "stage-builder.md"
-    text = build[build.index("-p") + 1]
+    text = build[build.index("--stdin") + 1]
     assert text.startswith("\n## Inputs\n") and Path(guide).read_text() not in text
     assert "--exclude-dynamic-system-prompt-sections" in build
 
@@ -320,7 +320,7 @@ def test_build_json_sets_trailers(repo):
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
     prompts = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
-    assert all(f"- Project instructions: `{repo / 'CLAUDE.md'}`" in x[x.index("-p") + 1] for x in prompts)
+    assert all(f"- Project instructions: `{repo / 'CLAUDE.md'}`" in x[x.index("--stdin") + 1] for x in prompts)
     stages = [s for s in git(repo, "log", "--format=%s%n%b%x00").split("\0") if s.strip().startswith("01.")]
     assert len(stages) == 2
     assert all(s.strip().splitlines()[0].endswith(" (demo)") for s in stages), stages

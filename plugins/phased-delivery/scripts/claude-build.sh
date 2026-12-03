@@ -3,7 +3,8 @@
 # one stage headless with claude -p, stopped at a dollar cap.
 #
 # PROMPT is a file holding the call's inputs (with no GUIDE, stage-builder.md
-# too), kept outside REPO; its text is passed as the prompt. GUIDE, when
+# too), kept outside REPO; claude reads it on stdin, so its size has no
+# command-line limit (one argument holds at most 128 KB). GUIDE, when
 # given, is a file of fixed directions appended to the system prompt, where
 # the prompt cache keeps it across calls; the dynamic system prompt sections
 # are always left out so that prefix stays the same. Claude works in REPO with
@@ -70,7 +71,8 @@ $ok || { echo "CLAUDE_BUILD_TASK_STALL must be a positive number of seconds, not
 mkdir -p "$OUT"
 HERE=$(cd "$(dirname "$0")" && pwd) && OUT=$(cd "$OUT" && pwd) || exit 1
 SETTINGS=$(python3 "$HERE/claude-stream.py" settings) || exit 1
-TEXT=$(cat "$PROMPT") || exit 2
+# claude runs in REPO, so a relative PROMPT must not depend on the caller's directory
+[ -r "$PROMPT" ] && PROMPT=$(cd "$(dirname -- "$PROMPT")" && pwd)/$(basename -- "$PROMPT") || exit 2
 GUIDE=
 if [ $# -eq 7 ]; then
   cat -- "$7" > /dev/null || exit 2
@@ -83,7 +85,7 @@ THINK=
 claude --thinking-display check --version < /dev/null 2>&1 | grep -q -- --thinking-display && THINK=summarized
 cd "$REPO" || { printf 'Tokens: unknown\nCost: unknown\nOutput-Tokens: unknown\nModel-Seconds: unknown\n'; exit 1; }
 export CLAUDE_BUILD_STALL="$STALL" CLAUDE_BUILD_TASK_STALL="$TASK_STALL"
-exec python3 "$HERE/claude-stream.py" "$OUT" -- claude -p "$TEXT" --model "$MODEL" --effort "$EFFORT" \
+exec python3 "$HERE/claude-stream.py" "$OUT" -- claude -p --model "$MODEL" --effort "$EFFORT" \
   --max-budget-usd "$BUDGET" \
   --settings "$SETTINGS" \
   --tools "Bash,Read,Edit,Write,LSP" --strict-mcp-config --disable-slash-commands \
@@ -91,4 +93,4 @@ exec python3 "$HERE/claude-stream.py" "$OUT" -- claude -p "$TEXT" --model "$MODE
   ${GUIDE:+--append-system-prompt-file "$GUIDE"} --exclude-dynamic-system-prompt-sections \
   --permission-mode "$MODE" --no-session-persistence \
   --output-format stream-json --verbose \
-  --include-partial-messages --forward-subagent-text
+  --include-partial-messages --forward-subagent-text < "$PROMPT"
