@@ -54,7 +54,6 @@ import subprocess
 import sys
 
 SKILL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "plan-in-phases")
-MEASURES = "JRCKPVS"
 SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "config": 300,
              "event": 300, "cli": 300, "format": 400, "route": 500, "other": 200}
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
@@ -142,22 +141,6 @@ def stage_lines(brief):
     buckets = sibling("load").MIDPOINTS
     total = sum(buckets[f["lines"]] for f in brief["files"] if not is_test(f["path"]))
     return list(buckets)[sibling("load").band(total, 30, 151)]  # 151: a total of 150 is still 30-150
-
-
-def tier(mb):
-    total = sum(mb[m] for m in MEASURES)
-    t, why = ("small" if total <= 3 else "middle" if total <= 8 else "top"), ""
-    if t == "small" and not (all(mb[m] == 0 for m in "JKSPV") and mb["C"] <= 1):
-        t, why = "middle", "small only for mechanical stages"
-    if t == "middle" and 2 in mb.values():
-        t, why = "middle+", "middle with a measure at 2"
-    return total, t, why
-
-
-def hardest(mb):
-    """A top stage of the most extreme complexity (a total of 12 or more, or risk K2): the one routed to top+."""
-    total, t, _ = tier(mb)
-    return t == "top" and (total >= 12 or mb["K"] == 2)
 
 
 def strings(x, path=""):

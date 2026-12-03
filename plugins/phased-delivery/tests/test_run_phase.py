@@ -13,7 +13,8 @@ from test_build_check import strict_problems
 
 TESTS = Path(__file__).resolve().parent
 SCRIPTS = TESTS.parent / "scripts"
-PROFILES = TESTS / "fixtures" / "profiles.json"
+TABLE = TESTS / "fixtures" / "routing-table.json"
+MATCHES = dict(zip(("luna", "terra", "sol", "astra", "nova"), ("Model A", "Model B", "Model C", "Model E", "Model Fable")))
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -25,7 +26,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
 
 # One pair only, so a stage's ladder is used up by its first failed build.
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
-             "models": [{"id": "gpt-9-sol", "efforts": ["high"]}]}
+             "models": [{"id": "gpt-9-sol", "efforts": ["high"], "match": "Model C"}]}
 
 PLAN = {"format": 2, "description": "Demo", "goal": "one and two exist.", "why": "w",
         "size": {"verdict": "full", "evidence": ["two stages"]},
@@ -119,7 +120,7 @@ def build_repo(r, plan, stages):
         (r / PLAN_DIR / name).parent.mkdir(exist_ok=True)
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     subprocess.run([sys.executable, SCRIPTS / "select-models.py", r / PLAN_DIR / "models-available.json",
-                    "--profiles", PROFILES, "--out", r / PLAN_DIR / "models.md"], check=True, capture_output=True)
+                    "--table", TABLE, "--out", r / PLAN_DIR / "models.md"], check=True, capture_output=True)
     subprocess.run([sys.executable, SCRIPTS / "plan-check.py", r / PLAN_DIR, "--repo", r], check=True,
                    capture_output=True)
     git(r, "init", "-q")
@@ -162,7 +163,7 @@ def drive(repo, steps, stall=None, phase=PHASE, task_stall=None, options=(), wor
         env["CLAUDE_BUILD_STALL"] = str(stall)
     if task_stall:
         env["CLAUDE_BUILD_TASK_STALL"] = str(task_stall)
-    result = subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--profiles", PROFILES,
+    result = subprocess.run([sys.executable, SCRIPTS / "run-phase.py", phase, "--repo", repo, "--table", TABLE,
                              *(["--work", tmp / "work"] if work else []), *options], cwd=repo, env=env,
                             capture_output=True, text=True)
     assert not strict or strict_problems(repo) == [], strict_problems(repo)
@@ -525,57 +526,95 @@ def test_plan_outside_repo(repo):
     assert git(repo, "status", "--porcelain") == ""
 
 
-@pytest.mark.parametrize("basis, pair", [
-    (dict.fromkeys("JRCKPVS", 0), ["gpt-9-sol", "medium"]),              # no top+ stage: the review is top
-    (dict(zip("JRCKPVS", (1, 1, 1, 2, 2, 2, 1))), ["gpt-9-astra", "high"]),  # 01.2 is top+: so is the review
-])
-def test_review_routed_by_hardest_stage(repo, basis, pair):
+def five_models(repo, basis=None):
+    """REPO offering five models of five efforts, with 01.2's model_basis set to BASIS when given."""
     plan = repo / PLAN_DIR
-    # the routing tests' full set: with fewer pairs, top can reach top+'s pick (top is never below middle+)
     (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": ["low", "medium", "high", "xhigh", "max"]}
+        {"id": f"gpt-9-{name}", "efforts": ["low", "medium", "high", "xhigh", "max"], "match": MATCHES[name]}
         for name in ("luna", "terra", "sol", "astra", "nova")]}))
-    two = json.loads((plan / "01-demo/01.2.json").read_text())
-    two["brief"]["model_basis"] = basis
-    (plan / "01-demo/01.2.json").write_text(json.dumps(two))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+    if basis:
+        two = json.loads((plan / "01-demo/01.2.json").read_text())
+        two["brief"]["model_basis"] = basis
+        (plan / "01-demo/01.2.json").write_text(json.dumps(two))
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
         subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
     git(repo, "add", ".")
-    git(repo, "commit", "-q", "-m", "two pairs")
+    git(repo, "commit", "-q", "-m", "five models")
+
+
+def made_pairs(repo):
+    """The (model, effort) of each claude call of the last drive."""
+    made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    return [(x[x.index("--model") + 1], x[x.index("--effort") + 1]) for x in made]
+
+
+TOP_BASIS = dict(zip("JRCKPVS", (2, 1, 1, 2, 2, 2, 2)))  # coding 2 with two thinking items: its phase review is top
+
+
+# the top review may take Fable: the fresh week has room for this phase
+@pytest.mark.parametrize("basis, pair", [(None, None), (TOP_BASIS, ("gpt-9-nova", "medium"))])
+def test_review_routed_by_hardest_stage(repo, basis, pair):
+    five_models(repo, basis)
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     assert result.returncode == 0, result.stdout + result.stderr
-    review = json.loads((repo.parent / "steps.json.calls").read_text().splitlines()[3])
-    assert [review[review.index("--model") + 1], review[review.index("--effort") + 1]] == pair
+    assert made_pairs(repo)[3] == (pair or review_pair(repo, "review"))
 
 
-def test_local_fix_tries_small_pick_first(repo):
-    plan = repo / PLAN_DIR
-    (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": ["low", "medium", "high", "xhigh", "max"]}
-        for name in ("luna", "terra", "sol", "astra", "nova")]}))
-    one = json.loads((plan / "01-demo/01.1.json").read_text())
-    one["brief"]["model_basis"]["J"] = 1  # middle: its pick is not the small one
-    (plan / "01-demo/01.1.json").write_text(json.dumps(one))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
-                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
-        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
-    git(repo, "add", ".")
-    git(repo, "commit", "-q", "-m", "more pairs")
+def test_routes_by_load(repo):
+    five_models(repo)
     finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
                "line": 1, "evidence": "e", "action": "remove", "size": "local"}
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding], "verdict": "ready"})},
               "report": "Reviewed."}
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
-    # the small pick changes nothing and is undone; the stage's pick makes the fix
+    # the first fix changes nothing and is undone; the second, one step up, makes the fix
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, {"report": "Result: done"}, fixed])
     assert result.returncode == 0, result.stdout + result.stderr
-    made = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
-    pairs = [[x[x.index("--model") + 1], x[x.index("--effort") + 1]] for x in (made[1], made[6], made[7])]
-    assert pairs[1] == ["gpt-9-terra", "low"] and pairs[2] == pairs[0] != pairs[1], pairs
-    assert (repo / "src/one.txt").read_text() == "one, fixed\n"
-    assert "again on the stage's pair" in result.stderr
-    assert "Earlier-Attempt: gpt-9-terra low" in git(repo, "log", "--grep=Fixes-Stage: 01.1", "--format=%b")
+    pairs = made_pairs(repo)
+    assert pairs[0] == review_pair(repo, "review") and pairs[3] == review_pair(repo, "review")
+    assert pairs[4] == pairs[5] == review_pair(repo, "pass")
+    assert pairs[6] == pairs[1] != pairs[7]
+    assert "again one step up" in result.stderr
+    tries = read(repo, "01.1.json")["record"]["attempts"]
+    assert [x["routed"]["needs"] for x in tries] == [dict(coding=0, comprehension=0, context=0, thinking=0)] * 3
+    assert all(x["routed"]["dims"]["change_lines"] >= 0 for x in tries)
+
+
+def review_pair(repo, role):
+    out = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", repo / PLAN_DIR / "models-available.json",
+                          "--table", TABLE, "--role", role], check=True, capture_output=True, text=True)
+    pair = json.loads(out.stdout)
+    return pair["model"], pair["effort"]
+
+
+def test_old_form_brief_builds(repo):
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
+    assert result.returncode == 0, result.stdout + result.stderr
+    one = read(repo, "01.1.json")
+    assert "load" not in one["brief"] and one["record"]["commit"]
+    assert one["record"]["attempts"][0]["routed"]["needs"]["coding"] == 0
+
+
+def test_fable_week_gates_premium(repo):
+    sys.path.insert(0, str(SCRIPTS))
+    import fable_week
+    five_models(repo, TOP_BASIS)
+    path = Path(os.environ["XDG_CONFIG_HOME"]) / "phased-delivery" / "fable-week.json"
+    spent = {**fable_week.new_week(None, fable_week.START_RATES), "used": 50.0}
+    fable_week.save(path, spent)
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Fable off: week share spent" in result.stderr
+    assert all(model != "gpt-9-nova" for model, _ in made_pairs(repo))
+    fresh = make_repo(repo.parent / "allowed", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    five_models(fresh, TOP_BASIS)
+    result = drive(fresh, steps, options=["--allow-fable"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert made_pairs(fresh)[3][0] == "gpt-9-nova"
+    week = json.loads(path.read_text())
+    assert week["calls"] and week["used"] > 50
 
 
 def test_one_fix_call_per_stage(repo):
@@ -736,9 +775,9 @@ def many_pairs(base, stages, **build):
     plan = repo / PLAN_DIR
     efforts = ["low", "medium", "high", "xhigh", "max"]
     (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+        {"id": f"gpt-9-{name}", "efforts": efforts, "match": MATCHES[name]} for name in ("luna", "terra", "sol", "astra", "nova")]}))
     (plan / "build.json").write_text(json.dumps({**BUILD, **build}))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
         subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
     git(repo, "add", ".")
@@ -796,13 +835,6 @@ def revise_pairs(repo):
     return [(x["model"], x["effort"]) for x in read(repo, "phase.json")["record"]["runs"] if x["stage"] == "revise"]
 
 
-def review_pair(repo, scores):
-    out = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", repo / PLAN_DIR / "models-available.json",
-                          "--profiles", PROFILES, "--scores", scores, "--review"], check=True, capture_output=True, text=True)
-    pair = json.loads(out.stdout)
-    return pair["model"], pair["effort"]
-
-
 def test_top_plus_rationed(tmp_path):
     big = written("big", chained("big", 40))
     steps = [REVISED_NOTHING, big, big, raise_one(2), big, big, REVISED_NOTHING]
@@ -813,7 +845,7 @@ def test_top_plus_rationed(tmp_path):
         assert result.returncode == 10, result.stdout + result.stderr
         assert halt(repo) == ("practice-unresolved", "01.1")
         pairs.append(revise_pairs(repo))
-    top, top_plus = review_pair(repo, "J0R0C0K0P0V0S0"), review_pair(repo, "J2R2C2K2P2V2S2")
+    top, top_plus = review_pair(repo, "review"), review_pair(repo, "top")
     assert top != top_plus
     assert pairs == [[top, top_plus], [top, top]]
 
@@ -1055,12 +1087,12 @@ def test_budget_stop_goes_to_reviser(repo):
     # several pairs, so a middle stage has a step down its ladder
     efforts = ["low", "medium", "high", "xhigh", "max"]
     (plan / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": [
-        {"id": f"gpt-9-{name}", "efforts": efforts} for name in ("luna", "terra", "sol", "astra", "nova")]}))
+        {"id": f"gpt-9-{name}", "efforts": efforts, "match": MATCHES[name]} for name in ("luna", "terra", "sol", "astra", "nova")]}))
     for sid in ("01.1", "01.2"):
         s = json.loads((plan / f"01-demo/{sid}.json").read_text())
         s["brief"]["model_basis"]["J"] = 1  # middle
         (plan / f"01-demo/{sid}.json").write_text(json.dumps(s))
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--profiles", PROFILES,
+    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
         subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
     git(repo, "add", ".")
