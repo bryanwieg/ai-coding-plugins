@@ -8,6 +8,7 @@ from pd.data import files, plan
 
 PLUGIN = Path(__file__).resolve().parents[2]
 PLANS = PLUGIN.parents[1] / ".ai-scratchpad" / "plans"
+FIXTURE = Path(__file__).parent / "fixtures" / "plan"
 SCHEMAS = [PLUGIN / "skills" / "plan-in-phases" / n for n in ("plan.schema.json", "phase.schema.json",
                                                              "stage.schema.json")]
 SCHEMAS.append(PLUGIN / "skills" / "implement-in-phases" / "review.schema.json")
@@ -42,14 +43,13 @@ def round_trips(path, tmp_path):
     return out.read_bytes() == (json.dumps(json.loads(path.read_text()), indent=1) + "\n").encode()
 
 
-@pytest.mark.xfail(strict=True, reason="pd.data is a scaffold until 01.2 and 01.3")
 def test_round_trip_and_errors(tmp_path):
     for rel, data in FIXTURES.items():
         current = tmp_path / "indent1" / rel
-        current.parent.mkdir(parents=True)
+        current.parent.mkdir(parents=True, exist_ok=True)
         current.write_text(json.dumps(data, indent=1) + "\n")
         older = tmp_path / "indent2" / rel
-        older.parent.mkdir(parents=True)
+        older.parent.mkdir(parents=True, exist_ok=True)
         older.write_text(json.dumps(data, indent=2))
         before = current.read_bytes()
         files.save_json(str(current), files.load_json(str(current)))
@@ -58,6 +58,16 @@ def test_round_trip_and_errors(tmp_path):
         assert older.read_bytes() == before, rel
     for path in real_files():
         assert round_trips(path, tmp_path), path
+    copy = tmp_path / "fixture-copy"
+    copy.mkdir()
+    files.save_json(str(copy / "plan.json"), files.load_json(str(FIXTURE / "plan.json")))
+    plan.write_stage(str(copy / "01.1.json"), plan.read_stage(str(FIXTURE / "01-one" / "01.1.json")))
+    stored = plan.read_review(str(FIXTURE / "01-one" / "review.json"))
+    files.save_json(str(copy / "review.json"), stored)
+    assert (copy / "plan.json").read_bytes() == (FIXTURE / "plan.json").read_bytes()
+    assert (copy / "01.1.json").read_bytes() == (FIXTURE / "01-one" / "01.1.json").read_bytes()
+    assert (copy / "review.json").read_text() == json.dumps(stored, indent=1) + "\n"
+    assert stored["findings"] == json.loads((FIXTURE / "01-one" / "review.json").read_text())["findings"]
 
     validate = old_validate()
     for schema_path in SCHEMAS:

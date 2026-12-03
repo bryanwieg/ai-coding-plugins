@@ -1,0 +1,122 @@
+{
+ "brief": {
+  "revision": 1,
+  "title": "One stage",
+  "kind": "docs",
+  "order": "first",
+  "files": [
+   {
+    "path": "plugins/phased-delivery/pd/__init__.py",
+    "action": "edit",
+    "role": "the package docstring",
+    "lines": "under 30"
+   }
+  ],
+  "provides": [],
+  "uses": [],
+  "goal": "pd/__init__.py's docstring describes the package as built.",
+  "context": {
+   "builds_on": [
+    {
+     "source": "04.8",
+     "what": "the finished driver"
+    }
+   ],
+   "code_read": [],
+   "design": [
+    {
+     "doc": "design",
+     "section": "Architecture",
+     "quote": "a module only imports from its own layer"
+    }
+   ]
+  },
+  "behaviour": [
+   {
+    "given": "a developer",
+    "when": "reads the docstring",
+    "then": "it names the layers in order (data; rules and measure; effects; render; services; cli), tests/pd/, python3 -m pd.cli.run_phase and build_check, and the cutover still to come",
+    "target": "pd/__init__.py"
+   }
+  ],
+  "external_inputs": [],
+  "tests": [],
+  "done_when": [
+   "the docstring matches pd as built"
+  ],
+  "checks": [],
+  "out_of_scope": [
+   "README.md and the skill guides (plan 4)"
+  ],
+  "load": {
+   "pattern": null,
+   "choices": [],
+   "relies_on": [],
+   "semantics": [],
+   "after_run": false,
+   "retires": []
+  }
+ },
+ "record": {
+  "revisions": {
+   "1": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "attempts": [
+   {
+    "revision": 1,
+    "n": 1,
+    "fix": false,
+    "tool": "claude-code",
+    "model": "opus",
+    "effort": "high",
+    "exit": 0,
+    "tokens": 879448.0,
+    "cost": 1.04,
+    "cap": 2.36,
+    "tool_calls": null,
+    "premium": false,
+    "why": "",
+    "commit": "1234abc",
+    "started": "2026-12-03T17:18:24Z",
+    "seconds": 223,
+    "beyond_pack": 249,
+    "test_runs": 2,
+    "output_tokens": 22546,
+    "model_seconds": 204,
+    "feedback": "",
+    "routed": {
+     "name": "Claude Opus 5.5 (High, Default Fallback)",
+     "needs": {
+      "coding": 2,
+      "comprehension": 2,
+      "context": 0,
+      "thinking": 1
+     },
+     "dims": {
+      "reasoning": 2,
+      "span": 15,
+      "modules": 9,
+      "context_lines": 8,
+      "thinking": 1,
+      "change_lines": 225
+     }
+    },
+    "result": "accepted",
+    "check_started": "2026-12-03T17:22:07Z",
+    "check_seconds": 0,
+    "checks_reused": true,
+    "checks": [
+     {
+      "cmd": "python -m pytest -q tests/test_one.py",
+      "exit": 0,
+      "seconds": 1,
+      "tail": ""
+     }
+    ],
+    "measured": [],
+    "tests_outside": []
+   }
+  ],
+  "commit": "1234abc"
+ }
+}
