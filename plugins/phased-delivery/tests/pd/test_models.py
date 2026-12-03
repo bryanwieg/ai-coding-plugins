@@ -36,7 +36,7 @@ def call(tmp_path, script, reference=None):
     guide = tmp_path / "guide.md"
     guide.write_text("# Directions\n")
     folder = tmp_path / "call"
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     result = Models(runner, clock, str(tmp_path)).call(str(guide), ["- Stage: 02.1", "- Check: pytest"], reference,
                                                        PAIR, str(folder), LIMITS)
     return result, runner, clock, folder
@@ -116,6 +116,29 @@ def test_logs_followed_once_a_tick(tmp_path):
     clock.advance(watcher.tick)
     watcher.check()
     assert watcher.drain()[1] == ["| 01 more output\n"]
+
+
+def test_last_tick_followed(tmp_path, monkeypatch):
+    # a command that prints and ends after the last tick's follow, just before the result, still reaches the logs
+    monkeypatch.delenv("CLAUDE_CODE_SHELL_PREFIX", raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    log = tmp_path / "call" / "commands" / "01.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("-- start 2026-12-03T10:00:00+00:00 make test\n")
+    said = json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "u1", "name": "Bash",
+                       "input": {"command": "make test", "description": "run tests"}}]}}) + "\n"
+
+    def lines():
+        yield from (INIT, said, 0.5)
+        with log.open("a") as f:
+            f.write("ok 1\n-- end 2026-12-03T10:00:03+00:00 exit 0\n")
+        yield RESULT
+
+    result, _, _, folder = call(tmp_path, [Spawn(lines()), Completed(0, "", "")])
+    assert result.exit == 0
+    assert "command: run tests exit 0 (0m3s)\n" in (folder / "progress.log").read_text()
+    live = (folder / "live.log").read_text()
+    assert "| 01 ok 1\n" in live and "| 01 -- end 2026-12-03T10:00:03+00:00 exit 0\n" in live
 
 
 def test_empty_permissions_default(tmp_path, monkeypatch):

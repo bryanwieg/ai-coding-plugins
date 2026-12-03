@@ -166,6 +166,9 @@ def _follow(proc: Proc, folder: str, watcher: Watch) -> tuple:
             stream.note(*watcher.drain())
             if why:
                 break
+        if not why:  # as claude-stream.py follows on the stream's last line, after a check's once-a-tick follow
+            watcher.last_follow()
+            stream.note(*watcher.drain())
         stalled = (why, watcher.text(why)) if why else None  # before the stops below end the open commands
     finally:
         stream.close()

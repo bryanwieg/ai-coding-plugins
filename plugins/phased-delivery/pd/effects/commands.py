@@ -104,6 +104,12 @@ class Watch:
             self._beat()
         return why
 
+    def last_follow(self) -> None:
+        """Follow the command logs once more as the call ends, so the lines written since the last tick are read."""
+        if self.commands:
+            self.now = self.clock.monotonic() - self.began
+            self._follow_logs()
+
     def drain(self) -> tuple:
         """(progress.log lines, live.log lines) since the last drain, each ending in a newline."""
         lines, shown = self.lines, self.shown
