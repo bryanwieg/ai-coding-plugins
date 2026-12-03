@@ -487,7 +487,7 @@ def test_builds_in_order(tmp_path):
                                {"phase": "02", "dir": "02-docs", "name": "docs", "kind": "docs",
                                 "depends_on": ["01"]}]}
     r = make_repo(tmp_path, plan, {
-        "01-demo/01.1.json": kinded(STAGES["01.1"], "internals"),
+        "01-demo/01.1.json": kinded(STAGES["01.1"], "skeleton+interfaces"),
         "01-demo/01.2.json": kinded(STAGES["01.2"], "integration", order="after 01.3"),
         "01-demo/01.3.json": kinded(stage("Write three", "after 01.1", "src/three.txt"), "internals"),
         "02-docs/phase.json": PHASE_JSON,

@@ -6,11 +6,14 @@ import load
 SMALL = 80  # estimated non-test lines under which a stage sharing work with another should merge into it
 
 
-def shape_findings(plan, phases, built):
+def shape_findings(plan, stages, pos):
     """Findings {file, where, kind, msg, level} of kinds `layers` (error) and `small-stage` (warning) of a full
-    plan's phases, [(phase entry, phase.json, {stage id: stage file})], each phase's stages in build order;
-    BUILT holds the stage ids already built."""
-    return sum((layers(ph, stages, built) + small_stages(ph, stages, built) for ph, _, stages in phases), [])
+    plan's stages, {stage id: stage file}, with POS each stage's build position."""
+    built = {sid for sid, s in stages.items() if s["record"].get("commit")}
+    ordered = sorted(stages, key=pos.get)
+    phases = [(ph, {sid: stages[sid] for sid in ordered if stages[sid]["phase"] == ph["phase"]})
+              for ph in plan["phases"]]
+    return sum((layers(ph, staged, built) + small_stages(ph, staged, built) for ph, staged in phases), [])
 
 
 def layers(ph, stages, built):

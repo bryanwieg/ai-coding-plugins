@@ -412,11 +412,7 @@ def check_kinds(plan, stages, pos, r):
             if later:
                 r.add(G, sid, "order", f"kind {kind} is built after {', '.join(later)}, of a later level; "
                       f"within a phase stage kinds follow the order {', '.join(LEVELS[:4])}")
-    built = {sid for sid, s in stages.items() if s["record"].get("commit")}
-    ordered = sorted(stages, key=pos.get)
-    phases = [(ph, None, {sid: stages[sid] for sid in ordered if stages[sid]["phase"] == ph["phase"]})
-              for ph in plan["phases"]]
-    for x in sibling("stage_shape").shape_findings(plan, phases, built):
+    for x in sibling("stage_shape").shape_findings(plan, stages, pos):
         r.add(x["file"], x["where"], x["kind"], x["msg"], x["level"])
 
 def check_quote(file, where, src, docs, r):
