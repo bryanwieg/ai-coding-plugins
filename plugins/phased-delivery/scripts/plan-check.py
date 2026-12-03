@@ -586,8 +586,7 @@ def packet(plan_dir, sid, repo=None):
             proves = {t: f"{outcomes.get(o, o)}; the test proves: {own[t]}" for t, o in named.items()}
             head = [f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}",
                     f"Before: {d['before']}", f"After: {d['after']}", f"Test budget: {d['test_budget']}"]
-            head += ["", "Decisions:"] + render.bullets(plan["decisions"], lambda x:
-                     f"{x['id']}: {x['text']} Reason: {x['reason']}")
+            head += ["", "Decisions:"] + render.bullets(plan["decisions"], render.decision_line)
             head += ["", "Assumptions:"] + render.bullets(d["assumptions"], lambda a:
                      f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
             head += ["", "Notes:"] + render.bullets(d["notes"], str)

@@ -15,6 +15,10 @@ def bullets(items, fmt):
     return [f"- {fmt(x)}" for x in items] or ["none"]
 
 
+def decision_line(x):
+    return f"{x['id']}: {x['text']} Reason: {x['reason']}"
+
+
 def check_lines(stages, commands):
     """`- <cmd>: <seconds> s` of each command's last check recorded in the stages, or `- <cmd>: not yet run`."""
     seen = {}

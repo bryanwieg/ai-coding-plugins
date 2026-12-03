@@ -23,10 +23,6 @@ class Split(str):
 HANDOFFS_CAP, INLINE_HANDOFFS_CAP, INLINE_PACK_CAP = 300, 150, 30000
 
 
-def decision_line(x):
-    return f"{x['id']}: {x['text']} Reason: {x['reason']}"
-
-
 def join_handoffs(texts, cap):
     """TEXTS, oldest first, under `Handoffs from earlier sessions:`, the oldest dropped to keep them under CAP lines;
     '' for none."""
@@ -49,7 +45,8 @@ def split_inputs(plan_dir, sid, repo, base, handoffs):
     """The stage's inputs as a Split; HANDOFFS are (phase, text) pairs, oldest first."""
     phase = sid.split(".")[0]
     plan, phases = plan_check.read_plan(plan_dir)
-    bullets = plan_check.sibling("plan_render").bullets
+    render = plan_check.sibling("plan_render")
+    bullets, decision_line = render.bullets, render.decision_line
     every = "\n".join(bullets(plan["decisions"], decision_line))
     mine = "\n".join(bullets([x for x in plan["decisions"] if {phase, "all"} & set(x["phases"])], decision_line))
     # the packet holds its own phase's notes already; only the decisions are narrowed
