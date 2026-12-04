@@ -1,9 +1,7 @@
 """The driver's loop: reads a phase's state, asks pd.rules.driver for the next action and carries it out, as
 run-phase.py's run did: prepare, revise, build, gate and commit here, review, fix and finish in review_fix."""
 
-import functools
 import os
-from types import SimpleNamespace
 
 from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
@@ -137,9 +135,7 @@ def _gate(ctx, action):
         gated("reject", ctx.gate.reject, sid, args["why"])
         say(f"stage {sid}: rejected: {args['why']}")
         return {"run": _with_patch(ctx, args["run"], sid, res)}
-    # record_charged takes ctx alone, so the gate it records through says when the checks start
-    gate = SimpleNamespace(record=functools.partial(ctx.gate.record, on_checks=lambda: say(f"stage {sid}: checks")))
-    logged = record_charged(SimpleNamespace(**{**vars(ctx), "gate": gate}), sid, res["pair"], res, res["flags"])
+    logged = record_charged(ctx, sid, res["pair"], res, res["flags"])
     code = CODES[logged["result"]]
     committable = code == 0 and not res["edited"] and not res["line"].startswith("Result: stopped")
     if not committable:

@@ -156,7 +156,9 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
         if "load" in pair else None,
         **{k: res.get(k) for k in COUNTS})
-    logged = gated("record", ctx.gate.record, args)
+    # a build's or fix's try says when its checks start; a review, prepare or revise run has none
+    on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
+    logged = gated("record", ctx.gate.record, args, on_checks)
     if what not in RUNS:
         outside = f", outside: {', '.join(logged['outside'])}" if logged["outside"] else ""
         say(f"stage {what}: {logged['result']}{outside}")

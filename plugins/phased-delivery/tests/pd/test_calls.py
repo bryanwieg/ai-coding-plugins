@@ -59,7 +59,7 @@ def make_ctx(tmp_path, monkeypatch, script):
     ctx.models = FakeModels(script)
     recorded = []
 
-    def record(a):  # as the gate, it logs the try into a record
+    def record(a, on_checks=None):  # as the gate, it logs the try into a record
         doc = json.loads((phase / "phase.json").read_text())
         doc["record"]["runs"] = [*doc["record"].get("runs", []), {"stage": a.stage}]
         (phase / "phase.json").write_text(json.dumps(doc))
