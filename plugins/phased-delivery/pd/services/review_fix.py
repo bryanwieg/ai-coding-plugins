@@ -31,6 +31,7 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 _STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
+_FIRST = {"up": 0, "high": [], "patch": None}  # a fix's first try: no step up, no try before it
 
 
 def carry(ctx, action) -> dict:
@@ -39,7 +40,7 @@ def carry(ctx, action) -> dict:
     if action.kind == "review":
         return _review(ctx, action.args["round"], action.args["passes"])
     if action.kind == "fix":
-        return _fix(ctx, action.args["round"], action.args["found"])
+        return _fix(ctx, action.args)
     return {"suite": _suite, "settle": _settle, "finish": _finish}[action.args["step"]](ctx, action.args)
 
 
@@ -55,8 +56,8 @@ def _review(ctx, rnd, passes):
             _pass(ctx, stages, p, rnd)
     old = phase_record(ctx).get("findings", [])
     # every file is checked and ruled before the driver writes into any, so a halt leaves none unrecorded
-    reviewed = {p: _checked(ctx, p, rnd, old) for p in names}
-    loaded = {p: fs if p == "conformance" or _recorded(old, p, rnd) else fs + _driver_findings(ctx, stages, p, fs)
+    reviewed = {p: _checked(ctx, (p, rnd), old) for p in names}
+    loaded = {p: fs if p == "conformance" or _recorded(old, p, rnd) else fs + _driver_findings(ctx, p, fs)
               for p, fs in reviewed.items()}
     found = {(p, rnd, i): f for p, fs in loaded.items() for i, f in enumerate(fs)}
     say(f"review round {rnd}: {len(found)} findings")
@@ -72,8 +73,8 @@ def _pass(ctx, stages, kind, rnd, standard=False):
     review pick."""
     name = NAMES[(kind, rnd)]
     path = os.path.join(ctx.pdir, name)
-    lines, routed = _conformance(ctx, stages, path) if kind == "conformance" else _practice(ctx, stages, kind, rnd,
-                                                                                             path)
+    lines, routed = (_conformance(ctx, stages, path) if kind == "conformance"
+                     else _practice(ctx, stages, (kind, rnd)))
     pair = _pair(ctx, "review") if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     res = call(ctx, _ask(name[:-5], kind, None, lines, "review"), pair)
@@ -105,8 +106,10 @@ def _conformance(ctx, stages, path):
     return lines, _pair(ctx, "top" if is_top(loads) else "review")
 
 
-def _practice(ctx, stages, kind, rnd, path):
-    """(lines, pair) of a practice pass, on the pass pair."""
+def _practice(ctx, stages, key):
+    """(lines, pair) of a practice pass, key its (kind, round), on the pass pair."""
+    kind, rnd = key
+    path = os.path.join(ctx.pdir, NAMES[key])
     mine, unmeasured = _measure(ctx, stages, kind)
     listed = [finding_line(f) for f in mine]
     lines = [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
@@ -153,9 +156,11 @@ def _measure(ctx, stages, kind):
             result["not_measured"])
 
 
-def _checked(ctx, kind, rnd, old):
-    """The pass's findings, checked; only the driver writes `by`, so a conformance file or a new one has none."""
-    name = NAMES[(kind, rnd)]
+def _checked(ctx, key, old):
+    """The findings of the pass key, its (kind, round), checked; only the driver writes `by`, so a conformance file
+    or a new one has none."""
+    kind, rnd = key
+    name = NAMES[key]
     path = os.path.join(ctx.pdir, name)
     if not os.path.isfile(path):
         raise Halt("review-invalid", f"the review wrote no {name}")
@@ -172,9 +177,10 @@ def _recorded(old, kind, rnd):
     return any(review.entry_key(x)[:2] == (kind, rnd) for x in old)
 
 
-def _driver_findings(ctx, stages, kind, reviewed):
+def _driver_findings(ctx, kind, reviewed):
     """The pass's measured findings as review findings by the decision table, ordered by file, line and kind; a
     reviewed mismeasured entry drops one, a brief's provides drops an unreferenced one."""
+    stages = _stages(ctx)
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] == "mismeasured"}
     provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
     # shortcut: the highest-numbered stage editing a file owns its finding, not the last in build order; use the
@@ -202,24 +208,24 @@ def _table_action(m):
 
 # ---- fix
 
-def _fix(ctx, rnd, found):
-    """Carry out the round's fix plan a step at a time, planning again after each, as an earlier fix may resolve a
-    later stage's measured finding: {restart: the stage a finding's revision reopened, or None}."""
+def _fix(ctx, args):
+    """Carry out the fix plan of args' round and found a step at a time, planning again after each, as an earlier fix
+    may resolve a later stage's measured finding: {restart: the stage a finding's revision reopened, or None}."""
     while True:
         status = {review.entry_key(x): x["status"] for x in phase_record(ctx).get("findings", [])}
-        still = {k: f for k, f in found.items() if status.get(k) == "open"}
+        still = {k: f for k, f in args["found"].items() if status.get(k) == "open"}
         stages = _stages(ctx)
         shown = ({(m["file"], m["kind"]) for p in ("structure", "reuse") for m in _measure(ctx, stages, p)[0]}
                  if review.measured(still) else None)
         steps = review.fix_plan(still, stages, None if shown is None else review.still_measured(still, shown))
-        restart = _fix_step(ctx, steps[0], found, rnd, stages) if steps else None
+        restart = _fix_step(ctx, steps[0], args) if steps else None
         if restart or not steps:
             return {"restart": restart}
 
 
-def _fix_step(ctx, step, found, rnd, stages):
-    """One step of the fix plan; the stage a revision reopened, or None."""
-    sid, keys = step.stage, step.keys
+def _fix_step(ctx, step, args):
+    """One step of the fix plan of args' round and found; the stage a revision reopened, or None."""
+    sid, keys, found, rnd = step.stage, step.keys, args["found"], args["round"]
     named = ", ".join(f"{p} {i}" for p, _, i in keys)
     if step.action == "fixed":
         _mark(ctx, keys, "fixed")
@@ -230,7 +236,7 @@ def _fix_step(ctx, step, found, rnd, stages):
             return _unfixed(ctx, sid, keys, [review.describe(found[k], "open") for k in keys])
         say(f"fix {sid}: findings {named}")
         lines = _ladder(ctx, {"stage": sid, "found": [found[k] for k in keys], "tries": 0, "routed": rnd == 1,
-                              "moved": False}, stages)
+                              "moved": False})
         return _unfixed(ctx, sid, keys, lines) if lines else _mark(ctx, keys, "fixed")
     except Halt as h:
         restore(ctx)  # a rerun starts from a clean tree
@@ -240,12 +246,12 @@ def _fix_step(ctx, step, found, rnd, stages):
         return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
 
 
-def _ladder(ctx, fix, stages):
+def _ladder(ctx, fix):
     """Try the fix, then on as after_fix says: None when committed, else the problem lines for the reviser."""
-    up, high, patch = 0, [], None
+    stages, at = _stages(ctx), _FIRST
     while True:
-        why, high, pair, patch = _fix_try(ctx, fix, up, high, patch)
-        verdict, what = review.after_fix(fix, why, high, stages)
+        why, at = _fix_try(ctx, fix, at)
+        verdict, what = review.after_fix(fix, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
             return what
         if verdict == "halt":
@@ -253,21 +259,21 @@ def _ladder(ctx, fix, stages):
         if verdict == "move":
             say(f"fix {fix['stage']}: the fix needs {why.split('outside ', 1)[1].strip()}, which {what['stage']} "
                 "owns: fixing there")
-            fix, up, high, patch = what, 0, [], None
+            fix, at = what, _FIRST
             continue
-        up = 1 if verdict == "up" else _rung(ctx, fix, up + 1, pair, (high, patch))
+        up = 1 if verdict == "up" else _rung(ctx, fix, at)
         if up is None:
             return what
         say(f"fix {fix['stage']}: {why}; " + ("again one step up" if verdict == "up" else "up the stage's ladder"))
-        fix = {**fix, "tries": fix["tries"] + 1}
+        fix, at = {**fix, "tries": fix["tries"] + 1}, {**at, "up": up}
 
 
-def _rung(ctx, fix, up, below, last):
-    """The next step up the ladder whose pair the stage may try, or None when the ladder is used up: a ladder moved
-    fewer steps than asked repeats its last pair. last: the last try's (high findings, patch)."""
-    sid = fix["stage"]
+def _rung(ctx, fix, at):
+    """The next step up the ladder above the last try at whose pair the stage may try, or None when the ladder is
+    used up: a ladder moved fewer steps than asked repeats its last pair."""
+    sid, up, below = fix["stage"], at["up"] + 1, at["pair"]
     while True:
-        pair = _fix_pair(ctx, fix, up, _fix_lines(fix["found"], *last))
+        pair = _fix_pair(ctx, fix, up, _fix_lines(fix["found"], at["high"], at["patch"]))
         if (pair["model"], pair["effort"]) == (below["model"], below["effort"]):
             return None
         # a pair the stage's build already took at this revision is passed over, not the end of the ladder
@@ -276,12 +282,13 @@ def _rung(ctx, fix, up, below, last):
         below, up = pair, up + 1
 
 
-def _fix_try(ctx, fix, up, high, patch):
-    """One fix build of the stage for its findings, committed: (why it failed or '', its high measured findings, its
-    pair, its failed.patch or None); a failed or rejected one keeps its diff and is undone."""
+def _fix_try(ctx, fix, at):
+    """One fix build of the stage for its findings, committed, at: its step up and the last try's high findings and
+    failed.patch. (why it failed or '', at with this try's high findings, pair and failed.patch or None); a failed or
+    rejected one keeps its diff and is undone."""
     sid, found = fix["stage"], fix["found"]
-    extra = _fix_lines(found, high, patch)
-    pair = _fix_pair(ctx, fix, up, extra)
+    extra = _fix_lines(found, at["high"], at["patch"])
+    pair = _fix_pair(ctx, fix, at["up"], extra)
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags}, pair)
     logged = record_charged(ctx, sid, pair, res, flags)
@@ -291,13 +298,13 @@ def _fix_try(ctx, fix, up, high, patch):
            or _commit(ctx, sid))
     keep_handoff(res, bool(why))
     if not why:
-        return "", [], pair, None
+        return "", {**at, "high": [], "pair": pair, "patch": None}
     kept = keep_patch(ctx, res["folder"], _changed(ctx)) if logged["result"] in ("accepted", "failed") else None
     if logged["result"] == "accepted":
         gated(ctx, "reject", ctx.gate.reject, sid, why)
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
-    return why, [f for f in logged["measured"] if f["level"] == "high"], pair, kept
+    return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept}
 
 
 def _fix_pair(ctx, fix, up, extra):
