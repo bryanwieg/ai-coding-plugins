@@ -179,7 +179,10 @@ def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
 def keep_handoff(res: dict, failed: bool = False) -> None:
     """Keep the report's Handoff section as handoff.md in the call's folder; a report without one keeps none."""
     path = os.path.join(res["folder"], "report.md")
-    lines = open(path).read().rstrip().splitlines() if os.path.isfile(path) else []
+    if not os.path.isfile(path):
+        return
+    with open(path) as f:
+        lines = f.read().rstrip().splitlines()
     marks = [i for i, x in enumerate(lines) if x.strip() == "**Handoff**"]
     if not marks:
         return
