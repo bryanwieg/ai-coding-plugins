@@ -38,8 +38,10 @@ Earlier phases and stages may have changed names, paths or details. Read
 the code each stage still to build touches as it is now, and update those
 briefs (context, contracts, files, behaviour, `checks`) so each stage is
 correct for the repository as it is. The context pack holds the current
-lines of the code the briefs cite; check its Not found citations first:
-each is drift, code a brief cites that is no longer where or what it says.
+lines of the code the briefs cite. The driver has already moved each
+citation whose words moved to their new lines; leave those alone. Check the
+pack's Not found citations first: each is the drift left, code a brief cites
+that is no longer where or what it says.
 With a problem, start from it: find
 which brief is wrong, and separate the missing definition from any proposed
 code fix.

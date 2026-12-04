@@ -46,9 +46,8 @@ def test_coding_direction_only_for_builders():
     kinds = ["split", "dense", "boundary", "pattern", "existing", "candidate", "duplicate", "residue"]
     assert [k for k in kinds if f"`{k}`" not in measured] == []
     report = builder.split("## Report", 1)[1].split("## ", 1)[0]
-    assert [r for r in ["no closing lines", "no choices for the user",
-                        "`Reuse: <function>: searched <terms>; considered <function | none found>`"]
-            if r not in report] == []
+    assert [r for r in ["no closing lines", "no choices for the user"] if r not in report] == []
+    assert "Reuse:" not in report
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
                                                            "structure-reviewer.md", "reuse-reviewer.md")] + \
              [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
@@ -83,7 +82,7 @@ def test_practice_reviewer_guides():
                                    "existing"]}
     shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
               "| level low on code the phase added | `note` |", "`mismeasured`", "the line that shows the count",
-              "Report only findings with `size` `local`", "the value the alternative reaches"]
+              "the value the alternative reaches"]
     for name, names in kinds.items():
         raw = (guides / name).read_text()
         text = " ".join(raw.split())
@@ -92,8 +91,11 @@ def test_practice_reviewer_guides():
         assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
     structure = " ".join((guides / "structure-reviewer.md").read_text().split())
     assert "in the same file first, then in the same directory" in structure
+    assert "The driver runs round 2 itself, without a model" in structure
+    assert "review-structure-r2" not in structure
     reuse = " ".join((guides / "reuse-reviewer.md").read_text().split())
     assert "Check each builder's Reuse line against the pack's Definitions" in reuse
+    assert "Report only findings with `size` `local`" in reuse
 
 
 def test_reviser_practice_rules():
