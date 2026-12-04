@@ -230,7 +230,7 @@ def main(argv):
     except Declined as e:
         print(e, file=sys.stderr)
         return e.code
-    except (OSError, ValueError) as e:
+    except (OSError, RuntimeError, ValueError) as e:
         print(e, file=sys.stderr)
         return 2
 

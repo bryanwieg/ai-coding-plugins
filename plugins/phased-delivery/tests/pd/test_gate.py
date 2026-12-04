@@ -1,5 +1,7 @@
-"""Today's gate scenarios, ported from tests/test_build_check.py: python3 -m pd.cli.build_check over temporary git
-repositories."""
+"""Today's gate scenarios, ported from tests/test_build_check.py: pd.cli.build_check over temporary git repositories,
+in this process except where a scenario needs python3 -m."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ import subprocess
 
 import pytest
 
+from pd.cli import build_check
 from pd.data import files
 from pd.data.plan import SCHEMAS, SKILLS, is_test
 
@@ -64,6 +67,12 @@ def write_json(path, data):
     path.write_text(json.dumps(data))
 
 
+@pytest.fixture(autouse=True)
+def git_env(monkeypatch):
+    for k, v in GIT_ENV.items():
+        monkeypatch.setenv(k, v)
+
+
 @pytest.fixture
 def repo(tmp_path):
     """A git repository with one commit holding a plan with one phase folder of two stage files."""
@@ -103,13 +112,23 @@ def strict_problems(repo):
     return problems
 
 
-def bc(repo, *args, strict=True, path=(PLUGIN,)):
-    """Run pd.cli.build_check with PATH as PYTHONPATH; with STRICT, the fixture plan's records then pass their
-    strict schemas."""
-    pythonpath = os.pathsep.join(map(str, path))
-    result = subprocess.run(["python3", "-m", "pd.cli.build_check", *args], cwd=repo,
-                            env={**os.environ, **GIT_ENV, "PYTHONPATH": pythonpath},
-                            capture_output=True, text=True)
+def in_process(repo, args):
+    """pd.cli.build_check.main(args) run in REPO, as a finished process."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.chdir(repo), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = build_check.main(list(args))
+        except SystemExit as e:
+            code = e.code
+    return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
+
+
+def bc(repo, *args, strict=True, path=None):
+    """Run pd.cli.build_check: in this process, or with PATH as PYTHONPATH as python3 -m; with STRICT, the fixture
+    plan's records then pass their strict schemas."""
+    result = in_process(repo, args) if path is None else subprocess.run(
+        ["python3", "-m", "pd.cli.build_check", *args], cwd=repo,
+        env={**os.environ, **GIT_ENV, "PYTHONPATH": os.pathsep.join(map(str, path))}, capture_output=True, text=True)
     assert not strict or strict_problems(repo) == [], strict_problems(repo)
     return result
 
@@ -142,7 +161,7 @@ def phase_md(repo):
 
 
 def accepted_stage_commit(repo, tmp_path, monkeypatch):
-    assert bc(repo, "start", PHASE).returncode == 0
+    assert bc(repo, "start", PHASE, path=(PLUGIN,)).returncode == 0  # the one run of python3 -m
     build_a(repo)
     result = record(repo, "01.1", "opus", "high", 0, "1200", "0.40", "--tool-calls", "7")
     assert result.returncode == 0, result.stdout + result.stderr
@@ -676,13 +695,23 @@ def commit_staged_deletion(repo, tmp_path, monkeypatch):
     assert "src/b.txt" not in git(repo, "ls-files")
 
 
+def git_failure_is_usage(repo, tmp_path, monkeypatch):
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    assert record(repo, "01.1").returncode == 0
+    (repo / ".git/index.lock").write_text("")
+    locked = bc(repo, "commit", PHASE, "01.1")
+    assert locked.returncode == 2 and "index.lock" in locked.stderr, locked.stderr
+
+
 SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_feedback, record_reuses_checks,
              record_reruns_stale_checks, output_speed, stats_time_column, stats_measures_and_plans, record_measures,
              record_saves_measured, outside_change_fails, failed_check_then_retry, failed_check_keeps_tail,
              can_try_refuses_repeat, premium_spend, preexisting_edits_left_alone, invalid_json_refused, finish_phase,
              finish_reads_pass_files, fix_commit, fix_may_change_tests, rename_from_outside_fails,
              reject_budget_stop_then_retry, revision_resets_ladder, orchestrator_needs_session_only, rebuild_needs_fix,
-             invalid_stage_file_after_start, commit_staged_deletion]
+             invalid_stage_file_after_start, commit_staged_deletion,
+             git_failure_is_usage]
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.__name__ for s in SCENARIOS])
