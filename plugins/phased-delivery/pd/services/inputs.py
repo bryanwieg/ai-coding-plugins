@@ -79,11 +79,15 @@ def _split(ctx, sid):
                                                                              cap=INLINE_PACK_CAP)
     found = handoffs(ctx)
     own = render.join_handoffs([text for p, text in found if p == phase], INLINE_HANDOFFS_CAP)
-    notes = [f"Phase {entry['phase']}: {n}" for entry, ph in zip(plan.plan["phases"], plan.phases)
-             for n in ph.phase["brief"]["notes"]]
+    notes = list(itertools.chain.from_iterable(map(_notes, plan.plan["phases"], plan.phases)))
     reference = render.reference_text(sid, [("Decisions", every), ("Notes", "\n".join(render.bullets(notes, str))),
                                             ("Pack", pack), ("Handoffs", "\n\n".join(t for _, t in found) or "none")])
     return "\n".join([packet, inline_pack]) + own, reference
+
+
+def _notes(entry, ph):
+    """The phase's notes, each led by its phase number."""
+    return [f"Phase {entry['phase']}: {n}" for n in ph.phase["brief"]["notes"]]
 
 
 def _phase_pack(ctx, function_context):
