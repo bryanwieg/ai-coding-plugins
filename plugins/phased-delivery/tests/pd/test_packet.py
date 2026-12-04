@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from pd.services.pack import pack
-from pd.services.packet import packet
+from pd.services.packet import packet, relocate
 from test_pd_plan_check import OLD_SCRIPT, OTHER_MODES, SHIMS, arguments, old_tests
 
 PHASE_DIR = "plan/01-rate-limit"
@@ -72,3 +72,19 @@ def test_same_packet_text(tmp_path, monkeypatch):
     shutil.copytree(tmp_path / "repo", tmp_path / "old")
     shutil.copytree(tmp_path / "repo", tmp_path / "pd")
     assert outputs(SHIMS / "plan-check.py", tmp_path / "pd", base) == outputs(OLD_SCRIPT, tmp_path / "old", base)
+
+
+def test_packet_and_relocate(tmp_path, monkeypatch):
+    plan_tests = old_tests("test_plan_check")
+    monkeypatch.setattr(plan_tests, "SCRIPT", OLD_SCRIPT)
+    base = moved_repo(plan_tests, tmp_path / "old")
+    shutil.copytree(tmp_path / "old", tmp_path / "pd")
+    old = [subprocess.run([sys.executable, str(OLD_SCRIPT), str(tmp_path / "old" / "plan"), "--repo",
+                           str(tmp_path / "old"), *args], capture_output=True, text=True, check=True).stdout
+           for args in (["--packet", "01.2"], ["--relocate", "01", "--base", base])]
+    root = tmp_path / "pd"
+    # the packet runs first, as relocation rewrites the citation the packet shows
+    assert packet(str(root / "plan"), "01.2", str(root)) == old[0]
+    assert relocate(str(root / "plan"), "01", str(root), base) == (0, old[1].splitlines(), [])
+    assert "01.2: app/views.py:1-2 -> " in old[1]
+    assert (root / PHASE_DIR / "01.2.json").read_text() == (tmp_path / "old" / PHASE_DIR / "01.2.json").read_text()
