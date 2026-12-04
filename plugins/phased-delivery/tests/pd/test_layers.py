@@ -127,4 +127,7 @@ def test_audit_clean(monkeypatch):
     old = (PLUGIN / "scripts").relative_to(Path(top).resolve()).as_posix() + "/"
     # pd ports parts of the old scripts on purpose; the cutover deletes them and this exception with them
     ported = lambda f: f["kind"] == "duplicate" and f["detail"].startswith(f"same as {old}")
-    assert [f for f in result["findings"] if f["level"] in ("high", "medium") and not ported(f)] == []
+    # the bridge's name Legacy is fixed by its contract; plan 2 deletes the bridge and this exception with it
+    bridge = lambda f: f["kind"] == "residue" and f["file"].endswith(LEGACY)
+    assert [f for f in result["findings"]
+            if f["level"] in ("high", "medium") and not ported(f) and not bridge(f)] == []
