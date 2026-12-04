@@ -125,7 +125,7 @@ class Git:
     """The git repository at top, through runner."""
 
     def __init__(self, top: str, runner: Runner):
-        self.top = top
+        self.top = os.path.abspath(top)
         self.runner = runner
 
     def _git(self, *args: str) -> str:
@@ -138,6 +138,27 @@ class Git:
     def head(self) -> str:
         """The commit HEAD names."""
         return self._git("rev-parse", "HEAD").strip()
+
+    def show(self, rev: str, path: str) -> str | None:
+        """The file at path, relative to top, as rev has it; None when git fails or top is outside a repository."""
+        # shortcut: decoded as text, so a binary file raises; upgrade when a citation names one
+        r = self.runner.run(["git", "-C", self.top, "show", f"{rev}:./{path}"], self.top)
+        return None if r.code else r.out
+
+    def tracked(self) -> list[str]:
+        """The tracked paths, relative to top; none outside a repository."""
+        r = self.runner.run(["git", "-C", self.top, "ls-files", "-z"], self.top)
+        return [] if r.code else [p for p in r.out.split("\0") if p]
+
+    def listed(self) -> list[str] | None:
+        """The tracked and untracked, not ignored, paths relative to top, as git prints them; None when git fails."""
+        r = self.runner.run(["git", "-C", self.top, "ls-files", "-co", "--exclude-standard"], self.top)
+        return None if r.code else r.out.splitlines()
+
+    def toplevel(self) -> str | None:
+        """The top folder of the repository holding top; None outside a repository."""
+        r = self.runner.run(["git", "-C", self.top, "rev-parse", "--show-toplevel"], self.top)
+        return None if r.code else r.out.strip()
 
     def changed_paths(self) -> list[str]:
         """The paths changed or untracked against HEAD, relative to top; ignored files left out."""
@@ -154,17 +175,29 @@ class Git:
         """The diff of paths from base to the working tree."""
         return self._git("diff", base, "--", *paths)
 
-    def patch(self, base: str, paths: list[str]) -> str:
-        """The diff of paths from base to the working tree, each untracked path as a new file."""
+    def patch(self, base: str, paths: list[str], options: tuple[str, ...] = ()) -> str:
+        """The diff of paths from base to the working tree, each untracked path as a new file; options, such as
+        --function-context, go before base. A failure raises `git diff BASE: <git's message>`."""
         untracked = set(self._git("ls-files", "-z", "--others", "--exclude-standard", "--", *paths).split("\0"))
-        tracked = [p for p in paths if p not in untracked]
-        parts = [self.diff(base, tracked)] if tracked else []
-        for p in (p for p in paths if p in untracked):
-            r = self.runner.run(["git", "-C", self.top, "diff", "--no-index", "--", "/dev/null", p], self.top)
-            if r.code not in (0, 1):  # --no-index exits 1 when the files differ
-                raise RuntimeError(f"git diff --no-index -- /dev/null {p}: {(r.err + r.out).strip()}")
-            parts.append(r.out)
-        return "".join(parts)
+        # an untracked pathspec adds nothing to `git diff BASE`, and diffing every path makes a bad base fail
+        diffs = [(["diff", *options, base, "--", *paths], 0)] if paths else []
+        # --no-index exits 1 when the files differ
+        added = [(["diff", "--no-index", "--", "/dev/null", p], 1) for p in paths if p in untracked]
+        runs = [(self.runner.run(["git", "-C", self.top, *args], self.top), ok) for args, ok in diffs + added]
+        failed = [r for r, ok in runs if r.code > ok]
+        if failed:
+            raise RuntimeError(f"git diff {base}: {(failed[0].err + failed[0].out).strip()}")
+        return "".join(r.out for r, _ in runs)
+
+    def changed_since(self, base: str) -> list[str]:
+        """The paths changed since base or untracked, relative to top, sorted; ignored files left out. A failure
+        raises `git diff BASE: <git's message>`."""
+        commands = (["diff", "--name-only", "-z", base], ["ls-files", "--others", "--exclude-standard", "-z"])
+        runs = [self.runner.run(["git", "-C", self.top, *args], self.top) for args in commands]
+        failed = [r for r in runs if r.code]
+        if failed:
+            raise RuntimeError(f"git diff {base}: {failed[0].err.strip()}")
+        return sorted(set("".join(r.out for r in runs).split("\0")) - {""})
 
     def restore(self, paths: list[str]) -> None:
         """Put paths back as HEAD has them: a path HEAD lacks is unstaged and removed."""

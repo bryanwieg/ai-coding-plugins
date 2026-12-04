@@ -1,0 +1,314 @@
+"""Check a plan and render its plan.md and phase.md files."""
+
+import itertools
+import json
+import os
+import re
+from typing import NamedTuple
+
+from pd.data.files import load_json
+from pd.data.plan import is_test, load_checked, read_plan_files, schema, stage_names
+from pd.data.records import stage_status
+from pd.data.settings import load_settings
+from pd.effects.system import Git, Runner
+from pd.measure import LIMITS
+from pd.render.plan import render_overview, render_phase
+from pd.rules.citations import WHERE, norm
+from pd.rules.plan import brief_items, flatten
+from pd.rules.plan_checks import plan_problems
+from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
+                                   spec_number_problems, stage_problems, strings)
+from pd.services.load import dimensions
+from pd.services.sources import over_limit_problems, relocated
+
+FORMAT = 2
+OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
+TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
+
+
+class Checked(NamedTuple):
+    """A check's problems, the files it rendered and the documents whose quotes it checked."""
+
+    problems: list[dict]
+    rendered: list[str]
+    quotes: list[str]
+
+
+def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
+    """Check the plan in plan_dir against repo and docs, the spec and design paths, and render it when clean.
+
+    OSError for a missing plan.json, a scope none of its phases or an unreadable spec or design.
+    """
+    plan_path = os.path.join(plan_dir, "plan.json")
+    if not os.path.exists(plan_path):
+        raise OSError(f"missing {plan_path}")
+    fmt = _plan_format(plan_path)
+    if fmt != FORMAT:
+        # an older plan fails on every field that changed; one error says what to do instead
+        return Checked([problem("plan.json", "/format", "format",
+                                f'plan format {fmt}, current {FORMAT}: convert it as revising.md "Older plans" says')],
+                       [], [])
+    plan, loaded = load_checked(plan_path, schema("plan"), "plan.json")
+    if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
+        raise OSError(f"--phase {scope} is not a phase of the plan")
+    named = {k: os.path.join(repo, v) for k, v in (plan or {}).get("docs", {}).items()}
+    raw = _read_docs({k: docs.get(k) or named.get(k) for k in ("spec", "design")})
+    if not plan:
+        return Checked(loaded, [], sorted(raw))
+    git = Git(repo, Runner())
+    phases, found = _plan_checked(plan_dir, plan, {"git": git, "raw": raw, "outline": outline, "scope": scope})
+    problems = loaded + found
+    clean = _clean(phases, problems)
+    return Checked(problems, write(plan_dir, git, plan, phases, clean) if clean else [], sorted(raw))
+
+
+def _clean(phases, problems):
+    """The numbers of the phases with a phase.json and no error, none when plan.json has an error."""
+    errors = [x["file"] for x in problems if x["level"] == "error"]
+    if any(f.startswith("plan.json") for f in errors):
+        return []
+    return [ph["phase"] for ph, pj, _ in phases if pj and not any(f.startswith(ph["dir"] + "/") for f in errors)]
+
+
+def _plan_format(path):
+    """plan.json's format, 1 when it names none; the current one when it is not a JSON object, for load to report."""
+    try:
+        data = load_json(path)
+    except ValueError:
+        return FORMAT
+    return data.get("format", 1) if isinstance(data, dict) else FORMAT
+
+
+def _read_docs(paths):
+    """Each named doc's raw text: the spec's inline code is gone once normalized."""
+    raw = {}
+    for k in [k for k, path in paths.items() if path]:
+        try:
+            with open(paths[k]) as f:
+                raw[k] = f.read()
+        except OSError as e:
+            raise OSError(f"cannot read the {k}: {e}") from e
+    return raw
+
+
+def _plan_checked(plan_dir, plan, opts):
+    """(the phases, the problems of a loaded plan: its phase and stage files, then the plan's and each stage's and
+    phase's rules)."""
+    git, outline = opts["git"], opts["outline"]
+    repo = git.top
+    stage_schema = _outline_schema() if outline else schema("stage")
+    schemas = (None if outline else schema("phase"), stage_schema)
+    loads = [_load_phase(plan_dir, ph, schemas) for ph in plan["phases"]]
+    phases = [(ph, pj, found) for ph, (pj, found, _) in zip(plan["phases"], loads)]
+    stages = flatten(phases)
+    limits, settings = _limits(repo, plan_dir)
+    ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, "limits": limits,
+           "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
+           "tracked": git.tracked()}
+    found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
+    planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
+    staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
+    phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], ctx["ids"]) for ph, pj, _ in phases if pj]
+    return phases, (sum((found for _, _, found in loads), []) + planned
+                    + spec_number_problems(opts["raw"].get("spec", ""), stages, outline) + settings + list(staged)
+                    + sum(phased, []))
+
+
+def _outline_schema():
+    stage = schema("stage")
+    brief = {**stage["properties"]["brief"], "required": OUTLINE}
+    return {**stage, "properties": {**stage["properties"], "brief": brief}}
+
+
+def _load_phase(plan_dir, ph, schemas):
+    """(phase.json or None, {stage id: stage file}, problems); with no phase schema, the stage files only."""
+    pdir, num, name = os.path.join(plan_dir, ph["dir"]), ph["phase"], ph["dir"]
+    if not os.path.isdir(pdir):
+        return None, {}, [problem(f"{name}/phase.json", "-", "missing", f"phase folder {name} not written yet")]
+    phase_schema, stage_schema = schemas
+    pj, problems = load_checked(os.path.join(pdir, "phase.json"), phase_schema, f"{name}/phase.json") \
+        if phase_schema else (None, [])
+    names = stage_names(pdir)
+    empty = [] if names else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
+    strays = [problem(f"{name}/{n}", n[:-5], "id", f"stage {n[:-5]} is in the folder of phase {num}")
+              for n in names if not n.startswith(num + ".")]
+    loaded = {n[:-5]: load_checked(os.path.join(pdir, n), stage_schema, f"{name}/{n}")
+              for n in names if n.startswith(num + ".")}
+    stage_found = sum((found for _, found in loaded.values()), [])
+    return pj, {sid: s for sid, (s, _) in loaded.items() if s is not None}, problems + empty + strays + stage_found
+
+
+def _limits(repo, plan_dir):
+    """(the measurer's limits merged with the settings', problems); the measurer's alone, after an error, when invalid."""
+    try:
+        return {**LIMITS, **load_settings(repo, plan_dir)["limits"]}, []
+    except ValueError as e:
+        return LIMITS, [problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings", str(e))]
+
+
+def _present(repo, plan, stages):
+    """The plan's file and existing paths that exist in repo."""
+    plain = [m.group(1) if (m := WHERE.fullmatch(e["path"])) else e["path"] for e in plan["existing"]]
+    paths = {f["path"] for _, f in brief_items(stages, "files")} | set(plain)
+    return {p for p in paths if os.path.exists(os.path.join(repo, p))}
+
+
+def _suite(plan_dir):
+    build_path = os.path.join(plan_dir, "build.json")
+    return load_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
+
+
+def _with_quotes(plan, found, docs):
+    """found, plan_problems', with the plan's quote problems where plan-check reports them: the outcome sources'
+    after the numbering problems, each decision's departs_from before that decision's departure and ref problems."""
+    numbered = list(itertools.takewhile(lambda x: x["kind"] in ("id", "phase"), found))
+    sources = itertools.chain.from_iterable(_quotes(x["id"], x["sources"], docs) for x in plan["outcomes"])
+    placed, rest = numbered + list(sources), found[len(numbered):]
+    for d in plan["decisions"]:
+        own = list(itertools.takewhile(lambda x: x["file"] == "plan.json" and x["where"] == d["id"]
+                                       and x["kind"] in ("departure", "ref"), rest))
+        departs = [d["departs_from"]] if d.get("departs_from") else []
+        placed, rest = placed + _quotes(d["id"], departs, docs) + own, rest[len(own):]
+    return placed + rest
+
+
+def _quotes(where, sources, docs):
+    msgs = itertools.chain.from_iterable(quote_messages(src, docs) for src in sources)
+    return [problem("plan.json", where, "quote", m) for m in msgs]
+
+
+def _plan_code(plan):
+    texts = strings({k: plan[k] for k in ("size", "decisions", "outcomes")})
+    return [problem("plan.json", path, "code", m.group(0)[:80]) for path, text in texts if (m := CODEY.search(text))]
+
+
+def _stage_checked(sid, s, ctx):
+    """Stage sid's revision problems and, but in outline mode, its brief's, with its checks against the repository
+    placed where plan-check places them."""
+    revised = revision_problems(sid, s)
+    if ctx["outline"]:
+        return revised
+    live = stage_status(s) != "done" and ctx["scope"] in (None, s["phase"])
+    own = stage_problems(sid, s, ctx["ids"], ctx["docs"])
+    staged = {**s, "limits": ctx["limits"], "base": ctx["bases"][s["phase"]]}
+    repo_found = _repo_problems(sid, staged, ctx) if live else []
+    basis, load_cites = _load_problems(sid, staged, ctx) if live else ([], [])
+    return (revised + _kinds(own, {"length", "tests", "quote"}) + repo_found + _kinds(own, {"code"}) + basis
+            + _kinds(own, {"load"}) + load_cites + _kinds(own, {"standalone"}))
+
+
+def _kinds(found, kinds):
+    return [x for x in found if x["kind"] in kinds]
+
+
+def _repo_problems(sid, s, ctx):
+    """A stage's citation, check scope, script test and over-limit problems."""
+    b, file = s["brief"], s["file"]
+    cites = [problem(file, f"{sid}/context/code_read", "cite", msg)
+             for msg in (_cite_msg(x, s, ctx["git"]) for x in b["context"]["code_read"]) if msg]
+    whole = [TEST_FILE.findall(cmd) if "pytest" in cmd and " -k " not in f"{cmd} " else [] for cmd in b["checks"]]
+    scoped = [problem(file, sid, "checks-scope", f"check runs all of {', '.join(w)}; select the stage's tests with "
+                                                 "::name or -k") for w in whole if w]
+    missed = _script_tests(b, ctx)
+    tests = [problem(file, sid, "script-tests", f"{', '.join(missed)} mention an edited file; add them to files or "
+                                                "checks")] if missed else []
+    return cites + scoped + tests + over_limit_problems(sid, s, ctx["git"])
+
+
+def _cite_msg(x, s, git):
+    """The citation's problem, or None when its shows words are found; the line numbers are only hints."""
+    cite, shows = x["where"], x["shows"]
+    m = WHERE.fullmatch(cite.strip().strip("`"))
+    if not m:
+        return f"{cite!r} is not path:line or path:start-end"
+    if relocated(git, s["base"], cite, shows, [f["path"] for f in s["brief"]["files"]]) is not None:
+        return None
+    if not os.path.exists(os.path.join(git.top, m.group(1))):
+        return f"{m.group(1)}: no such file"
+    return f"{cite} does not show {shows!r}; cite the lines that do"
+
+
+def _script_tests(b, ctx):
+    """Tracked test files naming a non-test file the stage edits, named by neither its files nor its checks."""
+    names = {os.path.basename(f["path"]) for f in b["files"] if f["action"] == "edit" and not is_test(f["path"])}
+    if not names:
+        return []
+    named = {f["path"] for f in b["files"]}
+    checks = "\0".join(b["checks"])
+    top = ctx["git"].top
+    candidates = [t for t in ctx["tracked"] if is_test(t) and t not in named and t not in checks
+                  and os.path.isfile(os.path.join(top, t))]
+    pattern = re.compile("|".join(map(re.escape, names)))
+    return sorted(t for t in candidates if pattern.search(_text(os.path.join(top, t))))
+
+
+def _text(path):
+    with open(path, errors="replace") as f:
+        return f.read()
+
+
+def _load_problems(sid, s, ctx):
+    """(the model_basis warning or nothing, the load's citation problems) of a stage still to build."""
+    b, file = s["brief"], s["file"]
+    if "load" not in b:
+        # a load problem is an error kind, but this one is a warning
+        basis = {"file": file, "where": sid, "kind": "load", "level": "warning",
+                 "msg": "model_basis is converted to load; write load facts instead"}
+        return ([basis] if "model_basis" in b else []), []
+    cited = [c for c in [b["load"]["pattern"], *b["load"]["relies_on"]] if c]
+    msgs = [_cite_msg(x, s, ctx["git"]) for x in cited]
+    return [], [problem(file, f"{sid}/load", "cite", msg) for msg in msgs if msg]
+
+
+def check_phase(plan_dir: str, repo: str, phase: str) -> tuple[int, list[str]]:
+    """The exit and the printed lines of a check of the plan limited to phase."""
+    try:
+        checked = check(plan_dir, repo, {"spec": None, "design": None}, False, phase)
+    except OSError as e:
+        return 2, [str(e)]
+    errors = [x for x in checked.problems if x["level"] == "error"]
+    summary = {"errors": len(errors), "warnings": len(checked.problems) - len(errors),
+               "rendered": checked.rendered, "quotes_checked": checked.quotes}
+    return (1 if errors else 0), [json.dumps(x) for x in checked.problems] + [json.dumps({"summary": summary})]
+
+
+def phase_bases(git: Git, phases: list[tuple[dict, dict | None, dict]]) -> dict[str, str | None]:
+    """Each phase's start_commit, else HEAD; None for each outside a git repository."""
+    try:
+        now = git.head()
+    except RuntimeError:
+        now = None
+    return {ph["phase"]: now and ((pj or {}).get("record", {}).get("start_commit") or now) for ph, pj, _ in phases}
+
+
+def with_loads(git: Git, phases: list[tuple[dict, dict, dict]], nums: list[str]) -> list:
+    """The phases, each stage of those in nums with dims, its load dimensions at its phase's base."""
+    bases = phase_bases(git, phases)
+    return [(ph, pj, _with_dims(git, bases[ph["phase"]] or "HEAD", found) if ph["phase"] in nums else found)
+            for ph, pj, found in phases]
+
+
+def _with_dims(git, base, found):
+    return {sid: {**s, "dims": dimensions(s["brief"], git, base)} for sid, s in found.items()}
+
+
+def write(plan_dir: str, git: Git, plan: dict, phases: list, nums: list[str]) -> list[str]:
+    """Write phase.md of the phases in nums, then plan.md; the names written, relative to plan_dir."""
+    stages = flatten(phases)
+    texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
+             for ph, pj, found in with_loads(git, phases, nums) if ph["phase"] in nums}
+    texts["plan.md"] = render_overview(plan, phases, stages)
+    for name, text in texts.items():
+        with open(os.path.join(plan_dir, name), "w") as f:
+            f.write(text)
+    return list(texts)
+
+
+def render_plan(plan_dir: str) -> list[str]:
+    """Re-render plan.md and every phase.md from the JSON as it is, without checks; the paths written."""
+    plan, phases = read_plan_files(plan_dir)
+    git = Git(plan_dir, Runner())
+    top = Git(git.toplevel() or plan_dir, Runner())
+    names = write(plan_dir, top, plan, phases, [ph["phase"] for ph in plan["phases"]])
+    return [os.path.join(plan_dir, n) for n in names]
+

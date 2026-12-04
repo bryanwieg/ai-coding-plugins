@@ -60,9 +60,9 @@ def check_command(plugin: str, pdir: str, sid: str) -> str:
     return f"- Check command: `PYTHONPATH={plugin} python3 -m pd.cli.build_check checks {pdir} {sid}`"
 
 
-def guides_line(skills: str, plan_check: str, top: str) -> str:
+def guides_line(skills: str, plugin: str, top: str) -> str:
     return (f"- The plugin's guides (absolute paths): `{skills}` holds revising.md and the field guides; "
-            f"plan-check.py is `{plan_check}`; the repository is `{top}`")
+            f"the plan check is `PYTHONPATH={plugin} python3 -m pd.cli.plan_check`; the repository is `{top}`")
 
 
 def preexisting_line(paths: list[str]) -> str:

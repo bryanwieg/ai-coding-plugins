@@ -1,8 +1,10 @@
 """Run-throughs of python3 -m pd.cli.run_phase with the fake claude, ported from tests/test_run_phase.py: each scenario
 drives whole phases over a temporary git repository and checks what run-phase.py does."""
+import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +12,7 @@ import sys
 import pytest
 
 from pd.cli import run_phase
-from pd.effects import models
+from pd.effects import models, system
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -73,10 +75,10 @@ def review_step(phase=PHASE, findings=(), verdict="ready"):
             "report": "Reviewed."}
 
 
-def practice(phase=PHASE, structure=(), reuse=()):
-    """The structure and reuse passes' steps, with those findings."""
-    return [{"files": {f"{phase}/review-{p}.json": json.dumps({"findings": list(found), "verdict": "ready"})},
-             "report": "Reviewed.\nVerdict: ready"} for p, found in (("structure", structure), ("reuse", reuse))]
+def practice(phase=PHASE, structure=()):
+    """The structure pass's step, with those findings; the reuse pass calls no model."""
+    return [{"files": {f"{phase}/review-structure.json": json.dumps({"findings": list(structure), "verdict": "ready"})},
+             "report": "Reviewed.\nVerdict: ready"}]
 
 
 REVIEW, PRACTICE = review_step(), practice()
@@ -182,7 +184,7 @@ def happy_path(tmp_path):
     repo = make_repo(tmp_path)
     result = drive(repo, HAPPY)
     built(result)
-    assert calls(repo) == 6
+    assert calls(repo) == 5
     assert "Status: built" in (repo / PHASE / "phase.md").read_text()
     assert [s[:4] for s in subjects(repo)[1:3]] == ["01.2", "01.1"]
     assert git(repo, "status", "--porcelain") == ""
@@ -215,7 +217,7 @@ def halt_and_resume(tmp_path):
 def stall(tmp_path):
     repo = make_repo(tmp_path)
     built(drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "sleep": 2}, *HAPPY[1:]], stall=0.5))
-    assert calls(repo) == 7
+    assert calls(repo) == 6
     stalled, accepted = read(repo, "01.1.json")["record"]["attempts"]
     assert (stalled["result"], stalled["exit"], stalled["cost"], stalled["cap"]) == ("error", 7, None, accepted["cap"])
     folder = next((tmp_path / "work").glob("*-build-01.1.stalled-1"))
@@ -246,20 +248,15 @@ def fix_and_move(tmp_path):
 
 def review_rounds(tmp_path):
     repo = make_repo(tmp_path)
-    local = practice_finding("reuse", "duplicate", "low", action="fix", size="local")
-    wide = practice_finding("reuse", "duplicate", "low", action="fix", size="stage", evidence="all over")
+    local = practice_finding("structure", "pattern", "low", action="fix", size="local")
     fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
-    second = {"files": {PHASE + "/review-reuse-r2.json": json.dumps({"findings": [wide], "verdict": "ready"})},
-              "report": "Reviewed.\nVerdict: ready"}
-    result = drive(repo, [*HAPPY[:4], *practice(reuse=[local]), fixed, second])
+    result = drive(repo, [*HAPPY[:4], *practice(structure=[local]), fixed])
     built(result)
-    assert calls(repo) == 8  # no structure round 2, no round 3
+    assert calls(repo) == 6  # round 2 calls no model, and there is no round 3
     assert not call_inputs(tmp_path / "work", "review-structure-r2")
-    assert "- Round: 2\n" in call_inputs(tmp_path / "work", "review-reuse-r2")[0]
+    assert read(repo, "review-structure-r2.json") == {"findings": [], "verdict": "ready"}
     assert read(repo, "phase.json")["record"]["findings"] == [
-        {"index": 0, "status": "fixed", "pass": "reuse", "round": 1},
-        {"index": 0, "status": "noted", "pass": "reuse", "round": 2}]
-    assert "noted: fix `reuse` in 01.1 at src/one.txt:1: all over" in result.stdout
+        {"index": 0, "status": "fixed", "pass": "structure", "round": 1}]
 
 
 def review_restart(tmp_path):
@@ -268,14 +265,14 @@ def review_restart(tmp_path):
     raised = practice(structure=[high])[0]
     failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
     raise_one = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "report": "Revised 01.1.\nResult: revised"}
-    done = {**raised, "files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})}}
-    # each fix fails twice: on its build's pair, then once more one step up; the reviser reopens 01.1 once
-    steps = [*HAPPY[:4], *practice(structure=[high]), failed_fix, failed_fix, raise_one, BUILD_ONE, raised,
-             failed_fix, failed_fix, done]
-    built(drive(repo, steps))
-    assert calls(repo) == len(steps)
+    # each fixer stops at once: no step up; the reviser reopens 01.1 once
+    steps = [*HAPPY[:4], *practice(structure=[high]), failed_fix, raise_one, BUILD_ONE, raised, failed_fix]
+    result = drive(repo, steps)
+    built(result)
+    assert calls(repo) == len(steps) and "one step up" not in result.stderr
     [problem] = call_inputs(tmp_path / "work", "revise")
-    assert "- Problem: practice: stage 01.1\n  - high limit src/one.txt:1: e\nCauses to check: " in problem, problem
+    assert ("- Problem: practice: stage 01.1\n  - the fixer of 01.1 stopped: cannot\n  - high limit src/one.txt:1: e\n"
+            "Causes to check: ") in problem, problem
     assert all((repo / PHASE / n).exists() for n in ("review.json", "review-reuse.json", "review-structure-1.json"))
     record = read(repo, "phase.json")["record"]
     assert record["review_restarts"] == 1
@@ -372,3 +369,25 @@ def test_fast(tmp_path, monkeypatch):
     assert seconds < 1, seconds
     probes = [x for x in (tmp_path / "claude.log").read_text().splitlines() if "--version" in x]
     assert len(reads) == 1 and len(probes) == 1, (reads, probes)
+
+
+def test_no_old_script(tmp_path, monkeypatch):
+    # O6: the happy path in-process, as test_fast runs it; exec_module never enters sys.modules, so loads are
+    # recorded where a script file becomes a spec, and commands where the Runner runs or spawns them
+    repo = make_repo(tmp_path)
+    for k, v in fake_env(repo, HAPPY).items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.chdir(repo)
+    loaded, commands = [], []
+    spec_from = importlib.util.spec_from_file_location
+    monkeypatch.setattr(importlib.util, "spec_from_file_location",
+                        lambda name, path, *a, **k: loaded.append(str(path)) or spec_from(name, path, *a, **k))
+    for method in ("run", "spawn"):
+        original = getattr(system.Runner, method)
+        monkeypatch.setattr(system.Runner, method, lambda self, cmd, *a, _o=original, **k:
+                            commands.append(" ".join(map(str, cmd))) or _o(self, cmd, *a, **k))
+    code = run_phase.main([PHASE, "--repo", str(repo), "--table", str(TABLE), "--work", str(tmp_path / "work")])
+    assert code == 0 and read(repo, "phase.json")["record"].get("built")
+    old = re.compile(r"(^|[/\s])scripts/[^/\s]+\.py\b")
+    assert [p for p in loaded if old.search(p)] == [] and [c for c in commands if old.search(c)] == []
+    assert any("claude" in c for c in commands)

@@ -10,13 +10,14 @@ import sys
 import time
 
 from pd.data import files
-from pd.data.plan import SCHEMAS, SKILLS, STAGE_FILE
-from pd.data.records import add_attempt, add_run, brief_hash, pin_revision, stage_status
-from pd.effects.legacy import Legacy
+from pd.data.plan import STAGE_FILE, load_checked, schema
+from pd.data.records import add_attempt, add_run, pin_revision, stage_status
 from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.load import needs, needs_arg
+from pd.rules.stage_checks import problem, revision_problems
 from pd.services.load import dimensions
+from pd.services.plan_check import render_plan
 
 RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
@@ -159,7 +160,7 @@ class Gate:
         subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
         sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines + [_earlier_line(y) for y in earlier] + trailers))
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
-        Legacy(self.runner).render_plan(self.plan_dir)
+        render_plan(self.plan_dir)
         return sha
 
     def spend(self) -> float:
@@ -200,7 +201,7 @@ class Gate:
             raise ValueError(f"git log: {(log.err + log.out).strip()}")
         last = next(h for h in log.out.split() if any(c.startswith(h) or h.startswith(c) for c in ours))
         self._save_phase(pj, built=last)
-        Legacy(self.runner).render_plan(self.plan_dir)
+        render_plan(self.plan_dir)
 
     def _needs(self, x, brief, start):
         """The attempt's routed needs; for one recorded without routing, the brief's at the phase's start."""
@@ -217,13 +218,13 @@ class Gate:
             raise ValueError(f"phase folder must be named NN-name: {self.phase_dir}")
         if not os.path.isfile(os.path.join(self.pdir, "phase.json")):
             raise ValueError(f"missing {os.path.join(self.phase_dir, 'phase.json')}")
-        pj, problems = _load_checked(os.path.join(self.pdir, "phase.json"), "phase", f"{name}/phase.json")
+        pj, problems = load_checked(os.path.join(self.pdir, "phase.json"), schema("phase"), f"{name}/phase.json")
         names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(self.pdir)),
                        key=lambda n: [int(x) for x in n[:-5].split(".")])
-        loaded = {n[:-5]: _load_checked(os.path.join(self.pdir, n), "stage", f"{name}/{n}") for n in names}
+        loaded = {n[:-5]: load_checked(os.path.join(self.pdir, n), schema("stage"), f"{name}/{n}") for n in names}
         stages = {sid: s for sid, (s, _) in loaded.items() if s is not None}
-        missing = [] if loaded else [_problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
-        revisions = sum((_revision_problems(sid, s, f"{name}/{sid}.json") for sid, s in stages.items()), [])
+        missing = [] if loaded else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
+        revisions = sum((revision_problems(sid, {**s, "file": f"{name}/{sid}.json"}) for sid, s in stages.items()), [])
         return pj, stages, problems + sum((found for _, found in loaded.values()), []) + missing + revisions
 
     def _started(self):
@@ -298,38 +299,6 @@ class Gate:
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.runner.clock.now()))
 
 
-def _problem(file, where, kind, msg):
-    return {"file": file, "where": where, "kind": kind, "msg": msg, "level": "error"}
-
-
-def _load_checked(path, schema, file):
-    """(the file's data or None, problems), as plan-check loads a phase or stage file."""
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except OSError:
-        return None, [_problem(file, "-", "missing", "not written yet")]
-    except ValueError as e:
-        return None, [_problem(file, "-", "json", f"not valid JSON: {e}")]
-    # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
-    errs = [(w, m) for w, m in files.validate(data, files.load_json(os.path.join(SKILLS, SCHEMAS[schema])))
-            if not (w.startswith("/record") and m.startswith("unknown field "))]
-    return (None if errs else data), [_problem(file, w or "/", "schema", m) for w, m in errs]
-
-
-def _revision_problems(sid, s, file):
-    """plan-check's revision problems of stage sid: a brief changed since its revision was built, or a revision
-    below one already built."""
-    revs, rev = s["record"].get("revisions", {}), s["brief"]["revision"]
-    bad = [n for n in revs if not n.isdecimal()]
-    msgs = [f"stage {sid}: revisions keys {bad} are not revision numbers"] if bad else []
-    if str(rev) in revs and revs[str(rev)] != brief_hash(s["brief"]):
-        msgs.append(f"stage {sid}: the brief changed since revision {rev} was built; raise revision")
-    elif any(int(n) > rev for n in revs if n.isdecimal()):
-        msgs.append(f"stage {sid}: revision {rev} is lower than a revision already built")
-    return [_problem(file, sid, "revision", m) for m in msgs]
-
-
 def _stage_of(stages, sid):
     if sid not in stages:
         raise ValueError(f"stage {sid} has no stage file")
@@ -398,7 +367,7 @@ def review_problems(path):
             data = json.load(f)
     except ValueError as e:
         return [{"file": label, "where": "/", "msg": f"not valid JSON: {e}"}]
-    errs = files.validate(data, files.load_json(os.path.join(SKILLS, SCHEMAS["review"])))
+    errs = files.validate(data, schema("review"))
     found = [{"file": label, "where": w or "/", "msg": m} for w, m in errs]
     return found or sum((_practice_problems(label, i, f) for i, f in enumerate(data["findings"])), [])
 

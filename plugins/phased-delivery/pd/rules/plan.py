@@ -1,0 +1,86 @@
+"""The structure of a plan: its stages in order, their positions, contracts, outcome tests and status."""
+import itertools
+import re
+
+from pd.data.records import stage_status
+from pd.rules.driver import build_order
+from pd.data.plan import is_test
+from pd.rules.load import MIDPOINTS, band
+
+_PARALLEL = re.compile(r"parallel with (\d\d\.\d+)")
+
+
+def flatten(phases: list[tuple[dict, dict | None, dict]]) -> dict:
+    """Stage id -> stage file with phase and file added, in plan order."""
+    flat = {}
+    for ph, _, found in phases:
+        flat |= {sid: {**s, "phase": ph["phase"], "file": f"{ph['dir']}/{sid}.json"} for sid, s in found.items()}
+    return flat
+
+
+def build_positions(stages: dict) -> dict[str, int]:
+    """Each stage's build position from 1; a parallel stage shares its partner's position."""
+    phases = dict.fromkeys(s["phase"] for s in stages.values())
+    ordered = itertools.chain.from_iterable(build_order(_of_phase(stages, ph)) for ph in phases)
+    pos = {}
+    for sid in ordered:
+        partner = _PARALLEL.match(stages[sid]["brief"]["order"])
+        shared = partner and pos.get(partner.group(1))
+        pos[sid] = shared or len(set(pos.values())) + 1
+    return pos
+
+
+def _of_phase(stages, ph):
+    return {sid: s for sid, s in stages.items() if s["phase"] == ph}
+
+
+def registry(stages: dict) -> list[dict]:
+    """Each provided contract with provided_by and users."""
+    return [{**c, "provided_by": sid, "users": _users(stages, c["name"])}
+            for sid, c in brief_items(stages, "provides")]
+
+
+def brief_items(stages: dict, field: str):
+    """(stage id, item) for each item of each stage brief's list field, in plan order."""
+    for sid, s in stages.items():
+        for item in s["brief"].get(field, []):
+            yield sid, item
+
+
+def _users(stages, name):
+    return [sid for sid, s in stages.items() if name in s["brief"]["uses"]]
+
+
+def outcome_rows(stages: dict) -> list[dict]:
+    """Each outcome test: outcome, test, written_in, passes_from."""
+    tests = [(sid, t) for sid, t in brief_items(stages, "tests") if t["kind"] == "outcome"]
+    turned_on = {t["test"].strip("`"): sid for sid, t in tests if t["action"] == "turns on"}
+    return [{"outcome": t["outcome"], "test": t["test"].strip("`"), "written_in": sid,
+             "passes_from": turned_on.get(t["test"].strip("`"), sid)}
+            for sid, t in tests if t["action"] == "writes" and "outcome" in t]
+
+
+def phase_status(record: dict, stages: dict) -> str:
+    """The status of the phase with record and stages."""
+    if record.get("built"):
+        return f"built {record['built']}"
+    halt = record.get("halt")
+    if halt:
+        return f"halted: {halt['reason']}"
+    states = {sid: stage_status(s) for sid, s in stages.items()}
+    if all(x == "planned" for x in states.values()):
+        return "planned"
+    done = ", ".join(k for k, x in states.items() if x == "done")
+    return f"in progress (stages done: {done or 'none'})"
+
+
+def size(brief: dict) -> int:
+    """A stage's estimated non-test lines: its files' line bucket midpoints."""
+    return sum(MIDPOINTS[f["lines"]] for f in brief["files"] if not is_test(f["path"]))
+
+
+def stage_lines(brief: dict) -> str:
+    """The stage's lines bucket: its own, else the bucket of its non-test files' summed midpoints."""
+    if "lines" in brief:
+        return brief["lines"]
+    return list(MIDPOINTS)[band(size(brief), 30, 151)]  # 151: a total of 150 is still 30-150

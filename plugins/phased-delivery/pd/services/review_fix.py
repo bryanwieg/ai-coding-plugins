@@ -2,7 +2,6 @@
 review passes and their recorded findings, fixes up the ladder, the reviser for what a fix cannot reach, the suite
 and the settling of what is left open."""
 
-import glob
 import itertools
 import json
 import os
@@ -32,7 +31,7 @@ STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the re
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 _STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
-_FIRST = {"up": 0, "high": [], "patch": None}  # a fix's first try: no step up, no try before it
+_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False}  # a fix's first try: no step up, no try before it
 
 
 def carry(ctx, action) -> dict:
@@ -58,9 +57,13 @@ def _review(ctx, rnd, passes):
     old = phase_record(ctx).get("findings", [])
     # every file is checked and ruled before the driver writes into any, so a halt leaves none unrecorded
     reviewed = {p: _checked(ctx, (p, rnd), old) for p in names}
-    loaded = {p: fs if p == "conformance" or _recorded(old, p, rnd) else fs + _driver_findings(ctx, p, fs)
+    # round 2 has no reviewer: round 1's rulings drop its driver findings
+    rulings = {p: _checked(ctx, (p, 1), old) if rnd == 2 and p != "conformance" else fs for p, fs in reviewed.items()}
+    loaded = {p: fs if p == "conformance" or _recorded(old, p, rnd) else fs + _driver_findings(ctx, p, rulings[p])
               for p, fs in reviewed.items()}
-    found = {(p, rnd, i): f for p, fs in loaded.items() for i, f in enumerate(fs)}
+    found = {}
+    for p, fs in loaded.items():
+        found.update({(p, rnd, i): f for i, f in enumerate(fs)})
     say(f"review round {rnd}: {len(found)} findings")
     for p in (p for p in names if loaded[p] is not reviewed[p]):
         path = os.path.join(ctx.pdir, names[p])
@@ -71,9 +74,13 @@ def _review(ctx, rnd, passes):
 
 def _pass(ctx, stages, kind, rnd, standard=False):
     """One review pass, which writes its review file; a premium one stopped at its cap reruns once on the standard
-    review pick."""
+    review pick. The reuse pass and a practice round 2 call no model: the file has no findings, _review adds the
+    driver's."""
     name = NAMES[(kind, rnd)]
     path = os.path.join(ctx.pdir, name)
+    if kind == "reuse" or (kind != "conformance" and rnd == 2):
+        save_json(path, {"findings": [], "verdict": "ready"})
+        return None
     lines, routed = (_conformance(ctx, stages, path) if kind == "conformance"
                      else _practice(ctx, stages, (kind, rnd)))
     pair = route(ctx, "review", {}, {}) if standard else routed
@@ -114,29 +121,9 @@ def _practice(ctx, stages, key):
     mine, unmeasured = _measure(ctx, stages, kind)
     listed = [finding_line(f) for f in mine]
     lines = [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
-             "- Not measured: " + (", ".join(unmeasured) or "none"), *(_reuse_lines(ctx) if kind == "reuse" else []),
+             "- Not measured: " + (", ".join(unmeasured) or "none"),
              f"- Review file to write: `{path}`"]
     return lines, route(ctx, "pass", {}, {})
-
-
-def _reuse_lines(ctx):
-    """The Reuse input: every `Reuse:` line of the phase's call reports, in call order."""
-    found = re.findall(r"^Reuse: .*$", "\n".join(map(_text, _reports(ctx))), re.MULTILINE)
-    return ["- Reuse lines:" + ("" if found else " none"), *(f"  - {x}" for x in found)]
-
-
-def _reports(ctx):
-    """The report.md of every call folder of the phase's runs and this run, in call order."""
-    runs = os.path.join(ctx.plan_dir, "runs", os.path.basename(ctx.pdir))
-    works = {*glob.glob(os.path.join(glob.escape(runs), "*")), ctx.work}
-    found = [p for w in works for p in glob.glob(os.path.join(glob.escape(w), "*", "report.md"))]
-    return sorted(found, key=lambda p: (os.path.basename(os.path.dirname(os.path.dirname(p))),
-                                        len(os.path.basename(os.path.dirname(p)).split("-")[0]), p))
-
-
-def _text(path):
-    with open(path, encoding="utf-8") as f:
-        return f.read()
 
 
 def _measure(ctx, stages, kind):
@@ -180,16 +167,18 @@ def _recorded(old, kind, rnd):
 
 def _driver_findings(ctx, kind, reviewed):
     """The pass's measured findings as review findings by the decision table, ordered by file, line and kind; a
-    reviewed mismeasured entry drops one, a brief's provides drops an unreferenced one."""
+    reviewed mismeasured or plan-gap entry drops one, a brief's provides drops an unreferenced one."""
     stages = read_stages(ctx)
-    wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] == "mismeasured"}
-    provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
+    wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
+    provides = itertools.chain.from_iterable(s["brief"]["provides"] for s in stages.values())
+    provided = {p["name"] for p in provides}
     # several stages may edit the path: the last of them in build order built it as it is now
     later = list(reversed(build_order(stages)))
-    kept = [m for m in _measure(ctx, stages, kind)[0] if m["kind"] != "candidate"
-            and (m["file"], m["line"], m["kind"]) not in wrong
+    kept = [m for m in _measure(ctx, stages, kind)[0] if (m["file"], m["line"], m["kind"]) not in wrong
             and not (m["kind"] == "unreferenced" and m["name"] in provided)]
-    types = {k: t for t, ks in PRACTICE_KINDS.items() for k in ks}
+    types = {}
+    for t, ks in PRACTICE_KINDS.items():
+        types.update(dict.fromkeys(ks, t))
     owner = {}
     for sid in later:
         for f in stages[sid]["brief"]["files"]:
@@ -254,7 +243,7 @@ def _ladder(ctx, fix):
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
-        verdict, what = review.after_fix(fix, why, at["high"], stages)
+        verdict, what = review.after_fix({**fix, "stopped": at["stopped"]}, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
             return what
         if verdict == "halt":
@@ -307,7 +296,8 @@ def _fix_try(ctx, fix, at):
         gated("reject", ctx.gate.reject, sid, why)
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
-    return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept}
+    return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
+                 "stopped": bool(stopped)}
 
 
 def _fix_pair(ctx, fix, up, extra):

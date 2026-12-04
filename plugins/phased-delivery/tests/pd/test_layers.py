@@ -7,7 +7,8 @@ PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
 # D1: lowest first; a module imports only its own layer or lower ones. The package root holds no layer's code.
 LAYERS = {"data": 1, "rules": 2, "measure": 2, "effects": 3, "render": 4, "services": 5, "cli": 6}
-LEGACY = "pd/effects/legacy.py"
+# the one old-script name pd keeps: a plugin snapshot from before the cutover resumes its phase with its old driver
+FALLBACK = ("pd/cli/run_phase.py", "run-phase.py")
 
 
 def old_scripts(scripts):
@@ -62,14 +63,13 @@ def violations(root, scripts):
             out.append(f"{rel.as_posix()}: in no layer")
             continue
         tree = ast.parse(path.read_text(), str(path))
-        legacy = rel.as_posix() == LEGACY
         for target in imported(tree, name, path.name == "__init__.py"):
             if target.split(".")[0] == "pd" and (layer(target) is None or layer(target) > own):
                 out.append(f"{rel.as_posix()}: imports {target} from a higher layer")
-            elif target.split(".")[0] in modules and not legacy:
+            elif target.split(".")[0] in modules:
                 out.append(f"{rel.as_posix()}: imports old script {target}")
-        if not legacy:
-            out += [f"{rel.as_posix()}: names old script {text!r}" for text in script_strings(tree, files)]
+        out += [f"{rel.as_posix()}: names old script {text!r}" for text in script_strings(tree, files)
+                if (rel.as_posix(), text) != FALLBACK]
     return out
 
 
@@ -82,7 +82,7 @@ def write(root, files):
 def test_layers_and_legacy(tmp_path):
     assert violations(PLUGIN, SCRIPTS) == []
 
-    write(tmp_path / "scripts", {"plan-check.py": "", "plan_render.py": ""})
+    write(tmp_path / "scripts", {"plan-check.py": "", "plan_render.py": "", "run-phase.py": ""})
     write(tmp_path, {
         "pd/__init__.py": "",
         "pd/data/files.py": "import json\nfrom pd.rules import verdicts\n",
@@ -92,13 +92,18 @@ def test_layers_and_legacy(tmp_path):
         "pd/effects/legacy.py": "import plan_render\nP = 'plan-check.py'\n",
         "pd/effects/git.py": "from pd.effects import legacy\nimport importlib\nS = ('x', 'plan-check.py')\n",
         "pd/effects/models.py": "import os\nL = os.path.join('p', 'scripts', 'shell-log.sh')\nB = 'scripts/claude-build.sh'\n",
-        "pd/cli/run.py": "from pd.services import gate\nfrom pd import data\n",
+        "pd/cli/run.py": "from pd.services import gate\nfrom pd import data\nR = 'run-phase.py'\n",
+        "pd/cli/run_phase.py": "R = 'run-phase.py'\nP = 'plan-check.py'\n",
         "pd/services/gate.py": "from pd import cli\n",
         "pd/extra/thing.py": "",
     })
     assert violations(tmp_path, tmp_path / "scripts") == [
+        "pd/cli/run.py: names old script 'run-phase.py'",
+        "pd/cli/run_phase.py: names old script 'plan-check.py'",
         "pd/data/files.py: imports pd.rules.verdicts from a higher layer",
         "pd/effects/git.py: names old script 'plan-check.py'",
+        "pd/effects/legacy.py: imports old script plan_render",
+        "pd/effects/legacy.py: names old script 'plan-check.py'",
         "pd/extra/thing.py: in no layer",
         "pd/render/text.py: imports pd.services.gate from a higher layer",
         "pd/render/text.py: names old script 'scripts/plan-check.py'",
@@ -127,7 +132,5 @@ def test_audit_clean(monkeypatch):
     old = (PLUGIN / "scripts").relative_to(Path(top).resolve()).as_posix() + "/"
     # pd ports parts of the old scripts on purpose; the cutover deletes them and this exception with them
     ported = lambda f: f["kind"] == "duplicate" and f["detail"].startswith(f"same as {old}")
-    # the bridge's name Legacy is fixed by its contract; plan 2 deletes the bridge and this exception with it
-    bridge = lambda f: f["kind"] == "residue" and f["file"].endswith(LEGACY)
     assert [f for f in result["findings"]
-            if f["level"] in ("high", "medium") and not ported(f) and not bridge(f)] == []
+            if f["level"] in ("high", "medium") and not ported(f)] == []

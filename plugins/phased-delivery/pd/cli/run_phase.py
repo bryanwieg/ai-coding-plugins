@@ -22,7 +22,6 @@ import tempfile
 import pd.measure
 from pd.data.files import load_json
 from pd.data.settings import load_settings
-from pd.effects.legacy import snapshot_driver
 from pd.effects.system import Clock, Runner
 from pd.services import run_phase
 from pd.services.run_context import context, say
@@ -146,7 +145,7 @@ def _reexec_repo_plugin(runner, args, argv):
     # -P: the current folder's own pd, if any, must not shadow the snapshot's; a snapshot from before the cutover
     # has no pd, so its old driver resumes the phase it began
     has_pd = os.path.isfile(os.path.join(dest, "pd", "cli", "run_phase.py"))
-    command = ["-P", "-m", "pd.cli.run_phase"] if has_pd else [snapshot_driver(dest)]
+    command = ["-P", "-m", "pd.cli.run_phase"] if has_pd else [os.path.join(dest, "scripts", "run-phase.py")]
     os.execve(sys.executable, [sys.executable, *command, *argv], {**os.environ, SNAPSHOT: dest, "PYTHONPATH": dest})
 
 

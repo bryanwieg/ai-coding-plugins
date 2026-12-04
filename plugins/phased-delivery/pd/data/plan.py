@@ -1,6 +1,7 @@
 """A plan folder: plan.json, its phase folders with phase.json and stage files, and review files."""
 
 import functools
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -9,7 +10,8 @@ from . import files
 
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills")
 SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/phase.schema.json",
-           "stage": "plan-in-phases/stage.schema.json", "review": "implement-in-phases/review.schema.json"}
+           "stage": "plan-in-phases/stage.schema.json", "review": "implement-in-phases/review.schema.json",
+           "mode": "plan-in-phases/mode.schema.json"}
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
 
@@ -55,6 +57,22 @@ def read_plan(dir: str) -> Plan:
     return Plan(dir, plan, phases)
 
 
+def read_plan_files(plan_dir: str) -> tuple[dict, list[tuple[dict, dict, dict]]]:
+    """(plan.json, [(its phase entry, phase.json, {stage id: stage file})]) as they are, unchecked."""
+    plan = files.load_json(os.path.join(plan_dir, "plan.json"))
+    return plan, [(ph, *_phase_files(os.path.join(plan_dir, ph["dir"]))) for ph in plan["phases"]]
+
+
+def stage_names(pdir: str) -> list[str]:
+    """The stage file names in the phase folder pdir, in stage number order."""
+    return sorted(filter(STAGE_FILE.fullmatch, os.listdir(pdir)), key=lambda n: [int(x) for x in n[:-5].split(".")])
+
+
+def _phase_files(pdir):
+    return files.load_json(os.path.join(pdir, "phase.json")), {n[:-5]: files.load_json(os.path.join(pdir, n))
+                                                               for n in stage_names(pdir)}
+
+
 def read_stage(path: str) -> dict:
     """The stage file at path, validated; ValueError naming the file and field."""
     return _read_valid(path, "stage")
@@ -70,15 +88,37 @@ def read_review(path: str) -> dict:
 
 
 @functools.cache
-def _schema(name):
+def schema(name: str) -> dict:
+    """The schema of plan, phase, stage, review or mode, read once."""
     return files.load_json(os.path.join(SKILLS, SCHEMAS[name]))
+
+
+def load_checked(path: str, schema: dict, file: str) -> tuple[dict | None, list[dict]]:
+    """(the file's data or None, its missing, json or schema problems), as plan-check loads a plan file."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except OSError:
+        return None, [_problem(file, "-", "missing", "not written yet")]
+    except ValueError as e:
+        return None, [_problem(file, "-", "json", f"not valid JSON: {e}")]
+    errs = _schema_errors(data, schema)
+    return (None if errs else data), [_problem(file, where or "/", "schema", msg) for where, msg in errs]
+
+
+def _problem(file, where, kind, msg):
+    return {"file": file, "where": where, "kind": kind, "msg": msg, "level": "error"}
+
+
+def _schema_errors(data, schema):
+    # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
+    return [(where, msg) for where, msg in files.validate(data, schema)
+            if not (where.startswith("/record") and msg.startswith("unknown field "))]
 
 
 def _read_valid(path, name):
     data = files.load_json(path)
-    # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
-    problems = [(where, msg) for where, msg in files.validate(data, _schema(name))
-                if not (where.startswith("/record") and msg.startswith("unknown field "))]
+    problems = _schema_errors(data, schema(name))
     if problems:
         raise ValueError(f"{path}: " + "; ".join(f"{where or '/'} {msg}" for where, msg in problems))
     return data

@@ -1,0 +1,98 @@
+"""The planning-mode score of a change: its parts' weights, sizes and reach, and the mode they give."""
+
+from itertools import chain
+
+from pd.rules.plan import stage_lines
+
+WEIGHT = {"new": 0.5, "internal": 1, "interface": 2, "architecture": 3, "data": 3}
+SIZE = {"under 30": 1, "30-150": 2, "over 150": 5}
+UNSURE = "unsure"  # sketch only: a line count the request does not show
+REACHES = {"interface", "architecture", "data"}
+DIRECT_MAX, QUICK_MAX = 4, 15
+MODES = ["direct", "quick", "full"]
+MAX_TERMS, MAX_FILES_PER_TERM = 5, 10
+
+
+def reach(n: int) -> float:
+    if n == 0:
+        return 1
+    if n <= 3:
+        return 1.5
+    return 2 if n <= 9 else 3
+
+
+def _part_reach(p):
+    return reach(p["reach_files"]) if p["kind"] in REACHES else 1
+
+
+def _rewrites_data(p):
+    return p["kind"] == "data" and bool(p.get("existing_data"))
+
+
+def score(parts: list[dict], open_questions: list, unresolved: list) -> tuple[str, float, list[dict], list[str]]:
+    """The mode, the total, one row per part and the reasons a floor raised the mode."""
+    rows = [{"title": p["title"], "weight": WEIGHT[p["kind"]], "size": SIZE[p["lines"]], "reach": _part_reach(p)}
+            for p in parts]
+    scored = [{**r, "score": r["weight"] * r["size"] * r["reach"]} for r in rows]
+    reasons = [f"{p['title']}: changes data already written -> full" for p in parts if _rewrites_data(p)]
+    floor = 2 if reasons else 0
+    if unresolved and floor < 1:
+        floor = 1
+        reasons.append(f"{len(unresolved)} unresolved -> at least quick")
+    total = sum(r["score"] for r in scored) + len(open_questions)
+    return MODES[max(MODES.index(mode_of(total)), floor)], total, scored, reasons
+
+
+def mode_of(total: float) -> str:
+    if total <= DIRECT_MAX:
+        return MODES[0]
+    return MODES[1] if total <= QUICK_MAX else MODES[2]
+
+
+def _span(p):
+    """A sketch part's lowest and highest score."""
+    w = WEIGHT[p["kind"]]
+    s_lo, s_hi = (1, 5) if p["lines"] == UNSURE else (SIZE[p["lines"]],) * 2
+    r_hi = _part_reach(p)
+    r_lo = r_hi if p["files"] else 1  # without its paths, its own files may be among the users found
+    return {"title": p["title"], "low": w * s_lo * r_lo, "high": w * s_hi * r_hi,
+            "reach_files": p["reach"][:MAX_FILES_PER_TERM]}
+
+
+def bounds(form: dict, parts: list[dict]) -> dict:
+    """The lowest and highest total a sketch allows, and the mode if both give the same."""
+    rows = [_span(p) for p in parts]
+    lo = len(form["open_questions"]) + sum(r["low"] for r in rows)
+    hi = len(form["open_questions"]) + sum(r["high"] for r in rows)
+    mode = mode_of(lo) if mode_of(lo) == mode_of(hi) else None
+    reasons = []
+    if any(_rewrites_data(p) for p in parts):
+        mode = "full"
+        reasons.append("changes data already written -> full")
+    elif form["unresolved"] and mode != "full":
+        mode = None
+        reasons.append("unresolved parts: locate and read before deciding")
+    if mode is None and not reasons:
+        reasons.append(f"{mode_of(lo)} to {mode_of(hi)}: locate and read before deciding")
+    return {"mode": mode, "low": lo, "high": hi, "parts": rows, "reasons": reasons}
+
+
+def _stage_part(plan, sid, b):
+    paths = {f["path"] for f in b["files"]}
+    outside = [c for c in b["provides"] if c["used_by"]]
+    names = [c["name"] for c in outside] + [e["name"] for e in plan["existing"] if e["path"] in paths]
+    listed = set().union(*(c["used_by"] for c in outside))
+    if names:
+        kind = "interface"
+    elif all(f["action"] == "create" for f in b["files"]):
+        kind = "new"
+    else:
+        kind = "internal"
+    return {"title": f"{sid} {b['title']}", "kind": kind, "files": b["files"],
+            "lines": stage_lines(b), "changes": names, "listed": listed - paths}
+
+
+def plan_parts(plan: dict, phases: list[dict]) -> list[dict]:
+    """One part per stage of the plan's phases, its kind and changed names from its provides and the existing names."""
+    staged = chain.from_iterable(stages.items() for stages in phases)
+    return [_stage_part(plan, sid, st["brief"]) for sid, st in staged]

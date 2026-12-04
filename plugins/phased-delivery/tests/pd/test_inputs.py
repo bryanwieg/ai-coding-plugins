@@ -3,10 +3,9 @@ import importlib.util
 import json
 from types import SimpleNamespace
 
-from pd.effects.legacy import Legacy, _plan_check
-from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
 from pd.services.inputs import PLUGIN, call_inputs
+from pd.services.run_context import planning
 from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, SCRIPTS, STAGES, git, stage
 
 DECISIONS = [{"id": "D1", "text": "Of one.", "reason": "r", "phases": ["01"]},
@@ -21,12 +20,16 @@ HANDOFFS = {"01-demo/20260101T000000Z": {"01-build-01.1": "before the review", "
             "02-docs/20260103T000000Z": {"01-build-02.1 (failed try)": "two is missing"}}
 
 
-def old_driver(monkeypatch):
-    monkeypatch.syspath_prepend(str(SCRIPTS))  # run-phase.py imports its sibling modules, as when run as a script
-    spec = importlib.util.spec_from_file_location("run_phase_inputs", SCRIPTS / "run-phase.py")
+def old_script(name, file):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def old_driver(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))  # run-phase.py imports its sibling modules, as when run as a script
+    return old_script("run_phase_inputs", "run-phase.py")
 
 
 def fixture(tmp_path):
@@ -58,7 +61,7 @@ def fixture(tmp_path):
             folder.mkdir(parents=True)
             label = folder.name.split("-", 1)[1] + (" (failed try)" if " " in call else "")
             (folder / "handoff.md").write_text(f"Handoff from {label}:\n{text}\n")
-    return SimpleNamespace(plan_dir=str(plan), pdir=str(plan / "02-docs"), top=str(repo), legacy=Legacy(Runner()),
+    return SimpleNamespace(plan_dir=str(plan), pdir=str(plan / "02-docs"), top=str(repo), planning=planning(),
                            work=str(plan / "runs/02-docs/20260103T000000Z"), instructions="- Project instructions: none")
 
 
@@ -67,12 +70,12 @@ def test_inputs_match(tmp_path, monkeypatch):
     split, patch = old.stage_split(c, "02.1"), failed_patch_line("/w/03-build-02.1/failed.patch")
     check = f"- Check command: `PYTHONPATH={PLUGIN} python3 -m pd.cli.build_check checks {c.pdir} 02.1`"
     assert patch == "- Failed try's diff: `/w/03-build-02.1/failed.patch`"
-    # the inline pack is the capped one; Legacy.pack passes the cap through, else plan-check's own default
-    pack = c.legacy.pack(c.plan_dir, ["02.1"], c.top, "HEAD")
+    # the inline pack is the capped one; pd's pack gives plan-check.py's text, capped or at its default
+    pack, old_check = c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD"), old_script("plan_check_inputs", "plan-check.py")
     assert len(pack) > old.stage_inputs.INLINE_PACK_CAP and "Left out (over the cap)" in split
-    assert c.legacy.pack(c.plan_dir, ["02.1"], c.top, "HEAD", cap=30000) == _plan_check().pack(
+    assert c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD", cap=30000) == old_check.pack(
         c.plan_dir, ["02.1"], c.top, "HEAD", 30000)
-    assert pack == _plan_check().pack(c.plan_dir, ["02.1"], c.top, "HEAD")
+    assert pack == old_check.pack(c.plan_dir, ["02.1"], c.top, "HEAD")
     assert "D2: Of two." in split and "D1: Of one." not in split and "D1: Of one." in split.reference
     assert "an earlier run's build" in split and "after the review" not in split
     assert "after the review" in split.reference and "before the review" not in split.reference
@@ -91,7 +94,8 @@ def test_inputs_match(tmp_path, monkeypatch):
         [*fixed[:at], patch, check, *fixed[at + 1:]], split.reference)
 
     guides = (f"- The plugin's guides (absolute paths): `{old.SKILLS}/plan-in-phases` holds revising.md and the field "
-              f"guides; plan-check.py is `{old.HERE}/plan-check.py`; the repository is `{c.top}`")
+              f"guides; the plan check is `PYTHONPATH={PLUGIN} python3 -m pd.cli.plan_check`; the repository is "
+              f"`{c.top}`")
     head = [f"- Phase folder: `{c.pdir}`", "- Problem: p", c.instructions, guides]
     assert call_inputs(c, "02.1", "revise", ["- Problem: p"]) == (
         [*head, "- Stage packet:", "", str(split)], split.reference)

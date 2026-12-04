@@ -6,11 +6,14 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 import pd.measure
 from pd.effects.fakes import FakeClock
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
+from pd.rules.driver import Action
 from pd.services import calls, run_phase
 from pd.services.run_context import context
 
@@ -74,7 +77,8 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
     ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0, stale=lambda: None, charge=lambda *a: None, route=lambda
                                   role, needs, asked: {"name": "M", "model": f"m{asked.get('up', 0)}", "effort": "high",
                                                        "cap_usd": 3.0, "premium": False})
-    ctx.legacy = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.legacy.render_plan)
+    ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.planning.render_plan,
+                                   relocate=ctx.planning.relocate)
     monkeypatch.setattr(calls, "call_inputs", inputs)
     monkeypatch.setattr(run_phase, "call_inputs", inputs)
     return ctx, top, plan / "01-demo", extras
@@ -98,15 +102,14 @@ def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
         return writes("src/two.txt", "two\n")(top, folder)
 
     script = [lambda top, folder: "Nothing to change.\nResult: unchanged", writes("src/one.txt", "one\n"), stray,
-              writes("src/two.txt", "two\n"), review("review.json"), review("review-structure.json"),
-              review("review-reuse.json")]
+              writes("src/two.txt", "two\n"), review("review.json"), review("review-structure.json")]
     ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [{"status": "open", "text": "t", "evidence": "e"}],
                                   stage("Write two", "after 01.1", "src/two.txt", "test -f src/two.txt"), script)
     assert run_phase.run(ctx) == 0
     out, err = capsys.readouterr()
     assert git(top, "log", "--format=%s").splitlines()[1:] == ["01.2 Write two", "01.1 Write one", "base"]
     record = json.loads((phase / "phase.json").read_text())["record"]
-    assert record["built"] and [x["stage"] for x in record["runs"]] == ["prepare", "review", "review", "review"]
+    assert record["built"] and [x["stage"] for x in record["runs"]] == ["prepare", "review", "review"]
     wanted = ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption", "[driver] stage 01.1: build",
               "[driver] stage 01.1: checks", "[check-01.1] $ grep -qx one src/one.txt", "[check-01.1] exit 0",
               "[driver] stage 01.1: accepted", "[driver] stage 01.2: build",
@@ -119,9 +122,9 @@ def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
     report = out.splitlines()
     assert report[:6] == ["Phase 01-demo", "Stages:", "- 01.1: done", "- 01.2: done", "Review findings:", "none"]
     assert {"Halt: none", "Prepare: run", "Codex: off (driver version 1)"} <= set(report)
-    assert any(x.startswith("Time: builds 0m 0s, checks 0m 0s, prepare 0m 0s, review 0m 0s, model 0m 49s")
+    assert any(x.startswith("Time: builds 0m 0s, checks 0m 0s, prepare 0m 0s, review 0m 0s, model 0m 42s")
                for x in report), out
-    assert "Reads: 0 lines beyond the pack, 7 test runs in 7 calls" in report
+    assert "Reads: 0 lines beyond the pack, 6 test runs in 6 calls" in report
     assert run_phase.run(ctx) == 0 and "[driver]" not in capsys.readouterr().err  # built: the report only
 
 
@@ -158,3 +161,29 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
     record = json.loads((phase / "phase.json").read_text())["record"]
     assert record["halt"]["reason"] == "session-only" and record["halts"][0]["cleared"] is None
     assert "Halt: session-only at build 01.2" in capsys.readouterr().out
+
+
+def test_relocates_before_start(tmp_path, monkeypatch):
+    (tmp_path / "repo" / "src").mkdir(parents=True)
+    (tmp_path / "repo" / "src" / "base.txt").write_text("keep\n")
+    two = stage("Write two", "after 01.1", "src/two.txt", "true")
+    two["brief"]["context"]["code_read"] = [{"where": "src/base.txt:1", "shows": "keep", "fact": "the line"}]
+    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [], two, [])
+    (top / "src" / "base.txt").write_text("# a\n# b\nkeep\n")
+    git(top, "commit", "-qam", "move keep")
+    start = Action("prepare", None, {"step": "start", "clear_halt": False})
+    # no stage attempted and no start commit: moved from HEAD, before the gate starts
+    assert run_phase._prepare(ctx, start) == {}
+    [cited] = json.loads((phase / "01.2.json").read_text())["brief"]["context"]["code_read"]
+    assert cited["where"] == "src/base.txt:1-3"
+    assert json.loads((phase / "phase.json").read_text())["record"]["start_commit"]
+    ctx.planning.relocate = lambda *a: (2, ["out"], ["err"])
+    with pytest.raises(run_phase.Halt) as halted:
+        run_phase._prepare(ctx, start)
+    assert (halted.value.reason, halted.value.detail) == ("revise-failed", "out\nerr")
+    # once a stage has an attempt, start does not relocate
+    one = json.loads((phase / "01.1.json").read_text())
+    (phase / "01.1.json").write_text(json.dumps({**one, "record": {"attempts": [{"result": "failed"}]}}))
+    ctx.planning.relocate = lambda *a: (_ for _ in ()).throw(AssertionError("relocated"))
+    monkeypatch.setattr(ctx.gate, "start", lambda: None)  # the fake attempt is not a whole record
+    assert run_phase._prepare(ctx, start) == {}

@@ -13,6 +13,7 @@ import pytest
 from pd.cli import build_check
 from pd.data import files
 from pd.data.plan import SCHEMAS, SKILLS, is_test
+from pd.rules.stage_checks import revision_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
@@ -725,3 +726,14 @@ SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.__name__ for s in SCENARIOS])
 def test_gate_scenarios(scenario, repo, tmp_path, monkeypatch):
     scenario(repo, tmp_path, monkeypatch)
+
+
+def test_start_refuses_changed_brief(repo):
+    bc(repo, "start", PHASE)
+    build_a(repo)
+    assert record(repo, "01.1").returncode == 0
+    edit_brief(repo, "01.1", goal="Write a, edited")
+    refused = bc(repo, "start", PHASE)
+    assert refused.returncode == 5, refused.stdout + refused.stderr
+    want = revision_problems("01.1", {**stage_file(repo, "01.1"), "file": "01-demo/01.1.json"})
+    assert want and [json.loads(x) for x in refused.stdout.splitlines()] == want
