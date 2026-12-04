@@ -8,8 +8,6 @@ import shutil
 import subprocess
 import sys
 
-import pytest
-
 from pd.services.plan_check import check, render_plan
 
 TESTS = Path(__file__).resolve().parents[1]
@@ -59,7 +57,6 @@ def failures(module, root):
     return failed
 
 
-@pytest.mark.xfail(strict=True, reason="01.1 scaffold: pd.cli.plan_check runs on mocks")
 def test_old_check_scenarios(tmp_path, monkeypatch):
     plan_tests, shape_tests = old_tests("test_plan_check"), old_tests("test_stage_shape")
     monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
@@ -84,7 +81,6 @@ def old_plan_outputs(module, script, root, args):
     return module.run(root, module.FILES, *args), rendered(root)
 
 
-@pytest.mark.xfail(strict=True, reason="01.1 scaffold: pd.cli.plan_check runs on mocks")
 def test_same_check_output(tmp_path, monkeypatch):
     plan_tests = old_tests("test_plan_check")
     monkeypatch.setattr(plan_tests, "SCRIPT", OLD_SCRIPT)

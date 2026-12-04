@@ -37,7 +37,7 @@ class Checked(NamedTuple):
 def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
     """Check the plan in plan_dir against repo and docs, the spec and design paths, and render it when clean.
 
-    OSError for a missing plan.json or an unreadable spec or design.
+    OSError for a missing plan.json, a scope none of its phases or an unreadable spec or design.
     """
     plan_path = os.path.join(plan_dir, "plan.json")
     if not os.path.exists(plan_path):
@@ -49,6 +49,8 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
                                 f'plan format {fmt}, current {FORMAT}: convert it as revising.md "Older plans" says')],
                        [], [])
     plan, loaded = load_checked(plan_path, schema("plan"), "plan.json")
+    if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
+        raise OSError(f"--phase {scope} is not a phase of the plan")
     named = {k: os.path.join(repo, v) for k, v in (plan or {}).get("docs", {}).items()}
     raw = _read_docs({k: docs.get(k) or named.get(k) for k in ("spec", "design")})
     if not plan:
