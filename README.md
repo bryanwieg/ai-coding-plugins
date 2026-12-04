@@ -128,7 +128,7 @@ budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
 is retried on the next cheaper candidate (`--down 1`). A stage that fails its checks is
 retried one step up. A review fix whose fixer stops is not retried up: its
-findings go to the reviser in round 1 and halt `fix-failed` in round 2. The caps and cutoffs are not yet calibrated.
+findings go to the reviser in round 1 and are noted in round 2. The caps and cutoffs are not yet calibrated.
 
 Premium candidates (output price of $30 or more per million tokens; among
 Claude models only Fable) draw on a weekly budget, the Fable week. Their use is

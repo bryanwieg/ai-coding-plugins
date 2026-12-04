@@ -451,7 +451,7 @@ by its pass, round and index:
   noted. A fixer's `Result: stopped` on any try ends the fix, with no call
   one step up: a stop naming outside paths moves once to the one other
   stage whose files hold them all; any other stop sends the findings to
-  the reviser in round 1 and halts `fix-failed` in round 2. A fix that
+  the reviser in round 1; in round 2 they are noted. A fix that
   fails with no such finding, edits the plan or changes none of the
   stage's files halts `fix-failed`, naming the stage and its findings.
 - `note`: marked `noted`, listed in the reports, and the phase goes on;
