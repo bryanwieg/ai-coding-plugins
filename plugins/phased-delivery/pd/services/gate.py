@@ -73,9 +73,10 @@ class Gate:
                 self._save_phase(pj, preexisting=rec["preexisting"] + new)
             return
         name = os.path.basename(self.pdir)
-        briefed = itertools.chain.from_iterable(((sid, p) for p in _brief_files(s)) for sid, s in stages.items())
-        dirty = [{"file": f"{name}/{sid}.json", "where": sid, "msg": f"stage file already modified: {p}"}
-                 for sid, p in briefed if p in now]
+        dirty = []
+        for sid, s in stages.items():
+            dirty += [{"file": f"{name}/{sid}.json", "where": sid, "msg": f"stage file already modified: {p}"}
+                      for p in _brief_files(s) if p in now]
         if dirty:
             raise Refused(dirty, 1)
         self._save_phase(pj, start_commit=self.git.head(), preexisting=now)
@@ -90,7 +91,7 @@ class Gate:
                 "why": "", "commit": "", **{k: getattr(a, k) for k in OPTIONAL_FIELDS if getattr(a, k) is not None}}
         if a.stage in RUNS:
             run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
-            files.save_json(os.path.join(self.pdir, "phase.json"), add_run(pj, run))
+            self._save_phase(add_run(pj, run))
             return {"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [], "measured": []}
         s = pin_revision(_buildable(stages, a))
         uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
