@@ -17,6 +17,7 @@ import json
 import os
 import sys
 
+from pd.data.files import load_json
 from pd.rules.mode import MAX_FILES_PER_TERM, MAX_TERMS, bounds, score
 from pd.services.mode import check_form, locate, rescore, schema_problems, with_reach
 
@@ -88,8 +89,7 @@ def main(argv: list[str]) -> int:
     if cmd == "rescore":
         return rescored(path, repo)
     try:
-        with open(path) as fh:
-            data = json.load(fh)
+        data = load_json(path)
         problems = schema_problems(data, "terms" if cmd == "locate" else "form")
     except (OSError, ValueError) as e:
         print(f"cannot read: {e}", file=sys.stderr)

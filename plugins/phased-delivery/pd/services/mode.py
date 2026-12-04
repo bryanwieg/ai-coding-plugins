@@ -68,7 +68,7 @@ def texts(repo: str, skip: str | None = None) -> list[tuple[str, str]]:
     # new layout <plan>/NN-name/phase.md: drop all of <plan>/
     trees = {os.path.dirname(os.path.dirname(f)) + "/" for f in marked if os.path.basename(f) == "phase.md"}
     dirs = {os.path.dirname(f) for f in marked if os.path.basename(f) != "phase.md"}
-    return [(f, t) for f, t in out if os.path.dirname(f) not in dirs and not any(f.startswith(d) for d in trees)]
+    return [(f, t) for f, t in out if os.path.dirname(f) not in dirs and not f.startswith(tuple(trees))]
 
 
 def is_doc(path: str) -> bool:
@@ -177,11 +177,15 @@ def with_reach(form: dict, repo: str, skip: str | None = None) -> list[dict]:
     return [_reached(p, _users(corpus, p) if r else set()) for p, r in zip(form["parts"], reaching)]
 
 
+def _stages(pdir):
+    return {n[:-5]: load_json(os.path.join(pdir, n)) for n in stage_names(pdir)}
+
+
 def rescore(plan_dir: str, repo: str) -> dict:
     """The summary of the score of a written plan: one part per stage."""
     plan = load_json(os.path.join(plan_dir, "plan.json"))
     dirs = [os.path.join(plan_dir, ph["dir"]) for ph in plan["phases"] if ph["kind"] != "docs"]
-    phases = [{n[:-5]: load_json(os.path.join(d, n)) for n in stage_names(d)} for d in dirs]
+    phases = [_stages(d) for d in dirs]
     corpus = _code_texts(repo)
     plan_abs = os.path.abspath(plan_dir) + os.sep
     in_plan = {f for f, _ in corpus if os.path.abspath(os.path.join(repo, f)).startswith(plan_abs)}
