@@ -99,7 +99,9 @@ class Gate:
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         outside, tests_outside = self._outside(self.git.changed_paths(), allowed, a.fix, a.fix_tests)
         gated = not a.exit_code and not outside
-        checks, check_fields = self._gate_checks(a, s["brief"]["checks"], gated, on_checks)
+        if gated and s["brief"]["checks"] and on_checks:
+            on_checks()
+        checks, check_fields = self._gate_checks(a, s["brief"]["checks"], gated)
         found = self._measured(pj, s["brief"]) if gated else {"findings": []}
         result, why = rules.verdict(a.exit_code, checks, found["findings"], outside)
         saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,
@@ -248,11 +250,9 @@ class Gate:
         plan_rel = os.path.relpath(self.plan_dir, self.top)
         return rules.scope(changed, {"files": [{"path": p} for p in allowed]}, fix, fix_tests, plan_rel)
 
-    def _gate_checks(self, a, commands, gated, on_checks):
+    def _gate_checks(self, a, commands, gated):
         """(checks, the attempt's check fields): the builder's checks when reusable, else a run when gated."""
         clock = self.runner.clock
-        if gated and commands and on_checks:
-            on_checks()
         reused = self._reused(a.reuse, a.stage, commands) if gated else []
         for c in reused if a.live else []:
             print(render.reused_line(a.stage, c["cmd"]), file=sys.stderr, flush=True)
