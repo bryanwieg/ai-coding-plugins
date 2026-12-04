@@ -892,15 +892,17 @@ def test_failed_practice_fix_routing(repo, tmp_path):
     raised = practice(structure=[high])[0]
     failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
     done = {**raised, "files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})}}
-    # each fix fails twice: on its build's pair, then once more one step up
-    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix, failed_fix,
-             raise_one(2), BUILD_ONE, raised, failed_fix, failed_fix, done]
+    # each fixer stops once: no try one step up
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), failed_fix,
+             raise_one(2), BUILD_ONE, raised, failed_fix, done]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == len(steps)
     # O12: the failed fix goes to the reviser with the finding, not to a fix-failed halt
     [problem] = call_inputs(tmp_path / "work", "revise")
-    assert "- Problem: practice: stage 01.1\n  - high limit src/one.txt:1: e\nCauses to check: " in problem, problem
+    assert ("- Problem: practice: stage 01.1\n  - the fixer of 01.1 stopped: cannot\n  - high limit src/one.txt:1: e\n"
+            "Causes to check: ") in problem, problem
+    assert "one step up" not in result.stderr
     # the restart shelved only the structure pass; its rerun's failed fix is noted, with no second revision
     assert all((repo / PHASE / n).exists() for n in ("review.json", "review-reuse.json", "review-structure-1.json"))
     assert not (repo / PHASE / "review-reuse-1.json").exists()
@@ -922,6 +924,36 @@ def test_failed_practice_fix_routing(repo, tmp_path):
     assert halt(code) == ("practice-unresolved", "01.1")
     [problem] = call_inputs(tmp_path / "bug/work", "revise")
     assert "- Problem: practice: stage 01.1\n  - high limit src/big.py:1 big statements 42/25: " in problem, problem
+
+
+def test_stopped_fix_not_retried(repo, tmp_path):
+    stopped = {"report": "Tried.\nResult: stopped: the brief forbids it"}
+    bug = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/one.txt", "line": 1, "evidence": "e",
+           "action": "fix", "size": "local"}
+    review = {"files": {PHASE + "/review.json": json.dumps({"findings": [bug], "verdict": "not-ready"})},
+              "report": "Reviewed."}
+    # round 1: the stopped fix goes to the reviser after one call
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, stopped, raise_one(2), BUILD_ONE, REVIEW]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    assert "one step up" not in result.stderr
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert ("  - the fixer of 01.1 stopped: the brief forbids it\n"
+            "open: fix `bug` in 01.1 at src/one.txt:1: e\n") in problem, problem
+
+    # round 2: the stopped fix halts fix-failed, which the last round notes
+    other = make_repo(tmp_path / "other", PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
+    high = practice_finding("structure", "limit", "high", severity="blocking", action="fix")
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
+    again = {"files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [bug], "verdict": "not-ready"})},
+             "report": "Reviewed.\nVerdict: ready"}
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), fixed, again, stopped]
+    result = drive(other, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(other) == len(steps)
+    assert "fix 01.1: failed in round 2, noted" in result.stderr
+    assert "one step up" not in result.stderr
 
 
 def test_rerun_of_built_phase(repo):
