@@ -101,7 +101,7 @@ class Gate:
         result, why = rules.verdict(a.exit_code, checks, found["findings"], outside)
         saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,
                                 "measured": found["findings"], "tests_outside": tests_outside})
-        files.save_json(os.path.join(self.pdir, f"{a.stage}.json"), saved)
+        self._save_stage(a.stage, saved)
         return {"stage": a.stage, "attempt": saved["record"]["attempts"][-1]["n"], "result": result,
                 "outside": outside, "checks": checks, "measured": found["findings"]}
 
@@ -126,7 +126,7 @@ class Gate:
         s = _stage_of(stages, sid)
         pinned = pin_revision(s)
         if pinned is not s:
-            files.save_json(os.path.join(self.pdir, f"{sid}.json"), pinned)
+            self._save_stage(sid, pinned)
         blocking = rules.can_try(_attempts(pinned), model, effort, pinned["brief"]["revision"])
         return blocking is None, json.dumps(blocking) if blocking else ""
 
@@ -135,8 +135,7 @@ class Gate:
         _, stages = self._started()
         s = _stage_of(stages, sid)
         x = _open_attempt(s, sid)
-        files.save_json(os.path.join(self.pdir, f"{sid}.json"),
-                        _with_attempts(s, _replaced(s, [x], result="rejected", why=why)))
+        self._save_stage(sid, _with_attempts(s, _replaced(s, [x], result="rejected", why=why)))
 
     def commit(self, sid: str, suffix: str, trailers: list[str]) -> str:
         """Commit stage sid's changed files with its trailers and the extra trailers; the commit."""
@@ -150,11 +149,12 @@ class Gate:
         earlier = [y for y in _attempts(s) if y["fix"] == x["fix"]
                    and y["result"] in ("failed", "stopped", "rejected") and not y["commit"]]
         needs = self._needs(x, s["brief"], pj["record"]["start_commit"])
-        lines = _trailers(sid, os.path.relpath(self.pdir, self.top), needs, x, len(earlier) + 1)
+        lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",
+                 f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
+                 f"Attempt: {len(earlier) + 1}", *_usage_trailers(x)]
         subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
         sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines + [_earlier_line(y) for y in earlier] + trailers))
-        files.save_json(os.path.join(self.pdir, f"{sid}.json"),
-                        _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
+        self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
         Legacy(self.runner).render_plan(self.plan_dir)
         return sha
 
@@ -183,9 +183,10 @@ class Gate:
         """Refuse an invalid review file or a stage not done; else set the phase's built commit and re-render."""
         present = [n for n in REVIEW_FILES if n == "review.json" or os.path.isfile(os.path.join(self.pdir, n))]
         problems = sum((_review_problems(os.path.join(self.pdir, n)) for n in present), [])
+        states = {sid: stage_status(s) for sid, s in stages.items()}
         unbuilt = [{"file": f"{sid}.json", "where": sid,
                     "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}
-                   for sid, state in ((sid, stage_status(s)) for sid, s in stages.items()) if state != "done"]
+                   for sid, state in states.items() if state != "done"]
         if problems or unbuilt:
             raise Refused(problems + unbuilt, 1)
         ours = {s["record"]["commit"] for s in stages.values()}
@@ -233,6 +234,9 @@ class Gate:
 
     def _save_phase(self, pj, **fields):
         files.save_json(os.path.join(self.pdir, "phase.json"), {**pj, "record": {**pj["record"], **fields}})
+
+    def _save_stage(self, sid, s):
+        files.save_json(os.path.join(self.pdir, f"{sid}.json"), s)
 
     def _outside(self, changed, allowed, fix=False, fix_tests=False):
         """(outside, tests_outside) of the changed paths against the allowed ones; caches and the plan folder are
@@ -358,11 +362,9 @@ def _with_attempts(s, attempts, **fields):
     return {**s, "record": {**s["record"], "attempts": attempts, **fields}}
 
 
-def _trailers(sid, plan, needs_text, x, attempt):
-    """The stage commit's trailers for its accepted attempt x, the attempt-th try."""
-    return [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {plan}", f"Needs: {needs_text}",
-            f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}", f"Attempt: {attempt}",
-            f"Tokens: {_count(x['tokens'])}", f"Cost: {_amount(x['cost'])}", f"Tool-Calls: {_count(x['tool_calls'])}",
+def _usage_trailers(x):
+    """The stage commit's usage trailers for its accepted attempt x."""
+    return [f"Tokens: {_count(x['tokens'])}", f"Cost: {_amount(x['cost'])}", f"Tool-Calls: {_count(x['tool_calls'])}",
             f"Seconds: {_count(x.get('seconds'))}", f"Beyond-Pack: {_count(x.get('beyond_pack'))}",
             f"Test-Runs: {_count(x.get('test_runs'))}", f"Output-Tokens: {_count(x.get('output_tokens'))}",
             f"Model-Seconds: {_count(x.get('model_seconds'))}"]
