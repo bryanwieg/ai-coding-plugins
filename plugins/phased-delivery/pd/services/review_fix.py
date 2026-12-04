@@ -22,7 +22,8 @@ from pd.services.calls import call, keep_handoff, keep_patch, record_charged, ro
 from pd.services.gate import PRACTICE_KINDS, Declined, review_problems
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
-from pd.services.run_context import Halt, gated, phase_record, plan_check, plan_rel, read_stages, restore, say, utc
+from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
+                                     say, utc)
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
@@ -301,7 +302,7 @@ def _fix_try(ctx, fix, at):
     keep_handoff(res, bool(why))
     if not why:
         return "", {**at, "high": [], "pair": pair, "patch": None}
-    kept = keep_patch(ctx, res["folder"], _changed(ctx)) if logged["result"] in ("accepted", "failed") else None
+    kept = keep_patch(ctx, res["folder"], changed(ctx)) if logged["result"] in ("accepted", "failed") else None
     if logged["result"] == "accepted":
         gated("reject", ctx.gate.reject, sid, why)
         say(f"stage {sid}: rejected: {why}")
@@ -330,11 +331,6 @@ def _commit(ctx, sid):
         raise
     say(f"stage {sid}: committed {sha}")
     return ""
-
-
-def _changed(ctx):
-    kept = set(phase_record(ctx)["preexisting"])
-    return [p for p in ctx.git.changed_paths() if p not in kept]
 
 
 def _unfixed(ctx, sid, keys, lines):

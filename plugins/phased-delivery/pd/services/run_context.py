@@ -62,6 +62,12 @@ def phase_record(ctx) -> dict:
     return load_json(os.path.join(ctx.pdir, "phase.json"))["record"]
 
 
+def changed(ctx) -> list[str]:
+    """The paths changed now but the ones the phase began with (phase.json's preexisting)."""
+    kept = set(phase_record(ctx)["preexisting"])
+    return [p for p in ctx.git.changed_paths() if p not in kept]
+
+
 def read_stages(ctx) -> dict:
     """The phase's stage files by id, in numeric order."""
     names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(ctx.pdir)),

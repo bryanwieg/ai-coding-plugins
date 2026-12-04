@@ -13,8 +13,8 @@ from pd.services.calls import call, keep_handoff, keep_patch, premium_pair, reco
 from pd.services.gate import Refused
 from pd.services.inputs import PLUGIN, call_inputs
 from pd.services.review_fix import NAMES, carry, revise, shelve
-from pd.services.run_context import (Halt, gated, last_line, phase_record, plan_check, read_stages, restore, say,
-                                     utc)
+from pd.services.run_context import (Halt, changed, gated, last_line, phase_record, plan_check, read_stages, restore,
+                                     say, utc)
 
 STATS = os.path.join(PLUGIN, "scripts", "stage-stats.sh")
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}  # build-check.py record's exit for its result
@@ -161,8 +161,7 @@ def _commit(ctx, action):
 
 def _with_patch(ctx, run, sid, res):
     """run with the try's failed.patch kept for the stage's retry: the paths it changed, before any restore."""
-    kept = set(phase_record(ctx)["preexisting"])
-    path = keep_patch(ctx, res["folder"], [p for p in ctx.git.changed_paths() if p not in kept])
+    path = keep_patch(ctx, res["folder"], changed(ctx))
     return {**run, "patches": {**run.get("patches", {}), sid: path}} if path else run
 
 
