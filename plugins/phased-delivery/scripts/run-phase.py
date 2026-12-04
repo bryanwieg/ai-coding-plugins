@@ -971,18 +971,17 @@ def fix_try(c, sid, s, found, steps):
 def fix(c, sid, s, found, routed=False, stages=None, moved=False):
     """One fix build of the stage for all its FOUND findings, committed: None, or the problem lines for the reviser.
 
-    It is routed as a build, then once more one step up; a fixer's stop on the first try ends it (elsewhere). When
-    ROUTED, a failure there with a practice finding or high measured findings goes by their kinds: a size kind to the
+    It is routed as a build, then once more one step up; a fixer's stop on any try ends it (elsewhere). When ROUTED,
+    a failure there with a practice finding or high measured findings goes by their kinds: a size kind to the
     reviser, another further up the ladder first, then to the reviser; else it halts fix-failed."""
-    why, high, below, stopped = fix_try(c, sid, s, found, (0, []))
-    if not why:
-        return None
-    if stopped:  # the fixer judged the findings: no model further up can change the brief or the files it may edit
-        return elsewhere(c, sid, found, why, routed, stages, moved)
-    say(f"fix {sid}: {why}; again one step up")
-    why, high, below, _ = fix_try(c, sid, s, found, (1, high))
-    if not why:
-        return None
+    high = []
+    for up in (0, 1):
+        why, high, below, stopped = fix_try(c, sid, s, found, (up, high))
+        if not why:
+            return None
+        if stopped:  # the fixer judged the findings: no model further up can change the brief or the files it may edit
+            return elsewhere(c, sid, found, why, routed, stages, moved)
+        say(f"fix {sid}: {why}; " + ("again one step up", "routed by the findings' kinds")[up])
     practiced = [f for f in found if f["type"] in build_check.PRACTICE_KINDS]
     kinds = {f["kind"] for f in [*practiced, *high]}
     if not (routed and kinds):
@@ -997,9 +996,9 @@ def fix(c, sid, s, found, routed=False, stages=None, moved=False):
         if climb and not must(py("build-check.py", "can-try", c.pdir, sid, pair["model"], pair["effort"]),
                               "can-try", (0, 1)).returncode:
             say(f"fix {sid}: {why}; up the stage's ladder")
-            why, high, _, _ = fix_try(c, sid, s, found, (up, high))
-            if not why:
-                return None
+            why, high, _, stopped = fix_try(c, sid, s, found, (up, high))
+            if not why or stopped:
+                return why and elsewhere(c, sid, found, why, routed, stages, moved) or None
         below, up = pair, up + 1
     return [*map(practice_line, high), *map(practiced_line, practiced)]
 
@@ -1015,21 +1014,18 @@ def elsewhere(c, sid, found, why, routed, stages, moved):
     """SID's FOUND findings whose fixer stopped, saying WHY. An outside stop moves once to the one other stage whose
     files hold all its paths; else the problem lines go to the reviser (round 1) or halt fix-failed (round 2, noted)."""
     outside = re.match(r"outside (.+)", why)
-    if not outside:
-        lines = [f"  - the fixer of {sid} stopped: {why}", *map(practiced_line, found)]
-        if not routed:
-            raise Halt("fix-failed", "\n".join(lines))
-        return lines
-    paths = [p.strip(" `") for p in outside.group(1).split(",")]
-    owner = None if moved else next((k for k, o in (stages or {}).items() if k != sid
-                                     and set(paths) <= {f["path"] for f in o["brief"]["files"]}), None)
+    paths = [p.strip(" `") for p in outside.group(1).split(",")] if outside else []
+    owner = None if moved or not paths else next((k for k, o in (stages or {}).items() if k != sid
+                                                  and set(paths) <= {f["path"] for f in o["brief"]["files"]}), None)
     if owner:
         say(f"fix {sid}: the fix needs {', '.join(paths)}, which {owner} owns: fixing there")
         return fix(c, owner, stages[owner], [{**f, "stage": owner} for f in found], routed, stages, True)
-    line = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
+    line = (f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
+            if paths else f"  - the fixer of {sid} stopped: {why}")
+    lines = [line, *map(practiced_line, found)]
     if not routed:
-        raise Halt("fix-failed", "\n".join([line, *(describe(f, "open") for f in found)]))
-    return [line]
+        raise Halt("fix-failed", "\n".join(lines))
+    return [line] if paths else lines
 
 
 def describe(f, status):
