@@ -956,6 +956,21 @@ def test_stopped_fix_not_retried(repo, tmp_path):
     assert "one step up" not in result.stderr
 
 
+def test_stopped_step_up_fix_not_climbed(repo, tmp_path):
+    high = practice_finding("structure", "pattern", "high", severity="blocking", action="fix")
+    unchanged = {"report": "Fixed.\nResult: done"}
+    stopped = {"report": "Tried.\nResult: stopped: cannot"}
+    # the first fix changes nothing; the fixer one step up stops: the reviser gets the stop, not the ladder's lines
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *practice(structure=[high]), unchanged, stopped,
+             raise_one(2), BUILD_ONE, practice()[0]]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == len(steps)
+    assert "again one step up" in result.stderr and "up the stage's ladder" not in result.stderr
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert "  - the fixer of 01.1 stopped: cannot\n  - high pattern src/one.txt:1: e\n" in problem, problem
+
+
 def test_rerun_of_built_phase(repo):
     drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
     head = git(repo, "rev-parse", "HEAD")
