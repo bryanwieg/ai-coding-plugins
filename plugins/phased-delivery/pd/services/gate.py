@@ -10,15 +10,23 @@ import time
 
 from pd.data import files
 from pd.data.plan import SCHEMAS, SKILLS
-from pd.data.records import add_attempt, add_run, brief_hash, pin_revision
+from pd.data.records import add_attempt, add_run, brief_hash, pin_revision, stage_status
+from pd.effects.legacy import Legacy
 from pd.render import gate as render
 from pd.rules import gate as rules
+from pd.rules.load import needs, needs_arg
+from pd.services.load import dimensions
 
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
+REVIEW_FILES = ("review.json", "review-structure.json", "review-reuse.json", "review-r2.json",
+                "review-structure-r2.json", "review-reuse-r2.json")
+PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern"},
+                  "leftover": {"orphan", "unreferenced", "residue"},
+                  "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
 
 
 class Refused(ValueError):
@@ -28,6 +36,12 @@ class Refused(ValueError):
         super().__init__("\n".join(json.dumps(p) for p in problems))
         self.problems = problems
         self.code = code
+
+
+class Declined(ValueError):
+    """A request the gate turns down, such as a commit with no accepted attempt: one line, the command's exit 1."""
+
+    code = 1
 
 
 class Gate:
@@ -104,21 +118,88 @@ class Gate:
                             {"stage": sid, "checks": checks, "fingerprint": tree, "started": started})
         return 1 if any(c["exit"] for c in checks) or self.measurer.is_high(found) else 0
 
+    def can_try(self, sid: str, model: str, effort: str) -> tuple[bool, str]:
+        """(whether the pair may try stage sid, the blocking attempt as a JSON line); pins the brief's revision."""
+        _, stages = self._started()
+        s = _stage_of(stages, sid)
+        pinned = pin_revision(s)
+        if pinned is not s:
+            files.save_json(os.path.join(self.pdir, f"{sid}.json"), pinned)
+        blocking = rules.can_try(_attempts(pinned), model, effort, pinned["brief"]["revision"])
+        return blocking is None, json.dumps(blocking) if blocking else ""
+
     def reject(self, sid: str, why: str) -> None:
         """Mark stage sid's accepted, uncommitted attempt rejected for why."""
-        raise NotImplementedError("Gate.reject")
+        _, stages = self._started()
+        s = _stage_of(stages, sid)
+        x = _open_attempt(s, sid)
+        files.save_json(os.path.join(self.pdir, f"{sid}.json"),
+                        _with_attempts(s, _replaced(s, [x], result="rejected", why=why)))
 
     def commit(self, sid: str, suffix: str, trailers: list[str]) -> str:
         """Commit stage sid's changed files with its trailers and the extra trailers; the commit."""
-        raise NotImplementedError("Gate.commit")
+        pj, stages = self._started()
+        s = _stage_of(stages, sid)
+        x = _open_attempt(s, sid)
+        now = set(self.git.changed_paths()) - set(pj["record"]["preexisting"])
+        paths = [p for p in _brief_files(s) + x.get("tests_outside", []) if p in now]
+        if not paths and not (s["brief"].get("session_only") or stage_status(s) == "reopened"):
+            raise Declined(f"no changed files for {sid}")
+        earlier = [y for y in _attempts(s) if y["fix"] == x["fix"]
+                   and y["result"] in ("failed", "stopped", "rejected") and not y["commit"]]
+        needs = self._needs(x, s["brief"], pj["record"]["start_commit"])
+        lines = _trailers(sid, os.path.relpath(self.pdir, self.top), needs, x, len(earlier) + 1)
+        subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
+        sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines + [_earlier_line(y) for y in earlier] + trailers))
+        files.save_json(os.path.join(self.pdir, f"{sid}.json"),
+                        _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
+        Legacy(self.runner).render_plan(self.plan_dir)
+        return sha
 
     def spend(self) -> float:
         """The phase's premium spend."""
-        raise NotImplementedError("Gate.spend")
+        pj, stages = self._started()
+        return rules.spend(pj["record"].get("runs", []) + [x for s in stages.values() for x in _attempts(s)])
 
-    def finish(self, stopped: bool) -> None:
-        """Set the built commit unless stopped, re-render and commit the plan directory."""
-        raise NotImplementedError("Gate.finish")
+    def finish(self, stopped: bool, trailers: list[str]) -> str | None:
+        """Unless stopped, refuse an unbuilt stage or an invalid review, set the built commit and re-render; then
+        commit the plan directory with a Phase trailer and the extra trailers. The line to print: the commit, or
+        why the plan directory is not committed."""
+        pj, stages = self._started()
+        if not stopped:
+            self._built(pj, stages)
+        where = os.path.relpath(self.plan_dir, self.top)
+        if where == ".." or where.startswith("../"):
+            return "not committed: the plan directory is outside the repository"
+        if self._git("check-ignore", "-q", where).code == 0:
+            return "not committed: git ignores the plan directory"  # a plan kept out of the repository
+        subject = f"Phase {os.path.basename(self.pdir)[:2]} {'stopped' if stopped else 'built'}: status and notes"
+        phase = f"Phase: {os.path.relpath(self.pdir, self.top)}"
+        return self.git.commit([where], subject + "\n\n" + "\n".join([phase, *trailers]))
+
+    def _built(self, pj, stages):
+        """Refuse an invalid review file or a stage not done; else set the phase's built commit and re-render."""
+        present = [n for n in REVIEW_FILES if n == "review.json" or os.path.isfile(os.path.join(self.pdir, n))]
+        problems = sum((_review_problems(os.path.join(self.pdir, n)) for n in present), [])
+        unbuilt = [{"file": f"{sid}.json", "where": sid,
+                    "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}
+                   for sid, state in ((sid, stage_status(s)) for sid, s in stages.items()) if state != "done"]
+        if problems or unbuilt:
+            raise Refused(problems + unbuilt, 1)
+        ours = {s["record"]["commit"] for s in stages.values()}
+        log = self._git("log", "--format=%h", "--abbrev=7", f"{pj['record']['start_commit']}..HEAD")
+        if log.code:
+            raise ValueError(f"git log: {(log.err + log.out).strip()}")
+        last = next(h for h in log.out.split() if any(c.startswith(h) or h.startswith(c) for c in ours))
+        self._save_phase(pj, built=last)
+        Legacy(self.runner).render_plan(self.plan_dir)
+
+    def _needs(self, x, brief, start):
+        """The attempt's routed needs; for one recorded without routing, the brief's at the phase's start."""
+        return needs_arg(x["routed"]["needs"] if x.get("routed") else needs(dimensions(brief, self.git, start)))
+
+    def _git(self, *args):
+        return self.runner.run(["git", "-C", self.top, *args], self.top)
 
     def _checked(self):
         """(phase.json, {stage id: stage file}, problems): the schemas, then the revision check; ValueError for a
@@ -257,6 +338,74 @@ def _buildable(stages, a):
 def _dirty(file, sid, s, now):
     """Start's problem for each of stage sid's brief files already changed (in now) on the first start."""
     return [{"file": file, "where": sid, "msg": f"stage file already modified: {p}"} for p in _brief_files(s) if p in now]
+
+
+def _attempts(s):
+    return s["record"].get("attempts", [])
+
+
+def _open_attempt(s, sid):
+    """Stage sid's last accepted, uncommitted attempt; Declined when it has none."""
+    found = next((x for x in reversed(_attempts(s)) if x["result"] == "accepted" and not x["commit"]), None)
+    if found is None:
+        raise Declined(f"no accepted, uncommitted attempt for {sid}")
+    return found
+
+
+def _replaced(s, marked, **fields):
+    """The stage's attempts with fields set on the ones in marked."""
+    return [{**y, **fields} if any(y is m for m in marked) else y for y in _attempts(s)]
+
+
+def _with_attempts(s, attempts, **fields):
+    return {**s, "record": {**s["record"], "attempts": attempts, **fields}}
+
+
+def _trailers(sid, plan, needs_text, x, attempt):
+    """The stage commit's trailers for its accepted attempt x, the attempt-th try."""
+    return [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {plan}", f"Needs: {needs_text}",
+            f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}", f"Attempt: {attempt}",
+            f"Tokens: {_count(x['tokens'])}", f"Cost: {_amount(x['cost'])}", f"Tool-Calls: {_count(x['tool_calls'])}",
+            f"Seconds: {_count(x.get('seconds'))}", f"Beyond-Pack: {_count(x.get('beyond_pack'))}",
+            f"Test-Runs: {_count(x.get('test_runs'))}", f"Output-Tokens: {_count(x.get('output_tokens'))}",
+            f"Model-Seconds: {_count(x.get('model_seconds'))}"]
+
+
+def _earlier_line(y):
+    return f"Earlier-Attempt: {y['model']} {y['effort']} {_count(y['tokens'])} {y.get('seconds', '?')}s " \
+        f"{' '.join(y['why'].split())}"
+
+
+def _amount(x):
+    return "unknown" if x is None else f"{x:.2f}"
+
+
+def _count(x):
+    return "unknown" if x is None else str(int(x))
+
+
+def _review_problems(path):
+    """One review file's problems: its schema, then the practice finding rules the schema cannot state."""
+    label = os.path.basename(path)
+    if not os.path.isfile(path):
+        raise ValueError(f"missing {path}")
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except ValueError as e:
+        return [{"file": label, "where": "/", "msg": f"not valid JSON: {e}"}]
+    errs = files.validate(data, files.load_json(os.path.join(SKILLS, SCHEMAS["review"])))
+    found = [{"file": label, "where": w or "/", "msg": m} for w, m in errs]
+    return found or sum((_practice_problems(label, i, f) for i, f in enumerate(data["findings"])), [])
+
+
+def _practice_problems(label, i, f):
+    """A practice finding's problems: its type's kind, a level, and high only as blocking."""
+    kinds = PRACTICE_KINDS.get(f["type"], set())
+    broken = [(kinds and f.get("kind") not in kinds, f"kind {f.get('kind')!r} is not one of {sorted(kinds)}"),
+              (kinds and "level" not in f, f"a {f['type']} finding needs a level"),
+              (f.get("level") == "high" and f["severity"] != "blocking", "a high finding needs severity blocking")]
+    return [{"file": label, "where": f"/findings/{i}", "msg": m} for hit, m in broken if hit]
 
 
 def _brief_files(s):
