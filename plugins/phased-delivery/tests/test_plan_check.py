@@ -610,6 +610,21 @@ def test_relocate_rewrites_moved_citations(tmp_path):
     assert after["01.2.json"] == expected
 
 
+def test_relocate_leaves_malformed_where(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\n")
+
+    def plan(f):
+        brief(f, "01.2")["context"]["code_read"] = [{"where": "app/limit.py", "shows": "LIMIT = 5", "fact": "f"}]
+    run(tmp_path, changed(plan))
+    _, base = commit_base(tmp_path)
+    before = (tmp_path / "plan" / P1 / "01.2.json").read_text()
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--relocate", "01", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert (p.returncode, p.stdout) == (0, ""), p.stderr
+    assert (tmp_path / "plan" / P1 / "01.2.json").read_text() == before
+
+
 def test_cite_resolves_by_shows(tmp_path):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\n\n\n\nLIMIT = 5\n")

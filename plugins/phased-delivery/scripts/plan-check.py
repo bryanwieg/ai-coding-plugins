@@ -654,10 +654,10 @@ def relocated(repo, base, where, shows, paths):
 
 def moved_where(repo, base, x, paths):
     """Citation x's where as found now when its shows words left its lines; None when they did not or are not found now."""
-    found = relocated(repo, base, x["where"], x["shows"], paths)
+    m = WHERE.fullmatch(x["where"].strip().strip("`"))
+    found = m and relocated(repo, base, x["where"], x["shows"], paths)
     if not found or found[4]:
         return None
-    m = WHERE.fullmatch(x["where"].strip().strip("`"))
     cited = found[3][int(m.group(2)) - 1:int(m.group(3) or m.group(2))]
     stays = found[0] == m.group(1) and norm(x["shows"]) in norm(" ".join(cited))
     return None if stays else f"{found[0]}:{found[1]}-{found[2]}"
