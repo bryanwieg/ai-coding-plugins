@@ -155,6 +155,12 @@ def test_review_and_fix(tmp_path, monkeypatch):
                 "value": 9, "limit": 6, "detail": "d", "edited": True}
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [measured], "not_measured": []})
     assert [f["stage"] for f in review_fix._driver_findings(ctx, "reuse", [])] == ["01.2"]
+    # stages are read back in numeric order, not by file name
+    numbered = tmp_path / "numbered"
+    numbered.mkdir()
+    for sid in ("04.10", "04.2", "04.11", "04.1"):
+        (numbered / f"{sid}.json").write_text("{}")
+    assert list(read_stages(SimpleNamespace(pdir=str(numbered)))) == ["04.1", "04.2", "04.10", "04.11"]
 
 
 def test_finish_steps(tmp_path, monkeypatch):
@@ -181,9 +187,3 @@ def test_finish_steps(tmp_path, monkeypatch):
 
     assert review_fix.carry(ctx, Action("finish", None, {"step": "finish"})) == {}
     assert log.finished == [(False, ["T: 1"])]
-
-
-def test_stages_in_numeric_order(tmp_path):
-    for sid in ("04.10", "04.2", "04.11", "04.1"):
-        (tmp_path / f"{sid}.json").write_text("{}")
-    assert list(read_stages(SimpleNamespace(pdir=str(tmp_path)))) == ["04.1", "04.2", "04.10", "04.11"]
