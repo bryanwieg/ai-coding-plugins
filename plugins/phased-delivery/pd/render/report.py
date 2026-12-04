@@ -8,15 +8,15 @@ from pd.rules.driver import prepared
 from pd.rules.review import describe
 
 
-def report(name: str, stages: dict, rec: dict, found: list[dict], halt: dict | None, stats: str | None) -> list[str]:
-    """The report of phase name: found holds the review finding of each entry of rec's findings, in order; stats
+def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats: str | None) -> list[str]:
+    """The report after its Phase line: found holds the review finding of each entry of rec's findings, in order; stats
     stage-stats.sh's report, None when halted."""
     # commit also marks the same fix's earlier failed attempts, whose edits were undone
     fixed = itertools.chain.from_iterable(_tests_outside(sid, x) for sid, x in _attempts(stages)
                                           if x["result"] == "accepted" and x.get("commit"))
     prep = ((prepared(rec.get("runs", [])) and "run") or (halt and halt["step"] == "prepare" and "not run (halted)")
             or "skipped (nothing unresolved)")
-    return [f"Phase {name}", "Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
+    return ["Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
             "Review findings:", *bullets(zip(rec.get("findings", []), found), lambda x: describe(x[1], x[0]["status"])),
             "Fix test files:", *bullets(fixed, str), *halt_lines(halt), f"Prepare: {prep}",
             "Codex: off (driver version 1)", time_line(rec, stages), reads_line(rec, stages),

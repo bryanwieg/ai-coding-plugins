@@ -73,7 +73,7 @@ def _report(ctx, halt):
     found = [load_json(os.path.join(ctx.pdir, NAMES[entry_key(x)[:2]]))["findings"][x["index"]]
              for x in rec.get("findings", [])]
     stats = None if halt else ctx.runner.run(["sh", STATS, f"{rec['start_commit']}..HEAD"], ctx.top).out
-    return report(os.path.basename(ctx.pdir), _stages(ctx), rec, found, halt, stats)
+    return [f"Phase {os.path.basename(ctx.pdir)}", *report(_stages(ctx), rec, found, halt, stats)]
 
 
 # ---- prepare and revise
