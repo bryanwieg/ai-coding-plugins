@@ -42,6 +42,9 @@ def test_coding_direction_only_for_builders():
     assert [r for r in ["Helpers:", "Definitions:", "Headroom:", "Previous attempt measured"]
             if r not in builder] == []
     assert [r for r in rules if r not in section] == []
+    measured = builder.split("## Write it the way the phase review measures it", 1)[1].split("## ", 1)[0]
+    kinds = ["split", "dense", "boundary", "pattern", "existing", "candidate", "duplicate", "residue"]
+    assert [k for k in kinds if f"`{k}`" not in measured] == []
     report = builder.split("## Report", 1)[1].split("## ", 1)[0]
     assert [r for r in ["no closing lines", "no choices for the user",
                         "`Reuse: <function>: searched <terms>; considered <function | none found>`"]
