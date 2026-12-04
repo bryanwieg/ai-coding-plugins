@@ -1013,11 +1013,10 @@ def elsewhere(c, sid, found, why, routed, stages, moved):
     if owner:
         say(f"fix {sid}: the fix needs {', '.join(paths)}, which {owner} owns: fixing there")
         return fix(c, owner, stages[owner], [{**f, "stage": owner} for f in found], routed, stages, True)
-    line = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
-    head = line if paths else f"  - the fixer of {sid} stopped: {why}"
+    head = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage" if paths else f"  - the fixer of {sid} stopped: {why}"
     if not routed:
         raise Halt("fix-failed", "\n".join([head, *(describe(f, "open") for f in found)]))
-    return [line] if paths else [head, *map(practiced_line, found)]
+    return [head] if paths else [head, *map(practiced_line, found)]
 
 
 def describe(f, status):
