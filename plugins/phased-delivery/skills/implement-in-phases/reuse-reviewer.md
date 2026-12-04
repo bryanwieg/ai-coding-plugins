@@ -77,8 +77,9 @@ when Definitions holds a function it could call; otherwise report nothing.
 
 ## Measured findings
 
-The driver rules on each measured finding by the decision table; you do
-not rule on it again, raise or lower its level, or argue for keeping it.
+The driver rules on each measured finding by the decision table; apart
+from the `mismeasured` and `plan-gap` entries below, you do not rule on it
+again, raise or lower its level, or argue for keeping it.
 The table, for your reference:
 
 | Measured finding | Driver's action |
@@ -99,6 +100,10 @@ file, line and kind, and in `evidence` cite the line that shows the count
 is wrong, such as the line that references a name reported as
 `unreferenced`. Add every finding the measurer cannot see (`existing`, and
 any `residue` it missed) as your own finding.
+
+A measured finding that no fix inside its stage can resolve is written
+once with action `plan-gap`, the same file, line and kind, and the reason
+in `evidence`.
 
 ## Evidence
 

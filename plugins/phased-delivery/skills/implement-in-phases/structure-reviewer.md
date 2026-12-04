@@ -64,8 +64,9 @@ directory hold none.
 
 ## Measured findings
 
-The driver rules on each measured finding by the decision table; you do
-not rule on it again, raise or lower its level, or argue for keeping it.
+The driver rules on each measured finding by the decision table; apart
+from the `mismeasured` and `plan-gap` entries below, you do not rule on it
+again, raise or lower its level, or argue for keeping it.
 The table, for your reference:
 
 | Measured finding | Driver's action |
@@ -82,6 +83,10 @@ the code does not hold, write it once with action `mismeasured`, the same
 file, line and kind, and in `evidence` cite the line that shows the count
 is wrong. Add every finding the measurer cannot see (`split`, `pattern`,
 and any `boundary` it missed) as your own finding.
+
+A measured finding that no fix inside its stage can resolve is written
+once with action `plan-gap`, the same file, line and kind, and the reason
+in `evidence`.
 
 ## Evidence
 
