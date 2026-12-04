@@ -277,7 +277,7 @@ def _rung(ctx, fix, at):
         if (pair["model"], pair["effort"]) == (below["model"], below["effort"]):
             return None
         # a pair the stage's build already took at this revision is passed over, not the end of the ladder
-        if gated(ctx, "can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
+        if gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
             return up
         below, up = pair, up + 1
 
@@ -301,7 +301,7 @@ def _fix_try(ctx, fix, at):
         return "", {**at, "high": [], "pair": pair, "patch": None}
     kept = keep_patch(ctx, res["folder"], _changed(ctx)) if logged["result"] in ("accepted", "failed") else None
     if logged["result"] == "accepted":
-        gated(ctx, "reject", ctx.gate.reject, sid, why)
+        gated("reject", ctx.gate.reject, sid, why)
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
     return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept}
@@ -321,7 +321,7 @@ def _fix_lines(found, high, patch):
 def _commit(ctx, sid):
     """'' when the fix is committed, else why not."""
     try:
-        sha = gated(ctx, "commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
+        sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
     except Halt as h:
         if isinstance(h.__cause__, Declined):
             return "the fix changed none of the stage's files"
@@ -411,7 +411,7 @@ def _settle(ctx, args):
 
 
 def _finish(ctx, _args):
-    gated(ctx, "finish", ctx.gate.finish, False, ctx.settings["trailers"])
+    gated("finish", ctx.gate.finish, False, ctx.settings["trailers"])
     return {}
 
 
@@ -458,7 +458,7 @@ def _ask(label, kind, sid, extra, what):
 
 def _pair(ctx, role):
     asked = request(role, {}, {}, ctx.routing.premium_cap())
-    return gated(ctx, "route", ctx.routing.route, asked["role"], asked["needs"], asked)
+    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked)
 
 
 def _stages(ctx):

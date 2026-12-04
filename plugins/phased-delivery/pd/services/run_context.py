@@ -56,7 +56,7 @@ def phase_record(ctx) -> dict:
     return load_json(os.path.join(ctx.pdir, "phase.json"))["record"]
 
 
-def gated(ctx, what: str, fn, *args):
+def gated(what: str, fn, *args):
     """fn(*args); its errors become halts as build-check.py's exits did: brief-changed for a refusal with exit 5,
     build-error naming what for any other."""
     try:

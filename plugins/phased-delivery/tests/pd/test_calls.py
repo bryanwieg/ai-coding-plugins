@@ -158,9 +158,9 @@ def test_gated_and_patch(tmp_path, monkeypatch):
                                   (Declined("no accepted attempt"), "build-error", "start: no accepted attempt"),
                                   (RuntimeError("git failed"), "build-error", "start: git failed")]:
         with pytest.raises(Halt) as halt:
-            gated(ctx, "start", raises, error)
+            gated("start", raises, error)
         assert (halt.value.reason, halt.value.detail) == (reason, detail)
-    assert gated(ctx, "spend", lambda x: x + 1, 1) == 2
+    assert gated("spend", lambda x: x + 1, 1) == 2
     (top / "a.txt").write_text("b\n")
     (top / "new.txt").write_text("n\n")
     (phase / "notes.txt").write_text("plan\n")

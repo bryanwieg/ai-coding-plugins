@@ -39,8 +39,9 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     guide = GUIDES[ask["kind"]]
     inputs, reference = call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
+    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair}
     present = _plan_files(ctx.plan_dir)
-    result, timed, before = _tries(ctx, ask, pair, (guide, inputs, reference, folder), present)
+    result, timed, before = _tries(ctx, job, present)
     records, briefs = _guard(before, ask["keep_briefs"])
     added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
     restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
@@ -53,14 +54,14 @@ def call(ctx, ask: dict, pair: dict) -> dict:
             **timed, **_counts(result)}
 
 
-def _tries(ctx, ask, pair, given, present):
+def _tries(ctx, job, present):
     """(result, timing, the guard's baseline) of the call's last try, after its reruns."""
-    folder = given[3]
+    folder = job["folder"]
     before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
     while True:
         wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
         os.makedirs(folder)
-        result, timed = _one(ctx, ask["label"], given, pair)
+        result, timed = _one(ctx, job)
         verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
         if verdict == "done":
             return result, timed, before
@@ -70,17 +71,17 @@ def _tries(ctx, ask, pair, given, present):
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
             continue
         # recorded after the undo, which puts the plan's files back as they were
-        record_charged(ctx, ask["what"], pair, {"exit": result.exit, "tokens": UNKNOWN, "cost": UNKNOWN, **timed,
-                                                **_counts(result)}, ask["flags"])
+        record_charged(ctx, job["what"], job["pair"], {"exit": result.exit, "tokens": UNKNOWN, "cost": UNKNOWN,
+                                                       **timed, **_counts(result)}, job["flags"])
         before = _plan_docs(ctx.plan_dir)  # the guard's baseline now holds that record
-        _stall_halt(ask["label"], folder, verdict, stalls)
+        _stall_halt(job, verdict, stalls)
         stalls += 1
         os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
 
 
-def _one(ctx, label, given, pair):
+def _one(ctx, job):
     """One try of the call, its progress.log followed into the feed: (CallResult, {started, seconds})."""
-    guide, inputs, reference, folder = given
+    label, pair, folder = job["label"], job["pair"], job["folder"]
     print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log",
           file=sys.stderr, flush=True)
     done = threading.Event()
@@ -88,22 +89,22 @@ def _one(ctx, label, given, pair):
     watcher.start()
     started, begun = _utc(ctx.clock.now()), ctx.clock.monotonic()
     try:
-        result = ctx.models.call(guide, inputs, reference, pair, folder, _limits())
+        result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, _limits())
     finally:
         done.set()
         watcher.join()
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
 
 
-def _stall_halt(label, folder, verdict, stalls):
+def _stall_halt(job, verdict, stalls):
     if verdict == "rerun":
         return
-    path = os.path.join(folder, "stall.md")
+    path = os.path.join(job["folder"], "stall.md")
     with open(path) as f:
         why = f.readline().strip()
     # a background task or hung commands would only stall again
     twice = " twice" if stalls else ""
-    raise Halt("stalled", f"the {label} call stalled{twice}: {why}; see {path}")
+    raise Halt("stalled", f"the {job['label']} call stalled{twice}: {why}; see {path}")
 
 
 def _limits():
@@ -143,19 +144,9 @@ def process_feedback(text: str) -> dict:
 def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
     """The gate's record of the call res as what, with the routed load of a build or fix; a premium call is charged
     to the Fable week, its cap when its cost is unknown (a stall), the most it could have cost."""
-    logged = gated(ctx, "record", ctx.gate.record, _record_args(ctx, what, pair, res, flags))
-    if what not in RUNS:
-        outside = f", outside: {', '.join(logged['outside'])}" if logged["outside"] else ""
-        say(f"stage {what}: {logged['result']}{outside}")
-    ctx.routing.charge(pair, _number(res["cost"]), what)
-    return logged
-
-
-def _record_args(ctx, what, pair, res, flags):
-    """build-check.py record's options for the call res as what."""
     line = res.get("line", "")
     why = line if what in RUNS and (what != "review" or line.startswith("Verdict:")) else ""
-    return SimpleNamespace(
+    args = SimpleNamespace(  # build-check.py record's options
         phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool="claude-code", model=pair["model"], effort=pair["effort"],
         exit_code=res["exit"], tokens=_number(res["tokens"]), cost=_number(res["cost"]),
         cap=_number(pair["cap_usd"]), tool_calls=None, premium=bool(pair["premium"]),
@@ -165,6 +156,12 @@ def _record_args(ctx, what, pair, res, flags):
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
         if "load" in pair else None,
         **{k: res.get(k) for k in COUNTS})
+    logged = gated("record", ctx.gate.record, args)
+    if what not in RUNS:
+        outside = f", outside: {', '.join(logged['outside'])}" if logged["outside"] else ""
+        say(f"stage {what}: {logged['result']}{outside}")
+    ctx.routing.charge(pair, _number(res["cost"]), what)
+    return logged
 
 
 def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
@@ -218,7 +215,7 @@ def premium_pair(ctx) -> dict | None:
 
 def _route(ctx, role, needs, steps):
     asked = rules.request(role, needs, steps, ctx.routing.premium_cap())
-    return gated(ctx, "route", ctx.routing.route, asked["role"], asked["needs"], asked)
+    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked)
 
 
 def _undo(ctx, before, present):
@@ -263,8 +260,11 @@ def _plan_docs(plan_dir):
 def _plan_files(plan_dir):
     """Every file under the plan folder but the driver's logs under runs/."""
     runs = os.path.join(plan_dir, "runs")
-    return {os.path.join(d, n) for d, _, names in os.walk(plan_dir) for n in names
-            if not (d + "/").startswith(runs + "/")}
+    found = set()
+    for d, _, names in os.walk(plan_dir):
+        if not (d + "/").startswith(runs + "/"):
+            found |= {os.path.join(d, n) for n in names}
+    return found
 
 
 def _counts(result):

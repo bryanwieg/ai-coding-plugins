@@ -87,7 +87,7 @@ def _prepare(ctx, action):
         _save_halt(ctx, None)
     say(f"phase {os.path.basename(ctx.pdir)}: start")
     try:
-        gated(ctx, "start", ctx.gate.start)  # every run: a resume adds new user edits
+        gated("start", ctx.gate.start)  # every run: a resume adds new user edits
     except Halt as h:
         if isinstance(h.__cause__, Refused) and h.reason == "build-error":
             raise Halt("revise-failed", str(h.__cause__).strip()) from None
@@ -120,7 +120,7 @@ def _plan_check(ctx):
 
 def _review_pair(ctx):
     asked = request("review", {}, {}, ctx.routing.premium_cap())
-    return gated(ctx, "route", ctx.routing.route, asked["role"], asked["needs"], asked)
+    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked)
 
 
 # ---- build, gate and commit
@@ -136,7 +136,7 @@ def _build(ctx, action):
     brief = load_json(os.path.join(ctx.pdir, f"{sid}.json"))["brief"]
     pair = stage_pair(ctx, brief, call_inputs(ctx, sid, "build", extra)[0], {"up": args["up"], "down": args["down"]})
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
-    if not gated(ctx, "can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
+    if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}
     say(f"stage {sid}: build")
     ask = {"label": f"build-{sid}", "kind": "build", "sid": sid, "extra": extra, "keep_briefs": True, "what": sid,
@@ -153,7 +153,7 @@ def _gate(ctx, action):
     sid, args = action.stage, action.args
     res = args["call"] if args["op"] == "record" else args["run"]["try"]
     if args["op"] == "reject":
-        gated(ctx, "reject", ctx.gate.reject, sid, args["why"])
+        gated("reject", ctx.gate.reject, sid, args["why"])
         say(f"stage {sid}: rejected: {args['why']}")
         return {"run": _with_patch(ctx, args["run"], sid, res)}
     if not res["exit"] and _stages(ctx)[sid]["brief"]["checks"]:
@@ -173,7 +173,7 @@ def _commit(ctx, action):
     """The stage committed: {} or {refused: why not}."""
     sid, tried = action.stage, action.args["run"]["try"]
     try:
-        sha = gated(ctx, "commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
+        sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
     except Halt as h:
         if h.reason == "brief-changed":
             raise
