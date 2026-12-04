@@ -183,3 +183,18 @@ def test_assess_skill():
     implement = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
     after_last = implement[implement.index("After the last phase is committed"):]
     assert "assess-delivery" in after_last
+
+
+def test_out_of_reach_is_plan_gap():
+    guides = ROOT / "skills" / "implement-in-phases"
+    rule = ("whose change needs files outside its stage's files, renames a contract or makes a change "
+            "the brief rules out gets action `plan-gap`")
+    texts = {n: " ".join((guides / n).read_text().split())
+             for n in ("structure-reviewer.md", "reuse-reviewer.md", "phase-reviewer.md")}
+    assert [n for n, t in texts.items() if rule not in t] == []
+
+
+def test_revisions_name_callers():
+    skill = (ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text()
+    row = next(line for line in skill.splitlines() if line.startswith("| `plan-gap` |"))
+    assert "search every caller of that behaviour and name each in the revised brief" in row

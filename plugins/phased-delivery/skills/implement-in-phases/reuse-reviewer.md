@@ -116,6 +116,10 @@ unreachable code and an unused local; `low` for a comment naming the
 change; `medium` for any other `residue`; `medium` for 10 or more
 duplicate lines and for `existing`; otherwise `low`. A high finding has severity `blocking`; others `should-fix`. Use
 action `remove` when the alternative only deletes code, otherwise `fix`.
+A finding, measured or your own, whose change needs files outside its
+stage's files, renames a contract or makes a change the brief rules out
+gets action `plan-gap` instead, with that reason in its `evidence`: no
+fix inside the stage can resolve it.
 Give `size`: `local` when the change is in one function and leaves nothing
 to decide, otherwise `stage`. A finding's `stage` is the stage whose files its fix
 changes; a fix that would change files of more than one stage gets `phase`.
