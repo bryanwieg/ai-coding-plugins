@@ -91,8 +91,9 @@ import argparse
 import json
 import sys
 
+import pd.measure
 from pd.effects.system import Git, Runner
-from pd.services.gate import Gate
+from pd.services.gate import Declined, Gate, Refused
 
 # record's printed result as its exit; review, prepare and revise runs exit 0
 EXITS = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}
@@ -102,8 +103,7 @@ def gate_of(a):
     """The gate of a's phase, in the repository holding a.repo (the current directory without --repo)."""
     runner = Runner()
     top = runner.run(["git", "rev-parse", "--show-toplevel"], getattr(a, "repo", ".")).out.strip()
-    # shortcut: no measurer until pd.measure is copied in; the gate's internals stages pass it
-    return Gate(top, a.phase_dir, Git(top, runner), runner, None)
+    return Gate(top, a.phase_dir, Git(top, runner), runner, pd.measure)
 
 
 def cmd_start(a):
@@ -112,7 +112,10 @@ def cmd_start(a):
 
 
 def cmd_can_try(a):
-    raise NotImplementedError("can-try")
+    ok, why = gate_of(a).can_try(a.stage, a.model, a.effort)
+    if why:
+        print(why)
+    return 0 if ok else 1
 
 
 def cmd_record(a):
@@ -141,7 +144,7 @@ def cmd_spend(a):
 
 
 def cmd_finish(a):
-    gate_of(a).finish(a.stopped)
+    print(gate_of(a).finish(a.stopped, a.extra_trailer))
     return 0
 
 
@@ -221,6 +224,12 @@ def main(argv):
         return 2
     try:
         return COMMANDS[a.cmd](a)
+    except Refused as e:
+        print(e)
+        return e.code
+    except Declined as e:
+        print(e, file=sys.stderr)
+        return e.code
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
         return 2
