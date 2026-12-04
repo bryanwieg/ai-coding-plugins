@@ -163,10 +163,8 @@ def plan_changes(git: Git, phases: list, briefs: list[dict]) -> list[str]:
     start = phases[0][1].get("record", {}).get("start_commit")
     if not start or not any(b.get("kind") == "docs" for b in briefs):
         return []
-    commands = (["diff", "--name-only", "-z", start], ["ls-files", "--others", "--exclude-standard", "-z"])
-    runs = [git.runner.run(["git", "-C", git.top, *args], git.top) for args in commands]
-    failed = [r for r in runs if r.code]
-    if failed:
-        raise ValueError(f"git diff {start}: {failed[0].err.strip()}")
-    names = set("".join(r.out for r in runs).split("\0")) - {""}
-    return [f"- {p}" for p in sorted(names)] or ["none"]
+    try:
+        names = git.changed_since(start)
+    except RuntimeError as e:
+        raise ValueError(str(e)) from e
+    return [f"- {p}" for p in names] or ["none"]

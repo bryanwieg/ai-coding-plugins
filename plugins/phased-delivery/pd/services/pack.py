@@ -95,16 +95,9 @@ def _merged(spans):
 def _changes_since(git, args, cap):
     """The diff `git diff ARGS`, ARGS being options, base, -- and paths, with the paths' files not yet added, or
     the command when over the cap; ValueError when git fails."""
-    base, paths = args[args.index("--") - 1], args[args.index("--") + 1:]
-    d = git.runner.run(["git", "-C", git.top, "diff", *args], git.top)
-    if d.code:
-        raise ValueError(f"git diff {base}: {(d.err + d.out).strip()}")
-    # git diff base leaves out files not yet added, such as a stage's new file before its commit
-    new = git.runner.run(["git", "-C", git.top, "ls-files", "--others", "--exclude-standard", "-z", "--", *paths],
-                         git.top).out.split("\0")
-    added = [git.runner.run(["git", "-C", git.top, "diff", "--no-index", "--", os.devnull, f], git.top) for f in new if f]
-    failed = [a for a in added if a.code > 1]
-    if failed:
-        raise ValueError(f"git diff {base}: {failed[0].err.strip()}")
-    diff = d.out + "".join(a.out for a in added)
+    split = args.index("--")
+    try:
+        diff = git.patch(args[split - 1], args[split + 1:], tuple(args[:split - 1]))
+    except RuntimeError as e:
+        raise ValueError(str(e)) from e
     return diff.rstrip("\n") if len(diff) <= cap else "over the cap; run: " + " ".join(["git", "diff", *args])
