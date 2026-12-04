@@ -61,7 +61,9 @@ def _review(ctx, rnd, passes):
     rulings = {p: _checked(ctx, (p, 1), old) if rnd == 2 and p != "conformance" else fs for p, fs in reviewed.items()}
     loaded = {p: fs if p == "conformance" or _recorded(old, p, rnd) else fs + _driver_findings(ctx, p, rulings[p])
               for p, fs in reviewed.items()}
-    found = {(p, rnd, i): f for p, fs in loaded.items() for i, f in enumerate(fs)}
+    found = {}
+    for p, fs in loaded.items():
+        found.update({(p, rnd, i): f for i, f in enumerate(fs)})
     say(f"review round {rnd}: {len(found)} findings")
     for p in (p for p in names if loaded[p] is not reviewed[p]):
         path = os.path.join(ctx.pdir, names[p])
@@ -168,12 +170,15 @@ def _driver_findings(ctx, kind, reviewed):
     reviewed mismeasured or plan-gap entry drops one, a brief's provides drops an unreferenced one."""
     stages = read_stages(ctx)
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
-    provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
+    provides = itertools.chain.from_iterable(s["brief"]["provides"] for s in stages.values())
+    provided = {p["name"] for p in provides}
     # several stages may edit the path: the last of them in build order built it as it is now
     later = list(reversed(build_order(stages)))
     kept = [m for m in _measure(ctx, stages, kind)[0] if (m["file"], m["line"], m["kind"]) not in wrong
             and not (m["kind"] == "unreferenced" and m["name"] in provided)]
-    types = {k: t for t, ks in PRACTICE_KINDS.items() for k in ks}
+    types = {}
+    for t, ks in PRACTICE_KINDS.items():
+        types.update(dict.fromkeys(ks, t))
     owner = {}
     for sid in later:
         for f in stages[sid]["brief"]["files"]:
