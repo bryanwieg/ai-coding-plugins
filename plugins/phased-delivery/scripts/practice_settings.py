@@ -15,18 +15,20 @@ LIMIT_KEYS = ("statements", "nesting", "branches", "params", "file_lines")
 
 
 def load_settings(top, plan_dir):
-    """{helpers, limits, premium_reviser, reference} merged; ValueError naming the file and key when invalid."""
+    """{helpers, limits, premium_reviser, reference, fail_level} merged; ValueError naming the file and key when invalid."""
     files = [read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         files.append(read(os.path.join(plan_dir, "build.json")))
-    helpers, limits = {}, {}
+    helpers, limits, reference = {}, {}, []
     for found in files:
         for helper in found.get("helpers", []):
             helpers[helper["name"]] = {**helpers.get(helper["name"], {}), **helper}
         limits.update(found.get("limits", {}))
+        reference += found.get("reference", [])
     return {"helpers": list(helpers.values()), "limits": limits,
-            "reference": [g for found in files for g in found.get("reference", [])],
-            "premium_reviser": next((f["premium_reviser"] for f in reversed(files) if "premium_reviser" in f), True)}
+            "reference": reference,
+            "premium_reviser": next((f["premium_reviser"] for f in reversed(files) if "premium_reviser" in f), True),
+            "fail_level": next((f["fail_level"] for f in reversed(files) if "fail_level" in f), "high")}
 
 
 def read(path):
@@ -50,6 +52,8 @@ def read(path):
         raise ValueError(f"{path}: reference must be a list of strings")
     if not isinstance(data.get("premium_reviser", True), bool):
         raise ValueError(f"{path}: premium_reviser must be true or false")
+    if data.get("fail_level", "high") not in ("high", "medium"):
+        raise ValueError(f"{path}: fail_level must be high or medium")
     return data
 
 

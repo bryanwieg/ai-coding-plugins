@@ -117,6 +117,10 @@ Write the review file named in the inputs as JSON in
     you would add, or a finding you cannot settle that may need a change,
     for the user) or `note` (you recommend keeping the code as it is and
     the user only needs to know why; it does not halt the phase).
+    A finding, measured or your own, whose change needs files outside its
+    stage's files, renames a contract or makes a change the brief rules out
+    gets action `plan-gap` instead, with that reason in its `evidence`: no
+    fix inside the stage can resolve it.
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`

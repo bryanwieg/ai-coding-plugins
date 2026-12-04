@@ -143,6 +143,33 @@ of the pack hold what the gate measures against:
   accessibility.
 - Comment only the why, never what the code does.
 
+## Write it the way the phase review measures it
+
+After the last stage, the structure and reuse reviewers report each of
+these kinds as a finding, and each finding costs a fix call. Write the code
+so none applies:
+
+- `split`: when two parts of a function or file share no names, put each
+  in its own function or file.
+- `dense`: at most one `for` clause in an expression, and no conditional
+  expression inside another; name the inner step or write the loop.
+- `boundary`: read or write files, processes, the network or the
+  environment only in the files a contract names for it; elsewhere take
+  the value as an argument or through the interface the code already
+  injects.
+- `pattern`: before doing a task (reading a record, ordering stage ids,
+  routing a call), find the code that already does it and do it the same
+  way, with the same function.
+- `existing`, `candidate`, `duplicate`: before writing a function, search
+  the repository, not only Definitions, for one that does its task, and
+  call it. Never copy 6 or more lines from elsewhere. When the function
+  you need is private to a file outside the brief's files, or calling it
+  needs a change there, stop and report it under the next section; do not
+  copy it.
+- `residue`: no alias, one-call forwarder or old name kept so callers or
+  tests keep working; change the callers and the tests in the brief's
+  files to the new name.
+
 ## Stop and report instead of proceeding when
 
 - a contract, another stage's work or anything outside the brief must
@@ -151,7 +178,8 @@ of the pack hold what the gate measures against:
   does not make;
 - something the brief does not name is needed: a dependency, a tool, a new
   file, or a shared component or helper. A private function inside one of
-  the brief's files is ordinary new code;
+  the brief's files is ordinary new code, unless code elsewhere already
+  does its task;
 - a command was stopped with a `[build watchdog] stopped` line on its
   stderr and you cannot find the cause: the line means the command printed
   nothing for the limit. Do not rerun it unchanged; find why it hung or
