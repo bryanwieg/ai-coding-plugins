@@ -704,6 +704,14 @@ def git_failure_is_usage(repo, tmp_path, monkeypatch):
     assert locked.returncode == 2 and "index.lock" in locked.stderr, locked.stderr
 
 
+def not_a_repository_is_usage(repo, tmp_path, monkeypatch):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    result = bc(plain, "start", PHASE, strict=False)
+    assert result.returncode == 2 and "git rev-parse --show-toplevel: fatal" in result.stderr, result.stderr
+
+
 SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_feedback, record_reuses_checks,
              record_reruns_stale_checks, output_speed, stats_time_column, stats_measures_and_plans, record_measures,
              record_saves_measured, outside_change_fails, failed_check_then_retry, failed_check_keeps_tail,
@@ -711,7 +719,7 @@ SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_
              finish_reads_pass_files, fix_commit, fix_may_change_tests, rename_from_outside_fails,
              reject_budget_stop_then_retry, revision_resets_ladder, orchestrator_needs_session_only, rebuild_needs_fix,
              invalid_stage_file_after_start, commit_staged_deletion,
-             git_failure_is_usage]
+             git_failure_is_usage, not_a_repository_is_usage]
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.__name__ for s in SCENARIOS])

@@ -102,7 +102,10 @@ EXITS = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}
 def gate_of(a):
     """The gate of a's phase, in the repository holding a.repo (the current directory without --repo)."""
     runner = Runner()
-    top = runner.run(["git", "rev-parse", "--show-toplevel"], getattr(a, "repo", ".")).out.strip()
+    found = runner.run(["git", "rev-parse", "--show-toplevel"], getattr(a, "repo", "."))
+    if found.code:
+        raise RuntimeError(f"git rev-parse --show-toplevel: {(found.err + found.out).strip()}")
+    top = found.out.strip()
     return Gate(top, a.phase_dir, Git(top, runner), runner, pd.measure)
 
 
