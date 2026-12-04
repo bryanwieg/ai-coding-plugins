@@ -77,8 +77,9 @@ when Definitions holds a function it could call; otherwise report nothing.
 
 ## Measured findings
 
-The driver rules on each measured finding by the decision table; you do
-not rule on it again, raise or lower its level, or argue for keeping it.
+The driver rules on each measured finding by the decision table; apart
+from the `mismeasured` and `plan-gap` entries below, you do not rule on it
+again, raise or lower its level, or argue for keeping it.
 The table, for your reference:
 
 | Measured finding | Driver's action |
@@ -100,6 +101,10 @@ is wrong, such as the line that references a name reported as
 `unreferenced`. Add every finding the measurer cannot see (`existing`, and
 any `residue` it missed) as your own finding.
 
+A measured finding that no fix inside its stage can resolve is written
+once with action `plan-gap`, the same file, line and kind, and the reason
+in `evidence`.
+
 ## Evidence
 
 Every finding names:
@@ -116,6 +121,10 @@ unreachable code and an unused local; `low` for a comment naming the
 change; `medium` for any other `residue`; `medium` for 10 or more
 duplicate lines and for `existing`; otherwise `low`. A high finding has severity `blocking`; others `should-fix`. Use
 action `remove` when the alternative only deletes code, otherwise `fix`.
+A finding, measured or your own, whose change needs files outside its
+stage's files, renames a contract or makes a change the brief rules out
+gets action `plan-gap` instead, with that reason in its `evidence`: no
+fix inside the stage can resolve it.
 Give `size`: `local` when the change is in one function and leaves nothing
 to decide, otherwise `stage`. A finding's `stage` is the stage whose files its fix
 changes; a fix that would change files of more than one stage gets `phase`.
@@ -124,6 +133,8 @@ changes; a fix that would change files of more than one stage gets `phase`.
 
 Round 2 reviews the diff after the round-1 fixes. Report only findings
 with `size` `local`; leave out every finding that needs a `stage` change.
+Write again each round-1 `plan-gap` entry on a measured finding that
+still holds, with the same file, line and kind.
 After round 2 the pass stops: the driver notes what is still open.
 
 ## Report

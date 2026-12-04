@@ -127,7 +127,8 @@ or the top pair's is 1M. Claude stages and phase reviews are built headless by
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
 is retried on the next cheaper candidate (`--down 1`). A stage that fails its checks is
-retried one step up. The caps and cutoffs are not yet calibrated.
+retried one step up. A review fix whose fixer stops is not retried up: its
+findings go to the reviser in round 1 and are noted in round 2. The caps and cutoffs are not yet calibrated.
 
 Premium candidates (output price of $30 or more per million tokens; among
 Claude models only Fable) draw on a weekly budget, the Fable week. Their use is
@@ -294,8 +295,8 @@ code alive. The default limits are:
 
 A value up to 1.25 times its limit is `low`, up to 1.5 times `medium`,
 beyond that `high`; growth of a file is `medium` and growth of a function
-one level above its value's. A high finding fails the stage gate like a
-failed check; `checks` prints each finding on stderr as `[measure-NN.n]
+one level above its value's. A high finding (or medium, under `fail_level`
+`medium`) fails the stage gate like a failed check; `checks` prints each finding on stderr as `[measure-NN.n]
 <finding JSON>` and `record` keeps them on the attempt as `measured`.
 
 The practice settings come from two optional files: the repository's
@@ -306,8 +307,12 @@ entries win by name or key:
 {"helpers": [{"name": str, "rules": str, "forbid": [regex],
               "interface": {"where": path, "shows": str}, "exempt": [glob]}],
  "limits": {"statements" | "nesting" | "branches" | "params" | "file_lines": int > 0},
- "premium_reviser": bool}
+ "premium_reviser": bool,
+ "fail_level": "high" | "medium"}
 ```
+
+`fail_level` (default `high`) sets the lowest measured level that fails the
+stage gate: with `medium`, each medium finding counts as high.
 
 A helper names a shared function the project wants used: code outside the
 helper's interface file and its `exempt` globs that matches a `forbid`

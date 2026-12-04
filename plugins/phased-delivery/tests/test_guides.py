@@ -42,6 +42,9 @@ def test_coding_direction_only_for_builders():
     assert [r for r in ["Helpers:", "Definitions:", "Headroom:", "Previous attempt measured"]
             if r not in builder] == []
     assert [r for r in rules if r not in section] == []
+    measured = builder.split("## Write it the way the phase review measures it", 1)[1].split("## ", 1)[0]
+    kinds = ["split", "dense", "boundary", "pattern", "existing", "candidate", "duplicate", "residue"]
+    assert [k for k in kinds if f"`{k}`" not in measured] == []
     report = builder.split("## Report", 1)[1].split("## ", 1)[0]
     assert [r for r in ["no closing lines", "no choices for the user",
                         "`Reuse: <function>: searched <terms>; considered <function | none found>`"]
@@ -180,3 +183,18 @@ def test_assess_skill():
     implement = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
     after_last = implement[implement.index("After the last phase is committed"):]
     assert "assess-delivery" in after_last
+
+
+def test_out_of_reach_is_plan_gap():
+    guides = ROOT / "skills" / "implement-in-phases"
+    rule = ("whose change needs files outside its stage's files, renames a contract or makes a change "
+            "the brief rules out gets action `plan-gap`")
+    texts = {n: " ".join((guides / n).read_text().split())
+             for n in ("structure-reviewer.md", "reuse-reviewer.md", "phase-reviewer.md")}
+    assert [n for n, t in texts.items() if rule not in t] == []
+
+
+def test_revisions_name_callers():
+    skill = (ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text()
+    row = next(line for line in skill.splitlines() if line.startswith("| `plan-gap` |"))
+    assert "search every caller of that behaviour and name each in the revised brief" in row

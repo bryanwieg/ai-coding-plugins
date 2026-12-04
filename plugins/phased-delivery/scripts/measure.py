@@ -431,15 +431,17 @@ def plan_existing(plan_dir):
 
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):
     """measure() of the stage's brief files, less the preexisting paths and the plan directory's; in a scaffold
-    stage without the unreferenced and unused-parameter findings."""
+    stage without the unreferenced and unused-parameter findings; under fail_level medium each medium finding is high."""
     plan_rel = os.path.relpath(os.path.realpath(plan_dir), top)
     paths = [f["path"] for f in brief["files"]
              if f["path"] not in preexisting and not (f["path"] + "/").startswith(plan_rel + "/")]
-    result = measure(top, base, paths, practice_settings.load_settings(top, plan_dir), stage_scope(brief, existing))
+    settings = practice_settings.load_settings(top, plan_dir)
+    result = measure(top, base, paths, settings, stage_scope(brief, existing))
     # a scaffold stage's mock bodies ignore their parameters and wait for callers; the phase review, measured
     # separately, still finds any mock left at the phase's end
     scaffold = plan_check.sibling("stage_shape").scaffold_stage(brief.get("kind"))
-    return {**result, "findings": [f for f in result["findings"]
+    promoted = {"medium": "high"} if settings["fail_level"] == "medium" else {}
+    return {**result, "findings": [{**f, "level": promoted.get(f["level"], f["level"])} for f in result["findings"]
                                    if not (scaffold and (f["kind"], f["metric"]) in SCAFFOLD_FINDINGS)]}
 
 
