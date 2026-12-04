@@ -1,7 +1,255 @@
 """The checks of a whole plan: plan.json and what its stage files say to each other."""
+import re
+
+from pd.data.plan import is_test
+from pd.data.records import stage_status
+from pd.rules.citations import WHERE
+from pd.rules.plan import brief_items, build_positions, outcome_rows, registry
+from pd.rules.stage_checks import problem
+from pd.rules.stage_shape import shape_problems
+
+F = "plan.json"
+SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "config": 300,
+             "event": 300, "cli": 300, "format": 400, "route": 500, "other": 200}
+WEIGHTS = {"under 30": 0.5, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
+STAGE_BUDGET = 12
+_PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
+LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 
 
 def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None, outline: bool,
                   suite: str) -> list[dict]:
     """The problems of the plan; present holds the plan's paths that exist in the repository."""
-    raise NotImplementedError
+    pos = build_positions(stages)
+    contracts = registry(stages)
+    names = [c["name"] for c in contracts] + [e["name"] for e in plan["existing"]]
+    created = [(f["path"], pos[sid]) for sid, f in brief_items(stages, "files") if f["action"] == "create"]
+    written = {t["test"].strip("`") for _, t in brief_items(stages, "tests")
+               if t["kind"] == "outcome" and t["action"] == "writes"}
+    per_stage = []
+    for sid, s in stages.items():
+        todo = not s["record"].get("commit") and scope in (None, s["phase"])
+        earlier = {path for path, at in created if at < pos[sid]}
+        files = [problem(s["file"], sid, "files", msg) for msg in _file_msgs(s["brief"], present, earlier)]
+        per_stage += (_uses(sid, s, names) + (files if todo else [])
+                      + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
+    kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else []
+    uncovered = [] if outline else _uncovered(plan, stages)  # tests are not an outline field
+    return (_numbering(plan) + _decisions(plan) + _registry(plan, names, present)
+            + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
+            + _phase_depends(plan, stages, contracts) + kinds + uncovered + _outcome_tests(plan, stages, pos))
+
+
+def _numbering(plan):
+    found = []
+    for group, prefix in (("outcomes", "O"), ("decisions", "D")):
+        ids = [x["id"] for x in plan[group]]
+        if ids != [f"{prefix}{i}" for i in range(1, len(ids) + 1)]:
+            found.append(problem(F, group, "id", f"ids must run {prefix}1..{prefix}{len(ids)} in order"))
+    nums = [ph["phase"] for ph in plan["phases"]]
+    if nums != [f"{i:02d}" for i in range(1, len(nums) + 1)]:
+        found.append(problem(F, "phases", "id", f"phases must be numbered 01..{len(nums):02d} in build order, "
+                                                f"got {nums}"))
+    if [ph["kind"] == "docs" for ph in plan["phases"]] != [False] * (len(nums) - 1) + [True]:
+        found.append(problem(F, "phases", "phase", "the last phase, and no other, must have kind docs"))
+    return found + [problem(F, ph["phase"], "id", f"dir {ph['dir']} does not start with {ph['phase']}-")
+                    for ph in plan["phases"] if not ph["dir"].startswith(ph["phase"] + "-")]
+
+
+def _decisions(plan):
+    nums = [ph["phase"] for ph in plan["phases"]]
+    found = []
+    for x in plan["decisions"]:
+        if x.get("departs_from") and x.get("user_answer") is None:
+            found.append(problem(F, x["id"], "departure",
+                                 "departs from the spec or design: set user_answer to given or assumed"))
+        found += [problem(F, x["id"], "ref", f"names phase {p}, which does not exist")
+                  for p in x["phases"] if p != "all" and p not in nums]
+    return found
+
+
+def _registry(plan, names, present):
+    found = [problem(F, name, "registry", f"{name}: more than one provider; a name in uses must resolve to exactly "
+                                          "one stage's provides or one existing entry")
+             for name in sorted({n for n in names if names.count(n) > 1})]
+    for e in plan["existing"]:
+        m = WHERE.fullmatch(e["path"])
+        path = m.group(1) if m else e["path"]
+        if path not in present:
+            found.append(problem(F, e["name"], "ref", f"{e['name']}: existing path {path} not found"))
+    return found
+
+
+def _contracts(stages, contracts, pos):
+    found = []
+    for c in contracts:
+        w, G = c["provided_by"], stages[c["provided_by"]]["file"]
+        if not c["users"] and not [u for u in c["used_by"] if c["kind"] == "test-helper" or not is_test(u)]:
+            found.append(problem(G, w, "internal", f"{c['name']}: no stage uses it and no user outside the plan "
+                                 "other than tests; that is internal: leave it out and state what tests observe "
+                                 "as behaviour"))
+        found += [problem(G, w, "order", f"{c['name']}: provided by {w}, used by {u}, which is not built after it")
+                  for u in c["users"] if pos[w] >= pos[u]]
+        if len(c["shape"]) > SHAPE_MAX[c["kind"]]:
+            found.append(problem(G, w, "shape", f"{c['name']}: shape is {len(c['shape'])} chars > "
+                                                f"{SHAPE_MAX[c['kind']]} for {c['kind']}"))
+        if c["kind"] == "other":
+            found.append(problem(G, w, "other", f"{c['name']}: kind other"
+                                                + ("" if c.get("other_reason") else " without other_reason")))
+    return found
+
+
+def _uses(sid, s, names):
+    return [problem(s["file"], sid, "ref", f"uses {name!r}, which no stage provides and existing does not list")
+            for name in s["brief"]["uses"] if name not in names]
+
+
+def _file_msgs(brief, present, earlier):
+    # earlier: the paths a stage built before this one creates
+    found = []
+    for f in brief["files"]:
+        exists = f["path"] in present
+        if f["action"] == "create" and exists:
+            found.append(f"creates {f['path']}, which already exists")
+        if f["action"] != "create" and not exists and f["path"] not in earlier:
+            found.append(f"{f['action']}s {f['path']}, which does not exist and no earlier stage creates")
+    return found
+
+
+def _budget(sid, s, suite):
+    if stage_status(s) == "done":
+        return []
+    b = s["brief"]
+    weight = sum(WEIGHTS[f["lines"]] / (1 if f["action"] == "edit" else 2) for f in b["files"])
+    heavy = [problem(s["file"], sid, "size", f"stage {sid} weighs {weight:g} > the budget {STAGE_BUDGET}; split it")
+             ] if weight > STAGE_BUDGET else []
+    suited = [problem(s["file"], sid, "checks", f"stage {sid} checks run build.json's suite, which runs once per "
+                                                "phase; run only the stage's tests")
+              ] if suite and suite in b.get("checks", []) else []
+    return heavy + suited
+
+
+def _order(sid, stages, pos):
+    b, G = stages[sid]["brief"], stages[sid]["file"]
+    m = _PRED.match(b["order"])
+    if not m:
+        return []
+    if m.group(1) not in stages:
+        return [problem(G, sid, "order", f"order names {m.group(1)}, which is not a stage")]
+    listed = list(pos)  # build order
+    if listed.index(m.group(1)) >= listed.index(sid):
+        return [problem(G, sid, "order", f"order names {m.group(1)}, which is built after {sid}")]
+    dep = stages[m.group(1)]["brief"]
+    shared = {f["path"] for f in b["files"]} & {f["path"] for f in dep["files"]}
+    found = [problem(G, sid, "parallel", f"shares {sorted(shared)} with parallel stage {m.group(1)}")
+             ] if b["order"].startswith("parallel") and shared else []
+    if (b["order"].startswith("after") and not shared and not _earlier_kind(dep, b)
+            and not {c["name"] for c in dep["provides"]} & set(b["uses"])):
+        found.append(problem(G, sid, "order-hint", f"ordered after {m.group(1)} but uses none of its contracts and "
+                             "shares no file; if nothing else needs it first, order it after the stage it does "
+                             "depend on or in parallel"))
+    return found
+
+
+def _tests(sid, s, written):
+    found = []
+    for t in s["brief"].get("tests", []):
+        if t["kind"] == "outcome" and t["action"] == "writes" and "outcome" not in t:
+            found.append(problem(s["file"], sid, "tests", f"outcome test {t['test']} needs the id of its outcome "
+                                                          "in `outcome`"))
+        if t["kind"] == "outcome" and t["action"] == "turns on" and t["test"].strip("`") not in written:
+            found.append(problem(s["file"], sid, "ref", f"turns on {t['test']}, which no stage writes"))
+    return found
+
+
+def _cross_uses(stages, contracts):
+    # (stage id, its phase, contract name, the provider's phase) for each use of a stage's contract
+    provider = {c["name"]: stages[c["provided_by"]]["phase"] for c in contracts}
+    return [(sid, stages[sid]["phase"], name, provider[name])
+            for sid, name in brief_items(stages, "uses") if name in provider]
+
+
+def _stage_depends(plan, stages, contracts):
+    # depends_on must list the earlier phases whose contracts the phase's stages use
+    declared = {ph["phase"]: ph["depends_on"] for ph in plan["phases"]}
+    return [problem(stages[sid]["file"], sid, "depends",
+                    f"uses {name} from phase {p}, which phase {n}'s depends_on does not list")
+            for sid, n, name, p in _cross_uses(stages, contracts) if p < n and p not in declared.get(n, [])]
+
+
+def _phase_depends(plan, stages, contracts):
+    # depends_on names only earlier phases whose contracts it uses; docs lists every work phase
+    uses = _cross_uses(stages, contracts)
+    works = [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
+    found = []
+    for ph in plan["phases"]:
+        n, deps = ph["phase"], ph["depends_on"]
+        if ph["kind"] == "docs" and sorted(deps) != sorted(works):
+            found.append(problem(F, n, "depends", f"docs phase depends_on must list every work phase {works}, "
+                                                  f"got {deps}"))
+        used = {p for _, m, _, p in uses if m == n}
+        found += [_depend(n, d) for d in deps if ph["kind"] != "docs" and (d >= n or d not in used)]
+    return found
+
+
+def _depend(n, d):
+    if d >= n:
+        return problem(F, n, "depends", f"depends_on names phase {d}, which is not earlier than {n}")
+    return problem(F, n, "depends", f"depends_on names phase {d}, but no stage of phase {n} uses its contracts")
+
+
+def _levels(kind):
+    # (first, last) index in LEVELS of a stage kind such as skeleton+interfaces
+    parts = kind.split("+")
+    return LEVELS.index(parts[0]), LEVELS.index(parts[-1])
+
+
+def _earlier_kind(dep, b):
+    # dep's kind starts at an earlier level than b's; False when either has no kind
+    return bool(dep.get("kind") and b.get("kind")) and _levels(dep["kind"])[0] < _levels(b["kind"])[0]
+
+
+def _kinds(plan, stages, pos):
+    # full plans only: every stage has a kind, docs exactly in the docs phase, and within a phase
+    # no stage starts at a level earlier than the last level of a stage built before it
+    phase_kind = {ph["phase"]: ph["kind"] for ph in plan["phases"]}
+    found = []
+    for sid, s in stages.items():
+        kind, G, pk = s["brief"].get("kind"), s["file"], phase_kind[s["phase"]]
+        later = [] if kind is None else _later_levels(stages, sid, pos)
+        if kind is None:
+            found.append(problem(G, sid, "kind", "a stage of a full plan needs a kind"))
+        elif (pk == "docs") != (kind == "docs"):
+            found.append(problem(G, sid, "kind", f"kind {kind} in a {pk} phase: kind docs belongs to the docs "
+                                                 "phase, and only it"))
+        elif later:
+            found.append(problem(G, sid, "order", f"kind {kind} is built after {', '.join(later)}, of a later level; "
+                                                  f"within a phase stage kinds follow the order "
+                                                  f"{', '.join(LEVELS[:4])}"))
+    return found + shape_problems(plan, stages, pos)
+
+
+def _later_levels(stages, sid, pos):
+    s = stages[sid]
+    first = _levels(s["brief"]["kind"])[0]
+    return [p for p, x in stages.items() if x["phase"] == s["phase"] and pos[p] < pos[sid]
+            and x["brief"].get("kind") and _levels(x["brief"]["kind"])[1] > first]
+
+
+def _uncovered(plan, stages):
+    covered = {t["outcome"] for t in outcome_rows(stages)}
+    return [problem(F, x, "coverage", f"outcome {x} has no outcome test")
+            for x in sorted({x["id"] for x in plan["outcomes"]} - covered)]
+
+
+def _outcome_tests(plan, stages, pos):
+    known = {x["id"] for x in plan["outcomes"]}
+    found = []
+    for t in outcome_rows(stages):
+        G = stages[t["written_in"]]["file"]
+        if t["outcome"] not in known:
+            found.append(problem(G, t["test"], "ref", f"outcome {t['outcome']} is not in outcomes"))
+        if pos[t["written_in"]] > pos[t["passes_from"]]:
+            found.append(problem(G, t["test"], "order", f"written in {t['written_in']}, after it must pass "
+                                                        f"({t['passes_from']})"))
+    return found

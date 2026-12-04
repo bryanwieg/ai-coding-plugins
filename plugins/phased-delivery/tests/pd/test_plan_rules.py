@@ -1,7 +1,5 @@
 """O5: the plan-wide checks are pd.rules functions, tested by tables of small plans with no file access."""
 
-import pytest
-
 from pd.rules.plan import build_positions
 from pd.rules.plan_checks import plan_problems
 from pd.rules.stage_shape import shape_problems
@@ -58,7 +56,6 @@ ROWS = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="01.1 scaffold: the plan rules are mocks")
 def test_plan_rules_tables():
     found = [(rule.__name__, i, {x["kind"] for x in rule(*args)}) for i, (rule, args, _) in enumerate(ROWS)]
     assert found == [(rule.__name__, i, kinds) for i, (rule, _, kinds) in enumerate(ROWS)]

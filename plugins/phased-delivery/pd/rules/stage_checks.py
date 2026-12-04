@@ -5,7 +5,8 @@ WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit
 
 def problem(file: str, where: str, kind: str, msg: str) -> dict:
     """A problem as plan-check prints it; a kind in WARNINGS is a warning, any other an error."""
-    raise NotImplementedError
+    return {"file": file, "where": where, "kind": kind, "msg": msg,
+            "level": "warning" if kind in WARNINGS else "error"}
 
 
 def stage_problems(sid: str, s: dict, ids: set[str], docs: dict[str, str]) -> list[dict]:
