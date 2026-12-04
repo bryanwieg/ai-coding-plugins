@@ -133,6 +133,8 @@ changes; a fix that would change files of more than one stage gets `phase`.
 
 Round 2 reviews the diff after the round-1 fixes. Report only findings
 with `size` `local`; leave out every finding that needs a `stage` change.
+Write again each round-1 `plan-gap` entry on a measured finding that
+still holds, with the same file, line and kind.
 After round 2 the pass stops: the driver notes what is still open.
 
 ## Report
