@@ -448,12 +448,16 @@ by its pass, round and index:
   When the reviser revises, the review restarts: once per phase, only the
   files of the passes whose fix failed are set aside, the stage is rebuilt
   and the phase reviewed again. After that one restart a failed fix is
-  noted. A fix that fails with no such finding, stops, edits the plan or
-  changes none of the stage's files halts `fix-failed`, naming the stage
-  and its findings.
+  noted. A fixer's `Result: stopped` on any try ends the fix, with no call
+  one step up: a stop naming outside paths moves once to the one other
+  stage whose files hold them all; any other stop sends the findings to
+  the reviser in round 1 and halts `fix-failed` in round 2. A fix that
+  fails with no such finding, edits the plan or changes none of the
+  stage's files halts `fix-failed`, naming the stage and its findings.
 - `note`: marked `noted`, listed in the reports, and the phase goes on;
   nothing is changed.
-- `mismeasured`: kept, never asked.
+- `mismeasured`: kept, never asked. A `mismeasured` or `plan-gap` entry
+  drops the measured finding with the same file, line and kind.
 - what a practice pass leaves open after round 2 is noted; every other
   conformance finding is marked `asked` and halts `plan-gap` (when one of
   them is a plan gap) or `question`; on the rerun they count as answered.
