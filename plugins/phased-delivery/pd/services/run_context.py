@@ -73,14 +73,7 @@ def restore(ctx, paths: list[str] | None = None) -> None:
     if paths is None:
         kept = {"files": [{"path": p} for p in phase_record(ctx).get("preexisting", [])]}
         paths = scope(ctx.git.changed_paths(), kept, False, False, plan_rel(ctx))[0]
-    for p in paths:
-        at_head = ctx.runner.run(["git", "-C", ctx.top, "cat-file", "-e", f"HEAD:{p}"], ctx.top).code == 0
-        if at_head:
-            ctx.git._git("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
-            continue
-        ctx.git._git("rm", "-q", "--cached", "--ignore-unmatch", "--", p)
-        if os.path.lexists(os.path.join(ctx.top, p)):
-            os.remove(os.path.join(ctx.top, p))
+    ctx.git.restore(paths)
 
 
 def plan_rel(ctx) -> str:

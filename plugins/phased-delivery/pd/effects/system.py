@@ -166,6 +166,16 @@ class Git:
             parts.append(r.out)
         return "".join(parts)
 
+    def restore(self, paths: list[str]) -> None:
+        """Put paths back as HEAD has them: a path HEAD lacks is unstaged and removed."""
+        for p in paths:
+            if self.runner.run(["git", "-C", self.top, "cat-file", "-e", f"HEAD:{p}"], self.top).code == 0:
+                self._git("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
+                continue
+            self._git("rm", "-q", "--cached", "--ignore-unmatch", "--", p)
+            if os.path.lexists(os.path.join(self.top, p)):
+                os.remove(os.path.join(self.top, p))
+
     def commit(self, paths: list[str], message: str) -> str:
         """Commit paths with message; the new commit, short. With no paths, an empty commit of HEAD's tree."""
         if not paths:
