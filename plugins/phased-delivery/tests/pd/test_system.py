@@ -110,3 +110,21 @@ def test_git_reads(tmp_path):
     away = Git(str(outside), runner)
     assert (away.show("HEAD", "a.txt"), away.tracked(), away.toplevel()) == (None, [], None)
 
+
+
+def test_git_listed(tmp_path):
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    repo.mkdir()
+    outside.mkdir()
+    runner = Runner()
+    for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@example.com"],
+                ["git", "config", "user.name", "t"]):
+        assert runner.run(cmd, str(repo)).code == 0
+    (repo / ".gitignore").write_text("ignored.txt\n")
+    (repo / "a.txt").write_text("a\n")
+    git = Git(str(repo), runner)
+    git.commit([".gitignore", "a.txt"], "add a")
+    (repo / "new.txt").write_text("n\n")
+    (repo / "ignored.txt").write_text("i\n")
+    assert sorted(git.listed()) == [".gitignore", "a.txt", "new.txt"]
+    assert Git(str(outside), runner).listed() is None

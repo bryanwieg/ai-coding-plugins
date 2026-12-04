@@ -5,8 +5,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pytest
-
 from pd.rules import mode
 from test_pd_plan_check import failures, old_tests
 
@@ -26,7 +24,6 @@ def calibration_failures(module):
     return failed
 
 
-@pytest.mark.xfail(strict=True, reason="04.2 and 04.3 write the scoring rules and the search")
 def test_old_mode_scenarios(tmp_path, monkeypatch):
     mode_tests = old_tests("test_plan_mode")
     monkeypatch.setattr(mode_tests, "SCRIPT", SHIM)
@@ -51,7 +48,6 @@ def outputs(script, runs, root):
                            capture_output=True, text=True) for cmd, path in runs]
 
 
-@pytest.mark.xfail(strict=True, reason="04.2 and 04.3 write the scoring rules and the search")
 def test_same_mode_output(tmp_path):
     runs = inputs(old_tests("test_plan_mode"), tmp_path)
     pd_runs, old_runs = outputs(SHIM, runs, tmp_path), outputs(OLD_SCRIPT, runs, tmp_path)

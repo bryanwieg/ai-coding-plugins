@@ -150,6 +150,11 @@ class Git:
         r = self.runner.run(["git", "-C", self.top, "ls-files", "-z"], self.top)
         return [] if r.code else [p for p in r.out.split("\0") if p]
 
+    def listed(self) -> list[str] | None:
+        """The tracked and untracked, not ignored, paths relative to top, as git prints them; None when git fails."""
+        r = self.runner.run(["git", "-C", self.top, "ls-files", "-co", "--exclude-standard"], self.top)
+        return None if r.code else r.out.splitlines()
+
     def toplevel(self) -> str | None:
         """The top folder of the repository holding top; None outside a repository."""
         r = self.runner.run(["git", "-C", self.top, "rev-parse", "--show-toplevel"], self.top)

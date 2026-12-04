@@ -18,7 +18,7 @@ import os
 import sys
 
 from pd.rules.mode import MAX_FILES_PER_TERM, MAX_TERMS, bounds, score
-from pd.services.mode import check_form, locate, rescore, with_reach
+from pd.services.mode import check_form, locate, rescore, schema_problems, with_reach
 
 COMMANDS = ("sketch", "locate", "score", "rescore")
 EMPTY = {"mode": None, "total": None, "parts": [], "reasons": []}
@@ -90,9 +90,13 @@ def main(argv: list[str]) -> int:
     try:
         with open(path) as fh:
             data = json.load(fh)
+        problems = schema_problems(data, "terms" if cmd == "locate" else "form")
     except (OSError, ValueError) as e:
         print(f"cannot read: {e}", file=sys.stderr)
         return 2
+    if problems:
+        printed(problems, {"located": []} if cmd == "locate" else EMPTY)
+        return 1
     if cmd == "locate":
         return located(data, repo, path)
     return estimated(cmd, data, repo, path)
