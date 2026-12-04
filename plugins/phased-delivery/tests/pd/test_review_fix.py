@@ -160,3 +160,9 @@ def test_finish_steps(tmp_path, monkeypatch):
 
     assert review_fix.carry(ctx, Action("finish", None, {"step": "finish"})) == {}
     assert log.finished == [(False, ["T: 1"])]
+
+
+def test_stages_in_numeric_order(tmp_path):
+    for sid in ("04.10", "04.2", "04.11", "04.1"):
+        (tmp_path / f"{sid}.json").write_text("{}")
+    assert list(review_fix._stages(SimpleNamespace(pdir=str(tmp_path)))) == ["04.1", "04.2", "04.10", "04.11"]

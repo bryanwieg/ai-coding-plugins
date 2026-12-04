@@ -30,6 +30,7 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
          ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json"}
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
+REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 _STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
 _FIRST = {"up": 0, "high": [], "patch": None}  # a fix's first try: no step up, no try before it
 
@@ -378,8 +379,7 @@ def _shelve(ctx, passes):
     if not present:
         return
     # the highest number so far, so a shelving that lacked some file never overwrites an older one
-    n = 1 + max((int(m.group(1)) for m in (re.fullmatch(r"review(?:-[a-z0-9]+)*-(\d+)\.json", x)
-                                           for x in os.listdir(ctx.pdir)) if m), default=0)
+    n = 1 + max((int(m.group(1)) for m in map(REVIEW_FILE.fullmatch, os.listdir(ctx.pdir)) if m), default=0)
     for name in present:
         os.rename(os.path.join(ctx.pdir, name), os.path.join(ctx.pdir, f"{name[:-5]}-{n}.json"))
     _save_findings(ctx, [x for x in phase_record(ctx).get("findings", []) if review.entry_key(x)[0] not in passes])
@@ -462,7 +462,9 @@ def _pair(ctx, role):
 
 
 def _stages(ctx):
-    return {n[:-5]: load_json(os.path.join(ctx.pdir, n)) for n in sorted(os.listdir(ctx.pdir)) if STAGE_FILE.fullmatch(n)}
+    names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(ctx.pdir)),
+                   key=lambda n: [int(x) for x in n[:-5].split(".")])
+    return {n[:-5]: load_json(os.path.join(ctx.pdir, n)) for n in names}
 
 
 def _mark(ctx, keys, status):
