@@ -6,8 +6,6 @@ import shutil
 import subprocess
 import sys
 
-import pytest
-
 from pd.services.pack import pack
 from pd.services.packet import packet, relocate
 from test_pd_plan_check import OLD_SCRIPT, OTHER_MODES, SHIMS, arguments, old_tests
@@ -25,7 +23,6 @@ def packet_scenarios(module):
             for args in arguments(functions[n])]
 
 
-@pytest.mark.xfail(strict=True, reason="02.2 and 02.3 write the packet, relocation and pack")
 def test_old_packet_scenarios(tmp_path, monkeypatch):
     plan_tests = old_tests("test_plan_check")
     monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
@@ -64,7 +61,6 @@ def outputs(script, root, base):
     return [(p.returncode, p.stdout, p.stderr) for p in runs], stages
 
 
-@pytest.mark.xfail(strict=True, reason="02.2 and 02.3 write the packet, relocation and pack")
 def test_same_packet_text(tmp_path, monkeypatch):
     plan_tests = old_tests("test_plan_check")
     monkeypatch.setattr(plan_tests, "SCRIPT", OLD_SCRIPT)

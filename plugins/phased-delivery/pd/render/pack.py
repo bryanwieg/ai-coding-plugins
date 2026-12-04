@@ -1,11 +1,35 @@
 """The context pack text from its sections, under its cap."""
 
+OMITTED = ["omitted (over the cap)"]
+
 
 def render_pack(sections: dict, kept: list, left: list, definitions: list[str]) -> str:
     """The pack text from its sections: not_found, helpers, headroom, design, changes and plan changes."""
-    raise NotImplementedError
+    left_out = [f"- `{w}`" for w in left] or ["none"]
+    design = [t for t, _ in sections["design"]] or ["none"]
+    excerpts = [t for t, _ in kept] or ["none"]
+    plan_changes = ["", "Plan changes:"] + sections["plan_changes"] if sections["plan_changes"] else []
+    return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"] + ["", "Helpers:"] + sections["helpers"]
+                     + ["", "Definitions:"] + definitions + ["", "Headroom:"] + sections["headroom"]
+                     + ["", "Design text:"] + design + ["", "Excerpts:"] + excerpts + [""] + sections["changes"]
+                     + plan_changes + ["", "Left out (over the cap):"] + left_out) + "\n"
 
 
 def fit_pack(sections: dict, kept: list, left: list, definitions: list[str], cap: int) -> str:
     """Leaves Definitions out, then the largest design section, then the largest excerpt, until the pack fits."""
-    raise NotImplementedError
+    text = render_pack(sections, kept, left, definitions)
+    if len(text) <= cap or (not kept and not sections["design"] and definitions == OMITTED):
+        return text
+    if definitions != OMITTED:
+        return fit_pack(sections, kept, left, OMITTED, cap)
+    if sections["design"]:
+        rest, names = _without_largest(sections["design"])
+        return fit_pack({**sections, "design": rest}, kept, left + names, definitions, cap)
+    rest, names = _without_largest(kept)
+    return fit_pack(sections, rest, left + names, definitions, cap)
+
+
+def _without_largest(blocks):
+    """The (text, names) blocks less the one with the longest text, and that one's names."""
+    largest = max(blocks, key=lambda k: len(k[0]))
+    return [k for k in blocks if k is not largest], largest[1]
