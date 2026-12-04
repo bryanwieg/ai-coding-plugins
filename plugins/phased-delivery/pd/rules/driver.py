@@ -221,14 +221,14 @@ def _count(run, key, sid):
 
 def _stages(state, run, **extra):
     """Build the first stage not done in build order; with every stage done, review."""
-    order = _build_order(state.stages)
+    order = build_order(state.stages)
     sid = next((x for x in order if stage_status(state.stages[x]) != "done"), None)
     chosen = _build(state, sid, run) if sid else Action("review", None, {"round": 1, "passes": list(PASSES),
                                                                         "run": run})
     return Action(chosen.kind, chosen.stage, {**chosen.args, **extra})
 
 
-def _build_order(stages):
+def build_order(stages):
     """The stage ids in the order their `order` fields give, ties by stage number; a cycle's stages come last."""
     def pred(sid):
         found = _PRED.match(stages[sid]["brief"]["order"])

@@ -15,11 +15,11 @@ from pd.data.records import set_findings
 from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, previous_lines
 from pd.rules import review
-from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line
+from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line
 from pd.rules.load import needs
 from pd.rules.routing import is_top
 from pd.services.calls import call, keep_handoff, keep_patch, record_charged, route, stage_pair
-from pd.services.gate import PRACTICE_KINDS, Declined
+from pd.services.gate import PRACTICE_KINDS, Declined, review_problems
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
 from pd.services.run_context import Halt, gated, phase_record, plan_check, plan_rel, restore, say, utc
@@ -165,10 +165,10 @@ def _checked(ctx, key, old):
     path = os.path.join(ctx.pdir, name)
     if not os.path.isfile(path):
         raise Halt("review-invalid", f"the review wrote no {name}")
-    try:
-        findings = read_review(path)["findings"]
-    except ValueError as e:
-        raise Halt("review-invalid", str(e)) from None
+    problems = review_problems(path)
+    if problems:
+        raise Halt("review-invalid", "; ".join(f"{p['where']}: {p['msg']}" for p in problems))
+    findings = read_review(path)["findings"]
     if (kind == "conformance" or not _recorded(old, kind, rnd)) and any("by" in f for f in findings):
         raise Halt("review-invalid", f"{name} has `by` entries: only the driver writes `by`")
     return findings
@@ -184,9 +184,8 @@ def _driver_findings(ctx, kind, reviewed):
     stages = _stages(ctx)
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] == "mismeasured"}
     provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
-    # shortcut: the highest-numbered stage editing a file owns its finding, not the last in build order; use the
-    # build order when pd.rules.driver makes it public
-    later = sorted(stages, key=lambda sid: [int(x) for x in sid.split(".")], reverse=True)
+    # several stages may edit the path: the last of them in build order built it as it is now
+    later = list(reversed(build_order(stages)))
     kept = [m for m in _measure(ctx, stages, kind)[0] if m["kind"] != "candidate"
             and (m["file"], m["line"], m["kind"]) not in wrong
             and not (m["kind"] == "unreferenced" and m["name"] in provided)]

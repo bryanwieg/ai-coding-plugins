@@ -6,6 +6,8 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from pd.effects.fakes import FakeClock
 from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
@@ -36,7 +38,8 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     git(top, "config", "user.name", "t")
     for n, name in enumerate("abc", 1):
         (top / f"{name}.py").write_text("x = 1\n")
-        brief = {"files": [{"path": f"{name}.py"}], "checks": ["true"], "provides": [], "kind": "internals"}
+        brief = {"files": [{"path": f"{name}.py"}], "checks": ["true"], "provides": [], "kind": "internals",
+                 "order": "first"}
         (phase / f"01.{n}.json").write_text(json.dumps({"brief": brief, "record": {}}))
     (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}], "existing": []}))
     (phase / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": [], "start_commit": ""}}))
@@ -102,7 +105,8 @@ def test_review_and_fix(tmp_path, monkeypatch):
     script = [("review", "done", writes("review.json", finding("01.1", "a.py", 1),
                                         finding("01.3", "c.py", 2, **dup))),
               ("review-structure", "done", writes("review-structure.json",
-                                                  finding("01.2", "b.py", 5, type="structure", kind="pattern"))),
+                                                  finding("01.2", "b.py", 5, type="structure", kind="pattern",
+                                                          level="medium"))),
               ("review-reuse", "done", writes("review-reuse.json", finding("01.2", "b.py", 5, **dup))),
               ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n")),
               ("fix-01.3", "failed", nothing), ("fix-01.3", "failed", nothing), ("fix-01.3", "accepted", nothing),
@@ -134,6 +138,23 @@ def test_review_and_fix(tmp_path, monkeypatch):
     assert record["review_restarts"] == 1
     assert [(x["pass"], x["index"], x["status"]) for x in record["findings"]] == [
         ("conformance", 0, "fixed"), ("conformance", 1, "fixed")]
+
+    # a pass file breaking the practice finding rules halts the review
+    (phase / "review-structure-r2.json").write_text(json.dumps({"findings": [
+        finding("01.2", "b.py", 5, type="structure", kind="pattern")], "verdict": "not-ready"}))
+    with pytest.raises(review_fix.Halt) as halted:
+        review_fix.carry(ctx, Action("review", None, {"round": 2, "passes": ["structure"]}))
+    assert (halted.value.reason, halted.value.detail) == ("review-invalid",
+                                                          "/findings/0: a structure finding needs a level")
+    # a measured finding on a file 01.2 and 01.3 list goes to 01.2, built last as it is ordered after 01.3
+    for sid, order in (("01.2", "after 01.3"), ("01.3", "first")):
+        doc = json.loads((phase / f"{sid}.json").read_text())
+        doc["brief"] = {**doc["brief"], "order": order, "files": [{"path": "b.py"}]}
+        (phase / f"{sid}.json").write_text(json.dumps(doc))
+    measured = {"kind": "duplicate", "level": "high", "file": "b.py", "line": 1, "name": "f", "metric": "lines",
+                "value": 9, "limit": 6, "detail": "d", "edited": True}
+    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [measured], "not_measured": []})
+    assert [f["stage"] for f in review_fix._driver_findings(ctx, "reuse", [])] == ["01.2"]
 
 
 def test_finish_steps(tmp_path, monkeypatch):

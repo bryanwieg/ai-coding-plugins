@@ -185,7 +185,7 @@ class Gate:
     def _built(self, pj, stages):
         """Refuse an invalid review file or a stage not done; else set the phase's built commit and re-render."""
         present = [n for n in REVIEW_FILES if n == "review.json" or os.path.isfile(os.path.join(self.pdir, n))]
-        problems = sum((_review_problems(os.path.join(self.pdir, n)) for n in present), [])
+        problems = sum((review_problems(os.path.join(self.pdir, n)) for n in present), [])
         states = {sid: stage_status(s) for sid, s in stages.items()}
         unbuilt = [{"file": f"{sid}.json", "where": sid,
                     "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}
@@ -386,7 +386,7 @@ def _count(x):
     return "unknown" if x is None else str(int(x))
 
 
-def _review_problems(path):
+def review_problems(path):
     """One review file's problems: its schema, then the practice finding rules the schema cannot state."""
     label = os.path.basename(path)
     if not os.path.isfile(path):
