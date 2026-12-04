@@ -2,6 +2,7 @@
 the stage commit, the premium spend and the phase's finish, as build-check does them."""
 
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -161,7 +162,8 @@ class Gate:
     def spend(self) -> float:
         """The phase's premium spend."""
         pj, stages = self._started()
-        return rules.spend(pj["record"].get("runs", []) + [x for s in stages.values() for x in _attempts(s)])
+        attempts = itertools.chain.from_iterable(map(_attempts, stages.values()))
+        return rules.spend(pj["record"].get("runs", []) + list(attempts))
 
     def finish(self, stopped: bool, trailers: list[str]) -> str | None:
         """Unless stopped, refuse an unbuilt stage or an invalid review, set the built commit and re-render; then
