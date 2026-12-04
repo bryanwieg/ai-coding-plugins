@@ -221,7 +221,11 @@ non-test file that a later stage of its phase edits is a `check-later`
 warning: fixes rerun every check after the later stages. The measurer skips
 data and document files for duplicates, names no candidate for a last word
 three files of a directory share (`main`, `*_of`), and never reports a
-function or class the stage provides as unreferenced. A builder's folder holds
+function or class the stage provides as unreferenced. `build.json`'s
+`reference` globs name files the measurer never compares against for
+duplicates and candidates, such as the old code a rewrite keeps beside the
+new. A stage may import the files of an earlier stage that provides a
+contract it uses, as it may an `existing` one. A builder's folder holds
 `inputs.md`: its brief, the contracts it uses, the decisions for its phase, the
 phase's notes and handoffs, and the code it edits or cites. `context.md` holds
 every decision, the whole context pack and every handoff under a numbered table

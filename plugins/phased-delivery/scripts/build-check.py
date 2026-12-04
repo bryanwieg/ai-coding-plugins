@@ -290,7 +290,7 @@ def split_tests(outside, fix_tests):
 
 def measured(top, plan_dir, pj, brief):
     """measure.py's result for the stage's uncommitted change against HEAD."""
-    existing = plan_check.read_json(os.path.join(plan_dir, "plan.json"))["existing"]
+    existing = measurer.plan_existing(plan_dir)
     return measurer.measure_stage(top, "HEAD", plan_dir, pj["record"]["preexisting"], brief, existing)
 
 

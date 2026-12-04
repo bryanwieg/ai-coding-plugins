@@ -2,8 +2,9 @@
 
 Each file is optional: {helpers: [{name, rules, forbid: [regex], interface?: {where, shows},
 exempt?: [glob]}], limits: {statements|nesting|branches|params|file_lines: int > 0},
-premium_reviser?: bool}. build.json's helpers override the registry's by name and key, its
-limits by key.
+premium_reviser?: bool, reference?: [glob]}. build.json's helpers override the registry's by name
+and key, its limits by key; reference globs of both files apply: files the measurer never compares a
+change against (duplicates and candidates), such as the old code a rewrite keeps beside it.
 """
 
 import json
@@ -14,7 +15,7 @@ LIMIT_KEYS = ("statements", "nesting", "branches", "params", "file_lines")
 
 
 def load_settings(top, plan_dir):
-    """{helpers, limits, premium_reviser} merged; ValueError naming the file and key when invalid."""
+    """{helpers, limits, premium_reviser, reference} merged; ValueError naming the file and key when invalid."""
     files = [read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         files.append(read(os.path.join(plan_dir, "build.json")))
@@ -24,6 +25,7 @@ def load_settings(top, plan_dir):
             helpers[helper["name"]] = {**helpers.get(helper["name"], {}), **helper}
         limits.update(found.get("limits", {}))
     return {"helpers": list(helpers.values()), "limits": limits,
+            "reference": [g for found in files for g in found.get("reference", [])],
             "premium_reviser": next((f["premium_reviser"] for f in reversed(files) if "premium_reviser" in f), True)}
 
 
@@ -44,6 +46,8 @@ def read(path):
         raise ValueError(f"{path}: helpers must be a list")
     for i, helper in enumerate(helpers):
         check_helper(f"{path}: helpers[{i}]", helper)
+    if not is_strings(data.get("reference", [])):
+        raise ValueError(f"{path}: reference must be a list of strings")
     if not isinstance(data.get("premium_reviser", True), bool):
         raise ValueError(f"{path}: premium_reviser must be true or false")
     return data
