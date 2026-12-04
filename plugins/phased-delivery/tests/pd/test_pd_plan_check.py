@@ -1,5 +1,6 @@
 """O2: python3 -m pd.cli.plan_check checks and renders a plan as plan-check.py does."""
 
+import copy
 import importlib.util
 import inspect
 from pathlib import Path
@@ -8,6 +9,8 @@ import subprocess
 import sys
 
 import pytest
+
+from pd.services.plan_check import check, render_plan
 
 TESTS = Path(__file__).resolve().parents[1]
 OLD_SCRIPT = TESTS.parent / "scripts" / "plan-check.py"
@@ -90,3 +93,38 @@ def test_same_check_output(tmp_path, monkeypatch):
             fixture_outputs(OLD_SCRIPT, tmp_path / f"f{k}-old", args), args
         assert old_plan_outputs(plan_tests, SHIMS / "plan-check.py", tmp_path / f"p{k}-pd", args) == \
             old_plan_outputs(plan_tests, OLD_SCRIPT, tmp_path / f"p{k}-old", args), args
+
+
+def two_phases(plan_tests):
+    """The old tests' plan with a docs phase 02 whose stage cites a missing file: a check renders phase 01 only."""
+    f = copy.deepcopy(plan_tests.FILES)
+    f["plan.json"]["phases"] = [{**f["plan.json"]["phases"][0], "kind": "work"},
+                                {"phase": "02", "dir": "02-more", "name": "more", "kind": "docs", "depends_on": ["01"]}]
+    for sid in ("01.1", "01.2"):
+        plan_tests.brief(f, sid)["kind"] = "skeleton"
+    late = plan_tests.stage("docs", "first", "under 30",
+                            [{"path": "docs/limit.md", "action": "create", "role": "says the limit"}], [], [])
+    late["brief"]["context"]["code_read"] = [{"where": "app/nowhere.py:1", "fact": "f", "shows": "s"}]
+    return {**f, "02-more/phase.json": plan_tests.PHASE, "02-more/02.1.json": late}
+
+
+def cleared(root):
+    """The rendered files under root, which it then deletes."""
+    found = rendered(root)
+    for f in root.glob("plan/**/*.md"):
+        f.unlink()
+    return found
+
+
+def test_render_matches(tmp_path):
+    plan_tests = old_tests("test_plan_check")
+    plan = tmp_path / "plan"
+    _, _, summary = plan_tests.run(tmp_path, two_phases(plan_tests))
+    old_checked = cleared(tmp_path)
+    checked = check(str(plan), str(tmp_path), {"spec": str(tmp_path / "spec.md"), "design": None}, False, None)
+    assert summary["rendered"] == ["01-rate-limit/phase.md", "plan.md"]
+    assert (checked.rendered, cleared(tmp_path)) == (summary["rendered"], old_checked)
+    old_paths = plan_tests.plan_check.render_plan(str(plan))
+    old_rendered = cleared(tmp_path)
+    assert (render_plan(str(plan)), rendered(tmp_path)) == (old_paths, old_rendered)
+    assert "02-more/phase.md" in "".join(old_rendered)

@@ -12,11 +12,13 @@ from pd.data.records import stage_status
 from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
+from pd.render.plan import render_overview, render_phase
 from pd.rules.citations import WHERE, norm
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, strings)
+from pd.services.load import dimensions
 from pd.services.sources import over_limit_problems, relocated
 
 FORMAT = 2
@@ -49,8 +51,21 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
     plan, loaded = load_checked(plan_path, schema("plan"), "plan.json")
     named = {k: os.path.join(repo, v) for k, v in (plan or {}).get("docs", {}).items()}
     raw = _read_docs({k: docs.get(k) or named.get(k) for k in ("spec", "design")})
-    found = _plan_checked(plan_dir, plan, {"repo": repo, "raw": raw, "outline": outline, "scope": scope}) if plan else []
-    return Checked(loaded + found, [], sorted(raw))
+    if not plan:
+        return Checked(loaded, [], sorted(raw))
+    git = Git(repo, Runner())
+    phases, found = _plan_checked(plan_dir, plan, {"git": git, "raw": raw, "outline": outline, "scope": scope})
+    problems = loaded + found
+    clean = _clean(phases, problems)
+    return Checked(problems, write(plan_dir, git, plan, phases, clean) if clean else [], sorted(raw))
+
+
+def _clean(phases, problems):
+    """The numbers of the phases with a phase.json and no error, none when plan.json has an error."""
+    errors = [x["file"] for x in problems if x["level"] == "error"]
+    if any(f.startswith("plan.json") for f in errors):
+        return []
+    return [ph["phase"] for ph, pj, _ in phases if pj and not any(f.startswith(ph["dir"] + "/") for f in errors)]
 
 
 def _plan_format(path):
@@ -75,25 +90,26 @@ def _read_docs(paths):
 
 
 def _plan_checked(plan_dir, plan, opts):
-    """The problems of a loaded plan: its phase and stage files, then the plan's and each stage's and phase's rules."""
-    repo, outline = opts["repo"], opts["outline"]
+    """(the phases, the problems of a loaded plan: its phase and stage files, then the plan's and each stage's and
+    phase's rules)."""
+    git, outline = opts["git"], opts["outline"]
+    repo = git.top
     stage_schema = _outline_schema() if outline else schema("stage")
     schemas = (None if outline else schema("phase"), stage_schema)
     loads = [_load_phase(plan_dir, ph, schemas) for ph in plan["phases"]]
     phases = [(ph, pj, found) for ph, (pj, found, _) in zip(plan["phases"], loads)]
     stages = flatten(phases)
-    git = Git(repo, Runner())
     limits, settings = _limits(repo, plan_dir)
-    ctx = {**opts, "git": git, "ids": {x["id"] for x in plan["decisions"]}, "limits": limits,
+    ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, "limits": limits,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked()}
     found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], ctx["ids"]) for ph, pj, _ in phases if pj]
-    return (sum((found for _, _, found in loads), []) + planned
-            + spec_number_problems(opts["raw"].get("spec", ""), stages, outline) + settings + list(staged)
-            + sum(phased, []))
+    return phases, (sum((found for _, _, found in loads), []) + planned
+                    + spec_number_problems(opts["raw"].get("spec", ""), stages, outline) + settings + list(staged)
+                    + sum(phased, []))
 
 
 def _outline_schema():
@@ -110,7 +126,7 @@ def _load_phase(plan_dir, ph, schemas):
     phase_schema, stage_schema = schemas
     pj, problems = load_checked(os.path.join(pdir, "phase.json"), phase_schema, f"{name}/phase.json") \
         if phase_schema else (None, [])
-    names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(pdir)), key=lambda n: [int(x) for x in n[:-5].split(".")])
+    names = _stage_names(pdir)
     empty = [] if names else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
     strays = [problem(f"{name}/{n}", n[:-5], "id", f"stage {n[:-5]} is in the folder of phase {num}")
               for n in names if not n.startswith(num + ".")]
@@ -265,9 +281,42 @@ def phase_bases(git: Git, phases: list[tuple[dict, dict | None, dict]]) -> dict[
 
 def with_loads(git: Git, phases: list[tuple[dict, dict, dict]], nums: list[str]) -> list:
     """The phases, each stage of those in nums with dims, its load dimensions at its phase's base."""
-    raise NotImplementedError
+    bases = phase_bases(git, phases)
+    return [(ph, pj, _with_dims(git, bases[ph["phase"]] or "HEAD", found) if ph["phase"] in nums else found)
+            for ph, pj, found in phases]
+
+
+def _with_dims(git, base, found):
+    return {sid: {**s, "dims": dimensions(s["brief"], git, base)} for sid, s in found.items()}
+
+
+def write(plan_dir: str, git: Git, plan: dict, phases: list, nums: list[str]) -> list[str]:
+    """Write phase.md of the phases in nums, then plan.md; the names written, relative to plan_dir."""
+    stages = flatten(phases)
+    texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
+             for ph, pj, found in with_loads(git, phases, nums) if ph["phase"] in nums}
+    texts["plan.md"] = render_overview(plan, phases, stages)
+    for name, text in texts.items():
+        with open(os.path.join(plan_dir, name), "w") as f:
+            f.write(text)
+    return list(texts)
 
 
 def render_plan(plan_dir: str) -> list[str]:
     """Re-render plan.md and every phase.md from the JSON as it is, without checks; the paths written."""
-    raise NotImplementedError
+    plan = load_json(os.path.join(plan_dir, "plan.json"))
+    phases = [(ph, *_read_phase(os.path.join(plan_dir, ph["dir"]))) for ph in plan["phases"]]
+    git = Git(plan_dir, Runner())
+    top = Git(git.toplevel() or plan_dir, Runner())
+    names = write(plan_dir, top, plan, phases, [ph["phase"] for ph in plan["phases"]])
+    return [os.path.join(plan_dir, n) for n in names]
+
+
+def _read_phase(pdir):
+    """(phase.json, {stage id: stage file}) of the phase folder pdir, unchecked."""
+    return load_json(os.path.join(pdir, "phase.json")), {n[:-5]: load_json(os.path.join(pdir, n))
+                                                         for n in _stage_names(pdir)}
+
+
+def _stage_names(pdir):
+    return sorted(filter(STAGE_FILE.fullmatch, os.listdir(pdir)), key=lambda n: [int(x) for x in n[:-5].split(".")])
