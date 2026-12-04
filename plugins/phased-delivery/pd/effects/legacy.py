@@ -11,6 +11,11 @@ from pd.effects.system import Runner
 PLAN_CHECK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "plan-check.py")
 
 
+def snapshot_driver(plugin_dir: str) -> str:
+    """The old driver script in plugin_dir, a plugin snapshot from before the cutover."""
+    return os.path.join(plugin_dir, "scripts", "run-phase.py")
+
+
 @functools.cache
 def _plan_check():
     """plan-check.py, loaded once in-process as run-phase.py loads it."""

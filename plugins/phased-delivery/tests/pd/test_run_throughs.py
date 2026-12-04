@@ -6,7 +6,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import time
 
 import pytest
 
@@ -329,13 +328,32 @@ def self_hosting(tmp_path):
     assert not git(repo, "status", "--porcelain")
 
 
+def snapshot_before_pd(tmp_path):
+    # the repository tracks a copy of the plugin from before the cutover: its old driver resumes the phase
+    plugin = tmp_path / "repo" / "tools" / "phased-delivery"
+    shutil.copytree(PLUGIN / ".claude-plugin", plugin / ".claude-plugin")
+    (plugin / "scripts").mkdir()
+    (plugin / "scripts" / "run-phase.py").write_text('import sys; print("[old driver]", *sys.argv[1:])\n')
+    repo = make_repo(tmp_path)
+    result = drive(repo, [])
+    built(result)
+    assert result.stdout == f"[old driver] {PHASE} --repo {repo} --table {TABLE} --work {tmp_path / 'work'}\n"
+    assert calls(repo) == 0
+
+
 SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, review_rounds, review_restart,
-             suite_reuse, plan_outside, self_hosting]
+             suite_reuse, plan_outside, self_hosting, snapshot_before_pd]
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
+
+
+def cpu_seconds():
+    """User and system time of this process and its waited-for children."""
+    times = os.times()
+    return times.user + times.system + times.children_user + times.children_system
 
 
 def test_fast(tmp_path, monkeypatch):
@@ -346,9 +364,10 @@ def test_fast(tmp_path, monkeypatch):
     reads = []
     settings = models.plugin_settings
     monkeypatch.setattr(models, "plugin_settings", lambda say: reads.append(say) or settings(say))
-    start = time.monotonic()
+    # CPU time, not wall time: a loaded machine running the suite in parallel inflates the one but not the other
+    start = cpu_seconds()
     code = run_phase.main([PHASE, "--repo", str(repo), "--table", str(TABLE), "--work", str(tmp_path / "work")])
-    seconds = time.monotonic() - start
+    seconds = cpu_seconds() - start
     assert code == 0 and read(repo, "phase.json")["record"].get("built")
     assert seconds < 1, seconds
     probes = [x for x in (tmp_path / "claude.log").read_text().splitlines() if "--version" in x]

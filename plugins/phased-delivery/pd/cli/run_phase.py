@@ -6,7 +6,7 @@ Usage:
 The driver's feed goes to stderr and to feed.log in its work folder, whose path is the first stderr line; the work
 folder defaults to runs/<phase>/<UTC time> in the plan folder, which git ignores. When the repository tracks the
 phased-delivery plugin, the run is the repository's own pd as of the phase's start commit, extracted under
-runs/<phase>/plugin-<commit>; a snapshot without pd re-runs its scripts/run-phase.py.
+runs/<phase>/plugin-<commit>; a snapshot without pd re-runs its old driver.
 
 Exit codes: 0 built; 10 halted (the halt is in phase.json's record); 2 usage.
 """
@@ -22,6 +22,7 @@ import tempfile
 import pd.measure
 from pd.data.files import load_json
 from pd.data.settings import load_settings
+from pd.effects.legacy import snapshot_driver
 from pd.effects.system import Clock, Runner
 from pd.services import run_phase
 from pd.services.run_context import context, say
@@ -126,7 +127,7 @@ def _extract(git, tree, dest):
 
 def _reexec_repo_plugin(runner, args, argv):
     """When the repository tracks the phased-delivery plugin at the phase's start commit, re-execute its
-    pd.cli.run_phase as of that commit (its scripts/run-phase.py when it has no pd), extracted under the plan's runs
+    pd.cli.run_phase as of that commit (its old driver when it has no pd), extracted under the plan's runs
     folder; otherwise return."""
     git = partial(_git, runner, _toplevel(runner, args.repo))
     commit = load_json(os.path.join(args.phase_dir, "phase.json"))["record"].get("start_commit") or "HEAD"
@@ -143,9 +144,9 @@ def _reexec_repo_plugin(runner, args, argv):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         _extract(git, f"{commit}:{os.path.dirname(os.path.dirname(found[0]))}", dest)
     # -P: the current folder's own pd, if any, must not shadow the snapshot's; a snapshot from before the cutover
-    # has no pd, so its run-phase.py resumes the phase it began
+    # has no pd, so its old driver resumes the phase it began
     has_pd = os.path.isfile(os.path.join(dest, "pd", "cli", "run_phase.py"))
-    command = ["-P", "-m", "pd.cli.run_phase"] if has_pd else [os.path.join(dest, "scripts", "run-phase.py")]
+    command = ["-P", "-m", "pd.cli.run_phase"] if has_pd else [snapshot_driver(dest)]
     os.execve(sys.executable, [sys.executable, *command, *argv], {**os.environ, SNAPSHOT: dest, "PYTHONPATH": dest})
 
 
