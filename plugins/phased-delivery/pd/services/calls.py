@@ -259,8 +259,11 @@ def _doc(path):
 def _plan_docs(plan_dir):
     """{path: content} of every phase.json and stage file of the plan."""
     dirs = [os.path.join(plan_dir, ph["dir"]) for ph in load_json(os.path.join(plan_dir, "plan.json"))["phases"]]
-    return {os.path.join(d, n): load_json(os.path.join(d, n))
-            for d in dirs for n in ["phase.json", *sorted(x for x in os.listdir(d) if STAGE_FILE.match(x))]}
+    docs = {}
+    for d in dirs:
+        names = ["phase.json", *sorted(filter(STAGE_FILE.fullmatch, os.listdir(d)))]
+        docs.update({os.path.join(d, n): load_json(os.path.join(d, n)) for n in names})
+    return docs
 
 
 def _plan_files(plan_dir):
