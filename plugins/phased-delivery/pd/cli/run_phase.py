@@ -99,22 +99,22 @@ def _ignore_runs(runs):
             f.write("*\n")
 
 
-def _is_plugin(runner, top, commit, path):
+def _is_plugin(git, commit, path):
     """Whether path at commit is the phased-delivery plugin's plugin.json."""
     if not re.search(r"(^|/)\.claude-plugin/plugin\.json$", path):
         return False
     try:
-        data = json.loads(_git(runner, top, "show", f"{commit}:{path}").out)
+        data = json.loads(git("show", f"{commit}:{path}").out)
     except ValueError:  # another plugin's broken manifest is not ours
         return False
     return isinstance(data, dict) and data.get("name") == "phased-delivery"
 
 
-def _extract(runner, top, tree, dest):
+def _extract(git, tree, dest):
     """Extract git tree into dest, whole or not at all, so an interrupted extract is never reused."""
     part = tempfile.mkdtemp(prefix=os.path.basename(dest) + ".", dir=os.path.dirname(dest))
     archive = part + ".tar"
-    out = _git(runner, top, "archive", "--format=tar", "-o", archive, tree)
+    out = git("archive", "--format=tar", "-o", archive, tree)
     if out.code:
         print(f"{PROG}: git archive {tree}: {out.err.strip()}", file=sys.stderr)
         sys.exit(2)
@@ -127,20 +127,20 @@ def _extract(runner, top, tree, dest):
 def _reexec_repo_plugin(runner, args, argv):
     """When the repository tracks the phased-delivery plugin at the phase's start commit, re-execute its
     pd.cli.run_phase as of that commit, extracted under the plan's runs folder; otherwise return."""
-    top = _toplevel(runner, args.repo)
+    git = partial(_git, runner, _toplevel(runner, args.repo))
     commit = load_json(os.path.join(args.phase_dir, "phase.json"))["record"].get("start_commit") or "HEAD"
-    tracked = _git(runner, top, "ls-tree", "-r", "--name-only", commit).out.splitlines()
-    found = [p for p in tracked if _is_plugin(runner, top, commit, p)]
+    tracked = git("ls-tree", "-r", "--name-only", commit).out.splitlines()
+    found = [p for p in tracked if _is_plugin(git, commit, p)]
     if not found:
         return
-    short = _git(runner, top, "rev-parse", "--short", commit).out.strip()
+    short = git("rev-parse", "--short", commit).out.strip()
     pdir = os.path.realpath(args.phase_dir)
     runs = os.path.join(os.path.dirname(pdir), "runs")
     dest = os.path.join(runs, os.path.basename(pdir), f"plugin-{short}")
     if not os.path.isdir(dest):
         _ignore_runs(runs)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        _extract(runner, top, f"{commit}:{os.path.dirname(os.path.dirname(found[0]))}", dest)
+        _extract(git, f"{commit}:{os.path.dirname(os.path.dirname(found[0]))}", dest)
     # -P: the current folder's own pd, if any, must not shadow the snapshot's
     os.execve(sys.executable, [sys.executable, "-P", "-m", "pd.cli.run_phase", *argv],
               {**os.environ, SNAPSHOT: dest, "PYTHONPATH": dest})
