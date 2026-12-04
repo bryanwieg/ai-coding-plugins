@@ -147,7 +147,7 @@ def _measure(ctx, stages, kind):
     paths = list(dict.fromkeys(f["path"] for f in files
                                if f["path"] not in rec["preexisting"] and not (f["path"] + "/").startswith(inside)))
     measurer = ctx.gate.measurer
-    existing = load_json(os.path.join(ctx.plan_dir, "plan.json"))["existing"]
+    existing = measurer.plan_existing(ctx.plan_dir)
     scopes = [measurer.stage_scope(b, existing) for b in briefs]
     scope = {"allow": sum((s["allow"] for s in scopes), []),
              "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), []))),

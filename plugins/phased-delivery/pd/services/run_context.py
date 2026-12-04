@@ -10,7 +10,8 @@ from pd.effects.legacy import Legacy
 from pd.effects.models import Models
 from pd.effects.system import Git
 from pd.rules.gate import scope
-from pd.services.gate import STAGE_FILE, Gate, Refused
+from pd.data.plan import STAGE_FILE
+from pd.services.gate import Gate, Refused
 from pd.services.models import Routing
 
 

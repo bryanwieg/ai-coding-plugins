@@ -117,6 +117,8 @@ CASES = [
     ("unprovided", {}, RATES, {}),
     ("provided", {}, RATES, {"provides": [RATE]}),
     ("scaffold", {}, RATES, {"kind": "skeleton"}),
+    ("reference", {HELPERS: json.dumps({"reference": ["old/*"]}), "old/m.py": function("f", 8)},
+     {"src/m.py": function("g", 8)}, {}),
 ]
 
 
@@ -147,3 +149,12 @@ def test_measure_cases(tmp_path, monkeypatch, base, change, extra):
         assert pd.measure.measure(*direct) == old.measure(*direct)
     for path in (p for p in change if p.endswith(".py")):
         assert pd.measure.python_counts(change[path]) == old.python_counts(change[path])
+
+
+def test_plan_existing(tmp_path):
+    spec = importlib.util.spec_from_file_location("old_measure_tests", SCRIPTS.parent / "tests" / "test_measure.py")
+    cases = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cases)
+    cases.test_plan_contracts_are_importable(tmp_path)  # writes its plan into tmp_path
+    assert pd.measure.plan_existing(str(tmp_path)) == old.plan_existing(str(tmp_path))
+    assert {"name": "store.load", "path": "lib/store.py"} in pd.measure.plan_existing(str(tmp_path))

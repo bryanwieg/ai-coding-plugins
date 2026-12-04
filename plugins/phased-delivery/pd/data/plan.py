@@ -10,6 +10,7 @@ from . import files
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills")
 SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/phase.schema.json",
            "stage": "plan-in-phases/stage.schema.json", "review": "implement-in-phases/review.schema.json"}
+STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
 
 

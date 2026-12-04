@@ -50,7 +50,7 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     ctx = context(args, Runner(), FakeClock(START), None)
     log = SimpleNamespace(calls=[], rejected=[], tried=[], finished=[])
     ctx.gate = SimpleNamespace(
-        measurer=SimpleNamespace(stage_scope=lambda b, e: {"allow": [], "contract_paths": [], "provided": []},
+        measurer=SimpleNamespace(plan_existing=lambda d: [], stage_scope=lambda b, e: {"allow": [], "contract_paths": [], "provided": []},
                                  measure=lambda *a: NO_MEASURE),
         can_try=lambda sid, model, effort: (log.tried.append(model) or model != "m2", ""),
         reject=lambda sid, why: log.rejected.append(sid),

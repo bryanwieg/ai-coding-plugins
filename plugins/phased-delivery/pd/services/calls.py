@@ -15,7 +15,8 @@ from pd.effects.usage import rejected, wait_under_limit
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
-from pd.services.gate import RUNS, STAGE_FILE
+from pd.data.plan import STAGE_FILE
+from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
 from pd.services.run_context import Halt, gated, last_line, phase_record, plan_rel, restore, say, utc

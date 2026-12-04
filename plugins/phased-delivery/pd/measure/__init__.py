@@ -13,13 +13,15 @@ edited whether the code existed at the base.
 
 import ast
 import collections
+import fnmatch
 import itertools
 import os
 import re
 import subprocess
 import sys
 
-from pd.data.plan import is_test
+from pd.data.files import load_json
+from pd.data.plan import STAGE_FILE, is_test
 from pd.data.settings import load_settings
 
 from . import go_counts, python_items, text
@@ -54,7 +56,7 @@ def measure(top, base, paths, settings, scope):
                                        lambda p: git(top, "show", f"{base}:{p}"))[0]}
     news = {**go_news, **py_news}
     listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
-              if p and not is_test(p)]
+              if p and not is_test(p) and not any(fnmatch.fnmatch(p, g) for g in settings.get("reference", []))]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings["helpers"]
                                                   if "interface" in h}
     base_text = lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None
@@ -391,6 +393,19 @@ def stage_scope(brief, existing):
     return {"allow": brief.get("allow", []),
             "contract_paths": sorted({e["path"].split(":")[0] for e in existing if e["name"] in used}),
             "provided": sorted({m.group(1) for m in shapes if m})}
+
+
+def plan_existing(plan_dir):
+    """plan.json's existing contracts, and each contract a stage of the plan provides with that stage's non-test
+    files as its path: the interfaces a stage that uses them may import."""
+    plan = load_json(os.path.join(plan_dir, "plan.json"))
+    contracts = list(plan["existing"])
+    for pdir in (os.path.join(plan_dir, ph["dir"]) for ph in plan["phases"]):
+        for name in sorted(filter(STAGE_FILE.fullmatch, os.listdir(pdir))):
+            brief = load_json(os.path.join(pdir, name))["brief"]
+            paths = [f["path"] for f in brief.get("files", []) if not is_test(f["path"])]
+            contracts += [{"name": c["name"], "path": p} for c, p in itertools.product(brief.get("provides", []), paths)]
+    return contracts
 
 
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):

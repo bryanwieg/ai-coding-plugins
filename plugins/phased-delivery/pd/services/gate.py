@@ -10,7 +10,7 @@ import sys
 import time
 
 from pd.data import files
-from pd.data.plan import SCHEMAS, SKILLS
+from pd.data.plan import SCHEMAS, SKILLS, STAGE_FILE
 from pd.data.records import add_attempt, add_run, brief_hash, pin_revision, stage_status
 from pd.effects.legacy import Legacy
 from pd.render import gate as render
@@ -18,7 +18,6 @@ from pd.rules import gate as rules
 from pd.rules.load import needs, needs_arg
 from pd.services.load import dimensions
 
-STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
 TAIL = 20  # output lines kept of a failing check, for the next try
@@ -291,7 +290,7 @@ class Gate:
 
     def _measured(self, pj, brief):
         """The measurer's result for the stage's uncommitted change against HEAD."""
-        existing = files.load_json(os.path.join(self.plan_dir, "plan.json"))["existing"]
+        existing = self.measurer.plan_existing(self.plan_dir)
         return self.measurer.measure_stage(self.top, "HEAD", self.plan_dir, pj["record"]["preexisting"], brief,
                                            existing)
 
