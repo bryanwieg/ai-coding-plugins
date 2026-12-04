@@ -117,6 +117,7 @@ CASES = [
     ("unprovided", {}, RATES, {}),
     ("provided", {}, RATES, {"provides": [RATE]}),
     ("scaffold", {}, RATES, {"kind": "skeleton"}),
+    ("fail_level", {"docs/plan/build.json": json.dumps({"fail_level": "medium"})}, {"src/m.py": MIX}, {}),
     ("reference", {HELPERS: json.dumps({"reference": ["old/*"]}), "old/m.py": function("f", 8)},
      {"src/m.py": function("g", 8)}, {}),
 ]

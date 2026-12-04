@@ -83,7 +83,7 @@ def check_settings(tmp_path):
     assert loaded["helpers"][0] == {**helper, "rules": "use a2", "forbid": []}
     assert loaded["limits"] == {"statements": 30, "nesting": 2} and loaded["premium_reviser"] is False
     assert settings.load_settings(str(tmp_path), None) == old.load_settings(str(tmp_path), None)
-    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True}
+    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high"}
     write(tmp_path / "plan" / "build.json", {"limits": {"lines": 3}})
     with pytest.raises(ValueError, match=r"build\.json: limits\.lines"):
         settings.load_settings(str(tmp_path), str(tmp_path / "plan"))
