@@ -130,3 +130,22 @@ def test_conflicts_to_reviser():
     # one pass's findings on one line do not conflict
     same = {("reuse", 1, 0): DUP, ("reuse", 1, 1): DUP}
     assert fix_plan(same, STAGES, None) == [FixStep("01.1", [("reuse", 1, 0), ("reuse", 1, 1)], "fix")]
+
+
+def test_stopped_fix_rows():
+    stopped_line = "  - the fixer of 01.1 stopped: cannot"
+    practiced = ["  - high limit src/one.txt:1: e", "open: fix `unneeded-code` in 01.1 at src/one.txt:2: e"]
+    found = [LIMIT, finding(line=2)]
+    # a stop ends the fix on any try, with no step up: to the reviser in round 1, a fix-failed halt in round 2
+    for tries in (0, 1, 2):
+        stop = {**fixing(found, tries=tries), "stopped": True}
+        assert after_fix(stop, "cannot", [], STAGES) == ("revise", [stopped_line, *practiced])
+    stop = {**fixing(found, routed=False), "stopped": True}
+    assert after_fix(stop, "cannot", [], STAGES) == ("halt", "\n".join([stopped_line, *practiced]))
+    # an outside stop in round 2 and a failed try's halt list practice findings as practiced_line does
+    moved = fixing(found, routed=False, moved=True)
+    assert after_fix({**moved, "stopped": True}, "outside src/two.txt", [], STAGES) == (
+        "halt", "\n".join(["  - the fix of 01.1 needs src/two.txt, outside its files and not all in one other stage",
+                           *practiced]))
+    assert after_fix(fixing(found, tries=1, routed=False), "cannot", [], STAGES) == (
+        "halt", "\n".join(["01.1: cannot", *practiced]))

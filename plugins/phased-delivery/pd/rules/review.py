@@ -103,8 +103,8 @@ def describe(f: dict, status: str) -> str:
 
 def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, object]:
     """What follows a fix try of FIX, {stage, found, tries, routed, moved}: tries counts its failed tries before
-    this one, routed is round 1, moved that it was moved to its stage once; WHY is the try's failure ('' when it
-    was committed), HIGH its high measured findings.
+    this one, routed is round 1, moved that it was moved to its stage once, stopped that the try's fixer stopped;
+    WHY is the try's failure ('' when it was committed), HIGH its high measured findings.
 
     Returns ('fixed', None); ('move', the fix moved to the one other stage whose files hold every path a fix
     stopped `outside` needs); ('up', None), once more one step up; ('climb', problem lines), further up the
@@ -116,11 +116,13 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
     outside = _OUTSIDE.match(why)
     if outside:  # no model can fix files the stage does not own: no step up
         return _elsewhere(fix, [p.strip(" `") for p in outside.group(1).split(",")], stages)
+    if fix.get("stopped"):  # the fixer judged the findings: no model further up can change the brief or its files
+        lines = [f"  - the fixer of {fix['stage']} stopped: {why}", *map(_practiced_line, fix["found"])]
+        return ("revise", lines) if fix["routed"] else ("halt", "\n".join(lines))
     if not fix["tries"]:
         return "up", None
     practiced = [f for f in fix["found"] if f["type"] in PRACTICE_TYPES]
-    lines = [*map(practice_line, high),
-             *(f"  - {f['level']} {f['kind']} {f['file']}:{f['line']}: {f['evidence']}" for f in practiced)]
+    lines = [*map(practice_line, high), *map(_practiced_line, practiced)]
     kinds = {f["kind"] for f in [*practiced, *high]}
     if fix["tries"] > 1:  # climbing already: the ladder decides when it ends
         return "climb", lines
@@ -143,7 +145,13 @@ def _elsewhere(fix, paths, stages):
 
 
 def _failed(first, found):
-    return "\n".join([first, *(describe(f, "open") for f in found)])
+    return "\n".join([first, *map(_practiced_line, found)])
+
+
+def _practiced_line(f):
+    """A practice finding as a problem line for the reviser; another finding as open."""
+    return (f"  - {f['level']} {f['kind']} {f['file']}:{f['line']}: {f['evidence']}" if f["type"] in PRACTICE_TYPES
+            else describe(f, "open"))
 
 
 def after_unfixed(record: dict, keys: list) -> tuple[str, list]:

@@ -187,3 +187,12 @@ def test_finish_steps(tmp_path, monkeypatch):
 
     assert review_fix.carry(ctx, Action("finish", None, {"step": "finish"})) == {}
     assert log.finished == [(False, ["T: 1"])]
+
+
+def test_plan_gap_dropped(tmp_path, monkeypatch):
+    ctx, _top, _phase, _log = make_ctx(tmp_path, monkeypatch, [])
+    measured = [{"kind": "limit", "level": "high", "file": "b.py", "line": line, "name": "f", "metric": "statements",
+                 "value": 30, "limit": 25, "detail": "d", "edited": True} for line in (1, 5)]
+    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": measured, "not_measured": []})
+    refiled = finding("01.2", "b.py", 5, type="structure", kind="limit", level="high", action="plan-gap")
+    assert [(f["file"], f["line"]) for f in review_fix._driver_findings(ctx, "structure", [refiled])] == [("b.py", 1)]

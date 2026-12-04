@@ -271,13 +271,14 @@ def review_restart(tmp_path):
     failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
     raise_one = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "report": "Revised 01.1.\nResult: revised"}
     done = {**raised, "files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})}}
-    # each fix fails twice: on its build's pair, then once more one step up; the reviser reopens 01.1 once
-    steps = [*HAPPY[:4], *practice(structure=[high]), failed_fix, failed_fix, raise_one, BUILD_ONE, raised,
-             failed_fix, failed_fix, done]
-    built(drive(repo, steps))
-    assert calls(repo) == len(steps)
+    # each fixer stops at once: no step up; the reviser reopens 01.1 once
+    steps = [*HAPPY[:4], *practice(structure=[high]), failed_fix, raise_one, BUILD_ONE, raised, failed_fix, done]
+    result = drive(repo, steps)
+    built(result)
+    assert calls(repo) == len(steps) and "one step up" not in result.stderr
     [problem] = call_inputs(tmp_path / "work", "revise")
-    assert "- Problem: practice: stage 01.1\n  - high limit src/one.txt:1: e\nCauses to check: " in problem, problem
+    assert ("- Problem: practice: stage 01.1\n  - the fixer of 01.1 stopped: cannot\n  - high limit src/one.txt:1: e\n"
+            "Causes to check: ") in problem, problem
     assert all((repo / PHASE / n).exists() for n in ("review.json", "review-reuse.json", "review-structure-1.json"))
     record = read(repo, "phase.json")["record"]
     assert record["review_restarts"] == 1

@@ -32,7 +32,7 @@ STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the re
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 _STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
-_FIRST = {"up": 0, "high": [], "patch": None}  # a fix's first try: no step up, no try before it
+_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False}  # a fix's first try: no step up, no try before it
 
 
 def carry(ctx, action) -> dict:
@@ -180,9 +180,9 @@ def _recorded(old, kind, rnd):
 
 def _driver_findings(ctx, kind, reviewed):
     """The pass's measured findings as review findings by the decision table, ordered by file, line and kind; a
-    reviewed mismeasured entry drops one, a brief's provides drops an unreferenced one."""
+    reviewed mismeasured or plan-gap entry drops one, a brief's provides drops an unreferenced one."""
     stages = read_stages(ctx)
-    wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] == "mismeasured"}
+    wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
     provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
     # several stages may edit the path: the last of them in build order built it as it is now
     later = list(reversed(build_order(stages)))
@@ -254,7 +254,7 @@ def _ladder(ctx, fix):
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
-        verdict, what = review.after_fix(fix, why, at["high"], stages)
+        verdict, what = review.after_fix({**fix, "stopped": at["stopped"]}, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
             return what
         if verdict == "halt":
@@ -307,7 +307,8 @@ def _fix_try(ctx, fix, at):
         gated("reject", ctx.gate.reject, sid, why)
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
-    return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept}
+    return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
+                 "stopped": bool(stopped)}
 
 
 def _fix_pair(ctx, fix, up, extra):
