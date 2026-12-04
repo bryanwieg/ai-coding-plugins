@@ -18,12 +18,18 @@ class Halt(Exception):
     """A halt of the run: reason (a key of the halts' next texts), its detail, and the step and stage it stopped at
     when known."""
 
-    def __init__(self, reason: str, detail: str, step: str | None = None, stage: str | None = None):
+    def __init__(self, reason: str, detail: str):
         super().__init__(f"{reason}: {detail}")
         self.reason = reason
         self.detail = detail
+        self.step: str | None = None
+        self.stage: str | None = None
+
+    def at(self, step: str, stage: str | None) -> "Halt":
+        """This halt, placed at step and stage."""
         self.step = step
         self.stage = stage
+        return self
 
 
 def context(args, runner, clock, measurer) -> SimpleNamespace:

@@ -159,7 +159,9 @@ def test_gated_and_patch(tmp_path, monkeypatch):
                                   (RuntimeError("git failed"), "build-error", "start: git failed")]:
         with pytest.raises(Halt) as halt:
             gated("start", raises, error)
-        assert (halt.value.reason, halt.value.detail) == (reason, detail)
+        assert (halt.value.reason, halt.value.detail, halt.value.step, halt.value.stage) == (reason, detail, None, None)
+    placed = Halt(halt.value.reason, halt.value.detail).at("fix", "01.1")
+    assert (placed.reason, placed.step, placed.stage) == ("build-error", "fix", "01.1")
     assert gated("spend", lambda x: x + 1, 1) == 2
     (top / "a.txt").write_text("b\n")
     (top / "new.txt").write_text("n\n")

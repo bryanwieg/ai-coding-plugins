@@ -241,7 +241,7 @@ def _fix_step(ctx, step, args):
     except Halt as h:
         restore(ctx)  # a rerun starts from a clean tree
         if review.fix_halt(rnd, h.reason) == "halt":
-            raise Halt(h.reason, h.detail, "fix", sid) from None
+            raise Halt(h.reason, h.detail).at("fix", sid) from None
         say(f"fix {sid}: failed in round 2, noted")
         return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
 
