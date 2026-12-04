@@ -887,12 +887,14 @@ def driver_findings(c, stages, kind, reviewed):
     drops an unreferenced one, and candidates are the reviewer's to rule on."""
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
-    provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
+    provided = {p["name"] for p in plan_check.registry(stages)}
     later = list(reversed(plan_check.build_order(stages)))
     kept = [m for m in phase_measure(c, stages, rec, kind)[0] if m["kind"] != "candidate"
             and (m["file"], m["line"], m["kind"]) not in wrong
             and not (m["kind"] == "unreferenced" and m["name"] in provided)]
-    types = {k: t for t, ks in build_check.PRACTICE_KINDS.items() for k in ks}
+    types = {}
+    for t, ks in build_check.PRACTICE_KINDS.items():
+        types.update(dict.fromkeys(ks, t))
     made = [{"type": types[m["kind"]], "severity": "blocking" if m["level"] == "high" else "should-fix",
              # several stages may edit the path: the last of them built it as it is now
              "stage": next((sid for sid in later if m["file"] in (f["path"] for f in stages[sid]["brief"]["files"])),
@@ -919,11 +921,12 @@ def checked(c, kind, rnd, old):
 
 
 def ruled(c, stages, kind, rnd, old, findings):
-    """The checked FINDINGS of pass KIND's round RND file; a practice file gets the driver's after the reviewer's,
-    once: when the findings record OLD has no entry for that pass and round."""
+    """The checked FINDINGS of pass KIND's round RND file; a practice file gets the driver's after the reviewer's, once:
+    when the findings record OLD has no entry for that pass and round, less round 1's plan-gap ones (not re-filed)."""
     if kind == "conformance" or recorded(old, kind, rnd):
         return findings
-    return findings + driver_findings(c, stages, kind, findings)
+    first = load_review(c, build_check.REVIEW_FILES[(kind, 1)]) if rnd > 1 else []
+    return findings + driver_findings(c, stages, kind, findings + [f for f in first if f["action"] == "plan-gap"])
 
 
 def commit(c, sid):
@@ -1006,15 +1009,15 @@ def elsewhere(c, sid, found, why, routed, stages, moved):
     outside = re.match(r"outside (.+)", why)
     paths = [p.strip(" `") for p in outside.group(1).split(",")] if outside else []
     owner = None if moved or not paths else next((k for k, o in (stages or {}).items() if k != sid
-                                                  and set(paths) <= {f["path"] for f in o["brief"]["files"]}), None)
+                                                  and set(paths) <= set(build_check.brief_files(o))), None)
     if owner:
         say(f"fix {sid}: the fix needs {', '.join(paths)}, which {owner} owns: fixing there")
         return fix(c, owner, stages[owner], [{**f, "stage": owner} for f in found], routed, stages, True)
     line = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
-    stop = [f"  - the fixer of {sid} stopped: {why}", *map(practiced_line, found)]
+    head = line if paths else f"  - the fixer of {sid} stopped: {why}"
     if not routed:
-        raise Halt("fix-failed", "\n".join([line, *(describe(f, "open") for f in found)] if paths else stop))
-    return [line] if paths else stop
+        raise Halt("fix-failed", "\n".join([head, *(describe(f, "open") for f in found)]))
+    return [line] if paths else [head, *map(practiced_line, found)]
 
 
 def describe(f, status):

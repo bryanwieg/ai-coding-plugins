@@ -975,17 +975,17 @@ def test_measured_plan_gap_not_fixed(tmp_path):
     big = code_stage("first", "big")
     repo = make_repo(tmp_path, PLAN, {"01-demo/01.1.json": big})
     gap = practice_finding("structure", "limit", "medium", file="src/big.py", action="plan-gap")
-    again = {"files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [gap], "verdict": "ready"})},
+    again = {"files": {PHASE + "/review-structure-r2.json": json.dumps({"findings": [], "verdict": "ready"})},
              "report": "Reviewed.\nVerdict: ready"}
-    # the medium limit finding re-filed as plan-gap in both rounds: no fix call between the reviews
+    # the medium limit finding re-filed as plan-gap in round 1 only, as round 2 reports local findings: no fix call
     steps = [REVISED_NOTHING, written("big", chained("big", 30)), REVIEW, *practice(structure=[gap]), again]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls(repo) == len(steps)
     assert read(repo, "review-structure.json")["findings"] == [gap]
     assert read(repo, "phase.json")["record"]["findings"] == [
-        {"index": 0, "status": "noted", "pass": "structure", "round": 1},
-        {"index": 0, "status": "noted", "pass": "structure", "round": 2}]
+        {"index": 0, "status": "noted", "pass": "structure", "round": 1}]
+    assert read(repo, "review-structure-r2.json")["findings"] == []
 
 
 def test_rerun_of_built_phase(repo):
