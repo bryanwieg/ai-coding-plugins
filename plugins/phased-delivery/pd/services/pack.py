@@ -27,7 +27,7 @@ def pack(plan_dir: str, sids: list[str], repo: str, base: str, cap: int = PACK_C
     files = list(itertools.chain.from_iterable(b["files"] for b in briefs))
     cites = dict.fromkeys((x["where"], x["shows"]) for x in _context(briefs, "code_read"))
     paths = [f["path"] for f in files]
-    git = Git(os.path.abspath(repo), Runner())
+    git = Git(repo, Runner())
     found = {**{c: relocated(git, base, *c, paths) for c in cites}, **_test_helpers(repo, files)}
     cited = {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}
     option = ["--function-context"] if function_context else []
@@ -63,7 +63,10 @@ def _helpers(top, path):
         return {}
     defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and not n.name.startswith("test_")]
     # a fixture's decorator is part of it
-    spans = [(min([n.lineno] + [d.lineno for d in n.decorator_list]), n.end_lineno) for n in defs]
+    spans = []
+    for n in defs:
+        first = min([n.lineno, *(d.lineno for d in n.decorator_list)])
+        spans.append((first, n.end_lineno))
     return {(f"{path}:{a}-{b}", None): (path, a, b, lines, None) for a, b in spans if b - a < UNIT_MAX}
 
 

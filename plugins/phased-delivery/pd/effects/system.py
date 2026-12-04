@@ -174,8 +174,8 @@ class Git:
         """The diff of paths from base to the working tree, each untracked path as a new file; options, such as
         --function-context, go before base. A failure raises `git diff BASE: <git's message>`."""
         untracked = set(self._git("ls-files", "-z", "--others", "--exclude-standard", "--", *paths).split("\0"))
-        tracked = [p for p in paths if p not in untracked]
-        diffs = [(["diff", *options, base, "--", *tracked], 0)] if tracked else []
+        # an untracked pathspec adds nothing to `git diff BASE`, and diffing every path makes a bad base fail
+        diffs = [(["diff", *options, base, "--", *paths], 0)] if paths else []
         # --no-index exits 1 when the files differ
         added = [(["diff", "--no-index", "--", "/dev/null", p], 1) for p in paths if p in untracked]
         runs = [(self.runner.run(["git", "-C", self.top, *args], self.top), ok) for args, ok in diffs + added]

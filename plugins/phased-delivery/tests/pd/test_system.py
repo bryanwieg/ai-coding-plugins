@@ -59,6 +59,13 @@ def check_git(tmp_path):
     second = git.commit(["a.txt"], "change a")
     assert second != first
     assert git.changed_paths() == ["new.txt"]
+    # a bad base fails even when every path is untracked, as `git diff BASE -- paths` does
+    try:
+        git.patch("nosuch", ["new.txt"])
+    except RuntimeError as e:
+        assert str(e).startswith("git diff nosuch: ")
+    else:
+        raise AssertionError("patch over a bad base did not raise")
 
 
 def check_usage(tmp_path, monkeypatch):
