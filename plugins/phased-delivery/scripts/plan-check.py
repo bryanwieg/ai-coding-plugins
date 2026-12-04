@@ -672,7 +672,8 @@ def relocate(plan_dir, phase, repo, base):
         return 2
     for name in stage_files(pdir):
         s = read_json(os.path.join(pdir, name))
-        if s["record"].get("attempts"):
+        # a pinned revision is checked against its hash at start, so rewriting it would halt brief-changed
+        if s["record"].get("attempts") or str(s["brief"]["revision"]) in s["record"].get("revisions", {}):
             continue
         paths, cites = [f["path"] for f in s["brief"]["files"]], s["brief"]["context"]["code_read"]
         new = [{**x, "where": moved_where(repo, base, x, paths) or x["where"]} for x in cites]
