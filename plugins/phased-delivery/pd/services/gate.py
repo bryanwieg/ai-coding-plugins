@@ -72,7 +72,9 @@ class Gate:
                 self._save_phase(pj, preexisting=rec["preexisting"] + new)
             return
         name = os.path.basename(self.pdir)
-        dirty = sum((_dirty(f"{name}/{sid}.json", sid, s, now) for sid, s in stages.items()), [])
+        briefed = [(sid, p) for sid, s in stages.items() for p in _brief_files(s)]
+        dirty = [{"file": f"{name}/{sid}.json", "where": sid, "msg": f"stage file already modified: {p}"}
+                 for sid, p in briefed if p in now]
         if dirty:
             raise Refused(dirty, 1)
         self._save_phase(pj, start_commit=self.git.head(), preexisting=now)
@@ -210,9 +212,9 @@ class Gate:
         if not os.path.isfile(os.path.join(self.pdir, "phase.json")):
             raise ValueError(f"missing {os.path.join(self.phase_dir, 'phase.json')}")
         pj, problems = _load_checked(os.path.join(self.pdir, "phase.json"), "phase", f"{name}/phase.json")
-        loaded = {n[:-5]: _load_checked(os.path.join(self.pdir, n), "stage", f"{name}/{n}")
-                  for n in sorted((n for n in os.listdir(self.pdir) if STAGE_FILE.fullmatch(n)),
-                                  key=lambda n: [int(x) for x in n[:-5].split(".")])}
+        names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(self.pdir)),
+                       key=lambda n: [int(x) for x in n[:-5].split(".")])
+        loaded = {n[:-5]: _load_checked(os.path.join(self.pdir, n), "stage", f"{name}/{n}") for n in names}
         stages = {sid: s for sid, (s, _) in loaded.items() if s is not None}
         missing = [] if loaded else [_problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
         revisions = sum((_revision_problems(sid, s, f"{name}/{sid}.json") for sid, s in stages.items()), [])
@@ -333,11 +335,6 @@ def _buildable(stages, a):
     if s["record"].get("commit") and not a.fix:
         raise ValueError(f"stage {a.stage} already has a commit: pass --fix to record its rebuild")
     return s
-
-
-def _dirty(file, sid, s, now):
-    """Start's problem for each of stage sid's brief files already changed (in now) on the first start."""
-    return [{"file": file, "where": sid, "msg": f"stage file already modified: {p}"} for p in _brief_files(s) if p in now]
 
 
 def _attempts(s):
