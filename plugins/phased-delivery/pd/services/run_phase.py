@@ -2,8 +2,6 @@
 run-phase.py's run did: prepare, revise, build, gate and commit here, review, fix and finish in review_fix."""
 
 import os
-import re
-import time
 
 from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
@@ -11,16 +9,15 @@ from pd.render.inputs import failed_patch_line
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.review import entry_key
-from pd.rules.routing import request
-from pd.services.calls import call, keep_handoff, keep_patch, premium_pair, record_charged, stage_pair
-from pd.services.gate import STAGE_FILE, Refused
+from pd.services.calls import call, keep_handoff, keep_patch, premium_pair, record_charged, route, stage_pair
+from pd.services.gate import Refused
 from pd.services.inputs import PLUGIN, call_inputs
-from pd.services.review_fix import NAMES, carry
-from pd.services.run_context import Halt, gated, last_line, phase_record, restore, say
+from pd.services.review_fix import NAMES, carry, revise, shelve
+from pd.services.run_context import (Halt, gated, last_line, phase_record, plan_check, read_stages, restore, say,
+                                     utc)
 
 STATS = os.path.join(PLUGIN, "scripts", "stage-stats.sh")
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}  # build-check.py record's exit for its result
-REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")
 
 
 def run(ctx) -> int:
@@ -28,7 +25,7 @@ def run(ctx) -> int:
     last = None
     while True:
         phase = load_json(os.path.join(ctx.pdir, "phase.json"))
-        action = next_action(State(phase, _stages(ctx), last, ctx.settings, _utc(ctx.clock.now())))
+        action = next_action(State(phase, read_stages(ctx), last, ctx.settings, utc(ctx.clock.now())))
         if action.kind == "halt" or action.args.get("step") == "report":
             return _end(ctx, action)
         last = {"kind": action.kind, "stage": action.stage, **action.args, **_carry(ctx, action)}
@@ -73,7 +70,7 @@ def _report(ctx, halt):
     found = [load_json(os.path.join(ctx.pdir, NAMES[entry_key(x)[:2]]))["findings"][x["index"]]
              for x in rec.get("findings", [])]
     stats = None if halt else ctx.runner.run(["sh", STATS, f"{rec['start_commit']}..HEAD"], ctx.top).out
-    return [f"Phase {os.path.basename(ctx.pdir)}", *report(_stages(ctx), rec, found, halt, stats)]
+    return [f"Phase {os.path.basename(ctx.pdir)}", *report(read_stages(ctx), rec, found, halt, stats)]
 
 
 # ---- prepare and revise
@@ -82,7 +79,7 @@ def _prepare(ctx, action):
     """start: the halt cleared and the gate started; check: the models table when fresh, then the plan."""
     if action.args["step"] == "check":
         stale = ctx.routing.stale() if action.args["fresh"] else None
-        return {"models_stale": stale} if stale else {"plan_check": _plan_check(ctx)}
+        return {"models_stale": stale} if stale else {"plan_check": plan_check(ctx)}
     if action.args["clear_halt"]:
         _save_halt(ctx, None)
     say(f"phase {os.path.basename(ctx.pdir)}: start")
@@ -98,29 +95,11 @@ def _prepare(ctx, action):
 def _revise(ctx, action):
     """The reviser on the phase, scoped to the action's stage, then the plan checked: {word, line, plan_check}."""
     args, sid = action.args, action.stage
-    pair = (args.get("premium") and premium_pair(ctx)) or _review_pair(ctx)
+    pair = (args.get("premium") and premium_pair(ctx)) or route(ctx, "review", {}, {})
     ask = {"label": args["what"], "kind": args["what"], "sid": sid, "extra": [f"- Problem: {args['problem']}"],
            "keep_briefs": False, "what": args["what"], "flags": {}}
-    res = call(ctx, ask, pair)
-    keep_handoff(res)
-    if res["exit"] not in (0, 8):
-        raise Halt("build-error", res["stderr"])
-    record_charged(ctx, args["what"], pair, res, {})
-    word = re.fullmatch(r"Result: (revised|unchanged)", res["line"])
-    return {"word": word and word.group(1), "line": res["line"], "plan_check": word and _plan_check(ctx)}
-
-
-def _plan_check(ctx):
-    """The phase check's lines when it fails, else None."""
-    phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
-    number = next(p["phase"] for p in phases if p["dir"] == os.path.basename(ctx.pdir))
-    code, out = ctx.legacy.check_phase(ctx.plan_dir, ctx.top, number)
-    return "\n".join(out) if code else None
-
-
-def _review_pair(ctx):
-    asked = request("review", {}, {}, ctx.routing.premium_cap())
-    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked)
+    word, line = revise(ctx, ask, pair)
+    return {"word": word, "line": line, "plan_check": word and plan_check(ctx)}
 
 
 # ---- build, gate and commit
@@ -130,7 +109,7 @@ def _build(ctx, action):
     gate refuses the pair."""
     sid, args = action.stage, action.args
     if args["shelve"]:
-        _shelve(ctx)
+        shelve(ctx, {p for p, _ in NAMES})
     patches = args["run"].get("patches", {})
     extra = [failed_patch_line(patches[sid])] if sid in patches else []
     brief = load_json(os.path.join(ctx.pdir, f"{sid}.json"))["brief"]
@@ -156,7 +135,7 @@ def _gate(ctx, action):
         gated("reject", ctx.gate.reject, sid, args["why"])
         say(f"stage {sid}: rejected: {args['why']}")
         return {"run": _with_patch(ctx, args["run"], sid, res)}
-    if not res["exit"] and _stages(ctx)[sid]["brief"]["checks"]:
+    if not res["exit"] and read_stages(ctx)[sid]["brief"]["checks"]:
         # shortcut: said when outside paths keep the gate from running the checks too; say it from the gate's
         # record when Gate.record reports whether it ran them
         say(f"stage {sid}: checks")
@@ -191,37 +170,13 @@ def _with_patch(ctx, run, sid, res):
     return {**run, "patches": {**run.get("patches", {}), sid: path}} if path else run
 
 
-def _shelve(ctx):
-    """Put every review file aside under the next free number and drop the findings entries, so the phase is reviewed
-    again after the rebuild."""
-    present = [n for n in NAMES.values() if os.path.isfile(os.path.join(ctx.pdir, n))]
-    if not present:
-        return
-    n = 1 + max((int(m.group(1)) for m in map(REVIEW_FILE.fullmatch, os.listdir(ctx.pdir)) if m), default=0)
-    for name in present:
-        os.rename(os.path.join(ctx.pdir, name), os.path.join(ctx.pdir, f"{name[:-5]}-{n}.json"))
-    path = os.path.join(ctx.pdir, "phase.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "record": {**doc["record"], "findings": []}})
-
-
 # ---- shared
 
 def _save_halt(ctx, halt):
     """Write the halt, or None to clear it, into phase.json's record and render the plan again."""
     path = os.path.join(ctx.pdir, "phase.json")
-    save_json(path, set_halt(load_json(path), halt, _utc(ctx.clock.now())))
+    save_json(path, set_halt(load_json(path), halt, utc(ctx.clock.now())))
     ctx.legacy.render_plan(ctx.plan_dir)
-
-
-def _stages(ctx):
-    names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(ctx.pdir)),
-                   key=lambda n: [int(x) for x in n[:-5].split(".")])
-    return {n[:-5]: load_json(os.path.join(ctx.pdir, n)) for n in names}
-
-
-def _utc(seconds):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
 
 STEPS = {"prepare": _prepare, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit}

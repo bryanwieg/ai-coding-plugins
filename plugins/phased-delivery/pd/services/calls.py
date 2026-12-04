@@ -18,7 +18,7 @@ from pd.rules.gate import scope
 from pd.services.gate import RUNS, STAGE_FILE
 from pd.services.inputs import call_inputs
 from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
-from pd.services.run_context import Halt, gated, last_line, phase_record, plan_rel, restore, say
+from pd.services.run_context import Halt, gated, last_line, phase_record, plan_rel, restore, say, utc
 
 GUIDE_DIR = os.path.join(PLUGIN, "skills", "implement-in-phases")
 REVISE_GUIDE = os.path.join(GUIDE_DIR, "revise-guide.md")
@@ -87,7 +87,7 @@ def _one(ctx, job):
     done = threading.Event()
     watcher = threading.Thread(target=_follow, args=(label, os.path.join(folder, "progress.log"), done), daemon=True)
     watcher.start()
-    started, begun = _utc(ctx.clock.now()), ctx.clock.monotonic()
+    started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     try:
         result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, _limits())
     finally:
@@ -199,7 +199,7 @@ def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> 
     text = "\n".join(inputs)
     load = stage_load(brief, ctx.git, phase_record(ctx)["start_commit"], text, found)
     request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
-    return {**_route(ctx, "build", load["needs"], request), "load": load}
+    return {**route(ctx, "build", load["needs"], request), "load": load}
 
 
 def premium_pair(ctx) -> dict | None:
@@ -207,13 +207,14 @@ def premium_pair(ctx) -> dict | None:
     revise of the phase ran on that pair; Fable within its weekly room."""
     if not load_settings(ctx.top, ctx.plan_dir)["premium_reviser"]:
         return None
-    pair = _route(ctx, "top", {}, {})
+    pair = route(ctx, "top", {}, {})
     runs = phase_record(ctx).get("runs", [])
     used = any(x["stage"] == "revise" and (x["model"], x["effort"]) == (pair["model"], pair["effort"]) for x in runs)
     return None if used else pair
 
 
-def _route(ctx, role, needs, steps):
+def route(ctx, role: str, needs: dict, steps: dict) -> dict:
+    """The pair the routing gives role for needs, steps up or down, under the premium cap."""
     asked = rules.request(role, needs, steps, ctx.routing.premium_cap())
     return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked)
 
@@ -273,7 +274,3 @@ def _counts(result):
 
 def _number(value):
     return None if value in (None, UNKNOWN) else float(value)
-
-
-def _utc(seconds):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))

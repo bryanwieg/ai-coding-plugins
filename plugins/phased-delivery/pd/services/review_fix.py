@@ -8,7 +8,6 @@ import json
 import os
 import re
 import sys
-import time
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import read_review
@@ -18,12 +17,13 @@ from pd.render.inputs import failed_patch_line, previous_lines
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line
 from pd.rules.load import needs
-from pd.rules.routing import is_top, request
-from pd.services.calls import call, keep_handoff, keep_patch, record_charged, stage_pair
-from pd.services.gate import PRACTICE_KINDS, STAGE_FILE, Declined
+from pd.rules.routing import is_top
+from pd.services.calls import call, keep_handoff, keep_patch, record_charged, route, stage_pair
+from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
-from pd.services.run_context import Halt, gated, phase_record, plan_rel, restore, say
+from pd.services.run_context import Halt, gated, phase_record, plan_check, plan_rel, restore, say, utc
+from pd.services.run_context import read_stages as _stages
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
@@ -76,7 +76,7 @@ def _pass(ctx, stages, kind, rnd, standard=False):
     path = os.path.join(ctx.pdir, name)
     lines, routed = (_conformance(ctx, stages, path) if kind == "conformance"
                      else _practice(ctx, stages, (kind, rnd)))
-    pair = _pair(ctx, "review") if standard else routed
+    pair = route(ctx, "review", {}, {}) if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     res = call(ctx, _ask(name[:-5], kind, None, lines, "review"), pair)
     keep_handoff(res)
@@ -104,7 +104,7 @@ def _conformance(ctx, stages, path):
              "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
              f"- {suite}"]
-    return lines, _pair(ctx, "top" if is_top(loads) else "review")
+    return lines, route(ctx, "top" if is_top(loads) else "review", {}, {})
 
 
 def _practice(ctx, stages, key):
@@ -116,7 +116,7 @@ def _practice(ctx, stages, key):
     lines = [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
              "- Not measured: " + (", ".join(unmeasured) or "none"), *(_reuse_lines(ctx) if kind == "reuse" else []),
              f"- Review file to write: `{path}`"]
-    return lines, _pair(ctx, "pass")
+    return lines, route(ctx, "pass", {}, {})
 
 
 def _reuse_lines(ctx):
@@ -346,7 +346,7 @@ def _unfixed(ctx, sid, keys, lines):
     say(f"stage {sid}: revising for its measured findings")
     if _revise(ctx, sid, listed) == "unchanged":
         raise Halt("practice-unresolved", f"stage {sid}: the reviser changed nothing for:\n{listed}")
-    _shelve(ctx, passes)
+    shelve(ctx, passes)
     path = os.path.join(ctx.pdir, "phase.json")
     doc = load_json(path)
     save_json(path, {**doc, "record": {**doc["record"], "review_restarts": 1}})
@@ -355,25 +355,30 @@ def _unfixed(ctx, sid, keys, lines):
 
 def _revise(ctx, sid, listed):
     """Run the reviser for the stage's listed problem and check the phase: 'revised' or 'unchanged'."""
-    pair = _pair(ctx, "review")
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
-    res = call(ctx, _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise"), pair)
+    ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
+    word, line = revise(ctx, ask, route(ctx, "review", {}, {}))
+    if not word:  # an escalate line, or none
+        raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {line or NO_RESULT}\n{listed}")
+    failed = plan_check(ctx)
+    if failed:
+        raise Halt("revise-failed", failed)
+    return word
+
+
+def revise(ctx, ask: dict, pair: dict) -> tuple[str | None, str]:
+    """The reviser's call for ask on pair, recorded as ask's what: ('revised' or 'unchanged', or None for an
+    escalation or no result; the report's last line). Raises Halt build-error when the call fails."""
+    res = call(ctx, ask, pair)
     keep_handoff(res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    record_charged(ctx, "revise", pair, res, {})
+    record_charged(ctx, ask["what"], pair, res, {})
     word = re.fullmatch(r"Result: (revised|unchanged)", res["line"])
-    if not word:  # an escalate line, or none
-        raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {res['line'] or NO_RESULT}\n{listed}")
-    phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
-    number = next(p["phase"] for p in phases if p["dir"] == os.path.basename(ctx.pdir))
-    code, out = ctx.legacy.check_phase(ctx.plan_dir, ctx.top, number)
-    if code:
-        raise Halt("revise-failed", "\n".join(out))
-    return word.group(1)
+    return word and word.group(1), res["line"]
 
 
-def _shelve(ctx, passes):
+def shelve(ctx, passes) -> None:
     """Put the review files of passes aside and drop their findings entries, so they review the phase again."""
     present = [n for (p, _), n in NAMES.items() if p in passes and os.path.isfile(os.path.join(ctx.pdir, n))]
     if not present:
@@ -427,7 +432,7 @@ def _review_suite(ctx):
 def _run_suite(ctx, when):
     """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
     print(f"[suite] $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
-    started, begun = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ctx.clock.now())), ctx.clock.monotonic()
+    started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     proc, lines = ctx.runner.spawn(["sh", "-c", ctx.settings["suite"]], ctx.top, None, None), []
     for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
         print(f"[suite] {line}", file=sys.stderr, flush=True)
@@ -454,17 +459,6 @@ def _suite_result(entry, lines):
 def _ask(label, kind, sid, extra, what):
     return {"label": label, "kind": kind, "sid": sid, "extra": extra, "keep_briefs": False, "what": what,
             "flags": {}}
-
-
-def _pair(ctx, role):
-    asked = request(role, {}, {}, ctx.routing.premium_cap())
-    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked)
-
-
-def _stages(ctx):
-    names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(ctx.pdir)),
-                   key=lambda n: [int(x) for x in n[:-5].split(".")])
-    return {n[:-5]: load_json(os.path.join(ctx.pdir, n)) for n in names}
 
 
 def _mark(ctx, keys, status):

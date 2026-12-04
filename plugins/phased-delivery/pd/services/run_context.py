@@ -10,7 +10,7 @@ from pd.effects.legacy import Legacy
 from pd.effects.models import Models
 from pd.effects.system import Git
 from pd.rules.gate import scope
-from pd.services.gate import Gate, Refused
+from pd.services.gate import STAGE_FILE, Gate, Refused
 from pd.services.models import Routing
 
 
@@ -60,6 +60,26 @@ def say(text: str) -> None:
 def phase_record(ctx) -> dict:
     """The record of phase.json, as it is now."""
     return load_json(os.path.join(ctx.pdir, "phase.json"))["record"]
+
+
+def read_stages(ctx) -> dict:
+    """The phase's stage files by id, in numeric order."""
+    names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(ctx.pdir)),
+                   key=lambda n: [int(x) for x in n[:-5].split(".")])
+    return {n[:-5]: load_json(os.path.join(ctx.pdir, n)) for n in names}
+
+
+def plan_check(ctx) -> str | None:
+    """The phase check's lines when it fails, else None."""
+    phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
+    number = next(p["phase"] for p in phases if p["dir"] == os.path.basename(ctx.pdir))
+    code, out = ctx.legacy.check_phase(ctx.plan_dir, ctx.top, number)
+    return "\n".join(out) if code else None
+
+
+def utc(seconds: float) -> str:
+    """seconds since the epoch as the records' UTC time."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
 
 def gated(what: str, fn, *args):
