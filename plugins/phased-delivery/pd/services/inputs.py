@@ -9,7 +9,7 @@ from pd.data.plan import read_plan
 from pd.effects.legacy import PLAN_CHECK
 from pd.render import inputs as render
 from pd.rules.driver import PASSES
-from pd.services.gate import STAGE_FILE
+from pd.services.run_context import phase_record, read_stages
 
 HANDOFFS_CAP, INLINE_HANDOFFS_CAP, INLINE_PACK_CAP = 300, 150, 30000
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -61,7 +61,7 @@ def _revise(ctx, sid, extra):
 
 
 def _review(ctx, kind, extra):
-    rec = _record(ctx)
+    rec = phase_record(ctx)
     preexisting = [render.preexisting_line(rec["preexisting"])] if kind == "conformance" else []
     return [f"- Phase folder: `{ctx.pdir}`", f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`",
             *preexisting, ctx.instructions, *extra, "", _phase_pack(ctx, True)], None
@@ -71,7 +71,7 @@ def _split(ctx, sid):
     """The stage's inline packet, pack and own phase's handoffs, and context.md's text, as split_inputs gives them."""
     phase = sid.split(".")[0]
     plan = read_plan(ctx.plan_dir)
-    base = _record(ctx)["start_commit"]
+    base = phase_record(ctx)["start_commit"]
     every = render.decisions(plan.plan["decisions"])
     mine = render.decisions([x for x in plan.plan["decisions"] if {phase, "all"} & set(x["phases"])])
     # the packet holds its own phase's notes already; only the decisions are narrowed
@@ -90,13 +90,9 @@ def _split(ctx, sid):
 
 def _phase_pack(ctx, function_context):
     """The context pack of the phase's stages, its diff since the phase's start commit, and every handoff."""
-    sids = sorted(n[:-5] for n in os.listdir(ctx.pdir) if STAGE_FILE.fullmatch(n))
-    pack = ctx.legacy.pack(ctx.plan_dir, sids, ctx.top, _record(ctx)["start_commit"], function_context=function_context)
+    sids = list(read_stages(ctx))
+    pack = ctx.legacy.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"], function_context=function_context)
     return pack + render.join_handoffs([text for _, text in handoffs(ctx)], HANDOFFS_CAP)
-
-
-def _record(ctx):
-    return load_json(os.path.join(ctx.pdir, "phase.json"))["record"]
 
 
 def handoffs(ctx) -> list[tuple[str, str]]:
