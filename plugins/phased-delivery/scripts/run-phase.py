@@ -109,8 +109,7 @@ REVISE_GUIDE = os.path.join(SKILLS, "implement-in-phases", "revise-guide.md")
 STAGE_BUILDER = os.path.join(SKILLS, "implement-in-phases", "stage-builder.md")
 PHASE_REVIEWER = os.path.join(SKILLS, "implement-in-phases", "phase-reviewer.md")
 GUIDES = {"conformance": PHASE_REVIEWER,
-          "structure": os.path.join(SKILLS, "implement-in-phases", "structure-reviewer.md"),
-          "reuse": os.path.join(SKILLS, "implement-in-phases", "reuse-reviewer.md")}
+          "structure": os.path.join(SKILLS, "implement-in-phases", "structure-reviewer.md")}
 PRACTICE_PASSES = ("structure", "reuse")
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
@@ -821,29 +820,24 @@ def measured(c, stages, rec, kind):
             "- Not measured: " + (", ".join(unmeasured) or "none")]
 
 
-def reuse_lines(c):
-    """The Reuse input: every `Reuse:` line of the phase's call reports, in call order."""
-    works = run_folders(c, os.path.basename(c.pdir))
-    reports = call_files(works if c.work in works else [*works, c.work], "report.md")
-    found = sum((re.findall(r"^Reuse: .*$", open(p).read(), re.MULTILINE) for p in reports), [])
-    return ["- Reuse lines:" + ("" if found else " none"), *(f"  - {x}" for x in found)]
-
-
 def practice_inputs(c, stages, rec, path, kind, rnd):
     """(pair, inputs) of a practice pass, on the middle pair."""
     inputs = [f"- Phase folder: `{c.pdir}`",
               f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`",
-              c.instructions, f"- Round: {rnd}", *measured(c, stages, rec, kind),
-              *(reuse_lines(c) if kind == "reuse" else []), f"- Review file to write: `{path}`", "",
+              c.instructions, f"- Round: {rnd}", *measured(c, stages, rec, kind), f"- Review file to write: `{path}`", "",
               context_pack(c, sorted(stages), function_context=True)]
     return route(c, "pass"), inputs
 
 
 def review(c, stages, kind, rnd, standard=False):
     """Run one review pass, which writes its review file; a premium one stopped at its cap reruns once on the
-    STANDARD review pick."""
+    STANDARD review pick. The reuse pass and a practice round 2 call no model: the driver writes the file with no
+    findings, and ruled() adds the driver's."""
     name = build_check.REVIEW_FILES[(kind, rnd)]
     path = os.path.join(c.pdir, name)
+    if kind == "reuse" or (kind != "conformance" and rnd == 2):
+        build_check.save(path, {"findings": [], "verdict": "ready"})
+        return
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     routed, inputs = (conformance_inputs(c, stages, rec, path) if kind == "conformance"
                       else practice_inputs(c, stages, rec, path, kind, rnd))
@@ -883,14 +877,13 @@ def table_action(m):
 
 def driver_findings(c, stages, kind, reviewed):
     """Practice pass KIND's measured findings as review findings by the decision table, ordered by file, line and
-    kind; a REVIEWED mismeasured or plan-gap entry with the same file, line and kind drops one, a brief's provides
-    drops an unreferenced one, and candidates are the reviewer's to rule on."""
+    kind; a REVIEWED mismeasured or plan-gap entry with the same file, line and kind drops one, and a brief's provides
+    drops an unreferenced one."""
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
     provided = {p["name"] for p in plan_check.registry(stages)}
     later = list(reversed(plan_check.build_order(stages)))
-    kept = [m for m in phase_measure(c, stages, rec, kind)[0] if m["kind"] != "candidate"
-            and (m["file"], m["line"], m["kind"]) not in wrong
+    kept = [m for m in phase_measure(c, stages, rec, kind)[0] if (m["file"], m["line"], m["kind"]) not in wrong
             and not (m["kind"] == "unreferenced" and m["name"] in provided)]
     types = {}
     for t, ks in build_check.PRACTICE_KINDS.items():
@@ -922,10 +915,12 @@ def checked(c, kind, rnd, old):
 
 def ruled(c, stages, kind, rnd, old, findings):
     """The checked FINDINGS of pass KIND's round RND file; a practice file gets the driver's after the reviewer's,
-    once: when the findings record OLD has no entry for that pass and round."""
+    once: when the findings record OLD has no entry for that pass and round. Round 2 has no reviewer: round 1's
+    rulings drop its driver findings."""
     if kind == "conformance" or recorded(old, kind, rnd):
         return findings
-    return findings + driver_findings(c, stages, kind, findings)
+    rulings = load_review(c, build_check.REVIEW_FILES[(kind, 1)]) if rnd == 2 else findings
+    return findings + driver_findings(c, stages, kind, rulings)
 
 
 def commit(c, sid):
