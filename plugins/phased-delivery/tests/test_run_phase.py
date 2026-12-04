@@ -231,6 +231,8 @@ def test_prepare_only_when_unresolved(tmp_path):
     assert calls(r) == 3
     assert "[driver] prepare: skipped (nothing unresolved)" in r2.stderr.splitlines(), r2.stderr
     assert "Prepare: skipped (nothing unresolved)" in r2.stdout
+    [cited] = json.loads((r / PLAN_DIR / "02-more/02.1.json").read_text())["brief"]["context"]["code_read"]
+    assert cited["where"] == "src/base.txt:1-2", cited
     # the shows words are gone, so phase 03's citation is found nowhere and prepare runs
     (r / "src/base.txt").write_text("changed\n")
     git(r, "commit", "-q", "-am", "lose base")
