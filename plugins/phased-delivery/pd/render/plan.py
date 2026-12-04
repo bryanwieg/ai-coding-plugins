@@ -2,7 +2,7 @@
 
 import itertools
 
-from pd.render.inputs import bullets, decision_line
+from pd.render.inputs import bullets
 from pd.rules.load import needs, needs_arg
 from pd.rules.plan import brief_items, outcome_rows, phase_status, registry, stage_status
 

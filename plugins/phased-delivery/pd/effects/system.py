@@ -125,7 +125,7 @@ class Git:
     """The git repository at top, through runner."""
 
     def __init__(self, top: str, runner: Runner):
-        self.top = top
+        self.top = os.path.abspath(top)
         self.runner = runner
 
     def _git(self, *args: str) -> str:

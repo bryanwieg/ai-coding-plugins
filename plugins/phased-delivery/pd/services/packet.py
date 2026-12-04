@@ -5,7 +5,8 @@ import os
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import read_plan_files, stage_names
-from pd.render.plan import bullets, check_lines, decision_line, render_stage
+from pd.render.inputs import decision_line
+from pd.render.plan import bullets, check_lines, render_stage
 from pd.rules.citations import WHERE, norm
 from pd.rules.plan import flatten, outcome_rows
 from pd.services.plan_check import Git, Runner, with_loads
