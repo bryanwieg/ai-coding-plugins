@@ -58,7 +58,7 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
         finish=lambda stopped, trailers: log.finished.append((stopped, trailers)))
     ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0,
                                   route=lambda role, needs, asked: {"model": role, "effort": "high", "premium": False})
-    ctx.legacy = SimpleNamespace(check_phase=lambda *a: (0, []))
+    ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []))
     steps = list(script)
 
     def call(_ctx, ask, pair):

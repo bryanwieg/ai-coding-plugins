@@ -6,13 +6,15 @@ import time
 from types import SimpleNamespace
 
 from pd.data.files import load_json
-from pd.effects.legacy import Legacy
 from pd.effects.models import Models
 from pd.effects.system import Git
 from pd.rules.gate import scope
 from pd.data.plan import STAGE_FILE
 from pd.services.gate import Gate, Refused
 from pd.services.models import Routing
+from pd.services.pack import pack
+from pd.services.packet import packet
+from pd.services.plan_check import check_phase, render_plan
 
 
 class Halt(Exception):
@@ -51,7 +53,12 @@ def context(args, runner, clock, measurer) -> SimpleNamespace:
         args=args, plan_dir=plan_dir, pdir=pdir, top=top, work=work, settings=args.build,
         instructions=f"- Project instructions: {named}", runner=runner, clock=clock, git=git,
         gate=Gate(top, pdir, git, runner, measurer), models=Models(runner, clock, top),
-        routing=Routing(plan_dir, pdir, args.table, args.allow_fable, work), legacy=Legacy(runner))
+        routing=Routing(plan_dir, pdir, args.table, args.allow_fable, work), planning=planning())
+
+
+def planning() -> SimpleNamespace:
+    """The pd planning services the driver calls in-process: packet, pack, check_phase and render_plan."""
+    return SimpleNamespace(packet=packet, pack=pack, check_phase=check_phase, render_plan=render_plan)
 
 
 def say(text: str) -> None:
@@ -80,7 +87,7 @@ def plan_check(ctx) -> str | None:
     """The phase check's lines when it fails, else None."""
     phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
     number = next(p["phase"] for p in phases if p["dir"] == os.path.basename(ctx.pdir))
-    code, out = ctx.legacy.check_phase(ctx.plan_dir, ctx.top, number)
+    code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, number)
     return "\n".join(out) if code else None
 
 

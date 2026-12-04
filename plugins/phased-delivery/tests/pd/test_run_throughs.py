@@ -1,8 +1,10 @@
 """Run-throughs of python3 -m pd.cli.run_phase with the fake claude, ported from tests/test_run_phase.py: each scenario
 drives whole phases over a temporary git repository and checks what run-phase.py does."""
+import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +12,7 @@ import sys
 import pytest
 
 from pd.cli import run_phase
-from pd.effects import models
+from pd.effects import models, system
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -372,3 +374,25 @@ def test_fast(tmp_path, monkeypatch):
     assert seconds < 1, seconds
     probes = [x for x in (tmp_path / "claude.log").read_text().splitlines() if "--version" in x]
     assert len(reads) == 1 and len(probes) == 1, (reads, probes)
+
+
+def test_no_old_script(tmp_path, monkeypatch):
+    # O6: the happy path in-process, as test_fast runs it; exec_module never enters sys.modules, so loads are
+    # recorded where a script file becomes a spec, and commands where the Runner runs or spawns them
+    repo = make_repo(tmp_path)
+    for k, v in fake_env(repo, HAPPY).items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.chdir(repo)
+    loaded, commands = [], []
+    spec_from = importlib.util.spec_from_file_location
+    monkeypatch.setattr(importlib.util, "spec_from_file_location",
+                        lambda name, path, *a, **k: loaded.append(str(path)) or spec_from(name, path, *a, **k))
+    for method in ("run", "spawn"):
+        original = getattr(system.Runner, method)
+        monkeypatch.setattr(system.Runner, method, lambda self, cmd, *a, _o=original, **k:
+                            commands.append(" ".join(map(str, cmd))) or _o(self, cmd, *a, **k))
+    code = run_phase.main([PHASE, "--repo", str(repo), "--table", str(TABLE), "--work", str(tmp_path / "work")])
+    assert code == 0 and read(repo, "phase.json")["record"].get("built")
+    old = re.compile(r"(^|[/\s])scripts/[^/\s]+\.py\b")
+    assert [p for p in loaded if old.search(p)] == [] and [c for c in commands if old.search(c)] == []
+    assert any("claude" in c for c in commands)

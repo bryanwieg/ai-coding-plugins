@@ -6,7 +6,6 @@ import os
 
 from pd.data.files import load_json
 from pd.data.plan import read_plan
-from pd.effects.legacy import PLAN_CHECK
 from pd.render import inputs as render
 from pd.rules.driver import PASSES
 from pd.services.run_context import phase_record, read_stages
@@ -20,7 +19,7 @@ def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> tuple[list
     the extra lines the loop adds, such as a failed try's patch.
 
     ctx gives plan_dir, pdir, top (the repository), work (the run's work folder), instructions (the project
-    instructions line) and legacy (a Legacy). Where extra goes, by kind:
+    instructions line) and planning (run_context.planning()). Where extra goes, by kind:
     - build: after the reasons of the retry, which the stage's record gives (failed_patch_line among them);
     - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
     - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
@@ -51,8 +50,7 @@ def _stage_call(ctx, sid, lines):
 
 
 def _revise(ctx, sid, extra):
-    guides = render.guides_line(os.path.join(PLUGIN, "skills", "plan-in-phases"), os.path.normpath(PLAN_CHECK),
-                                ctx.top)
+    guides = render.guides_line(os.path.join(PLUGIN, "skills", "plan-in-phases"), PLUGIN, ctx.top)
     head = [f"- Phase folder: `{ctx.pdir}`", *extra, ctx.instructions, guides]
     if sid is None:
         return [*head, "", _phase_pack(ctx, False)], None
@@ -75,9 +73,9 @@ def _split(ctx, sid):
     every = render.decisions(plan.plan["decisions"])
     mine = render.decisions([x for x in plan.plan["decisions"] if {phase, "all"} & set(x["phases"])])
     # the packet holds its own phase's notes already; only the decisions are narrowed
-    packet = ctx.legacy.packet(ctx.plan_dir, sid, ctx.top).replace(f"Decisions:\n{every}\n\n", f"Decisions:\n{mine}\n\n", 1)
-    pack = ctx.legacy.pack(ctx.plan_dir, [sid], ctx.top, base)
-    inline_pack = pack if len(pack) <= INLINE_PACK_CAP else ctx.legacy.pack(ctx.plan_dir, [sid], ctx.top, base,
+    packet = ctx.planning.packet(ctx.plan_dir, sid, ctx.top).replace(f"Decisions:\n{every}\n\n", f"Decisions:\n{mine}\n\n", 1)
+    pack = ctx.planning.pack(ctx.plan_dir, [sid], ctx.top, base)
+    inline_pack = pack if len(pack) <= INLINE_PACK_CAP else ctx.planning.pack(ctx.plan_dir, [sid], ctx.top, base,
                                                                              cap=INLINE_PACK_CAP)
     found = handoffs(ctx)
     own = render.join_handoffs([text for p, text in found if p == phase], INLINE_HANDOFFS_CAP)
@@ -91,7 +89,7 @@ def _split(ctx, sid):
 def _phase_pack(ctx, function_context):
     """The context pack of the phase's stages, its diff since the phase's start commit, and every handoff."""
     sids = list(read_stages(ctx))
-    pack = ctx.legacy.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"], function_context=function_context)
+    pack = ctx.planning.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"], function_context=function_context)
     return pack + render.join_handoffs([text for _, text in handoffs(ctx)], HANDOFFS_CAP)
 
 

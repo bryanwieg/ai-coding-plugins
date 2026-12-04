@@ -171,7 +171,7 @@ def _save_halt(ctx, halt):
     """Write the halt, or None to clear it, into phase.json's record and render the plan again."""
     path = os.path.join(ctx.pdir, "phase.json")
     save_json(path, set_halt(load_json(path), halt, utc(ctx.clock.now())))
-    ctx.legacy.render_plan(ctx.plan_dir)
+    ctx.planning.render_plan(ctx.plan_dir)
 
 
 STEPS = {"prepare": _prepare, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit}

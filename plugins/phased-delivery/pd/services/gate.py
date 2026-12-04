@@ -12,12 +12,12 @@ import time
 from pd.data import files
 from pd.data.plan import STAGE_FILE, load_checked, schema
 from pd.data.records import add_attempt, add_run, pin_revision, stage_status
-from pd.effects.legacy import Legacy
 from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.load import needs, needs_arg
 from pd.rules.stage_checks import problem, revision_problems
 from pd.services.load import dimensions
+from pd.services.plan_check import render_plan
 
 RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
@@ -160,7 +160,7 @@ class Gate:
         subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
         sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines + [_earlier_line(y) for y in earlier] + trailers))
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
-        Legacy(self.runner).render_plan(self.plan_dir)
+        render_plan(self.plan_dir)
         return sha
 
     def spend(self) -> float:
@@ -201,7 +201,7 @@ class Gate:
             raise ValueError(f"git log: {(log.err + log.out).strip()}")
         last = next(h for h in log.out.split() if any(c.startswith(h) or h.startswith(c) for c in ours))
         self._save_phase(pj, built=last)
-        Legacy(self.runner).render_plan(self.plan_dir)
+        render_plan(self.plan_dir)
 
     def _needs(self, x, brief, start):
         """The attempt's routed needs; for one recorded without routing, the brief's at the phase's start."""
