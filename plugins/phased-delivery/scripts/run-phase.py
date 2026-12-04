@@ -883,10 +883,10 @@ def table_action(m):
 
 def driver_findings(c, stages, kind, reviewed):
     """Practice pass KIND's measured findings as review findings by the decision table, ordered by file, line and
-    kind; a REVIEWED mismeasured entry with the same file, line and kind drops one, a brief's provides drops an
-    unreferenced one, and candidates are the reviewer's to rule on."""
+    kind; a REVIEWED mismeasured or plan-gap entry with the same file, line and kind drops one, a brief's provides
+    drops an unreferenced one, and candidates are the reviewer's to rule on."""
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
-    wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] == "mismeasured"}
+    wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
     provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
     later = list(reversed(plan_check.build_order(stages)))
     kept = [m for m in phase_measure(c, stages, rec, kind)[0] if m["kind"] != "candidate"
