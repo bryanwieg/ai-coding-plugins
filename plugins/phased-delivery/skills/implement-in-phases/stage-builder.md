@@ -145,9 +145,9 @@ of the pack hold what the gate measures against:
 
 ## Write it the way the phase review measures it
 
-After the last stage, the structure and reuse reviewers report each of
-these kinds as a finding, and each finding costs a fix call. Write the code
-so none applies:
+After the last stage, the structure reviewer and the driver's measure
+report each of these kinds as a finding, and most findings cost a fix call.
+Write the code so none applies:
 
 - `split`: when two parts of a function or file share no names, put each
   in its own function or file.
@@ -204,9 +204,6 @@ choices for the user outside a stop.
   the diff does not show, decisions made inside the brief, where the helpers
   and tests you needed live. Not a summary of the diff. The driver keeps
   it; leave the section out when there is nothing to hand off.
-- For each new function, one line
-  `Reuse: <function>: searched <terms>; considered <function | none found>`,
-  after the Handoff section and before the Process line.
 - Just before the last line, outside the Handoff section, one line
   `Process: <one sentence>` naming a concern with the plugin's
   instructions, packet, tools or checks (how the plugin worked, not the

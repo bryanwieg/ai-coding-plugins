@@ -28,10 +28,11 @@ your own assumptions about the codebase: open the files.
 
 Report only the finding types listed under "What counts as a finding", each
 with evidence; anything else is not a finding, however true. Do not report
-wording or style. The structure and reuse passes review the code's
-structure, code nothing calls, and duplicated logic, with the measurer's
-findings; do not report those here, and do not report again a kind the
-measurer reports.
+wording or style. The structure pass reviews the code's structure, and
+code nothing calls and duplicated logic are covered by the structure pass
+and the driver's measured reuse findings; do not report those here, not
+even duplication the measurer cannot see, and do not report again a kind
+the measurer reports.
 
 ## Critical default
 
@@ -93,7 +94,7 @@ types below are the same for every kind.
 | `test` | a test a brief names is missing, does not check what a user observes, fails, is flaky or over the budget, or an expected-fail mark is left on a test that should pass; or a test no brief names | a test you would structure differently |
 | `assumption` | a phase assumption is false in the built code; say in `evidence` which later phase or earlier architecture it affects | |
 | `rule` | a project rule or limit is broken | |
-| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the structure and reuse passes report those |
+| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the structure pass and the driver's measured reuse findings cover those |
 
 ## Report
 

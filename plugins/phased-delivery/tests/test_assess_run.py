@@ -46,7 +46,7 @@ def test_fact_sheet_of_built_phase(tmp_path):
     assert "- 01.2 built at revision 2: latest revision accepted" in found["Revisions"]
     assert "- 01 revise (gpt-9-sol high): revised" in found["Revisions"]
     assert found["Process feedback"] == "- 01.1 build (gpt-9-sol high): the packet missed the test helper"
-    assert "| build | 4 |" in found["Tokens by role"] and "| review | 3 |" in found["Tokens by role"]
+    assert "| build | 4 |" in found["Tokens by role"] and "| review | 2 |" in found["Tokens by role"]
     assert found["Work by model"].startswith("Range `") and "2 accepted stages" in found["Work by model"]
     # records from before feedback and halts: no feedback keys, only the single record.halt
     for name in ("01.1.json", "01.2.json", "phase.json"):

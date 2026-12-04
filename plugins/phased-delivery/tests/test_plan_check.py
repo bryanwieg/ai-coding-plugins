@@ -580,6 +580,68 @@ def test_pack_relocates_citations(tmp_path):
     assert "### app/limit.py:1-1\n" not in p.stdout
 
 
+def test_relocate_rewrites_moved_citations(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\nCOUNT = 0\n\ndef check_rate(addr):\n    return counts[addr] < LIMIT\n")
+    cite = lambda where, shows: {"where": where, "shows": shows, "fact": "f"}
+    cites = [cite("app/limit.py:4-5", "def check_rate"), cite("app/limit.py:1", "LIMIT = 5"),
+             cite("app/limit.py:2", "COUNT = 0"), cite("app/views.py:1", "def login")]
+
+    def plan(f):
+        brief(f, "01.2")["context"]["code_read"] = cites
+        brief(f, "01.1")["context"]["code_read"] = [cite("app/limit.py:1", "LIMIT = 5")]
+        f[f"{P1}01.1.json"]["record"] = {"attempts": [{"n": 1}]}
+    run(tmp_path, changed(plan))
+    _, base = commit_base(tmp_path)
+    before = {n: json.loads((tmp_path / "plan" / P1 / n).read_text()) for n in ("01.1.json", "01.2.json")}
+    # an earlier stage moved check_rate to a sibling file, LIMIT down and dropped COUNT
+    (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\nLIMIT = 5\n")
+    (tmp_path / "app" / "rate.py").write_text("from app.limit import LIMIT\n\n\ndef check_rate(addr):\n"
+                                              "    return counts[addr] < LIMIT\n")
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--relocate", "01", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    assert p.stdout.splitlines() == ["01.2: app/limit.py:4-5 -> app/rate.py:1-5", "01.2: app/limit.py:1 -> app/limit.py:3-6"]
+    after = {n: json.loads((tmp_path / "plan" / P1 / n).read_text()) for n in ("01.1.json", "01.2.json")}
+    assert after["01.1.json"] == before["01.1.json"]
+    expected = copy.deepcopy(before["01.2.json"])
+    expected["brief"]["context"]["code_read"][0]["where"] = "app/rate.py:1-5"
+    expected["brief"]["context"]["code_read"][1]["where"] = "app/limit.py:3-6"
+    assert after["01.2.json"] == expected
+
+
+def test_relocate_leaves_malformed_where(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\n")
+
+    def plan(f):
+        brief(f, "01.2")["context"]["code_read"] = [{"where": "app/limit.py", "shows": "LIMIT = 5", "fact": "f"}]
+    run(tmp_path, changed(plan))
+    _, base = commit_base(tmp_path)
+    before = (tmp_path / "plan" / P1 / "01.2.json").read_text()
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--relocate", "01", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert (p.returncode, p.stdout) == (0, ""), p.stderr
+    assert (tmp_path / "plan" / P1 / "01.2.json").read_text() == before
+
+
+def test_relocate_leaves_pinned_stage(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "limit.py").write_text("LIMIT = 5\n")
+
+    def plan(f):
+        brief(f, "01.2")["context"]["code_read"] = [{"where": "app/limit.py:1", "shows": "LIMIT = 5", "fact": "f"}]
+        f[f"{P1}01.2.json"]["record"] = {"revisions": {"1": "pinned"}}
+    run(tmp_path, changed(plan))
+    _, base = commit_base(tmp_path)
+    before = (tmp_path / "plan" / P1 / "01.2.json").read_text()
+    (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\nLIMIT = 5\n")
+    p = subprocess.run([sys.executable, SCRIPT, str(tmp_path / "plan"), "--relocate", "01", "--base", base,
+                        "--repo", str(tmp_path)], capture_output=True, text=True)
+    assert (p.returncode, p.stdout) == (0, ""), p.stderr
+    assert (tmp_path / "plan" / P1 / "01.2.json").read_text() == before
+
+
 def test_cite_resolves_by_shows(tmp_path):
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\n\n\n\nLIMIT = 5\n")

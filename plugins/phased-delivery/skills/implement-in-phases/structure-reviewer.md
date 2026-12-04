@@ -8,9 +8,9 @@ Inputs the orchestrator fills in:
 
 - Phase folder: `<plan>/NN-name` (read its `phase.md`; the stage files `NN.n.json` hold each brief's `files`)
 - Diff of the phase: `<base commit>`, all its stage and fix commits at once
-- Round: `1` or `2`
+- Round: `1`
 - Measured findings: the measurer's findings on the phase's files, each with file, line, kind, metric, value, limit and level
-- Review file to write: `<plan>/NN-name/review-structure.json` in round 1, `review-structure-r2.json` in round 2
+- Review file to write: `<plan>/NN-name/review-structure.json`
 - The context pack of every stage of the phase, with its Definitions, Helpers and Headroom sections
 
 
@@ -76,7 +76,7 @@ The table, for your reference:
 | level low on code the phase added | `note` |
 | level low on code the phase edited | `fix` |
 | `unreferenced` | remove, unless a brief's provides names it |
-| `candidate` | to the reuse reviewer, then `fix` or `note` |
+| `candidate` | `note` |
 
 When a measured finding is wrong, because the measurer counted something
 the code does not hold, write it once with action `mismeasured`, the same
@@ -112,11 +112,9 @@ one stage gets `phase`.
 
 ## Round 2
 
-Round 2 reviews the diff after the round-1 fixes. Report only findings
-with `size` `local`; leave out every finding that needs a `stage` change.
-Write again each round-1 `plan-gap` entry on a measured finding that
-still holds, with the same file, line and kind.
-After round 2 the pass stops: the driver notes what is still open.
+You review round 1 only. The driver runs round 2 itself, without a model:
+it measures the diff after the round-1 fixes, keeps your round-1
+`mismeasured` and `plan-gap` rulings and notes what is still open.
 
 ## Report
 

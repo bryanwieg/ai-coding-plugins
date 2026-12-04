@@ -5,6 +5,7 @@ Usage:
   plan-check.py PLAN_DIR [--repo DIR] [--spec FILE] [--design FILE] [--outline] [--phase NN]
   plan-check.py PLAN_DIR --packet NN.n
   plan-check.py PLAN_DIR --pack NN.n[,NN.m...] --base COMMIT [--repo DIR]
+  plan-check.py PLAN_DIR --relocate NN --base COMMIT [--repo DIR]
 
 The plan is PLAN_DIR/plan.json (plan.schema.json: outcomes, cross-phase
 decisions, existing interfaces, phases) and, per phase, a folder NN-name
@@ -32,6 +33,11 @@ adds the test's own proves text after the outcome's observable. It checks and re
 lines as they are now in --repo, with 3 lines around them, found again by
 their shows words when they moved since --base; and the citations it cannot
 find. It checks and renders nothing; exit 2 for an unknown stage.
+
+--relocate rewrites the where of each code_read citation, in phase NN's
+stages with no attempt, whose shows words left its lines but are found now
+as --pack finds them; it prints each rewrite and checks nothing. A citation
+found nowhere stays for the checks to report.
 
 --spec and --design default to the paths plan.json names in `docs`, relative
 to --repo, which defaults to the current directory.
@@ -646,6 +652,40 @@ def relocated(repo, base, where, shows, paths):
     return (*now, None) if now else then and (*then, base)
 
 
+def moved_where(repo, base, x, paths):
+    """Citation x's where as found now when its shows words left its lines; None when they did not or are not found now."""
+    m = WHERE.fullmatch(x["where"].strip().strip("`"))
+    found = m and relocated(repo, base, x["where"], x["shows"], paths)
+    if not found or found[4]:
+        return None
+    cited = found[3][int(m.group(2)) - 1:int(m.group(3) or m.group(2))]
+    stays = found[0] == m.group(1) and norm(x["shows"]) in norm(" ".join(cited))
+    return None if stays else f"{found[0]}:{found[1]}-{found[2]}"
+
+
+def relocate(plan_dir, phase, repo, base):
+    """Rewrite the moved code_read citations of phase's stages with no attempt, printing each; exit status."""
+    plan = read_json(os.path.join(plan_dir, "plan.json"))
+    pdir = next((os.path.join(plan_dir, ph["dir"]) for ph in plan["phases"] if ph["phase"] == phase), None)
+    if base is None or pdir is None:
+        print("--relocate needs --base COMMIT" if pdir else f"--relocate {phase} is not a phase of the plan", file=sys.stderr)
+        return 2
+    for name in stage_files(pdir):
+        s = read_json(os.path.join(pdir, name))
+        # a pinned revision is checked against its hash at start, so rewriting it would halt brief-changed
+        if s["record"].get("attempts") or str(s["brief"]["revision"]) in s["record"].get("revisions", {}):
+            continue
+        paths, cites = [f["path"] for f in s["brief"]["files"]], s["brief"]["context"]["code_read"]
+        new = [{**x, "where": moved_where(repo, base, x, paths) or x["where"]} for x in cites]
+        for old, now in zip(cites, new):
+            if old != now:
+                print(f"{name[:-5]}: {old['where']} -> {now['where']}")
+        if new != cites:
+            context = {**s["brief"]["context"], "code_read": new}
+            sibling("build-check").save(os.path.join(pdir, name), {**s, "brief": {**s["brief"], "context": context}})
+    return 0
+
+
 def unit(path, lines, line):
     """(first, last) of the innermost Python function or class, or the Markdown section, holding line; None if none fits."""
     if path.endswith(".py"):
@@ -828,9 +868,29 @@ def report(r, rendered, quotes):
     return 1 if r.errors() else 0
 
 
+def printed(plan_dir, opts, repo):
+    """--relocate, --pack or --packet, which print and check nothing; the exit status."""
+    if opts["--relocate"] is not None:
+        return relocate(plan_dir, opts["--relocate"], repo, opts["--base"])
+    if opts["--pack"] is not None and opts["--base"] is None:
+        print("--pack needs --base COMMIT", file=sys.stderr)
+        return 2
+    try:
+        text = (pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"]) if opts["--pack"] is not None
+                else packet(plan_dir, opts["--packet"], repo))
+    except (OSError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return 2
+    if text is None:
+        print(f"--packet {opts['--packet']} is not a stage of the plan", file=sys.stderr)
+        return 2
+    print(text, end="")
+    return 0
+
+
 def main(argv):
     args, opts = [], {"--repo": ".", "--spec": None, "--design": None, "--phase": None, "--packet": None,
-            "--pack": None, "--base": None}
+            "--pack": None, "--base": None, "--relocate": None}
     outline, i = False, 0
     while i < len(argv):
         if argv[i] in opts and i + 1 < len(argv):
@@ -845,21 +905,8 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     plan_dir, repo, scope = args[0], opts["--repo"], opts["--phase"]
-    if opts["--pack"] is not None and opts["--base"] is None:
-        print("--pack needs --base COMMIT", file=sys.stderr)
-        return 2
-    if opts["--pack"] is not None or opts["--packet"] is not None:
-        try:
-            text = (pack(plan_dir, opts["--pack"].split(","), repo, opts["--base"]) if opts["--pack"] is not None
-                    else packet(plan_dir, opts["--packet"], repo))
-        except (OSError, ValueError) as e:
-            print(e, file=sys.stderr)
-            return 2
-        if text is None:
-            print(f"--packet {opts['--packet']} is not a stage of the plan", file=sys.stderr)
-            return 2
-        print(text, end="")
-        return 0
+    if any(opts[k] is not None for k in ("--relocate", "--pack", "--packet")):
+        return printed(plan_dir, opts, repo)
     r = Report()
     plan_path = os.path.join(plan_dir, "plan.json")
     if not os.path.exists(plan_path):
