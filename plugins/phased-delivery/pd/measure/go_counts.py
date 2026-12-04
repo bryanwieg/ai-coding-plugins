@@ -25,8 +25,8 @@ def counts(texts):
     if len(texts) == 1:
         return {}, {k: out for k in texts}
     parts = [counts({k: t}) for k, t in texts.items()]
-    return ({k: c for found, _ in parts for k, c in found.items()},
-            {k: r for _, failed in parts for k, r in failed.items()})
+    return (dict(collections.ChainMap(*(found for found, _ in reversed(parts)))),
+            dict(collections.ChainMap(*(failed for _, failed in reversed(parts)))))
 
 
 def run_go(texts):
