@@ -81,7 +81,13 @@ to `<plan>/runs/<phase dir>/plugin-<short commit>/`, reused when present,
 and prints `plugin: repo at <short commit>` after the `work:` line.
 Untracked copies of the plugin do not count.
 
-Every run starts with `build-check.py start`, which validates the phase.
+While no stage of the phase has an attempt, the driver first runs
+`plan-check.py --relocate NN --base <start_commit>` (`HEAD` before the
+first start): in each stage with no attempt and no pinned revision, it
+rewrites the `where` of a `code_read` citation whose shows words left the
+cited lines but are found now. A failure halts `revise-failed`.
+
+Every run then runs `build-check.py start`, which validates the phase.
 The first time it writes `start_commit` and the paths already modified
 (`preexisting`); on a rerun it adds the paths modified since, other than
 stage files and the plan's, so files the user added or edited between runs
@@ -393,10 +399,10 @@ when it fails. After the fixes, the suite runs again when a fix was
 committed since its last run or that run failed; still failing, it halts
 `suite-failed` with its exit and the end of its output.
 
-Then the driver runs round 1 of the review: three headless reviewers, each
+Then the driver runs round 1 of the review: two headless reviewers, each
 a new call, on the phase's diff from `start_commit` (every stage and fix
 commit, `git diff --function-context`, so each change shows its whole
-function):
+function), and one pass of its own:
 
 - conformance: [phase-reviewer.md](phase-reviewer.md) at the review pair,
   with the preexisting edits, the stages that have no check commands, a
@@ -406,13 +412,13 @@ function):
   `review.json`;
 - structure: [structure-reviewer.md](structure-reviewer.md), writing
   `review-structure.json`;
-- leftovers and reuse: [reuse-reviewer.md](reuse-reviewer.md), writing
-  `review-reuse.json`, also given the builders' `Reuse:` lines.
+- leftovers and reuse: no call; the driver writes `review-reuse.json` with
+  only its own measured findings, a `candidate` among them noted.
 
-The two practice passes run on the `pass` pick (`route --role pass`)
-and get the `Measured input`: the phase's files measured
+The structure pass runs on the `pass` pick (`route --role pass`)
+and gets the `Measured input`: the phase's files measured
 from `start_commit`, as a bullet per finding of the pass's kinds, or
-`none`, and the files not measured. Each reviewer adds the findings the
+`none`, and the files not measured. The reviewer adds the findings the
 measurer cannot see, marks a measured one `mismeasured` with the line that
 shows the count, and looks for a better alternative: one that lowers a
 measured value, raises none past its limit and keeps behaviour. The driver
@@ -421,10 +427,12 @@ adds its own (`by: driver`). Every file must match `review.schema.json`;
 a review stopped at its cap halts `review-capped`, a missing or invalid
 file `review-invalid`.
 
-Round 2 reviews again only the practice passes whose round-1 file has an
-entry, into `review-structure-r2.json` and `review-reuse-r2.json`;
-conformance runs once. In round 2 only a `local` fix or remove is built:
-every other finding there is noted, and so is a round-2 fix that fails.
+Round 2 runs again only the practice passes whose round-1 file has an
+entry, into `review-structure-r2.json` and `review-reuse-r2.json`, and
+makes no call: the driver measures again and rules on what is left, keeping
+round 1's `mismeasured` and `plan-gap` entries. Conformance runs once. In
+round 2 only a `local` fix or remove is built: every other finding there is
+noted, and so is a round-2 fix that fails.
 
 Each finding's status is kept in `record.findings` of `phase.json`, keyed
 by its pass, round and index:

@@ -371,6 +371,11 @@ The driver runs a phase's prepare step only for an open assumption, an
 `at build:` note or a failing `plan-check.py`; otherwise it prints and
 reports `skipped (nothing unresolved)`. A citation's line numbers are only
 hints, so code that moved since planning does not make plan-check fail.
+Before a phase's first build, the driver runs `plan-check.py --relocate NN
+--base <start commit>`, which rewrites the `where` of each `code_read`
+citation whose shows words left the cited lines but are found now, in the
+stages with no attempt and no pinned revision; a failure halts
+`revise-failed`.
 
 In a repository that tracks the phased-delivery plugin itself, the driver
 re-executes that plugin as of the phase's start commit, extracted to
@@ -389,23 +394,25 @@ also kept in `phase.json`'s `record.halts` list, oldest first, with its
 is null while the halt is open), so the history survives deleting `runs/`.
 
 The review is three passes on the phase's diff, all its stage and fix
-commits: conformance (`phase-reviewer.md`, on the review route, writing
-`review.json`), structure (`structure-reviewer.md`, `review-structure.json`)
-and leftovers and reuse (`reuse-reviewer.md`, `review-reuse.json`, also given
-the builders' `Reuse:` report lines). The two practice passes run on the
-pair routed with `--role pass` and get the phase's files
-measured from its start commit. Each adds the findings the measurer cannot
-see, or marks a measured one `mismeasured`, and every reviewer looks for a
-better alternative: one that lowers a measured value, raises none past its
-limit and keeps behaviour. The driver rules on the measured findings itself
+commits, two of them model calls: conformance (`phase-reviewer.md`, on the
+review route, writing `review.json`) and structure (`structure-reviewer.md`,
+`review-structure.json`). The structure pass runs on the pair routed with
+`--role pass` and gets the phase's files measured from its start commit. It
+adds the findings the measurer cannot see, or marks a measured one
+`mismeasured`, and both reviewers look for a better alternative: one that
+lowers a measured value, raises none past its limit and keeps behaviour. The
+third pass, leftovers and reuse (`review-reuse.json`), makes no call: the
+file holds only the driver's measured findings. The driver rules on the
+measured findings itself
 by a decision table and records them with `by: driver`: a high or medium
 finding, any growth and a low finding on edited code (code that existed at
 the base) are fixed; a low finding on added code is noted; an `unreferenced`
 finding is removed, unless a brief's `provides` names it, and is then kept;
-a `candidate` is left to the reuse reviewer, who fixes or notes it.
+a `candidate` is noted.
 Conformance runs once; a practice pass with any round-1 entry runs a second
-round (`review-structure-r2.json`, `review-reuse-r2.json`), in which only a
-`local` fix is built and the rest is noted. Findings are kept in
+round (`review-structure-r2.json`, `review-reuse-r2.json`) that makes no
+call: the driver measures again and rules on what is left by round 1's
+rulings, building only a `local` fix and noting the rest. Findings are kept in
 `record.findings`, keyed by pass, round and index.
 
 A high measured finding never halts to you by itself. At the gate, the
