@@ -191,9 +191,12 @@ def _driver_findings(ctx, kind, reviewed):
             and (m["file"], m["line"], m["kind"]) not in wrong
             and not (m["kind"] == "unreferenced" and m["name"] in provided)]
     types = {k: t for t, ks in PRACTICE_KINDS.items() for k in ks}
+    owner = {}
+    for sid in later:
+        for f in stages[sid]["brief"]["files"]:
+            owner.setdefault(f["path"], sid)
     made = [{"type": types[m["kind"]], "severity": "blocking" if m["level"] == "high" else "should-fix",
-             "stage": next((sid for sid in later if m["file"] in (f["path"] for f in stages[sid]["brief"]["files"])),
-                           "phase"),
+             "stage": owner.get(m["file"], "phase"),
              "file": m["file"], "line": m["line"], "action": _table_action(m), "kind": m["kind"], "level": m["level"],
              "evidence": f"{m['level']} {m['kind']} {m['name']} {m['metric']} {m['value']}/{m['limit']}: {m['detail']}",
              "by": "driver"} for m in kept]
