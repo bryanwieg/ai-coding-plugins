@@ -7,7 +7,7 @@ import re
 from typing import NamedTuple
 
 from pd.data.files import load_json
-from pd.data.plan import STAGE_FILE, is_test, load_checked, schema
+from pd.data.plan import is_test, load_checked, read_plan_files, schema, stage_names
 from pd.data.records import stage_status
 from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
@@ -128,7 +128,7 @@ def _load_phase(plan_dir, ph, schemas):
     phase_schema, stage_schema = schemas
     pj, problems = load_checked(os.path.join(pdir, "phase.json"), phase_schema, f"{name}/phase.json") \
         if phase_schema else (None, [])
-    names = _stage_names(pdir)
+    names = stage_names(pdir)
     empty = [] if names else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
     strays = [problem(f"{name}/{n}", n[:-5], "id", f"stage {n[:-5]} is in the folder of phase {num}")
               for n in names if not n.startswith(num + ".")]
@@ -306,19 +306,9 @@ def write(plan_dir: str, git: Git, plan: dict, phases: list, nums: list[str]) ->
 
 def render_plan(plan_dir: str) -> list[str]:
     """Re-render plan.md and every phase.md from the JSON as it is, without checks; the paths written."""
-    plan = load_json(os.path.join(plan_dir, "plan.json"))
-    phases = [(ph, *_read_phase(os.path.join(plan_dir, ph["dir"]))) for ph in plan["phases"]]
+    plan, phases = read_plan_files(plan_dir)
     git = Git(plan_dir, Runner())
     top = Git(git.toplevel() or plan_dir, Runner())
     names = write(plan_dir, top, plan, phases, [ph["phase"] for ph in plan["phases"]])
     return [os.path.join(plan_dir, n) for n in names]
 
-
-def _read_phase(pdir):
-    """(phase.json, {stage id: stage file}) of the phase folder pdir, unchecked."""
-    return load_json(os.path.join(pdir, "phase.json")), {n[:-5]: load_json(os.path.join(pdir, n))
-                                                         for n in _stage_names(pdir)}
-
-
-def _stage_names(pdir):
-    return sorted(filter(STAGE_FILE.fullmatch, os.listdir(pdir)), key=lambda n: [int(x) for x in n[:-5].split(".")])

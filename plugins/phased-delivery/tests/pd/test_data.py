@@ -131,6 +131,12 @@ def check_paths(tmp_path):
     for call, arg in ((read.phase_dir, "02"), (read.stage_path, "02.1")):
         with pytest.raises(ValueError, match=r"plan\.json.*'02'"):
             call(arg)
+    for sid in ("01.10", "01.2"):
+        files.save_json(str(copy / "01-one" / f"{sid}.json"), {"sid": sid})
+    plan_json, phases = plan.read_plan_files(str(copy))
+    assert plan_json == read.plan
+    assert [(entry, pj, list(found.items())) for entry, pj, found in phases] == \
+        [(read.plan["phases"][0], PHASE, [("01.2", {"sid": "01.2"}), ("01.10", {"sid": "01.10"})])]
 
 
 def check_errors(tmp_path):

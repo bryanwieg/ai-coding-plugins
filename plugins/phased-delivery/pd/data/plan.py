@@ -58,7 +58,18 @@ def read_plan(dir: str) -> Plan:
 
 def read_plan_files(plan_dir: str) -> tuple[dict, list[tuple[dict, dict, dict]]]:
     """(plan.json, [(its phase entry, phase.json, {stage id: stage file})]) as they are, unchecked."""
-    raise NotImplementedError
+    plan = files.load_json(os.path.join(plan_dir, "plan.json"))
+    return plan, [(ph, *_phase_files(os.path.join(plan_dir, ph["dir"]))) for ph in plan["phases"]]
+
+
+def stage_names(pdir: str) -> list[str]:
+    """The stage file names in the phase folder pdir, in stage number order."""
+    return sorted(filter(STAGE_FILE.fullmatch, os.listdir(pdir)), key=lambda n: [int(x) for x in n[:-5].split(".")])
+
+
+def _phase_files(pdir):
+    return files.load_json(os.path.join(pdir, "phase.json")), {n[:-5]: files.load_json(os.path.join(pdir, n))
+                                                               for n in stage_names(pdir)}
 
 
 def read_stage(path: str) -> dict:
