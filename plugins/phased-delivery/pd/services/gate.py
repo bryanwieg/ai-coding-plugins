@@ -73,7 +73,7 @@ class Gate:
                 self._save_phase(pj, preexisting=rec["preexisting"] + new)
             return
         name = os.path.basename(self.pdir)
-        briefed = [(sid, p) for sid, s in stages.items() for p in _brief_files(s)]
+        briefed = itertools.chain.from_iterable(((sid, p) for p in _brief_files(s)) for sid, s in stages.items())
         dirty = [{"file": f"{name}/{sid}.json", "where": sid, "msg": f"stage file already modified: {p}"}
                  for sid, p in briefed if p in now]
         if dirty:
