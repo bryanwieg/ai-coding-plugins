@@ -1,7 +1,5 @@
 """O5: the stage, phase and citation checks are pd.rules functions, tested by tables with no file access."""
 
-import pytest
-
 from pd.rules.citations import WHERE, headings, located, section_text, unit
 from pd.rules.stage_checks import phase_problems, problem, revision_problems, spec_number_problems, stage_problems
 
@@ -65,7 +63,6 @@ VALUE_ROWS = [
 ]
 
 
-@pytest.mark.xfail(strict=True, reason="01.1 scaffold: the stage rules and citations are mocks")
 def test_stage_rules_tables():
     found = [(rule.__name__, i, {x["kind"] for x in rule(*args)}) for i, (rule, args, _) in enumerate(PROBLEM_ROWS)]
     assert found == [(rule.__name__, i, kinds) for i, (rule, _, kinds) in enumerate(PROBLEM_ROWS)]

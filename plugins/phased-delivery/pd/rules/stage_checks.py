@@ -1,6 +1,16 @@
 """The checks of one stage or phase file, and the problem every check reports."""
+import itertools
+import re
+
+from pd.data.records import brief_hash
+from pd.rules.citations import norm
 
 WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests", "spec-numbers"}
+LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
+CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
+CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
+PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
+NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.]\d)")  # 10 but not 100 or v10
 
 
 def problem(file: str, where: str, kind: str, msg: str) -> dict:
@@ -9,21 +19,110 @@ def problem(file: str, where: str, kind: str, msg: str) -> dict:
             "level": "warning" if kind in WARNINGS else "error"}
 
 
+def strings(x, path=""):
+    """(path, text) of each string in x, its path the keys and indexes down to it."""
+    if isinstance(x, str):
+        yield path, x
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            yield from strings(v, f"{path}/{k}")
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            yield from strings(v, f"{path}/{i}")
+
+
 def stage_problems(sid: str, s: dict, ids: set[str], docs: dict[str, str]) -> list[dict]:
-    """The problems of stage sid's brief; ids are the plan's decision ids, docs the normalized spec and design."""
-    raise NotImplementedError
+    """The problems of stage sid's brief; ids are the plan's decision ids, docs the normalized spec and design.
+
+    The checks against the repository (citations, check scope, over-limit and the load's own citations and
+    model_basis warning) depend on the stage's status and the phase in scope, so the services add them."""
+    b, file = s["brief"], s["file"]
+    quoted = itertools.chain.from_iterable(_quote(src, docs) for src in b["context"]["design"])
+    quotes = [problem(file, f"{sid}/context/design", "quote", m) for m in quoted]
+    codey = [problem(file, sid + path, "code", CODEY.search(text).group(0)[:80])
+             for path, text in strings({k: v for k, v in b.items() if k != "checks"})
+             if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text)]
+    return [*_lengths(sid, file, b), *_unit_tests(sid, file, b), *quotes, *codey, *_load(sid, file, b),
+            *_standalone(file, sid, b, ids)]
+
+
+def _lengths(sid, file, b):
+    counts = [(f, len(b[f]), n) for f, n in LIMITS.items()]
+    counts += [("code_read", len(b["context"]["code_read"]), CODE_READ_MAX),
+               ("design", len(b["context"]["design"]), DESIGN_MAX)]
+    goal = [f"goal is {len(b['goal'])} chars > {GOAL_MAX}"] if len(b["goal"]) > GOAL_MAX else []
+    msgs = goal + [f"{f} has {count} items > {n}" for f, count, n in counts if count > n]
+    return [problem(file, sid, "length", m) for m in msgs]
+
+
+def _unit_tests(sid, file, b):
+    return [problem(file, sid, "tests", f"unit test {t['test']} needs why_unit")
+            for t in b["tests"] if t["kind"] == "unit" and not t.get("why_unit")]
+
+
+def _quote_found(q, text):
+    parts = [norm(x) for x in re.split(r"\.\.\.|…", q)]
+    return any(parts) and all(x in text for x in parts if x)
+
+
+def _quote(src, docs):
+    if src["doc"] not in docs:
+        return []
+    if len(norm(src["quote"])) < 8:
+        return [f"quote {src['quote']!r} is too short to locate; copy the words that matter"]
+    if _quote_found(src["quote"], docs[src["doc"]]):
+        return []
+    return [f"not found in the {src['doc']}: {src['quote'][:100]!r}; copy it exactly, "
+            "or mark the words as a paraphrase without quoting them"]
+
+
+def _load(sid, file, b):
+    if "load" not in b:
+        missing = "model_basis" not in b
+        return [problem(file, sid, "load", "the brief has neither load nor model_basis")] if missing else []
+    return [problem(file, f"{sid}/behaviour/{i}", "load", f"behaviour item {i} needs a target when the brief has load")
+            for i, x in enumerate(b["behaviour"], 1) if "target" not in x]
+
+
+def _standalone(file, where, data, ids):
+    found = []
+    for path, text in strings(data):
+        m = next((m for m in PLAN_IDS.finditer(text) if m.group(0) in ids), None)
+        if m:
+            found.append(problem(file, where + path, "standalone", f"uses the plan.json id {m.group(0)}, which the "
+                                 "phase file does not define; name the decision instead"))
+        if ".plan/" in text:
+            found.append(problem(file, where + path, "standalone", "cites the .plan folder; the phase file must stand alone"))
+    return found
 
 
 def phase_problems(file: str, brief: dict, ids: set[str]) -> list[dict]:
     """The problems of a phase file's brief."""
-    raise NotImplementedError
+    counts = [(k, len(re.findall(r"[.!?](?:\s|$)", brief[k]))) for k in ("before", "after")]
+    return [*_standalone(file, "", brief, ids),
+            *[problem(file, k, "length", f"{k} has {n} sentences > {SENTENCES_MAX}") for k, n in counts if n > SENTENCES_MAX]]
 
 
 def revision_problems(sid: str, s: dict) -> list[dict]:
     """The problems of a brief changed since its revision was built."""
-    raise NotImplementedError
+    revs, rev = s["record"].get("revisions", {}), s["brief"]["revision"]
+    bad = [n for n in revs if not n.isdecimal()]
+    msgs = [f"stage {sid}: revisions keys {bad} are not revision numbers"] if bad else []
+    if str(rev) in revs and revs[str(rev)] != brief_hash(s["brief"]):
+        msgs.append(f"stage {sid}: the brief changed since revision {rev} was built; raise revision")
+    elif any(int(n) > rev for n in revs if n.isdecimal()):
+        msgs.append(f"stage {sid}: revision {rev} is lower than a revision already built")
+    return [problem(s["file"], sid, "revision", m) for m in msgs]
 
 
 def spec_number_problems(spec: str, stages: dict, outline: bool) -> list[dict]:
     """A warning for each number of the spec's tables or inline code that no brief holds."""
-    raise NotImplementedError
+    if outline:  # an outline's briefs hold no behaviour, tests or done_when yet
+        return []
+    cells = [line for line in spec.splitlines() if line.lstrip().startswith("|")]
+    wanted = set(NUMBER.findall(" ".join(cells + re.findall(r"`([^`\n]+)`", spec))))
+    briefs = [s["brief"] for s in stages.values()]
+    held_text = [t for p, t in strings(briefs) if p.split("/")[2] in ("behaviour", "tests", "done_when")]
+    held = set(NUMBER.findall(" ".join(held_text)))
+    return [problem("plan.json", "spec", "spec-numbers", f"the spec's {n} is in no brief's behaviour, tests or done_when")
+            for n in sorted(wanted - held, key=float)]
