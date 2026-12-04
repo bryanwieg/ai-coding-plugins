@@ -22,8 +22,7 @@ from pd.services.calls import call, keep_handoff, keep_patch, record_charged, ro
 from pd.services.gate import PRACTICE_KINDS, Declined, review_problems
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
-from pd.services.run_context import Halt, gated, phase_record, plan_check, plan_rel, restore, say, utc
-from pd.services.run_context import read_stages as _stages
+from pd.services.run_context import Halt, gated, phase_record, plan_check, plan_rel, read_stages, restore, say, utc
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
@@ -49,7 +48,7 @@ def carry(ctx, action) -> dict:
 
 def _review(ctx, rnd, passes):
     """Run round rnd of the passes not yet written and record their findings: {found: {(pass, round, index): f}}."""
-    stages = _stages(ctx)
+    stages = read_stages(ctx)
     names = {p: NAMES[(p, rnd)] for p in passes}
     for p, name in names.items():
         if not os.path.isfile(os.path.join(ctx.pdir, name)):
@@ -181,7 +180,7 @@ def _recorded(old, kind, rnd):
 def _driver_findings(ctx, kind, reviewed):
     """The pass's measured findings as review findings by the decision table, ordered by file, line and kind; a
     reviewed mismeasured entry drops one, a brief's provides drops an unreferenced one."""
-    stages = _stages(ctx)
+    stages = read_stages(ctx)
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] == "mismeasured"}
     provided = {p["name"] for s in stages.values() for p in s["brief"]["provides"]}
     # several stages may edit the path: the last of them in build order built it as it is now
@@ -217,7 +216,7 @@ def _fix(ctx, args):
     while True:
         status = {review.entry_key(x): x["status"] for x in phase_record(ctx).get("findings", [])}
         still = {k: f for k, f in args["found"].items() if status.get(k) == "open"}
-        stages = _stages(ctx)
+        stages = read_stages(ctx)
         shown = ({(m["file"], m["kind"]) for p in ("structure", "reuse") for m in _measure(ctx, stages, p)[0]}
                  if review.measured(still) else None)
         steps = review.fix_plan(still, stages, None if shown is None else review.still_measured(still, shown))
@@ -251,7 +250,7 @@ def _fix_step(ctx, step, args):
 
 def _ladder(ctx, fix):
     """Try the fix, then on as after_fix says: None when committed, else the problem lines for the reviser."""
-    stages, at = _stages(ctx), _FIRST
+    stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
         verdict, what = review.after_fix(fix, why, at["high"], stages)
@@ -312,7 +311,7 @@ def _fix_try(ctx, fix, at):
 
 def _fix_pair(ctx, fix, up, extra):
     inputs = call_inputs(ctx, fix["stage"], "fix", extra)[0]
-    return stage_pair(ctx, _stages(ctx)[fix["stage"]]["brief"], inputs, {"up": up}, fix["found"])
+    return stage_pair(ctx, read_stages(ctx)[fix["stage"]]["brief"], inputs, {"up": up}, fix["found"])
 
 
 def _fix_lines(found, high, patch):

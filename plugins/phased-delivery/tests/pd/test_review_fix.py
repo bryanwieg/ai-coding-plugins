@@ -13,7 +13,7 @@ from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
 from pd.rules.driver import Action
 from pd.services import review_fix
-from pd.services.run_context import context
+from pd.services.run_context import context, read_stages
 
 START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
 NO_MEASURE = {"findings": [], "not_measured": []}
@@ -186,4 +186,4 @@ def test_finish_steps(tmp_path, monkeypatch):
 def test_stages_in_numeric_order(tmp_path):
     for sid in ("04.10", "04.2", "04.11", "04.1"):
         (tmp_path / f"{sid}.json").write_text("{}")
-    assert list(review_fix._stages(SimpleNamespace(pdir=str(tmp_path)))) == ["04.1", "04.2", "04.10", "04.11"]
+    assert list(read_stages(SimpleNamespace(pdir=str(tmp_path)))) == ["04.1", "04.2", "04.10", "04.11"]
