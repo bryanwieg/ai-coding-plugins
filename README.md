@@ -99,7 +99,7 @@ candidate the tool offers: `build` for a stage's build and its fixes, `review`
 for the phase review and its prepare and revise steps, `top` for the phase
 review when any of its stages needs 2 on coding, comprehension and context, or
 coding 2 with thinking 2 or more, and for the premium reviser, and `pass` for
-the two practice passes, which need coding, comprehension and context at 1 and
+the structure pass and the audit, which need coding, comprehension and context at 1 and
 no thinking. Only candidates at `high` thinking or below count (Fable at
 `medium` at most). A candidate qualifies when each of its levels meets the
 need (a null level meets none), and its coding level is 1 or more unless

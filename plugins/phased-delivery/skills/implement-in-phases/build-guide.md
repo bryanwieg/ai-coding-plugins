@@ -238,7 +238,7 @@ only the files of the passes whose fix failed.
 ## Route each stage
 
 The driver, `scripts/run-phase.py`, is the one that routes: before every
-stage build, fix, revision, practice pass and review it runs
+stage build, fix, revision, structure pass and review it runs
 
 ```
 python3 scripts/select-models.py route <plan>/models-available.json --role build|pass|review|top [--needs coding:N,comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH] [--observed PATH]
@@ -269,7 +269,7 @@ What each role picks:
 | Role | Used for | Pick |
 | --- | --- | --- |
 | `build` | stage builds and review fixes | By the stage's needs, below. |
-| `pass` | the practice passes and the audit | As `build` with every need 1 and no thinking step. |
+| `pass` | the structure pass and the audit | As `build` with every need 1 and no thinking step. |
 | `review` | prepare, revise and the phase review | The cheapest standard candidate with intelligence level 2, else the standard candidate with the highest intelligence level. |
 | `top` | the premium reviser, and the phase review when a stage has coding, comprehension and context needs all 2, or coding 2 with thinking 2 or more | The best intelligence rank within the pick ceiling, premium allowed when `--premium-cap-usd` is above 0, else the best standard candidate. |
 
