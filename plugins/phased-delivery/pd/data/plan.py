@@ -55,6 +55,11 @@ def read_plan(dir: str) -> Plan:
     return Plan(dir, plan, phases)
 
 
+def read_plan_files(plan_dir: str) -> tuple[dict, list[tuple[dict, dict, dict]]]:
+    """(plan.json, [(its phase entry, phase.json, {stage id: stage file})]) as they are, unchecked."""
+    raise NotImplementedError
+
+
 def read_stage(path: str) -> dict:
     """The stage file at path, validated; ValueError naming the file and field."""
     return _read_valid(path, "stage")

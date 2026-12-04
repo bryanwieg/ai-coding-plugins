@@ -1,0 +1,92 @@
+"""O2: python3 -m pd.cli.plan_check checks and renders a plan as plan-check.py does."""
+
+import importlib.util
+import inspect
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+TESTS = Path(__file__).resolve().parents[1]
+OLD_SCRIPT = TESTS.parent / "scripts" / "plan-check.py"
+SHIMS = Path(__file__).resolve().parent / "fixtures" / "old_scripts"
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "plan"
+# the packet, pack and relocate modes are phase 02's; their scenarios run against pd there
+OTHER_MODES = ("--packet", "--pack", "--relocate", "packet(", "pack(", "relocate(")
+VARIANTS = [[], ["--outline"], ["--phase", "01"]]
+
+
+def old_tests(name):
+    spec = importlib.util.spec_from_file_location(f"old_{name}", TESTS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def arguments(f):
+    """The keyword arguments of each case of f; shortcut: one parametrize mark, as the old tests have."""
+    marks = [m for m in getattr(f, "pytestmark", []) if m.name == "parametrize"]
+    if not marks:
+        return [{}]
+    names, rows = marks[0].args
+    return [dict(zip([n.strip() for n in names.split(",")], row)) for row in rows]
+
+
+def scenarios(module):
+    """(name, function, arguments) of each check-mode test of module that starts a script as a process."""
+    functions = {n: f for n, f in vars(module).items() if inspect.isfunction(f) and f.__module__ == module.__name__}
+    starters = [f"{n}(" for n, f in functions.items() if "subprocess" in inspect.getsource(f)] + ["subprocess"]
+    for name, f in functions.items():
+        source = inspect.getsource(f)
+        if name.startswith("test_") and any(w in source for w in starters) and not any(w in source for w in OTHER_MODES):
+            yield from ((name, f, args) for args in arguments(f))
+
+
+def failures(module, root):
+    failed = []
+    for i, (name, f, args) in enumerate(scenarios(module)):
+        tmp = root / str(i)
+        tmp.mkdir(parents=True)
+        try:
+            f(tmp, **args)
+        except Exception as e:  # every scenario runs, so the report names each that fails
+            failed.append(f"{name} {sorted(args.items())[:1]}: {e!r}"[:400])
+    return failed
+
+
+@pytest.mark.xfail(strict=True, reason="01.1 scaffold: pd.cli.plan_check runs on mocks")
+def test_old_check_scenarios(tmp_path, monkeypatch):
+    plan_tests, shape_tests = old_tests("test_plan_check"), old_tests("test_stage_shape")
+    monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
+    monkeypatch.setattr(shape_tests, "SCRIPTS", SHIMS)
+    assert failures(plan_tests, tmp_path / "plan_check") + failures(shape_tests, tmp_path / "stage_shape") == []
+
+
+def rendered(root):
+    return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted(root.glob("plan/**/*.md"))}
+
+
+def fixture_outputs(script, root, args):
+    shutil.copytree(FIXTURE, root / "plan")
+    p = subprocess.run([sys.executable, str(script), str(root / "plan"), "--repo", str(root), *args],
+                       capture_output=True, text=True)
+    return p.stdout, p.returncode, rendered(root)
+
+
+def old_plan_outputs(module, script, root, args):
+    root.mkdir(parents=True)
+    module.SCRIPT = script
+    return module.run(root, module.FILES, *args), rendered(root)
+
+
+@pytest.mark.xfail(strict=True, reason="01.1 scaffold: pd.cli.plan_check runs on mocks")
+def test_same_check_output(tmp_path, monkeypatch):
+    plan_tests = old_tests("test_plan_check")
+    monkeypatch.setattr(plan_tests, "SCRIPT", OLD_SCRIPT)
+    for k, args in enumerate(VARIANTS):
+        assert fixture_outputs(SHIMS / "plan-check.py", tmp_path / f"f{k}-pd", args) == \
+            fixture_outputs(OLD_SCRIPT, tmp_path / f"f{k}-old", args), args
+        assert old_plan_outputs(plan_tests, SHIMS / "plan-check.py", tmp_path / f"p{k}-pd", args) == \
+            old_plan_outputs(plan_tests, OLD_SCRIPT, tmp_path / f"p{k}-old", args), args
