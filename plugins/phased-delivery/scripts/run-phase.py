@@ -415,10 +415,21 @@ def step(name, stage, fn, *args):
 
 # ---- steps. A step that cannot go on raises Halt.
 
+def phase_number(c):
+    return next(ph["phase"] for ph in plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"]
+                if ph["dir"] == os.path.basename(c.pdir))
+
+
 def run_plan_check(c):
-    number = next(ph["phase"] for ph in plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["phases"]
-                  if ph["dir"] == os.path.basename(c.pdir))
-    return py("plan-check.py", c.plan_dir, "--repo", c.top, "--phase", number)
+    return py("plan-check.py", c.plan_dir, "--repo", c.top, "--phase", phase_number(c))
+
+
+def relocate(c):
+    """Rewrite the moved citations of the phase's stages, from its start commit, else HEAD."""
+    base = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("start_commit") or "HEAD"
+    moved = py("plan-check.py", c.plan_dir, "--repo", c.top, "--relocate", phase_number(c), "--base", base)
+    if moved.returncode:
+        raise Halt("revise-failed", (moved.stdout + moved.stderr).strip())
 
 
 def check_plan(c):
@@ -533,14 +544,16 @@ def prepare_reason(c):
 
 def pre_phase(c, stages):
     """Start a phase and prepare it if not yet prepared and something is unresolved;
-    check the plan while no stage has an attempt."""
+    check the plan while no stage has an attempt, after relocating its moved citations."""
+    attempted = any(s["record"].get("attempts") for s in stages.values())
+    if not attempted:
+        relocate(c)
     started = py("build-check.py", "start", c.pdir, "--repo", c.top)  # every run: a resume adds new user edits
     if started.returncode == 5:
         raise Halt("brief-changed", started.stdout.strip())
     if started.returncode:
         raise Halt("revise-failed", (started.stdout + started.stderr).strip())
     runs = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"].get("runs", [])
-    attempted = any(s["record"].get("attempts") for s in stages.values())
     if not prepared(runs) and not attempted:
         current = py("select-models.py", "check", os.path.join(c.plan_dir, "models.md"), *c.table)
         if current.returncode:
