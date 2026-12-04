@@ -93,7 +93,11 @@ def review(name):
 
 
 def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
-    script = [lambda top, folder: "Nothing to change.\nResult: unchanged", writes("src/one.txt", "one\n"),
+    def stray(top, folder):  # exits 0 but edits an outside path: the gate runs no checks
+        writes("src/stray.txt", "x\n")(top, folder)
+        return writes("src/two.txt", "two\n")(top, folder)
+
+    script = [lambda top, folder: "Nothing to change.\nResult: unchanged", writes("src/one.txt", "one\n"), stray,
               writes("src/two.txt", "two\n"), review("review.json"), review("review-structure.json"),
               review("review-reuse.json")]
     ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [{"status": "open", "text": "t", "evidence": "e"}],
@@ -105,16 +109,19 @@ def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
     assert record["built"] and [x["stage"] for x in record["runs"]] == ["prepare", "review", "review", "review"]
     wanted = ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption", "[driver] stage 01.1: build",
               "[driver] stage 01.1: checks", "[check-01.1] $ grep -qx one src/one.txt", "[check-01.1] exit 0",
-              "[driver] stage 01.1: accepted", "[driver] stage 01.2: build", "[driver] review: start",
+              "[driver] stage 01.1: accepted", "[driver] stage 01.2: build",
+              "[driver] stage 01.2: failed, outside: src/stray.txt", "[driver] stage 01.2: checks",
+              "[driver] stage 01.2: accepted", "[driver] review: start",
               "[driver] review round 1: 0 findings", "[driver] finish: built"]
     lines = err.splitlines()
+    assert lines.count("[driver] stage 01.2: checks") == 1, err
     assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), err
     report = out.splitlines()
     assert report[:6] == ["Phase 01-demo", "Stages:", "- 01.1: done", "- 01.2: done", "Review findings:", "none"]
     assert {"Halt: none", "Prepare: run", "Codex: off (driver version 1)"} <= set(report)
-    assert any(x.startswith("Time: builds 0m 0s, checks 0m 0s, prepare 0m 0s, review 0m 0s, model 0m 42s")
+    assert any(x.startswith("Time: builds 0m 0s, checks 0m 0s, prepare 0m 0s, review 0m 0s, model 0m 49s")
                for x in report), out
-    assert "Reads: 0 lines beyond the pack, 6 test runs in 6 calls" in report
+    assert "Reads: 0 lines beyond the pack, 7 test runs in 7 calls" in report
     assert run_phase.run(ctx) == 0 and "[driver]" not in capsys.readouterr().err  # built: the report only
 
 
