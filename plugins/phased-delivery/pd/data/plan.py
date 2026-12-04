@@ -1,6 +1,7 @@
 """A plan folder: plan.json, its phase folders with phase.json and stage files, and review files."""
 
 import functools
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -75,15 +76,37 @@ def read_review(path: str) -> dict:
 
 
 @functools.cache
-def _schema(name):
+def schema(name: str) -> dict:
+    """The schema of plan, phase, stage or review, read once."""
     return files.load_json(os.path.join(SKILLS, SCHEMAS[name]))
+
+
+def load_checked(path: str, schema: dict, file: str) -> tuple[dict | None, list[dict]]:
+    """(the file's data or None, its missing, json or schema problems), as plan-check loads a plan file."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except OSError:
+        return None, [_problem(file, "-", "missing", "not written yet")]
+    except ValueError as e:
+        return None, [_problem(file, "-", "json", f"not valid JSON: {e}")]
+    errs = _schema_errors(data, schema)
+    return (None if errs else data), [_problem(file, where or "/", "schema", msg) for where, msg in errs]
+
+
+def _problem(file, where, kind, msg):
+    return {"file": file, "where": where, "kind": kind, "msg": msg, "level": "error"}
+
+
+def _schema_errors(data, schema):
+    # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
+    return [(where, msg) for where, msg in files.validate(data, schema)
+            if not (where.startswith("/record") and msg.startswith("unknown field "))]
 
 
 def _read_valid(path, name):
     data = files.load_json(path)
-    # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
-    problems = [(where, msg) for where, msg in files.validate(data, _schema(name))
-                if not (where.startswith("/record") and msg.startswith("unknown field "))]
+    problems = _schema_errors(data, schema(name))
     if problems:
         raise ValueError(f"{path}: " + "; ".join(f"{where or '/'} {msg}" for where, msg in problems))
     return data

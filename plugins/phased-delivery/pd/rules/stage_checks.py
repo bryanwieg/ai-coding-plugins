@@ -37,7 +37,7 @@ def stage_problems(sid: str, s: dict, ids: set[str], docs: dict[str, str]) -> li
     The checks against the repository (citations, check scope, over-limit and the load's own citations and
     model_basis warning) depend on the stage's status and the phase in scope, so the services add them."""
     b, file = s["brief"], s["file"]
-    quoted = itertools.chain.from_iterable(_quote(src, docs) for src in b["context"]["design"])
+    quoted = itertools.chain.from_iterable(quote_messages(src, docs) for src in b["context"]["design"])
     quotes = [problem(file, f"{sid}/context/design", "quote", m) for m in quoted]
     codey = [problem(file, sid + path, "code", CODEY.search(text).group(0)[:80])
              for path, text in strings({k: v for k, v in b.items() if k != "checks"})
@@ -65,7 +65,8 @@ def _quote_found(q, text):
     return any(parts) and all(x in text for x in parts if x)
 
 
-def _quote(src, docs):
+def quote_messages(src: dict, docs: dict[str, str]) -> list[str]:
+    """The problem of src's quote in its doc, normalized in docs; none when found or its doc not given."""
     if src["doc"] not in docs:
         return []
     if len(norm(src["quote"])) < 8:

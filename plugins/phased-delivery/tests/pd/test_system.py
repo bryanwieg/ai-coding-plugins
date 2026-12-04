@@ -82,3 +82,24 @@ def test_runner_git_usage(tmp_path, monkeypatch):
     check_child(tmp_path)
     check_git(tmp_path)
     check_usage(tmp_path, monkeypatch)
+
+
+def test_git_reads(tmp_path):
+    repo, outside = tmp_path / "repo", tmp_path / "outside"
+    repo.mkdir()
+    outside.mkdir()
+    runner = Runner()
+    for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@example.com"],
+                ["git", "config", "user.name", "t"]):
+        assert runner.run(cmd, str(repo)).code == 0
+    (repo / "a.txt").write_text("a\n")
+    git = Git(str(repo), runner)
+    first = git.commit(["a.txt"], "add a")
+    (repo / "a.txt").write_text("b\n")
+    assert git.show(first, "a.txt") == "a\n"
+    assert git.show(first, "missing.txt") is None
+    assert git.tracked() == ["a.txt"]
+    assert os.path.samefile(git.toplevel(), repo)
+    away = Git(str(outside), runner)
+    assert (away.show("HEAD", "a.txt"), away.tracked(), away.toplevel()) == (None, [], None)
+

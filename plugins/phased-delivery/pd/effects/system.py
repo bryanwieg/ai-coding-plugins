@@ -139,6 +139,22 @@ class Git:
         """The commit HEAD names."""
         return self._git("rev-parse", "HEAD").strip()
 
+    def show(self, rev: str, path: str) -> str | None:
+        """The file at path, relative to top, as rev has it; None when git fails or top is outside a repository."""
+        # shortcut: decoded as text, so a binary file raises; upgrade when a citation names one
+        r = self.runner.run(["git", "-C", self.top, "show", f"{rev}:./{path}"], self.top)
+        return None if r.code else r.out
+
+    def tracked(self) -> list[str]:
+        """The tracked paths, relative to top; none outside a repository."""
+        r = self.runner.run(["git", "-C", self.top, "ls-files", "-z"], self.top)
+        return [] if r.code else [p for p in r.out.split("\0") if p]
+
+    def toplevel(self) -> str | None:
+        """The top folder of the repository holding top; None outside a repository."""
+        r = self.runner.run(["git", "-C", self.top, "rev-parse", "--show-toplevel"], self.top)
+        return None if r.code else r.out.strip()
+
     def changed_paths(self) -> list[str]:
         """The paths changed or untracked against HEAD, relative to top; ignored files left out."""
         entries = iter(self._git("status", "--porcelain", "-z", "--untracked-files=all").split("\0"))

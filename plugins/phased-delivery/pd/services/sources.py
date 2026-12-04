@@ -1,24 +1,94 @@
 """The repository behind a plan's citations: cited code as it is now or at a base, and its measured counts."""
 
+import itertools
+import os
+
+from pd.data.plan import is_test
 from pd.effects.system import Git
+from pd.measure import METRICS, allowed, go_counts, python_parsed, read_text
+from pd.rules.citations import WHERE, located
+from pd.rules.stage_checks import problem
 
 
 def excerpt(git: Git, base: str | None, where: str, shows: str) -> tuple[str, int, int, list[str]] | None:
     """(path, first line, last line, the file's lines) of a citation as the file is now, or None when not found."""
-    raise NotImplementedError
+    m = WHERE.fullmatch(where.strip().strip("`"))
+    try:
+        with open(os.path.join(git.top, m.group(1)), errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
+    return located(m.group(1), lo, hi, lines, lambda: _base_lines(git, base, m.group(1)), shows)
+
+
+def _base_lines(git, base, path):
+    """The file's lines at base; none when it is not there or there is no base."""
+    text = git.show(base, path) if base else None
+    return [] if text is None else text.splitlines()
 
 
 def relocated(git: Git, base: str | None, where: str, shows: str,
               paths: list[str]) -> tuple[str, int, int, list[str], str | None] | None:
     """excerpt's in the cited file, paths or its directory, else at base, with the base it was found at; or None."""
-    raise NotImplementedError
+    m = WHERE.fullmatch(where.strip().strip("`"))
+    path, lo, hi = m.group(1), m.group(2), m.group(3) or m.group(2)
+    folder = os.path.dirname(path)
+    here = os.path.join(git.top, folder)
+    near = {os.path.join(folder, n) for n in os.listdir(here)} if os.path.isdir(here) else set()
+    others = sorted(p for p in (set(paths) | near) - {path} if WHERE.fullmatch(f"{p}:1"))
+    now = next(filter(None, (excerpt(git, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
+    if now:
+        return (*now, None)
+    then = located(path, int(lo), int(hi), _base_lines(git, base, path), lambda: [], shows) if base else None
+    return then and (*then, base)
 
 
 def counts(top: str, paths: list[str]) -> dict[str, dict]:
-    """The measured counts of each of paths under top."""
-    raise NotImplementedError
+    """The measured counts of each of paths under top: its Python and Go files that parse; the others left out."""
+    python, _ = python_parsed([p for p in paths if p.endswith(".py")], lambda p: read_text(os.path.join(top, p)))
+    texts = {p: _read(top, p) for p in paths if p.endswith(".go")}
+    go, _ = go_counts.counts({p: t for p, t in texts.items() if t})
+    return {**python, **go}
+
+
+def _read(top, path):
+    """The file's text, or None when it is missing or does not decode."""
+    try:
+        return read_text(os.path.join(top, path))
+    except (OSError, ValueError):
+        return None
 
 
 def over_limit_problems(sid: str, s: dict, git: Git) -> list[dict]:
-    """A warning for each cited or edited function of stage sid already over a limit."""
-    raise NotImplementedError
+    """A warning for each value of stage sid's edit files past s["limits"] that its allow does not cover, and a cite
+    error for each allow entry whose citation is not found."""
+    brief = s["brief"]
+    allow = brief.get("allow", [])
+    edits = sorted({f["path"] for f in brief["files"] if f["action"] == "edit" and not is_test(f["path"])
+                    and os.path.isfile(os.path.join(git.top, f["path"]))})
+    over = [f for f in _over_limits(git.top, edits, s["limits"]) if not allowed(f, allow)]
+    rows = [problem(s["file"], f"{sid}/files", "over-limit",
+                    f"{f['file']}{':' + f['name'] if f['name'] else ''} {f['metric']} {f['value']}/{f['limit']} "
+                    "before the stage") for f in over]
+    return rows + [problem(s["file"], f"{sid}/allow/{i}", "cite",
+                           f"{a['cites']['where']} (shows {a['cites']['shows']!r}) is not found")
+                   for i, a in enumerate(allow) if not _cited(git, a["cites"])]
+
+
+def _over_limits(top, paths, limits):
+    """{file, name, metric, value, limit} of each value of the paths' files and functions past its limit."""
+    values = itertools.chain.from_iterable(_file_values(p, c) for p, c in counts(top, paths).items())
+    return [{**v, "limit": limits[v["metric"]]} for v in values if v["value"] > limits[v["metric"]]]
+
+
+def _file_values(path, found):
+    functions = [{"file": path, "name": q, "metric": m, "value": f[m]}
+                 for (q, f), m in itertools.product(found["functions"].items(), METRICS)]
+    return [{"file": path, "name": "", "metric": "file_lines", "value": found["lines"]}] + functions
+
+
+def _cited(git, cites):
+    # base HEAD: only the citation as the file is now matters; outside a git repository excerpt reads it alone
+    return bool(WHERE.fullmatch(cites["where"].strip().strip("`"))) \
+        and excerpt(git, "HEAD", cites["where"], cites["shows"]) is not None
