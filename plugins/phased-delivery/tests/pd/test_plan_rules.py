@@ -1,5 +1,6 @@
 """O5: the plan-wide checks are pd.rules functions, tested by tables of small plans with no file access."""
 
+from pd.rules.mode import bounds, plan_parts, score
 from pd.rules.plan import build_positions
 from pd.rules.plan_checks import plan_problems
 from pd.rules.stage_shape import shape_problems
@@ -60,3 +61,41 @@ def test_plan_rules_tables():
     found = [(rule.__name__, i, {x["kind"] for x in rule(*args)}) for i, (rule, args, _) in enumerate(ROWS)]
     assert found == [(rule.__name__, i, kinds) for i, (rule, _, kinds) in enumerate(ROWS)]
     assert build_positions(INTERNALS) == {"01.1": 1, "01.2": 2}
+
+
+def part(title, kind, lines, reach=(), files=("app/a.py",), **changes):
+    return {"title": title, "kind": kind, "lines": lines, "reach": list(reach), "reach_files": len(reach),
+            "files": list(files), **changes}
+
+
+USERS = [f"app/u{i}.py" for i in range(4)]
+FIFTEEN = [part("i", "interface", "30-150", USERS[:3]), part("a", "architecture", "30-150")]
+# (parts, open questions, unresolved, the mode, total and reasons)
+SCORES = [
+    ([part("a", "internal", "30-150"), part("b", "internal", "30-150")], [], [], ("direct", 4, [])),
+    (FIFTEEN, ["q"] * 3, [], ("quick", 15, [])),
+    (FIFTEEN + [part("n", "new", "under 30")], ["q"] * 3, [], ("full", 15.5, [])),
+    ([part("d", "data", "under 30", existing_data=True)], [], ["u"],
+     ("full", 3, ["d: changes data already written -> full"])),
+    ([part("a", "internal", "under 30")], [], ["u"], ("quick", 1, ["1 unresolved -> at least quick"])),
+]
+SKETCH = {"open_questions": [], "unresolved": []}
+# (sketch, parts, the mode, low, high and reasons)
+BOUNDS = [
+    (SKETCH, [part("i", "interface", "unsure", USERS, files=())],
+     (None, 2, 20, ["direct to full: locate and read before deciding"])),
+    (SKETCH, [part("a", "internal", "under 30")], ("direct", 1, 1, [])),
+    ({**SKETCH, "unresolved": ["u"]}, [part("a", "internal", "under 30")],
+     (None, 1, 1, ["unresolved parts: locate and read before deciding"])),
+]
+
+
+def test_mode_tables():
+    scored = [score(*row[:3]) for row in SCORES]
+    assert [(m, t, why) for m, t, _, why in scored] == [row[3] for row in SCORES]
+    found = [bounds(form, parts) for form, parts, _ in BOUNDS]
+    assert [(b["mode"], b["low"], b["high"], b["reasons"]) for b in found] == [row[2] for row in BOUNDS]
+    provider = stage("01.1", provides=[{"name": "f", "used_by": ["app/z.py"]}])
+    parts = plan_parts(plan(), [stages(provider, stage("01.2"))])
+    assert [(p["kind"], p["changes"], p["listed"], p["lines"]) for p in parts] == [
+        ("interface", ["f"], {"app/z.py"}, "30-150"), ("new", [], set(), "30-150")]
