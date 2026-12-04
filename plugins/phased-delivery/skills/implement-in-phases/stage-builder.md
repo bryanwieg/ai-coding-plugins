@@ -145,9 +145,9 @@ of the pack hold what the gate measures against:
 
 ## Write it the way the phase review measures it
 
-After the last stage, the structure and reuse reviewers report each of
-these kinds as a finding, and each finding costs a fix call. Write the code
-so none applies:
+After the last stage, the structure reviewer and the driver's measure
+report each of these kinds as a finding, and most findings cost a fix call.
+Write the code so none applies:
 
 - `split`: when two parts of a function or file share no names, put each
   in its own function or file.
