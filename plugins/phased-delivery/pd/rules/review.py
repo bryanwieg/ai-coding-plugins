@@ -117,8 +117,10 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
     if outside:  # no model can fix files the stage does not own: no step up
         return _elsewhere(fix, [p.strip(" `") for p in outside.group(1).split(",")], stages)
     if fix.get("stopped"):  # the fixer judged the findings: no model further up can change the brief or its files
-        lines = [f"  - the fixer of {fix['stage']} stopped: {why}", *map(_practiced_line, fix["found"])]
-        return ("revise", lines) if fix["routed"] else ("halt", "\n".join(lines))
+        first = f"  - the fixer of {fix['stage']} stopped: {why}"
+        if fix["routed"]:
+            return "revise", [first, *map(_practiced_line, fix["found"])]
+        return "halt", _failed(first, fix["found"])
     if not fix["tries"]:
         return "up", None
     practiced = [f for f in fix["found"] if f["type"] in PRACTICE_TYPES]
