@@ -326,6 +326,21 @@ def test_reference_files_not_compared(tmp_path):
     assert kinds(gate(referenced, {**old, **build}, change)[1]) == []
 
 
+def test_fail_level_medium(tmp_path):
+    # build.json's fail_level medium makes a medium finding high, so the gate fails on it
+    plain, strict, bad = repos(tmp_path, 3)
+    change = {"src/d.py": "def pick(a, b):\n    return 1 if a else 2 if b else 3\n"}
+    levels = lambda result: [(f["metric"], f["level"]) for f in result[1] if f["kind"] == "dense"]
+    as_today = gate(plain, {}, change)
+    assert (as_today[0], levels(as_today)) == (0, [("nested_conditional", "medium")])
+    medium = gate(strict, {"docs/plan/build.json": json.dumps({"fail_level": "medium"})}, change)
+    assert (medium[0], levels(medium)) == (1, [("nested_conditional", "high")])
+    (bad / HELPERS).parent.mkdir(parents=True)
+    (bad / HELPERS).write_text(json.dumps({"fail_level": "low"}))
+    with pytest.raises(ValueError, match="helpers.json: fail_level"):
+        measure.practice_settings.load_settings(str(bad), None)
+
+
 def test_provided_function_not_unreferenced(tmp_path):
     # a function the stage provides is for a later stage: not unreferenced now; one it does not provide still is
     plain, provided = repos(tmp_path, 2)
