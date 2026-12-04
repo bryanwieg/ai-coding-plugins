@@ -13,7 +13,7 @@ from pd.data.plan import STAGE_FILE
 from pd.services.gate import Gate, Refused
 from pd.services.models import Routing
 from pd.services.pack import pack
-from pd.services.packet import packet
+from pd.services.packet import packet, relocate
 from pd.services.plan_check import check_phase, render_plan
 
 
@@ -57,8 +57,9 @@ def context(args, runner, clock, measurer) -> SimpleNamespace:
 
 
 def planning() -> SimpleNamespace:
-    """The pd planning services the driver calls in-process: packet, pack, check_phase and render_plan."""
-    return SimpleNamespace(packet=packet, pack=pack, check_phase=check_phase, render_plan=render_plan)
+    """The pd planning services the driver calls in-process: packet, pack, check_phase, render_plan and relocate."""
+    return SimpleNamespace(packet=packet, pack=pack, check_phase=check_phase, render_plan=render_plan,
+                           relocate=relocate)
 
 
 def say(text: str) -> None:
@@ -85,10 +86,14 @@ def read_stages(ctx) -> dict:
 
 def plan_check(ctx) -> str | None:
     """The phase check's lines when it fails, else None."""
-    phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
-    number = next(p["phase"] for p in phases if p["dir"] == os.path.basename(ctx.pdir))
-    code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, number)
+    code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, phase_number(ctx))
     return "\n".join(out) if code else None
+
+
+def phase_number(ctx) -> str:
+    """The phase's number in plan.json, such as "05"."""
+    phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
+    return next(p["phase"] for p in phases if p["dir"] == os.path.basename(ctx.pdir))
 
 
 def utc(seconds: float) -> str:

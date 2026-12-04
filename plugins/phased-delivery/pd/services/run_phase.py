@@ -13,8 +13,8 @@ from pd.services.calls import call, keep_handoff, keep_patch, premium_pair, reco
 from pd.services.gate import Refused
 from pd.services.inputs import PLUGIN, call_inputs
 from pd.services.review_fix import NAMES, carry, revise, shelve
-from pd.services.run_context import (Halt, changed, gated, last_line, phase_record, plan_check, read_stages, restore,
-                                     say, utc)
+from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
+                                     read_stages, restore, say, utc)
 
 STATS = os.path.join(PLUGIN, "scripts", "stage-stats.sh")
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}  # build-check.py record's exit for its result
@@ -83,6 +83,8 @@ def _prepare(ctx, action):
     if action.args["clear_halt"]:
         _save_halt(ctx, None)
     say(f"phase {os.path.basename(ctx.pdir)}: start")
+    if not any(s["record"].get("attempts") for s in read_stages(ctx).values()):
+        _relocate(ctx)
     try:
         gated("start", ctx.gate.start)  # every run: a resume adds new user edits
     except Halt as h:
@@ -90,6 +92,14 @@ def _prepare(ctx, action):
             raise Halt("revise-failed", str(h.__cause__).strip()) from None
         raise
     return {}
+
+
+def _relocate(ctx):
+    """Rewrite the moved citations of the phase's stages, from its start commit, else HEAD."""
+    base = phase_record(ctx).get("start_commit") or "HEAD"
+    code, out, err = ctx.planning.relocate(ctx.plan_dir, phase_number(ctx), ctx.top, base)
+    if code:
+        raise Halt("revise-failed", "\n".join(out + err).strip())
 
 
 def _revise(ctx, action):
