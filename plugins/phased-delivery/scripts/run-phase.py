@@ -833,11 +833,11 @@ def measured(c, stages, rec, kind):
             "- Not measured: " + (", ".join(unmeasured) or "none")]
 
 
-def practice_inputs(c, stages, rec, path, kind, rnd):
+def practice_inputs(c, stages, rec, path, kind):
     """(pair, inputs) of a practice pass, on the middle pair."""
     inputs = [f"- Phase folder: `{c.pdir}`",
               f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`",
-              c.instructions, f"- Round: {rnd}", *measured(c, stages, rec, kind), f"- Review file to write: `{path}`", "",
+              c.instructions, "- Round: 1", *measured(c, stages, rec, kind), f"- Review file to write: `{path}`", "",
               context_pack(c, sorted(stages), function_context=True)]
     return route(c, "pass"), inputs
 
@@ -853,7 +853,7 @@ def review(c, stages, kind, rnd, standard=False):
         return
     rec = plan_check.read_json(os.path.join(c.pdir, "phase.json"))["record"]
     routed, inputs = (conformance_inputs(c, stages, rec, path) if kind == "conformance"
-                      else practice_inputs(c, stages, rec, path, kind, rnd))
+                      else practice_inputs(c, stages, rec, path, kind))
     pair = route(c, "review") if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     res = call(c, name[:-5], GUIDES[kind], inputs, pair, False, "review")

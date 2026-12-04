@@ -715,6 +715,8 @@ def test_driver_only_practice_passes(tmp_path):
     work = tmp_path / "work"
     assert [len(call_inputs(work, n)) for n in ("review", "review-structure", "review-reuse", "review-structure-r2",
                                                 "review-reuse-r2")] == [1, 1, 0, 0, 0]
+    [structure] = call_inputs(work, "review-structure")
+    assert "- Measured:\n  - medium limit src/big.py:1 big statements 32/" in structure, structure
     noted = [("src/big.py", "candidate", "note", "driver")]
     for name in ("review-reuse.json", "review-reuse-r2.json"):
         assert [(f["file"], f["kind"], f["action"], f["by"]) for f in read(repo, name)["findings"]] == noted, name
