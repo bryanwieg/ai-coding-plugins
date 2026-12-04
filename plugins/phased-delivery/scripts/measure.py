@@ -420,6 +420,15 @@ def stage_scope(brief, existing):
             "provided": sorted({m.group(1) for m in shapes if m})}
 
 
+def plan_existing(plan_dir):
+    """plan.json's existing contracts, and each contract a stage of the plan provides with that stage's non-test
+    files as its path: the interfaces a stage that uses them may import."""
+    plan, phases = plan_check.read_plan(plan_dir)
+    return plan["existing"] + [{"name": c["name"], "path": f["path"]} for _, _, found in phases
+                               for s in found.values() for c in s["brief"].get("provides", [])
+                               for f in s["brief"].get("files", []) if not plan_check.is_test(f["path"])]
+
+
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):
     """measure() of the stage's brief files, less the preexisting paths and the plan directory's; in a scaffold
     stage without the unreferenced and unused-parameter findings."""
@@ -454,7 +463,7 @@ def main(argv):
         plan_dir = os.path.dirname(pdir)
         preexisting = read_json(os.path.join(pdir, "phase.json"))["record"].get("preexisting", [])
         brief = read_json(os.path.join(pdir, f"{a.stage[1]}.json"))["brief"]
-        existing = read_json(os.path.join(plan_dir, "plan.json"))["existing"]
+        existing = plan_existing(plan_dir)
         result = measure_stage(top, a.base, plan_dir, preexisting, brief, existing)
     else:
         result = measure(top, a.base, a.paths, practice_settings.load_settings(top, None),

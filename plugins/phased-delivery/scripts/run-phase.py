@@ -789,7 +789,7 @@ def phase_measure(c, stages, rec, kind):
     briefs = [s["brief"] for s in stages.values()]
     paths = list(dict.fromkeys(f["path"] for b in briefs for f in b["files"] if f["path"] not in rec["preexisting"]
                                and not (f["path"] + "/").startswith(plan_rel + "/")))
-    existing = plan_check.read_json(os.path.join(c.plan_dir, "plan.json"))["existing"]
+    existing = build_check.measurer.plan_existing(c.plan_dir)
     scopes = [build_check.measurer.stage_scope(b, existing) for b in briefs]
     scope = {"allow": sum((s["allow"] for s in scopes), []),
              "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), []))),

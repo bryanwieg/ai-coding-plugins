@@ -218,6 +218,20 @@ def test_boundary_findings(tmp_path):
     assert [f["detail"] for f in declared["findings"] if f["metric"] == "outside_import"] == ["store"]
 
 
+def test_plan_contracts_are_importable(tmp_path):
+    # a contract an earlier stage of the plan provides counts as existing: its non-test files may be imported
+    store = {"kind": "function", "name": "store.load", "shape": "load() -> int", "used_by": ["01.2"]}
+    stages = {"01.1": {**brief(["lib/store.py", "tests/test_store.py"], (), [store])},
+              "01.2": {**brief(["src/app.py"], ()), "uses": ["store.load"]}}
+    (tmp_path / "01-demo").mkdir()
+    (tmp_path / "plan.json").write_text(json.dumps(PLAN))
+    for sid, b in stages.items():
+        (tmp_path / "01-demo" / f"{sid}.json").write_text(json.dumps({"brief": b, "record": {}}))
+    (tmp_path / "01-demo" / "phase.json").write_text(json.dumps(PHASE_JSON))
+    existing = measure.plan_existing(str(tmp_path))
+    assert measure.stage_scope(stages["01.2"], existing)["contract_paths"] == ["lib/store.py"]
+
+
 def test_counting_rules():
     source = ("class K:\n"
               "    def branchy(self, a, *rest, b=1, **more):\n"
