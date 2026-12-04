@@ -133,9 +133,13 @@ def _headroom_lines(top, paths, limits):
 
 def _file_headroom(path, found, limits):
     """The file's line count and each of its functions' counts against the limits."""
-    functions = [f"- {path}:{f['line']} {q}: " + ", ".join(f"{m} {f[m]}/{limits[m]}" for m in METRICS)
-                 for q, f in found["functions"].items()]
+    functions = [f"- {path}:{f['line']} {q}: {_function_counts(f, limits)}" for q, f in found["functions"].items()]
     return [f"- {path}: file_lines {found['lines']}/{limits['file_lines']}"] + functions
+
+
+def _function_counts(function, limits):
+    """One function's counts against the limits, as `metric count/limit` joined by commas."""
+    return ", ".join(f"{m} {function[m]}/{limits[m]}" for m in METRICS)
 
 
 def _text(top, path):

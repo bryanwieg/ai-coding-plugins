@@ -84,3 +84,14 @@ def test_packet_and_relocate(tmp_path, monkeypatch):
     assert relocate(str(root / "plan"), "01", str(root), base) == (0, old[1].splitlines(), [])
     assert "01.2: app/views.py:1-2 -> " in old[1]
     assert (root / PHASE_DIR / "01.2.json").read_text() == (tmp_path / "old" / PHASE_DIR / "01.2.json").read_text()
+
+
+def test_pack_relative_repo(tmp_path, monkeypatch):
+    plan_tests = old_tests("test_plan_check")
+    monkeypatch.setattr(plan_tests, "SCRIPT", OLD_SCRIPT)
+    root = tmp_path / "repo"
+    base = moved_repo(plan_tests, root)
+    whole = pack(str(root / "plan"), ["01.2"], str(root), base)
+    monkeypatch.chdir(tmp_path)
+    # Git runs `git -C top` with cwd top, so a relative top other than "." would be applied twice
+    assert pack(str(root / "plan"), ["01.2"], "repo", base) == whole
