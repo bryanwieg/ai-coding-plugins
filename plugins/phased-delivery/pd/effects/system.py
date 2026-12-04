@@ -154,6 +154,18 @@ class Git:
         """The diff of paths from base to the working tree."""
         return self._git("diff", base, "--", *paths)
 
+    def patch(self, base: str, paths: list[str]) -> str:
+        """The diff of paths from base to the working tree, each untracked path as a new file."""
+        untracked = set(self._git("ls-files", "-z", "--others", "--exclude-standard", "--", *paths).split("\0"))
+        tracked = [p for p in paths if p not in untracked]
+        parts = [self.diff(base, tracked)] if tracked else []
+        for p in (p for p in paths if p in untracked):
+            r = self.runner.run(["git", "-C", self.top, "diff", "--no-index", "--", "/dev/null", p], self.top)
+            if r.code not in (0, 1):  # --no-index exits 1 when the files differ
+                raise RuntimeError(f"git diff --no-index -- /dev/null {p}: {(r.err + r.out).strip()}")
+            parts.append(r.out)
+        return "".join(parts)
+
     def commit(self, paths: list[str], message: str) -> str:
         """Commit paths with message; the new commit, short. With no paths, an empty commit of HEAD's tree."""
         if not paths:

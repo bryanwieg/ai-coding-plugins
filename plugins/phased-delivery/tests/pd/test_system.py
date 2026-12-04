@@ -54,6 +54,8 @@ def check_git(tmp_path):
     (repo / "new.txt").write_text("n\n")
     assert sorted(git.changed_paths()) == ["a.txt", "new.txt"]
     assert "+b" in git.diff(first, ["a.txt"])
+    patch = git.patch(first, ["a.txt", "new.txt"])
+    assert "+b" in patch and "new file mode" in patch and "+n" in patch
     second = git.commit(["a.txt"], "change a")
     assert second != first
     assert git.changed_paths() == ["new.txt"]

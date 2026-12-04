@@ -1,0 +1,279 @@
+"""One model call of the driver, as run-phase.py's call made it: its inputs, the usage wait, the stall and refusal
+reruns with their undo, the plan-files guard after it, and the record, patch and handoff kept of a try."""
+
+import os
+import re
+import sys
+import threading
+import time
+from types import SimpleNamespace
+
+from pd.data.files import load_json, save_json
+from pd.data.settings import load_settings
+from pd.effects.models import PROCESS, UNKNOWN
+from pd.effects.usage import rejected, wait_under_limit
+from pd.rules import routing as rules
+from pd.rules.driver import call_verdict
+from pd.rules.gate import scope
+from pd.services.gate import RUNS, STAGE_FILE
+from pd.services.inputs import call_inputs
+from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
+from pd.services.run_context import Halt, gated, last_line, phase_record, plan_rel, restore, say
+
+GUIDE_DIR = os.path.join(PLUGIN, "skills", "implement-in-phases")
+REVISE_GUIDE = os.path.join(GUIDE_DIR, "revise-guide.md")
+GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE, "revise": REVISE_GUIDE,
+          "conformance": os.path.join(GUIDE_DIR, "phase-reviewer.md"),
+          "structure": os.path.join(GUIDE_DIR, "structure-reviewer.md"),
+          "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md")}
+HANDOFF_CAP = 50
+COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
+
+
+def call(ctx, ask: dict, pair: dict) -> dict:
+    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags) on pair: {exit, tokens, cost,
+    line (the report's last), feedback?, stderr, edited, folder, started, seconds, ...counts}.
+
+    A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
+    as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
+    guide = GUIDES[ask["kind"]]
+    inputs, reference = call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
+    folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
+    present = _plan_files(ctx.plan_dir)
+    result, timed, before = _tries(ctx, ask, pair, (guide, inputs, reference, folder), present)
+    records, briefs = _guard(before, ask["keep_briefs"])
+    added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
+    restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
+    if records:
+        raise Halt("record-changed", f"the {ask['label']} call changed a record; its directions: {guide}")
+    with open(os.path.join(folder, "stderr.txt")) as f:
+        stderr = last_line(f.read())
+    return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "line": result.line,
+            **process_feedback(result.report), "stderr": stderr, "edited": briefs or bool(added), "folder": folder,
+            **timed, **_counts(result)}
+
+
+def _tries(ctx, ask, pair, given, present):
+    """(result, timing, the guard's baseline) of the call's last try, after its reruns."""
+    folder = given[3]
+    before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
+    while True:
+        wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
+        os.makedirs(folder)
+        result, timed = _one(ctx, ask["label"], given, pair)
+        verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
+        if verdict == "done":
+            return result, timed, before
+        _undo(ctx, before, present)
+        if verdict == "wait":
+            refusals += 1
+            os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
+            continue
+        # recorded after the undo, which puts the plan's files back as they were
+        record_charged(ctx, ask["what"], pair, {"exit": result.exit, "tokens": UNKNOWN, "cost": UNKNOWN, **timed,
+                                                **_counts(result)}, ask["flags"])
+        before = _plan_docs(ctx.plan_dir)  # the guard's baseline now holds that record
+        _stall_halt(ask["label"], folder, verdict, stalls)
+        stalls += 1
+        os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
+
+
+def _one(ctx, label, given, pair):
+    """One try of the call, its progress.log followed into the feed: (CallResult, {started, seconds})."""
+    guide, inputs, reference, folder = given
+    print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log",
+          file=sys.stderr, flush=True)
+    done = threading.Event()
+    watcher = threading.Thread(target=_follow, args=(label, os.path.join(folder, "progress.log"), done), daemon=True)
+    watcher.start()
+    started, begun = _utc(ctx.clock.now()), ctx.clock.monotonic()
+    try:
+        result = ctx.models.call(guide, inputs, reference, pair, folder, _limits())
+    finally:
+        done.set()
+        watcher.join()
+    return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
+
+
+def _stall_halt(label, folder, verdict, stalls):
+    if verdict == "rerun":
+        return
+    path = os.path.join(folder, "stall.md")
+    with open(path) as f:
+        why = f.readline().strip()
+    # a background task or hung commands would only stall again
+    twice = " twice" if stalls else ""
+    raise Halt("stalled", f"the {label} call stalled{twice}: {why}; see {path}")
+
+
+def _limits():
+    """Seconds without progress per watchdog state, from claude-build.sh's variables and their defaults."""
+    stall = float(os.environ.get("CLAUDE_BUILD_STALL", "300"))
+    task = float(os.environ.get("CLAUDE_BUILD_TASK_STALL", "1800"))
+    # CLAUDE_BUILD_BASH_MAX is a test hook: Claude Code's own command timeout, 600 s at most
+    bash = float(os.environ.get("CLAUDE_BUILD_BASH_MAX", "600"))
+    return {"background": task, "command": bash + stall, "model": stall, "hung": task}
+
+
+def _follow(label, path, done):
+    """Print the call's progress.log lines to stderr as they are written, until done is set and the file is read
+    to its end."""
+    while not os.path.exists(path):
+        if done.wait(0.5) and not os.path.exists(path):
+            return
+    with open(path, "rb") as f:
+        pending = b""
+        while True:
+            chunk = f.read()
+            if not chunk and done.is_set():
+                return
+            if not chunk:
+                time.sleep(0.5)
+            *lines, pending = (pending + chunk).split(b"\n")
+            for line in lines:
+                print(f"[{label}] {line.decode()}", file=sys.stderr, flush=True)
+
+
+def process_feedback(text: str) -> dict:
+    """The report's last Process line, trimmed: {} for none, any case, or no line."""
+    found = [x.strip() for x in PROCESS.findall(text)]
+    return {"feedback": found[-1]} if found and found[-1] and found[-1].lower() != "none" else {}
+
+
+def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
+    """The gate's record of the call res as what, with the routed load of a build or fix; a premium call is charged
+    to the Fable week, its cap when its cost is unknown (a stall), the most it could have cost."""
+    logged = gated(ctx, "record", ctx.gate.record, _record_args(ctx, what, pair, res, flags))
+    if what not in RUNS:
+        outside = f", outside: {', '.join(logged['outside'])}" if logged["outside"] else ""
+        say(f"stage {what}: {logged['result']}{outside}")
+    ctx.routing.charge(pair, _number(res["cost"]), what)
+    return logged
+
+
+def _record_args(ctx, what, pair, res, flags):
+    """build-check.py record's options for the call res as what."""
+    line = res.get("line", "")
+    why = line if what in RUNS and (what != "review" or line.startswith("Verdict:")) else ""
+    return SimpleNamespace(
+        phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool="claude-code", model=pair["model"], effort=pair["effort"],
+        exit_code=res["exit"], tokens=_number(res["tokens"]), cost=_number(res["cost"]),
+        cap=_number(pair["cap_usd"]), tool_calls=None, premium=bool(pair["premium"]),
+        fix=flags.get("fix", False), fix_tests=flags.get("fix_tests", False), live=True,
+        seconds=res["seconds"], started=res["started"], feedback=res.get("feedback"), why=why or None,
+        reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
+        routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
+        if "load" in pair else None,
+        **{k: res.get(k) for k in COUNTS})
+
+
+def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
+    """Write failed.patch into folder: the diff from HEAD of the paths outside the plan folder, new files
+    included; its path, None when no path is left."""
+    kept = scope(paths, {"files": []}, False, False, plan_rel(ctx))[0]
+    if not kept:
+        return None
+    path = os.path.join(folder, "failed.patch")
+    with open(path, "w") as f:
+        f.write(ctx.git.patch("HEAD", kept))
+    return path
+
+
+def keep_handoff(res: dict, failed: bool = False) -> None:
+    """Keep the report's Handoff section as handoff.md in the call's folder; a report without one keeps none."""
+    path = os.path.join(res["folder"], "report.md")
+    lines = open(path).read().rstrip().splitlines() if os.path.isfile(path) else []
+    marks = [i for i, x in enumerate(lines) if x.strip() == "**Handoff**"]
+    if not marks:
+        return
+    body = "\n".join(x for x in lines[marks[0] + 1:] if not PROCESS.match(x)).rstrip().splitlines()
+    end = len(body) - 1 if body and re.match(r"(Result|Verdict):", body[-1]) else len(body)
+    section = "\n".join(body[:end]).strip("\n").splitlines()
+    cut = len(section) - HANDOFF_CAP
+    label = os.path.basename(res["folder"]).split("-", 1)[1] + (" (failed try)" if failed else "")
+    kept = [f"Handoff from {label}:", *section[:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])]
+    with open(os.path.join(res["folder"], "handoff.md"), "w") as f:
+        f.write("\n".join(kept) + "\n")
+
+
+def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> dict:
+    """The build role's pair for the brief's needs at the phase's start with the prompt of inputs, steps up or
+    down, with its load; a fix of found findings takes its change lines from them."""
+    text = "\n".join(inputs)
+    load = stage_load(brief, ctx.git, phase_record(ctx)["start_commit"], text, found)
+    request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
+    return {**_route(ctx, "build", load["needs"], request), "load": load}
+
+
+def premium_pair(ctx) -> dict | None:
+    """The top pair when a stage's second practice revision may take it, else None: premium_reviser is on and no
+    revise of the phase ran on that pair; Fable within its weekly room."""
+    if not load_settings(ctx.top, ctx.plan_dir)["premium_reviser"]:
+        return None
+    pair = _route(ctx, "top", {}, {})
+    runs = phase_record(ctx).get("runs", [])
+    used = any(x["stage"] == "revise" and (x["model"], x["effort"]) == (pair["model"], pair["effort"]) for x in runs)
+    return None if used else pair
+
+
+def _route(ctx, role, needs, steps):
+    asked = rules.request(role, needs, steps, ctx.routing.premium_cap())
+    return gated(ctx, "route", ctx.routing.route, asked["role"], asked["needs"], asked)
+
+
+def _undo(ctx, before, present):
+    """Put the plan's documents back as they were before the call and remove what it changed in the repository."""
+    for p, doc in before.items():
+        save_json(p, doc)
+    restore(ctx, [os.path.relpath(p, ctx.top) for p in sorted(_plan_files(ctx.plan_dir) - present)])
+    restore(ctx)
+
+
+def _guard(before, keep_briefs):
+    """Undo what a model call may not change in the plan: (a record changed, a brief changed and was restored).
+
+    keep_briefs keeps the briefs as they were (a builder), else as the call left them (the reviser)."""
+    after = {p: _doc(p) for p in before}
+    for p, old in before.items():
+        new = after[p]
+        right = old if new is None or keep_briefs else {**new, "record": old["record"]}
+        if right != new:
+            save_json(p, right)
+    records = any(after[p] is None or after[p].get("record") != old["record"] for p, old in before.items())
+    briefs = keep_briefs and any(after[p] is not None and after[p].get("brief") != old["brief"]
+                                 for p, old in before.items())
+    return records, briefs
+
+
+def _doc(path):
+    try:
+        doc = load_json(path)
+    except ValueError:  # load_json raises ValueError for a missing file too
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _plan_docs(plan_dir):
+    """{path: content} of every phase.json and stage file of the plan."""
+    dirs = [os.path.join(plan_dir, ph["dir"]) for ph in load_json(os.path.join(plan_dir, "plan.json"))["phases"]]
+    return {os.path.join(d, n): load_json(os.path.join(d, n))
+            for d in dirs for n in ["phase.json", *sorted(x for x in os.listdir(d) if STAGE_FILE.match(x))]}
+
+
+def _plan_files(plan_dir):
+    """Every file under the plan folder but the driver's logs under runs/."""
+    runs = os.path.join(plan_dir, "runs")
+    return {os.path.join(d, n) for d, _, names in os.walk(plan_dir) for n in names
+            if not (d + "/").startswith(runs + "/")}
+
+
+def _counts(result):
+    return {k: getattr(result, k) for k in COUNTS if isinstance(getattr(result, k), int)}
+
+
+def _number(value):
+    return None if value in (None, UNKNOWN) else float(value)
+
+
+def _utc(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
