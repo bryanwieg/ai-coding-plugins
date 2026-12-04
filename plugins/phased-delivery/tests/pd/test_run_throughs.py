@@ -333,13 +333,11 @@ SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, rev
              suite_reuse, plan_outside, self_hosting]
 
 
-@pytest.mark.xfail(strict=True, reason="the driver is built by 04.2-04.8")
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="the driver is built by 04.2-04.8")
 def test_fast(tmp_path, monkeypatch):
     repo = make_repo(tmp_path)
     for k, v in fake_env(repo, HAPPY).items():
