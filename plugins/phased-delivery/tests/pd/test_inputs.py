@@ -1,0 +1,105 @@
+"""call_inputs gives each call the inline items and context.md run-phase.py gives it, over fixture records."""
+import importlib.util
+import json
+from types import SimpleNamespace
+
+from pd.effects.legacy import Legacy, _plan_check
+from pd.effects.system import Runner
+from pd.render.inputs import failed_patch_line
+from pd.services.inputs import PLUGIN, call_inputs
+from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, SCRIPTS, STAGES, git, stage
+
+DECISIONS = [{"id": "D1", "text": "Of one.", "reason": "r", "phases": ["01"]},
+             {"id": "D2", "text": "Of two.", "reason": "r", "phases": ["02"]}]
+FINDING = {"level": "high", "kind": "limit", "file": "src/two.txt", "line": 1, "name": "f", "metric": "statements",
+           "value": 30, "limit": 25, "detail": "was 20"}
+FAILED = {"revision": 1, "result": "failed", "why": "check failed", "measured": [FINDING],
+          "checks": [{"cmd": "test -f src/two.txt", "exit": 1, "seconds": 0, "tail": "no two\nat all"}]}
+HANDOFFS = {"01-demo/20260101T000000Z": {"01-build-01.1": "before the review", "02-review": "review summary",
+                                         "03-fix-01.1": "after the review"},
+            "02-docs/20260102T000000Z": {"01-build-02.1": "an earlier run's build"},
+            "02-docs/20260103T000000Z": {"01-build-02.1 (failed try)": "two is missing"}}
+
+
+def old_driver(monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))  # run-phase.py imports its sibling modules, as when run as a script
+    spec = importlib.util.spec_from_file_location("run_phase_inputs", SCRIPTS / "run-phase.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def fixture(tmp_path):
+    """Phase 02 depends on 01; 02.1 cites a file long enough that its inline pack is capped, and has a failed try."""
+    repo, plan = tmp_path / "repo", tmp_path / "repo" / PLAN_DIR
+    (repo / "src").mkdir(parents=True)
+    (repo / "src/long.py").write_text("".join(f"value_{n} = '{'x' * 1000}'\n" for n in range(40)))
+    (repo / "spec.md").write_text("Goals: one and two exist.\n")
+    two = stage("Write two", "first", "src/two.txt")
+    two["brief"]["context"]["code_read"] = [{"where": "src/long.py:1-40", "shows": "value_0", "fact": "values"}]
+    two["record"] = {"commit": "0" * 40, "attempts": [FAILED]}
+    phases = [{**PLAN["phases"][0], "kind": "work"},
+              {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]
+    noted = {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "notes": ["a note of 02"]}}
+    files = {"plan.json": {**PLAN, "decisions": DECISIONS, "phases": phases}, "01-demo/phase.json": PHASE_JSON,
+             **{f"01-demo/{sid}.json": s for sid, s in STAGES.items()}, "02-docs/phase.json": noted,
+             "02-docs/02.1.json": two, "runs/.gitignore": "*\n"}
+    for name, data in files.items():
+        (plan / name).parent.mkdir(parents=True, exist_ok=True)
+        (plan / name).write_text(data if isinstance(data, str) else json.dumps(data))
+    git(repo, "init", "-q")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "base")
+    record = {"start_commit": git(repo, "rev-parse", "HEAD").strip(), "preexisting": ["src/old.txt"]}
+    (plan / "02-docs/phase.json").write_text(json.dumps({**noted, "record": record}))
+    for work, calls in HANDOFFS.items():
+        for call, text in calls.items():
+            folder = plan / "runs" / work / call.split(" ")[0]
+            folder.mkdir(parents=True)
+            label = folder.name.split("-", 1)[1] + (" (failed try)" if " " in call else "")
+            (folder / "handoff.md").write_text(f"Handoff from {label}:\n{text}\n")
+    return SimpleNamespace(plan_dir=str(plan), pdir=str(plan / "02-docs"), top=str(repo), legacy=Legacy(Runner()),
+                           work=str(plan / "runs/02-docs/20260103T000000Z"), instructions="- Project instructions: none")
+
+
+def test_inputs_match(tmp_path, monkeypatch):
+    c, old = fixture(tmp_path), old_driver(monkeypatch)
+    split, patch = old.stage_split(c, "02.1"), failed_patch_line("/w/03-build-02.1/failed.patch")
+    check = f"- Check command: `PYTHONPATH={PLUGIN} python3 -m pd.cli.build_check checks {c.pdir} 02.1`"
+    assert patch == "- Failed try's diff: `/w/03-build-02.1/failed.patch`"
+    # the inline pack is the capped one; Legacy.pack passes the cap through, else plan-check's own default
+    pack = c.legacy.pack(c.plan_dir, ["02.1"], c.top, "HEAD")
+    assert len(pack) > old.stage_inputs.INLINE_PACK_CAP and "Left out (over the cap)" in split
+    assert c.legacy.pack(c.plan_dir, ["02.1"], c.top, "HEAD", cap=30000) == _plan_check().pack(
+        c.plan_dir, ["02.1"], c.top, "HEAD", 30000)
+    assert pack == _plan_check().pack(c.plan_dir, ["02.1"], c.top, "HEAD")
+    assert "D2: Of two." in split and "D1: Of one." not in split and "D1: Of one." in split.reference
+    assert "an earlier run's build" in split and "after the review" not in split
+    assert "after the review" in split.reference and "before the review" not in split.reference
+
+    tried = [FAILED]
+    built = [c.instructions, "- Anything else the brief links to: none",
+             f"- Earlier commit: `{'0' * 40}` built this stage from an earlier brief; rebuild it against the brief "
+             "in the packet", *old.previous_lines([FINDING], tried), patch, check, "- Stage packet:", "", str(split)]
+    assert call_inputs(c, "02.1", "build", [patch]) == (built, split.reference)
+    assert built[3:5] == ["- Previous try failed: check failed", "  - test -f src/two.txt\n    no two\n    at all"]
+
+    found = [{"type": "bug", "file": "src/two.txt", "line": 1, "evidence": "e", "action": "a"}]
+    fixed = old.fix_inputs(c, "02.1", found, [FINDING])
+    at = fixed.index(old.check_command(c, "02.1"))
+    assert call_inputs(c, "02.1", "fix", [*fixed[1:at], patch]) == (
+        [*fixed[:at], patch, check, *fixed[at + 1:]], split.reference)
+
+    guides = (f"- The plugin's guides (absolute paths): `{old.SKILLS}/plan-in-phases` holds revising.md and the field "
+              f"guides; plan-check.py is `{old.HERE}/plan-check.py`; the repository is `{c.top}`")
+    head = [f"- Phase folder: `{c.pdir}`", "- Problem: p", c.instructions, guides]
+    assert call_inputs(c, "02.1", "revise", ["- Problem: p"]) == (
+        [*head, "- Stage packet:", "", str(split)], split.reference)
+    assert call_inputs(c, None, "prepare", ["- Problem: p"]) == ([*head, "", old.context_pack(c, ["02.1"])], None)
+
+    start = json.loads((tmp_path / "repo" / PLAN_DIR / "02-docs/phase.json").read_text())["record"]["start_commit"]
+    review = [f"- Phase folder: `{c.pdir}`", f"- Diff of the phase: `git diff --function-context {start}`"]
+    pre = "- Edits that were present before the phase and are not part of it: `src/old.txt`"
+    whole = old.context_pack(c, ["02.1"], function_context=True)
+    assert call_inputs(c, None, "conformance", ["- x"]) == ([*review, pre, c.instructions, "- x", "", whole], None)
+    assert call_inputs(c, None, "reuse", ["- y"]) == ([*review, c.instructions, "- y", "", whole], None)

@@ -1,0 +1,190 @@
+"""Runner, Clock and Git: the process, time and git effects, as the system gives them."""
+
+import os
+import select
+import signal
+import subprocess
+import tempfile
+import time
+from collections.abc import Iterator
+from typing import NamedTuple
+
+STOP_GRACE = 10.0  # seconds a stopped group gets to exit after TERM before KILL
+
+
+class Completed(NamedTuple):
+    code: int
+    out: str
+    err: str
+
+
+class Clock:
+    """Wall time, monotonic time and waiting."""
+
+    def now(self) -> float:
+        """Epoch seconds."""
+        return time.time()
+
+    def monotonic(self) -> float:
+        return time.monotonic()
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
+class Proc:
+    """A spawned process, in its own process group."""
+
+    def __init__(self, popen: subprocess.Popen, clock: Clock):
+        self.popen = popen
+        self.clock = clock
+
+    def lines(self, tick: float) -> Iterator[str | None]:
+        """Each output line, or None after each TICK seconds of silence, until the process ends."""
+        fd = self.popen.stdout.fileno()
+        rest = b""
+        while True:
+            if select.select([fd], [], [], tick)[0]:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                *whole, rest = (rest + chunk).split(b"\n")
+                yield from (line.decode(errors="replace") + "\n" for line in whole)
+            elif self.popen.poll() is not None:
+                break
+            else:
+                yield None
+        if rest:
+            yield rest.decode(errors="replace")
+        yield from self._ending(tick)
+
+    def _ending(self, tick: float) -> Iterator[None]:
+        """None per TICK while the process, its output closed, has not ended."""
+        while True:
+            try:
+                self.popen.wait(timeout=tick)
+                return
+            except subprocess.TimeoutExpired:
+                yield None
+
+    def stop_group(self) -> None:
+        """Stop the process and everything it started: TERM, then KILL what is left after STOP_GRACE."""
+        group = self.popen.pid
+        _signal_group(group, signal.SIGTERM)
+        deadline = self.clock.monotonic() + STOP_GRACE
+        while _group_live(self.popen) and self.clock.monotonic() < deadline:
+            self.clock.sleep(0.05)
+        _signal_group(group, signal.SIGKILL)
+        self.popen.wait()
+
+    def wait(self) -> int:
+        """The exit status."""
+        return self.popen.wait()
+
+
+def _signal_group(group: int, sig: int) -> None:
+    try:
+        os.killpg(group, sig)
+    except ProcessLookupError:
+        pass
+
+
+def _group_live(popen: subprocess.Popen) -> bool:
+    popen.poll()  # reaps the leader, whose zombie would keep the group alive
+    try:
+        os.killpg(popen.pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+class Runner:
+    """Runs commands; a spawned process waits on clock."""
+
+    def __init__(self, clock: Clock | None = None):
+        self.clock = clock or Clock()
+
+    def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
+            timeout: float | None = None) -> Completed:
+        """Run cmd in cwd to its end and give its exit status and output; env, when given, is the whole environment."""
+        r = subprocess.run(cmd, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, timeout=timeout)
+        return Completed(r.returncode, r.stdout, r.stderr)
+
+    def spawn(self, cmd: list[str], cwd: str, env: dict | None, stdin: str | None) -> Proc:
+        """Start cmd in cwd in its own process group, its output and errors read together as they come."""
+        # stdin from a file, so a child that reads it late never blocks the writer
+        with tempfile.TemporaryFile() as given:
+            given.write((stdin or "").encode())
+            given.seek(0)
+            popen = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=given, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, start_new_session=True)
+        return Proc(popen, self.clock)
+
+
+class Git:
+    """The git repository at top, through runner."""
+
+    def __init__(self, top: str, runner: Runner):
+        self.top = top
+        self.runner = runner
+
+    def _git(self, *args: str) -> str:
+        """Git's output for args; a failure raises naming the command and git's message."""
+        r = self.runner.run(["git", "-C", self.top, *args], self.top)
+        if r.code:
+            raise RuntimeError(f"git {' '.join(args)}: {(r.err + r.out).strip()}")
+        return r.out
+
+    def head(self) -> str:
+        """The commit HEAD names."""
+        return self._git("rev-parse", "HEAD").strip()
+
+    def changed_paths(self) -> list[str]:
+        """The paths changed or untracked against HEAD, relative to top; ignored files left out."""
+        entries = iter(self._git("status", "--porcelain", "-z", "--untracked-files=all").split("\0"))
+        found = []
+        for entry in entries:
+            if entry:
+                found.append(entry[3:])
+            if entry[:1] in ("R", "C"):
+                found.append(next(entries))  # the rename's source path: it changed too
+        return found
+
+    def diff(self, base: str, paths: list[str]) -> str:
+        """The diff of paths from base to the working tree."""
+        return self._git("diff", base, "--", *paths)
+
+    def patch(self, base: str, paths: list[str]) -> str:
+        """The diff of paths from base to the working tree, each untracked path as a new file."""
+        untracked = set(self._git("ls-files", "-z", "--others", "--exclude-standard", "--", *paths).split("\0"))
+        tracked = [p for p in paths if p not in untracked]
+        parts = [self.diff(base, tracked)] if tracked else []
+        for p in (p for p in paths if p in untracked):
+            r = self.runner.run(["git", "-C", self.top, "diff", "--no-index", "--", "/dev/null", p], self.top)
+            if r.code not in (0, 1):  # --no-index exits 1 when the files differ
+                raise RuntimeError(f"git diff --no-index -- /dev/null {p}: {(r.err + r.out).strip()}")
+            parts.append(r.out)
+        return "".join(parts)
+
+    def restore(self, paths: list[str]) -> None:
+        """Put paths back as HEAD has them: a path HEAD lacks is unstaged and removed."""
+        for p in paths:
+            if self.runner.run(["git", "-C", self.top, "cat-file", "-e", f"HEAD:{p}"], self.top).code == 0:
+                self._git("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
+                continue
+            self._git("rm", "-q", "--cached", "--ignore-unmatch", "--", p)
+            if os.path.lexists(os.path.join(self.top, p)):
+                os.remove(os.path.join(self.top, p))
+
+    def commit(self, paths: list[str], message: str) -> str:
+        """Commit paths with message; the new commit, short. With no paths, an empty commit of HEAD's tree."""
+        if not paths:
+            # made from HEAD's tree, so that paths staged by someone else stay out of it
+            self._git("update-ref", "HEAD", self._git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", message).strip())
+            return self._git("rev-parse", "--short", "HEAD").strip()
+        # a deletion is left to commit's pathspec: git add fails on one already staged (git rm)
+        present = [p for p in paths if os.path.lexists(os.path.join(self.top, p))]
+        if present:
+            self._git("add", "-A", "--", *present)
+        self._git("commit", "-q", "-m", message, "--", *paths)
+        return self._git("rev-parse", "--short", "HEAD").strip()

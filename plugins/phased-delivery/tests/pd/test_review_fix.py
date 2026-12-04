@@ -1,0 +1,189 @@
+"""O6, O8: the review, fix and finish actions over a scripted model call, a fake gate and a temporary git repository."""
+
+import datetime
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pd.effects.fakes import FakeClock
+from pd.effects.system import Runner
+from pd.render.inputs import failed_patch_line
+from pd.rules.driver import Action
+from pd.services import review_fix
+from pd.services.run_context import context, read_stages
+
+START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+NO_MEASURE = {"findings": [], "not_measured": []}
+
+
+def git(top, *args):
+    return subprocess.run(["git", "-C", str(top), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def finding(stage, file, line, **more):
+    return {"type": "bug", "severity": "blocking", "stage": stage, "file": file, "line": line, "evidence": "e",
+            "action": "fix", **more}
+
+
+def make_ctx(tmp_path, monkeypatch, script, suite=""):
+    """A phase of stages 01.1-01.3 owning a.py, b.py and c.py; the calls follow script, (label, result, edit)."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    top, phase = tmp_path / "repo", tmp_path / "repo" / "plan" / "01-x"
+    phase.mkdir(parents=True)
+    git(top, "init", "-q")
+    git(top, "config", "user.email", "t@example.com")
+    git(top, "config", "user.name", "t")
+    for n, name in enumerate("abc", 1):
+        (top / f"{name}.py").write_text("x = 1\n")
+        brief = {"files": [{"path": f"{name}.py"}], "checks": ["true"], "provides": [], "kind": "internals",
+                 "order": "first"}
+        (phase / f"01.{n}.json").write_text(json.dumps({"brief": brief, "record": {}}))
+    (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}], "existing": []}))
+    (phase / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": [], "start_commit": ""}}))
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "start")
+    args = SimpleNamespace(phase_dir=str(phase), repo=str(top), table=None, allow_fable=False, work=None,
+                           build={"instructions": [], "subject_suffix": "", "trailers": ["T: 1"], "suite": suite})
+    ctx = context(args, Runner(), FakeClock(START), None)
+    log = SimpleNamespace(calls=[], rejected=[], tried=[], finished=[])
+    ctx.gate = SimpleNamespace(
+        measurer=SimpleNamespace(plan_existing=lambda d: [], stage_scope=lambda b, e: {"allow": [], "contract_paths": [], "provided": []},
+                                 measure=lambda *a: NO_MEASURE),
+        can_try=lambda sid, model, effort: (log.tried.append(model) or model != "m2", ""),
+        reject=lambda sid, why: log.rejected.append(sid),
+        commit=lambda sid, suffix, trailers: git(top, "commit", "-q", "--allow-empty", "-am", sid) or "abc123",
+        finish=lambda stopped, trailers: log.finished.append((stopped, trailers)))
+    ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0,
+                                  route=lambda role, needs, asked: {"model": role, "effort": "high", "premium": False})
+    ctx.legacy = SimpleNamespace(check_phase=lambda *a: (0, []))
+    steps = list(script)
+
+    def call(_ctx, ask, pair):
+        label, result, edit = steps.pop(0)
+        assert ask["label"] == label
+        folder = Path(ctx.work) / f"{len(log.calls) + 1:02d}-{label}"
+        folder.mkdir()
+        (folder / "report.md").write_text(f"done\n\n**Handoff**\n- {label}\n\nResult: {result}\n")
+        edit(top, phase)
+        log.calls.append((ask, pair["model"], folder))
+        line = f"Result: {result}" if label == "revise" else "Result: done"
+        return {"exit": 0, "line": line, "edited": False, "stderr": "", "folder": str(folder), "result": result}
+
+    monkeypatch.setattr(review_fix, "call", call)
+    monkeypatch.setattr(review_fix, "record_charged",
+                        lambda _c, what, pair, res, flags: {"result": res["result"], "measured": [], "outside": []})
+    monkeypatch.setattr(review_fix, "call_inputs", lambda _c, sid, kind, extra: (list(extra), None))
+    monkeypatch.setattr(review_fix, "stage_pair", lambda _c, brief, inputs, steps, found: {
+        "model": f"m{min(steps['up'], 3)}", "effort": "high", "premium": False})
+    monkeypatch.setattr(review_fix, "dimensions", lambda *a: {})
+    monkeypatch.setattr(review_fix, "needs", lambda dims: dims)
+    monkeypatch.setattr(review_fix, "is_top", lambda needs: False)
+    return ctx, top, phase, log
+
+
+def writes(name, *found):
+    def edit(_top, phase):
+        (phase / name).write_text(json.dumps({"findings": list(found), "verdict": "not-ready"}))
+    return edit
+
+
+def edits(text):
+    def edit(top, _phase):
+        (top / "a.py").write_text(text)
+    return edit
+
+
+def nothing(_top, _phase):
+    pass
+
+
+def test_review_and_fix(tmp_path, monkeypatch):
+    dup = {"type": "reuse", "kind": "duplicate", "level": "high"}
+    script = [("review", "done", writes("review.json", finding("01.1", "a.py", 1),
+                                        finding("01.3", "c.py", 2, **dup))),
+              ("review-structure", "done", writes("review-structure.json",
+                                                  finding("01.2", "b.py", 5, type="structure", kind="pattern",
+                                                          level="medium"))),
+              ("review-reuse", "done", writes("review-reuse.json", finding("01.2", "b.py", 5, **dup))),
+              ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n")),
+              ("fix-01.3", "failed", nothing), ("fix-01.3", "failed", nothing), ("fix-01.3", "accepted", nothing),
+              ("revise", "revised", nothing)]
+    ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    reviewed = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
+                                                                                    "reuse"]}))
+    found = reviewed["found"]
+    assert sorted(found) == [("conformance", 1, 0), ("conformance", 1, 1), ("reuse", 1, 0), ("structure", 1, 0)]
+    record = json.loads((phase / "phase.json").read_text())["record"]
+    assert [x["status"] for x in record["findings"]] == ["open"] * 4
+
+    done = review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    assert done == {"restart": "01.2"}
+    assert [(a["label"], model) for a, model, _ in log.calls[3:]] == [
+        ("fix-01.1", "m0"), ("fix-01.1", "m1"), ("fix-01.3", "m0"), ("fix-01.3", "m1"), ("fix-01.3", "m3"),
+        ("revise", "review")]
+    # the failed try's diff is kept before the tree is restored, and named in the retry
+    patch = log.calls[3][2] / "failed.patch"
+    assert "+x = 2" in patch.read_text() and failed_patch_line(str(patch)) in log.calls[4][0]["extra"]
+    assert (top / "a.py").read_text() == "x = 3\n" and git(top, "log", "-1", "--format=%s") == "01.3"
+    assert log.tried == ["m2", "m3"] and log.rejected == []
+    # the conflicting findings go to the reviser as one problem; their passes are shelved for the restart
+    problem = log.calls[-1][0]["extra"][0]
+    assert "practice: stage 01.2" in problem and "open: fix `structure` in 01.2 at b.py:5" in problem
+    assert "open: fix `reuse` in 01.2 at b.py:5" in problem
+    assert (phase / "review-structure-1.json").exists() and not (phase / "review-reuse.json").exists()
+    record = json.loads((phase / "phase.json").read_text())["record"]
+    assert record["review_restarts"] == 1
+    assert [(x["pass"], x["index"], x["status"]) for x in record["findings"]] == [
+        ("conformance", 0, "fixed"), ("conformance", 1, "fixed")]
+
+    # a pass file breaking the practice finding rules halts the review
+    (phase / "review-structure-r2.json").write_text(json.dumps({"findings": [
+        finding("01.2", "b.py", 5, type="structure", kind="pattern")], "verdict": "not-ready"}))
+    with pytest.raises(review_fix.Halt) as halted:
+        review_fix.carry(ctx, Action("review", None, {"round": 2, "passes": ["structure"]}))
+    assert (halted.value.reason, halted.value.detail) == ("review-invalid",
+                                                          "/findings/0: a structure finding needs a level")
+    # a measured finding on a file 01.2 and 01.3 list goes to 01.2, built last as it is ordered after 01.3
+    for sid, order in (("01.2", "after 01.3"), ("01.3", "first")):
+        doc = json.loads((phase / f"{sid}.json").read_text())
+        doc["brief"] = {**doc["brief"], "order": order, "files": [{"path": "b.py"}]}
+        (phase / f"{sid}.json").write_text(json.dumps(doc))
+    measured = {"kind": "duplicate", "level": "high", "file": "b.py", "line": 1, "name": "f", "metric": "lines",
+                "value": 9, "limit": 6, "detail": "d", "edited": True}
+    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [measured], "not_measured": []})
+    assert [f["stage"] for f in review_fix._driver_findings(ctx, "reuse", [])] == ["01.2"]
+    # stages are read back in numeric order, not by file name
+    numbered = tmp_path / "numbered"
+    numbered.mkdir()
+    for sid in ("04.10", "04.2", "04.11", "04.1"):
+        (numbered / f"{sid}.json").write_text("{}")
+    assert list(read_stages(SimpleNamespace(pdir=str(numbered)))) == ["04.1", "04.2", "04.10", "04.11"]
+
+
+def test_finish_steps(tmp_path, monkeypatch):
+    ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, [], suite="echo boom; exit 3")
+    head = git(top, "rev-parse", "HEAD")
+    asked = finding("01.1", "a.py", 1, action="plan-gap")
+    (phase / "review.json").write_text(json.dumps({"findings": [asked], "verdict": "not-ready"}))
+    entries = [{"index": 0, "status": "open", "pass": "conformance", "round": 1},
+               {"index": 0, "status": "open", "pass": "structure", "round": 2}]
+    (phase / "phase.json").write_text(json.dumps({"brief": {}, "record": {
+        "preexisting": [], "start_commit": "", "findings": entries, "suite": [{"exit": 0, "head": head}]}}))
+
+    assert review_fix.carry(ctx, Action("finish", None, {"step": "suite"})) == {"failed": None}
+    git(top, "commit", "-q", "--allow-empty", "-m", "later")
+    failed = review_fix.carry(ctx, Action("finish", None, {"step": "suite"}))["failed"]
+    assert failed.startswith("Suite: failed, exit 3") and "boom" in failed
+    record = json.loads((phase / "phase.json").read_text())["record"]
+    assert [(x["exit"], x.get("when")) for x in record["suite"]] == [(0, None), (3, "fixes")]
+
+    settled = review_fix.carry(ctx, Action("finish", None, {"step": "settle", "again": ["structure"]}))
+    assert settled == {"asked": ["asked: plan-gap `bug` in 01.1 at a.py:1: e"], "gap": True}
+    record = json.loads((phase / "phase.json").read_text())["record"]
+    assert [x["status"] for x in record["findings"]] == ["asked", "noted"]
+
+    assert review_fix.carry(ctx, Action("finish", None, {"step": "finish"})) == {}
+    assert log.finished == [(False, ["T: 1"])]

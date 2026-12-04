@@ -1,0 +1,14 @@
+{
+  "findings": [
+    {
+      "type": "bug",
+      "severity": "blocking",
+      "stage": "01.1",
+      "file": "pd/data/files.py",
+      "line": 12,
+      "evidence": "save drops the trailing newline",
+      "action": "fix"
+    }
+  ],
+  "verdict": "not-ready"
+}

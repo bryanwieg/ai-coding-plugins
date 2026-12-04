@@ -1,0 +1,54 @@
+{
+ "format": 2,
+ "description": "A fixture plan",
+ "goal": "Show the files pd reads",
+ "why": "Tests need a small plan",
+ "size": {
+  "verdict": "quick",
+  "evidence": [
+   "one stage"
+  ]
+ },
+ "outcomes": [
+  {
+   "id": "O1",
+   "title": "Round trip",
+   "observable": "Files round-trip",
+   "how_to_check": "test_data.py",
+   "sources": [
+    {
+     "doc": "spec",
+     "section": "Outcomes",
+     "quote": "round trip"
+    }
+   ]
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "text": "Indent 1",
+   "reason": "Today's layout",
+   "phases": [
+    "all"
+   ]
+  }
+ ],
+ "existing": [
+  {
+   "kind": "function",
+   "name": "save",
+   "shape": "save(path, data)",
+   "path": "scripts/build-check.py"
+  }
+ ],
+ "phases": [
+  {
+   "phase": "01",
+   "dir": "01-one",
+   "name": "One",
+   "kind": "work",
+   "depends_on": []
+  }
+ ]
+}

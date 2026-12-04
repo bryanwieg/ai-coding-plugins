@@ -1,0 +1,160 @@
+"""O6, O8: the driver's loop over fake models and routing, with the real gate on a temporary git repository."""
+
+import datetime
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pd.measure
+from pd.effects.fakes import FakeClock
+from pd.effects.models import CallResult
+from pd.effects.system import Runner
+from pd.render.inputs import failed_patch_line
+from pd.services import calls, run_phase
+from pd.services.run_context import context
+
+START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+PLAN = {"format": 2, "description": "Demo", "goal": "one exists.", "why": "w",
+        "size": {"verdict": "full", "evidence": ["two stages"]},
+        "outcomes": [{"id": "O1", "title": "one", "observable": "one exists", "how_to_check": "read it",
+                      "sources": [{"doc": "spec", "section": "Goals", "quote": "one exists"}]}],
+        "decisions": [], "existing": [], "docs": {"spec": "spec.md"},
+        "phases": [{"phase": "01", "dir": "01-demo", "name": "Demo", "kind": "docs", "depends_on": []}]}
+
+
+def stage(title, order, path, check, **more):
+    return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
+                      "files": [{"path": path, "action": "create", "role": "the file", "lines": "under 30"}],
+                      "provides": [], "uses": [], "goal": title, "context": {"builds_on": [], "code_read": [], "design": []},
+                      "behaviour": [], "external_inputs": [], "tests": [], "done_when": ["it exists"], "checks": [check],
+                      "out_of_scope": [], "model_basis": dict.fromkeys("JRCKPVS", 0), **more}, "record": {}}
+
+
+def git(top, *args):
+    return subprocess.run(["git", "-C", str(top), *args], check=True, capture_output=True, text=True).stdout
+
+
+def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
+    """Phase 01-demo of stage 01.1 (src/one.txt) and two; the model calls follow script, each (top, folder) -> report
+    or (exit, report)."""
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    top, plan = tmp_path / "repo", tmp_path / "repo" / "docs" / "plan"
+    (plan / "01-demo").mkdir(parents=True)
+    (top / ".gitignore").write_text("docs/plan/runs/\n")
+    brief = {"role": "r", "why": "w", "how": "h", "before": "nothing.", "after": "one exists.", "test_budget": "1 s",
+             "notes": [], "assumptions": assumptions}
+    files = {"plan.json": PLAN, "01-demo/phase.json": {"brief": brief, "record": {}},
+             "01-demo/01.1.json": stage("Write one", "first", "src/one.txt", "grep -qx one src/one.txt"),
+             "01-demo/01.2.json": two}
+    for name, data in files.items():
+        (plan / name).write_text(json.dumps(data))
+    git(top, "init", "-q")
+    git(top, "config", "user.email", "t@example.com")
+    git(top, "config", "user.name", "t")
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "base")
+    args = SimpleNamespace(phase_dir=str(plan / "01-demo"), repo=str(top), table=None, allow_fable=False, work=None,
+                           build={"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""})
+    ctx = context(args, Runner(), FakeClock(START), pd.measure)
+    steps, extras = list(script), []
+
+    def model_call(guide, inputs, reference, pair, folder, limits):
+        out = steps.pop(0)(top, Path(folder))
+        code, report = out if isinstance(out, tuple) else (0, out)
+        (Path(folder) / "stderr.txt").write_text("")
+        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, report.splitlines()[-1] if report else "")
+
+    def inputs(_ctx, sid, kind, extra):
+        extras.append((kind, sid, list(extra)))
+        return [f"- {kind} {sid}", *extra], None
+
+    ctx.models = SimpleNamespace(call=model_call)
+    ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0, stale=lambda: None, charge=lambda *a: None, route=lambda
+                                  role, needs, asked: {"name": "M", "model": f"m{asked.get('up', 0)}", "effort": "high",
+                                                       "cap_usd": 3.0, "premium": False})
+    ctx.legacy = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.legacy.render_plan)
+    monkeypatch.setattr(calls, "call_inputs", inputs)
+    monkeypatch.setattr(run_phase, "call_inputs", inputs)
+    return ctx, top, plan / "01-demo", extras
+
+
+def writes(path, text, report="Result: done"):
+    def step(top, _folder):
+        (top / path).parent.mkdir(parents=True, exist_ok=True)
+        (top / path).write_text(text)
+        return report
+    return step
+
+
+def review(name):
+    return writes(f"docs/plan/01-demo/{name}", json.dumps({"findings": [], "verdict": "ready"}), "Verdict: ready")
+
+
+def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
+    def stray(top, folder):  # exits 0 but edits an outside path: the gate runs no checks
+        writes("src/stray.txt", "x\n")(top, folder)
+        return writes("src/two.txt", "two\n")(top, folder)
+
+    script = [lambda top, folder: "Nothing to change.\nResult: unchanged", writes("src/one.txt", "one\n"), stray,
+              writes("src/two.txt", "two\n"), review("review.json"), review("review-structure.json"),
+              review("review-reuse.json")]
+    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [{"status": "open", "text": "t", "evidence": "e"}],
+                                  stage("Write two", "after 01.1", "src/two.txt", "test -f src/two.txt"), script)
+    assert run_phase.run(ctx) == 0
+    out, err = capsys.readouterr()
+    assert git(top, "log", "--format=%s").splitlines()[1:] == ["01.2 Write two", "01.1 Write one", "base"]
+    record = json.loads((phase / "phase.json").read_text())["record"]
+    assert record["built"] and [x["stage"] for x in record["runs"]] == ["prepare", "review", "review", "review"]
+    wanted = ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption", "[driver] stage 01.1: build",
+              "[driver] stage 01.1: checks", "[check-01.1] $ grep -qx one src/one.txt", "[check-01.1] exit 0",
+              "[driver] stage 01.1: accepted", "[driver] stage 01.2: build",
+              "[driver] stage 01.2: failed, outside: src/stray.txt", "[driver] stage 01.2: checks",
+              "[driver] stage 01.2: accepted", "[driver] review: start",
+              "[driver] review round 1: 0 findings", "[driver] finish: built"]
+    lines = err.splitlines()
+    assert lines.count("[driver] stage 01.2: checks") == 1, err
+    assert [lines.index(x) for x in wanted] == sorted(lines.index(x) for x in wanted), err
+    report = out.splitlines()
+    assert report[:6] == ["Phase 01-demo", "Stages:", "- 01.1: done", "- 01.2: done", "Review findings:", "none"]
+    assert {"Halt: none", "Prepare: run", "Codex: off (driver version 1)"} <= set(report)
+    assert any(x.startswith("Time: builds 0m 0s, checks 0m 0s, prepare 0m 0s, review 0m 0s, model 0m 49s")
+               for x in report), out
+    assert "Reads: 0 lines beyond the pack, 7 test runs in 7 calls" in report
+    assert run_phase.run(ctx) == 0 and "[driver]" not in capsys.readouterr().err  # built: the report only
+
+
+def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
+    def brief_edit(top, folder):
+        stage_file = top / "docs/plan/01-demo/01.1.json"
+        stage_file.write_text(stage_file.read_text().replace("Write one", "Write 1"))
+        return writes("src/one.txt", "one\n")(top, folder)
+
+    def refused(top, folder):
+        (folder / "stream.jsonl").write_text(json.dumps({"type": "rate_limit_event", "written_at": "2026-12-04T09:59:00Z",
+                                                         "rate_limit_info": {"status": "rejected", "unifiedWindows": {
+                                                             "five_hour": {"utilization": 1, "resetsAt": START - 60}}}}))
+        writes("src/one.txt", "refused\n")(top, folder)
+        return 1, ""
+
+    # the refused call's rerun stops though its checks pass; the reviser revises, and the retry builds it
+    script = [writes("src/one.txt", "bad\n"), brief_edit, refused,
+              writes("src/one.txt", "one\n", "Result: stopped: the brief is unclear"),
+              lambda top, folder: "Result: revised", writes("src/one.txt", "one\n")]
+    ctx, top, phase, extras = make_ctx(tmp_path, monkeypatch, [], stage("Two", "after 01.1", "src/two.txt", "true",
+                                                                       session_only=True), script)
+    assert run_phase.run(ctx) == 10
+    work = Path(ctx.work)
+    failed, rejected, stopped = (work / f"0{n}-build-01.1" / "failed.patch" for n in (1, 2, 3))
+    assert "new file mode" in failed.read_text() and "+bad" in failed.read_text()  # an untracked file
+    assert "+one" in rejected.read_text() and "+one" in stopped.read_text()
+    # each build names it twice: in routing its pair and in its call
+    named = [[], [failed_patch_line(str(failed))], [failed_patch_line(str(rejected))],
+             [failed_patch_line(str(stopped))]]
+    assert [x[2] for x in extras if x[0] == "build"] == [y for x in named for y in (x, x)]
+    assert not list(work.glob("*.rejected-1/failed.patch")) and (work / "03-build-01.1.rejected-1").is_dir()
+    assert git(top, "log", "-1", "--format=%s").strip() == "01.1 Write one"
+    record = json.loads((phase / "phase.json").read_text())["record"]
+    assert record["halt"]["reason"] == "session-only" and record["halts"][0]["cleared"] is None
+    assert "Halt: session-only at build 01.2" in capsys.readouterr().out

@@ -1,0 +1,115 @@
+"""pd's routing service (pd.services.models) against today's select-models.py, route_call.py and fable_week.py, over a
+tmp plan with the plugin's routing table and a tmp config folder."""
+import importlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from pd.effects.system import Git, Runner
+from pd.rules import routing as rules
+from pd.services import models
+from test_pd_load import briefs, repository
+
+PLUGIN = Path(__file__).resolve().parents[2]
+SCRIPTS = PLUGIN / "scripts"
+TABLE = PLUGIN / "routing-table.json"
+AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
+             "models": [{"id": m, "efforts": ["low", "medium", "high", "max"]}
+                        for m in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "haiku")]}
+STEPS = [("build", {"coding": 2, "comprehension": 1, "context": 1, "thinking": 1},
+          {"up": 1, "prompt_tokens": 9000, "change_lines": 200}),
+         ("fix", {"coding": 0, "comprehension": 0, "context": 0, "thinking": 0}, {"down": 1}),
+         ("pass", {}, {}), ("review", {}, {}), ("top", {}, {})]
+
+
+def selector(env, *args):
+    return subprocess.run([sys.executable, SCRIPTS / "select-models.py", *map(str, args)], env=env,
+                          capture_output=True, text=True)
+
+
+def plan(tmp_path):
+    p = tmp_path / "plan"
+    (p / "02-two").mkdir(parents=True)
+    (p / "plan.json").write_text(json.dumps({"phases": [{}, {}, {}]}))
+    (p / "models-available.json").write_text(json.dumps(AVAILABLE))
+    return p
+
+
+def check_routes(routing, env):
+    for role, needs, steps in STEPS:
+        for cap in (0.0, 20.0):
+            asked = rules.request(role, needs, steps, cap)
+            argv = rules.route_args(asked["role"], asked["needs"], asked)
+            want = json.loads(selector(env, "route", routing.plan_dir + "/models-available.json", *argv).stdout)
+            assert routing.route(asked["role"], asked["needs"], asked) == want, (role, cap)
+
+
+def check_stale(routing, env, tmp_path):
+    other = {**json.loads(TABLE.read_text()), "fingerprint": "other"}
+    (tmp_path / "other.json").write_text(json.dumps(other))
+    md = Path(routing.plan_dir) / "models.md"
+    available = Path(routing.plan_dir) / "models-available.json"
+    for table, current in ((TABLE, True), (tmp_path / "other.json", False)):
+        selector(env, available, "--table", table, "--out", md)
+        printed = selector(env, "check", md)
+        assert printed.returncode == (0 if current else 1)
+        assert routing.stale() == (None if current else printed.stdout.strip())
+
+
+def check_charge(routing, old, monkeypatch, capsys):
+    path = Path(models.fable_path())
+    renames = []
+    replace = os.replace
+    monkeypatch.setattr(models.os, "replace", lambda a, b: renames.append((a, b)) or replace(a, b))
+    pair = {"premium": True, "model": "claude-fable-5-2", "effort": "medium", "cap_usd": 9.0}
+    old.charge(pair, 4.0, {"plan": "/elsewhere", "phase": "02-two", "stage": "02.1"})
+    routing.charge({**pair, "premium": False}, 4.0, "02.1")
+    routing.charge(pair, 4.0, "02.1")
+    record = json.loads(path.read_text())
+    assert path.read_text() == json.dumps(record, indent=1) + "\n"
+    assert renames[-1] == (str(path) + ".tmp", str(path)) and not Path(str(path) + ".tmp").exists()
+    assert record["calls"][-1] == {"plan": os.path.realpath(routing.plan_dir), "phase": "02-two", "stage": "02.1",
+                                   "model": "claude-fable-5-2", "effort": "medium", "cost": 4.0,
+                                   "percent": record["calls"][0]["percent"]}
+    assert len(record["calls"]) == 2
+    want = old.premium_cap_for(routing.plan_dir, routing.phase_dir, routing.work, False)
+    assert want[0] > 0 and routing.premium_cap() == want[0]
+    routing.charge(pair, None, "02.2")
+    routing.charge(pair, 40.0, "02.2")
+    want = old.premium_cap_for(routing.plan_dir, routing.phase_dir, routing.work, False)
+    capsys.readouterr()
+    assert want == (0.0, "Fable off: phase share spent") and routing.premium_cap() == 0.0
+    assert capsys.readouterr().err == "[driver] Fable off: phase share spent\n"
+    assert json.loads(path.read_text())["calls"][2]["cost"] == 9.0
+
+
+def check_load(old, tmp_path):
+    given = [b for b in briefs() if "context" in b and all("lines" in f for f in b["files"])][:3]
+    base = repository(tmp_path / "repo", given)
+    git = Git(str(tmp_path / "repo"), Runner())
+    inputs = ["Stage packet:", "x" * 90000]
+    tokens = old.prompt_tokens(str(models.STAGE_BUILDER), inputs)
+    for brief in given:
+        want = old.stage_load(brief, str(tmp_path / "repo"), base, tokens)
+        assert models.stage_load(brief, git, base, "\n".join(inputs)) == want
+        for found in ([{"size": "local"}] * 2, [{"size": "local"}, {"size": "wide"}]):
+            lines = old.fix_change_lines(want["dims"], found)
+            assert models.stage_load(brief, git, base, "\n".join(inputs), found) == \
+                {**want, "dims": {**want["dims"], "change_lines": lines}}
+
+
+def test_route_check_charge(tmp_path, monkeypatch, capsys):
+    (tmp_path / "repo").mkdir()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    old = importlib.import_module("route_call")
+    p = plan(tmp_path)
+    routing = models.Routing(str(p), str(p / "02-two"), None, False, str(tmp_path / "work"))
+    env = dict(os.environ)
+    check_routes(routing, env)
+    check_stale(routing, env, tmp_path)
+    check_charge(routing, old, monkeypatch, capsys)
+    check_load(old, tmp_path)

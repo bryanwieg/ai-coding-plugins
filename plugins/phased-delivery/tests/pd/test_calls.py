@@ -1,0 +1,177 @@
+"""O6, O8: one model call with its reruns, guard, record and patch, over fakes and a temporary git repository."""
+
+import datetime
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pd.effects.fakes import FakeClock
+from pd.effects.models import CallResult
+from pd.effects.system import Runner
+from pd.services import calls
+from pd.services.gate import Declined, Refused
+from pd.services.run_context import Halt, context, gated
+
+START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+RESETS = START + 3600
+PAIR = {"name": "M high", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True}
+REPORT = "built\n\nProcess: the packet was long\nResult: done"
+
+
+class FakeModels:
+    """Each call runs the next scripted step on the call folder; a step returns (exit, report)."""
+
+    def __init__(self, script):
+        self.script = list(script)
+
+    def call(self, guide, inputs, reference, pair, folder, limits):
+        code, report = self.script.pop(0)(Path(folder))
+        (Path(folder) / "stderr.txt").write_text("")
+        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, report.splitlines()[-1] if report else "")
+
+
+def git(top, *args):
+    subprocess.run(["git", "-C", str(top), *args], check=True, capture_output=True)
+
+
+def make_ctx(tmp_path, monkeypatch, script):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))  # no status line reading
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    top = tmp_path / "repo"
+    phase = top / "plan" / "01-x"
+    phase.mkdir(parents=True)
+    git(top, "init", "-q")
+    git(top, "config", "user.email", "t@example.com")
+    git(top, "config", "user.name", "t")
+    (top / "a.txt").write_text("a\n")
+    (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"dir": "01-x"}]}))
+    (phase / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": []}}))
+    (phase / "01.1.json").write_text(json.dumps({"brief": {"goal": "g"}, "record": {}}))
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "start")
+    clock = FakeClock(START)
+    args = SimpleNamespace(phase_dir=str(phase), repo=str(top), table=None, allow_fable=False, work=None,
+                           build={"instructions": [], "subject_suffix": "", "trailers": [], "suite": None})
+    ctx = context(args, Runner(), clock, None)
+    ctx.models = FakeModels(script)
+    recorded = []
+
+    def record(a, on_checks=None):  # as the gate, it logs the try into a record
+        doc = json.loads((phase / "phase.json").read_text())
+        doc["record"]["runs"] = [*doc["record"].get("runs", []), {"stage": a.stage}]
+        (phase / "phase.json").write_text(json.dumps(doc))
+        recorded.append(a)
+        return {"stage": a.stage, "result": "error", "outside": []}
+
+    ctx.gate = SimpleNamespace(record=record)
+    monkeypatch.setattr(calls, "call_inputs", lambda _ctx, sid, kind, extra: ([f"- Stage: {sid}", *extra], None))
+    return ctx, top, phase, recorded
+
+
+def ask(**changes):
+    return {"label": "build-01.1", "kind": "build", "sid": "01.1", "extra": [], "keep_briefs": True,
+            "what": "01.1", "flags": {"fix": True}, **changes}
+
+
+def refused(folder):
+    event = {"type": "rate_limit_event", "written_at": "2026-12-03T10:00:00Z", "rate_limit_info": {
+        "status": "rejected", "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": RESETS}}}}
+    (folder / "stream.jsonl").write_text(json.dumps(event) + "\n")
+    (folder.parents[4] / "a.txt").write_text("refused\n")
+    return 1, ""
+
+
+def stalled(code=7):
+    def step(folder):
+        (folder / "stall.md").write_text("Stopped: no progress for 300 s\n")
+        top = folder.parents[4]
+        (top / "a.txt").write_text("stalled\n")
+        (top / "new.txt").write_text("n\n")
+        return code, ""
+    return step
+
+
+def done(folder):
+    return 0, REPORT
+
+
+def test_call_reruns(tmp_path, monkeypatch):
+    ctx, top, _, recorded = make_ctx(tmp_path, monkeypatch, [refused, stalled(), done, stalled(), stalled(),
+                                                             stalled(10)])
+    res = calls.call(ctx, ask(), PAIR)
+    assert ctx.clock.now() > RESETS
+    work = Path(ctx.work)
+    assert sorted(p.name for p in work.iterdir()) == ["01-build-01.1", "01-build-01.1.rejected-1",
+                                                      "01-build-01.1.stalled-1"]
+    assert not list(work.glob("*/failed.patch"))
+    assert (top / "a.txt").read_text() == "a\n" and not (top / "new.txt").exists()
+    assert res["exit"] == 0 and res["folder"] == str(work / "01-build-01.1")
+    assert [(a.stage, a.exit_code, a.tokens, a.cost, a.fix) for a in recorded] == [("01.1", 7, None, None, True)]
+    week = json.loads((tmp_path / "xdg" / "phased-delivery" / "fable-week.json").read_text())
+    assert [(c["stage"], c["cost"]) for c in week["calls"]] == [("01.1", 3.0)]
+    with pytest.raises(Halt) as twice:
+        calls.call(ctx, ask(label="fix-01.1"), PAIR)
+    assert twice.value.reason == "stalled" and "stalled twice: Stopped" in twice.value.detail
+    with pytest.raises(Halt) as background:
+        calls.call(ctx, ask(label="review"), PAIR)
+    assert background.value.reason == "stalled" and "review call stalled: Stopped" in background.value.detail
+
+
+def test_call_guard(tmp_path, monkeypatch):
+    def revise(folder):
+        stage = folder.parents[3] / "01-x"
+        (stage / "01.1.json").write_text(json.dumps({"brief": {"goal": "new"}, "record": {}}))
+        (stage / "01.2.json").write_text(json.dumps({"brief": {"goal": "added"}, "record": {}}))
+        return 0, REPORT
+
+    def recorded_by_call(folder):
+        stage = folder.parents[3] / "01-x"
+        (stage / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": [], "built": "x"}}))
+        return 0, REPORT
+
+    ctx, _, phase, _ = make_ctx(tmp_path, monkeypatch, [revise, revise, recorded_by_call])
+    built = calls.call(ctx, ask(), PAIR)
+    assert built["edited"] and built["line"] == "Result: done" and built["feedback"] == "the packet was long"
+    assert json.loads((phase / "01.1.json").read_text())["brief"] == {"goal": "g"}
+    assert not (phase / "01.2.json").exists()
+    revised = calls.call(ctx, ask(label="revise", kind="revise", keep_briefs=False, what="revise"), PAIR)
+    assert not revised["edited"]
+    assert json.loads((phase / "01.1.json").read_text())["brief"] == {"goal": "new"}
+    with pytest.raises(Halt) as changed:
+        calls.call(ctx, ask(), PAIR)
+    assert changed.value.reason == "record-changed"
+    assert json.loads((phase / "phase.json").read_text())["record"] == {"preexisting": []}
+
+
+def test_gated_and_patch(tmp_path, monkeypatch):
+    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [])
+
+    def raises(error):
+        raise error
+
+    problem = {"file": "01-x/01.1.json", "kind": "revision", "msg": "brief changed"}
+    for error, reason, detail in [(Refused([problem], 5), "brief-changed", json.dumps(problem)),
+                                  (Refused([problem], 1), "build-error", "start: " + json.dumps(problem)),
+                                  (Declined("no accepted attempt"), "build-error", "start: no accepted attempt"),
+                                  (RuntimeError("git failed"), "build-error", "start: git failed")]:
+        with pytest.raises(Halt) as halt:
+            gated("start", raises, error)
+        assert (halt.value.reason, halt.value.detail, halt.value.step, halt.value.stage) == (reason, detail, None, None)
+    placed = Halt(halt.value.reason, halt.value.detail).at("fix", "01.1")
+    assert (placed.reason, placed.step, placed.stage) == ("build-error", "fix", "01.1")
+    assert gated("spend", lambda x: x + 1, 1) == 2
+    (top / "a.txt").write_text("b\n")
+    (top / "new.txt").write_text("n\n")
+    (phase / "notes.txt").write_text("plan\n")
+    folder = tmp_path / "try"
+    folder.mkdir()
+    path = calls.keep_patch(ctx, str(folder), ["a.txt", "new.txt", "plan/01-x/notes.txt"])
+    patch = Path(path).read_text()
+    assert path == str(folder / "failed.patch") and "+b" in patch and "new file mode" in patch and "+n" in patch
+    assert "notes" not in patch
+    empty = tmp_path / "none"
+    empty.mkdir()
+    assert calls.keep_patch(ctx, str(empty), ["plan/01-x/notes.txt"]) is None and not list(empty.iterdir())
