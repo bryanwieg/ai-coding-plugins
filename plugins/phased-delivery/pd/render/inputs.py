@@ -1,0 +1,70 @@
+"""The lines of a model call's inputs and the layout of its context.md, as run-phase.py and stage_inputs.py write
+them."""
+
+import itertools
+
+from pd.rules.driver import finding_line
+
+
+def bullets(items, fmt) -> list[str]:
+    return [f"- {fmt(x)}" for x in items] or ["none"]
+
+
+def decision_line(x: dict) -> str:
+    return f"{x['id']}: {x['text']} Reason: {x['reason']}"
+
+
+def decisions(found: list[dict]) -> str:
+    return "\n".join(bullets(found, decision_line))
+
+
+def join_handoffs(texts: list[str], cap: int) -> str:
+    """texts, oldest first, under `Handoffs from earlier sessions:`, the oldest dropped to keep them under cap
+    lines; '' for none."""
+    sizes = [len(t.splitlines()) for t in texts]
+    dropped = next(i for i in range(len(texts) + 1) if sum(sizes[i:]) <= cap)
+    note = [f"({dropped} earlier handoffs dropped to keep them under {cap} lines)"] if dropped else []
+    return "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(note + texts[dropped:]) if texts else ""
+
+
+def reference_text(sid: str, sections: list[tuple[str, str]]) -> str:
+    """context.md: sections, (title, text) pairs, under numbered headings listed with their first lines at the top."""
+    blocks = [[f"## {n}. {title}", "", *text.rstrip("\n").splitlines(), ""] for n, (title, text) in enumerate(sections, 1)]
+    # the title, a blank line, the list and a blank line come before the first heading
+    starts = itertools.accumulate([len(sections) + 4] + [len(b) for b in blocks[:-1]])
+    listed = [f"{n}. {title} (line {start})" for n, ((title, _), start) in enumerate(zip(sections, starts), 1)]
+    return "\n".join([f"# Reference for {sid}", "", *listed, "", *itertools.chain.from_iterable(blocks)])
+
+
+def previous_lines(high: list[dict], tried: list[dict] | tuple = ()) -> list[str]:
+    """The lines naming why the last of tried, this revision's tries, failed, with each failed check's command and
+    output tail, then the previous attempt's high measured findings; each or none."""
+    last = tried[-1] if tried and tried[-1]["result"] == "failed" else {}
+    tails = ["\n    ".join([f"  - {c['cmd']}", *c["tail"].splitlines()]) for c in last.get("checks", []) if c["exit"]]
+    failed = [f"- Previous try failed: {last['why']}", *tails] if last else []
+    return failed + (["- Previous attempt measured:", *map(finding_line, high)] if high else [])
+
+
+def failed_patch_line(path: str) -> str:
+    """The line naming a failed or rejected try's diff."""
+    return f"- Failed try's diff: `{path}`"
+
+
+def earlier_line(commit: str) -> str:
+    return (f"- Earlier commit: `{commit}` built this stage from an earlier brief; rebuild it against the brief in "
+            "the packet")
+
+
+def check_command(plugin: str, pdir: str, sid: str) -> str:
+    """The line naming the command that runs the stage's checks, which the gate reuses when it passed."""
+    return f"- Check command: `PYTHONPATH={plugin} python3 -m pd.cli.build_check checks {pdir} {sid}`"
+
+
+def guides_line(skills: str, plan_check: str, top: str) -> str:
+    return (f"- The plugin's guides (absolute paths): `{skills}` holds revising.md and the field guides; "
+            f"plan-check.py is `{plan_check}`; the repository is `{top}`")
+
+
+def preexisting_line(paths: list[str]) -> str:
+    return ("- Edits that were present before the phase and are not part of it: "
+            + (", ".join(f"`{p}`" for p in paths) or "none"))

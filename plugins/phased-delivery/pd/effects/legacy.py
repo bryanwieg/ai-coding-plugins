@@ -30,9 +30,10 @@ class Legacy:
         """The stage packet of sid; None when sid is not a stage of the plan."""
         return _plan_check().packet(plan_dir, sid, repo)
 
-    def pack(self, plan_dir: str, sids: list[str], repo: str, base: str, function_context: bool = False) -> str:
-        """The context pack of the stages sids, its diff since base."""
-        return _plan_check().pack(plan_dir, sids, repo, base, function_context=function_context)
+    def pack(self, plan_dir: str, sids: list[str], repo: str, base: str, **options) -> str:
+        """The context pack of the stages sids, its diff since base; options: plan_check.pack's cap and
+        function_context, each its default when left out."""
+        return _plan_check().pack(plan_dir, sids, repo, base, **options)
 
     def render_plan(self, plan_dir: str) -> list[str]:
         """Re-render plan.md and every phase.md from the JSON as it is; the paths written."""
