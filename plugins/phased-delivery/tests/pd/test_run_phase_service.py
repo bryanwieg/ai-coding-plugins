@@ -138,16 +138,20 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
         writes("src/one.txt", "refused\n")(top, folder)
         return 1, ""
 
-    script = [writes("src/one.txt", "bad\n"), brief_edit, refused, writes("src/one.txt", "one\n")]
+    # the refused call's rerun stops though its checks pass; the reviser revises, and the retry builds it
+    script = [writes("src/one.txt", "bad\n"), brief_edit, refused,
+              writes("src/one.txt", "one\n", "Result: stopped: the brief is unclear"),
+              lambda top, folder: "Result: revised", writes("src/one.txt", "one\n")]
     ctx, top, phase, extras = make_ctx(tmp_path, monkeypatch, [], stage("Two", "after 01.1", "src/two.txt", "true",
                                                                        session_only=True), script)
     assert run_phase.run(ctx) == 10
     work = Path(ctx.work)
-    failed, rejected = work / "01-build-01.1" / "failed.patch", work / "02-build-01.1" / "failed.patch"
+    failed, rejected, stopped = (work / f"0{n}-build-01.1" / "failed.patch" for n in (1, 2, 3))
     assert "new file mode" in failed.read_text() and "+bad" in failed.read_text()  # an untracked file
-    assert "+one" in rejected.read_text()
+    assert "+one" in rejected.read_text() and "+one" in stopped.read_text()
     # each build names it twice: in routing its pair and in its call
-    named = [[], [failed_patch_line(str(failed))], [failed_patch_line(str(rejected))]]
+    named = [[], [failed_patch_line(str(failed))], [failed_patch_line(str(rejected))],
+             [failed_patch_line(str(stopped))]]
     assert [x[2] for x in extras if x[0] == "build"] == [y for x in named for y in (x, x)]
     assert not list(work.glob("*.rejected-1/failed.patch")) and (work / "03-build-01.1.rejected-1").is_dir()
     assert git(top, "log", "-1", "--format=%s").strip() == "01.1 Write one"

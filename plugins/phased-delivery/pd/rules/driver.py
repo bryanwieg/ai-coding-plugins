@@ -323,8 +323,8 @@ def _after_build(state, last, run):
 
 def _after_gate(state, last, run):
     sid, call = last["stage"], last.get("call", {})
-    if last["op"] == "reject":
-        return last["then"] or _stages(state, run)
+    if last["op"] == "reject":  # the reject's run holds the try's patch, so the retry after then names it
+        return _with_run(last["then"], run) if last["then"] else _stages(state, run)
     if last["code"] == 4:
         return _halt("build-error", call.get("stderr", ""), "build", sid)
     accepted = last["code"] == 0
@@ -338,6 +338,10 @@ def _after_gate(state, last, run):
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
         return _failed(sid, run, None, "its build reached its budget", [])
     return _stages(state, run, restore=last["attempt"]["outside"])
+
+
+def _with_run(action, run):
+    return Action(action.kind, action.stage, {**action.args, "run": run}) if "run" in action.args else action
 
 
 def _after_commit(state, last, run):
