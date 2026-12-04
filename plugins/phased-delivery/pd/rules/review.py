@@ -1,8 +1,17 @@
-"""The review's decisions: which findings of a round are fixed, by which stage, and which are no longer measured.
+"""The review's decisions: the statuses of a round's findings, which of them are fixed, by which stage, which are
+no longer measured, what follows a failed fix, and the one restart.
 
 Pure: no file, process or clock access.
 """
+import re
 from typing import NamedTuple
+
+from pd.rules.driver import SIZE_KINDS, practice_line
+
+PRACTICE_TYPES = ("structure", "leftover", "reuse")  # the finding types of build-check's PRACTICE_KINDS
+MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "unreferenced", "residue", "duplicate",
+                  "forbidden"}
+_OUTSIDE = re.compile(r"outside (.+)")
 
 
 class FixStep(NamedTuple):
@@ -14,10 +23,144 @@ class FixStep(NamedTuple):
     action: str
 
 
+def entry_key(x: dict) -> tuple:
+    """(pass, round, index) of a findings record entry; one without pass is conformance round 1."""
+    return x.get("pass", "conformance"), x.get("round", 1), x["index"]
+
+
+def first_state(key: tuple, f: dict) -> str:
+    """A new finding's status: a mismeasured entry is never asked; a note is only reported, and so is anything in a
+    practice pass's round 2 but a local fix or remove, as no round 3 follows; a driver finding counts as local."""
+    if f["action"] == "mismeasured":
+        return "mismeasured"
+    local = f.get("size") == "local" or f.get("by") == "driver"
+    late = key[0] != "conformance" and key[1] == 2 and not (local and f["action"] in ("remove", "fix"))
+    return "noted" if f["action"] == "note" or late else "open"
+
+
+def round_entries(found: dict, old: list) -> tuple[dict, list]:
+    """The statuses of a round's FOUND findings, {key: status}, and the findings record with them, sorted by round,
+    pass and index; OLD, the record before, keeps its statuses."""
+    known = {entry_key(x): x["status"] for x in old}
+    # asked on an earlier run: the session has handled them since
+    states = {k: known.get(k, first_state(k, f)).replace("asked", "answered") for k, f in found.items()}
+    entries = [x for x in old if entry_key(x) not in states] + [
+        {"index": k[2], "status": s, "pass": k[0], "round": k[1]} for k, s in states.items()]
+    return states, sorted(entries, key=lambda x: (entry_key(x)[1], entry_key(x)[0], x["index"]))
+
+
+def measured(found: dict) -> dict:
+    """The findings of FOUND the driver made from a measurement; a reviewer's own finding of a measured kind is kept
+    out, as a fresh measure cannot resolve it."""
+    return {k: f for k, f in found.items() if f.get("by") == "driver" and f.get("kind") in MEASURED_KINDS}
+
+
+def still_measured(found: dict, shown: set) -> set:
+    """The keys of FOUND's measured findings that a fresh measure, SHOWN as (file, kind) pairs, still shows."""
+    return {k for k, f in measured(found).items() if (f["file"], f["kind"]) in shown}
+
+
 def fix_plan(found: dict, stages: dict, measured_now: set | None) -> list[FixStep]:
     """The fix steps of a round's open findings.
 
     found maps (pass, round, index) to a finding; stages maps stage id to stage file; measured_now holds the
-    keys of the measured findings still measured, None when none was measured again.
+    keys of the measured findings still measured, None when none was measured again. Steps go stage by stage in
+    the order of each stage's first finding, its no-longer-measured findings before its fix; conflicting findings
+    come last, as one revise step.
     """
-    raise NotImplementedError("fix_plan: built by 04.3")
+    to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages}
+    stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
+    live = {k: f for k, f in to_fix.items() if k not in stale}
+    clash = _conflicts(live)
+    fixing = [k for k in live if k not in clash]
+    order = list(dict.fromkeys(f["stage"] for f in to_fix.values()))
+    steps = sorted(_by_stage(to_fix, stale, "fixed") + _by_stage(to_fix, fixing, "fix"),
+                   key=lambda s: (order.index(s.stage), s.action == "fix"))
+    return steps + ([FixStep(to_fix[clash[0]]["stage"], clash, "revise")] if clash else [])
+
+
+def _by_stage(found, keys, action):
+    """One step of ACTION per stage of FOUND's findings at KEYS, in the order of its first key."""
+    return [FixStep(sid, [k for k in keys if found[k]["stage"] == sid], action)
+            for sid in dict.fromkeys(found[k]["stage"] for k in keys)]
+
+
+def _conflicts(found):
+    """The keys of FOUND's findings that share a line of one file with a finding of another pass."""
+    # shortcut: a finding names one line, so lines overlap only when equal; compare spans when findings carry them
+    spot = {k: (f["file"], f["line"]) for k, f in found.items()}
+    return [k for k in found if any(j[0] != k[0] and spot[j] == spot[k] for j in found)]
+
+
+def fix_tests(found: list) -> bool:
+    """Whether a fix of FOUND may change test files: a bug or test finding may need a regression test or a repair."""
+    return any(f["type"] in ("bug", "test") for f in found)
+
+
+def describe(f: dict, status: str) -> str:
+    return f"{status}: {f['action']} `{f['type']}` in {f['stage']} at {f['file']}:{f['line']}: {f['evidence']}"
+
+
+def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, object]:
+    """What follows a fix try of FIX, {stage, found, tries, routed, moved}: tries counts its failed tries before
+    this one, routed is round 1, moved that it was moved to its stage once; WHY is the try's failure ('' when it
+    was committed), HIGH its high measured findings.
+
+    Returns ('fixed', None); ('move', the fix moved to the one other stage whose files hold every path a fix
+    stopped `outside` needs); ('up', None), once more one step up; ('climb', problem lines), further up the
+    ladder and, when it is used up, the lines to the reviser; ('revise', problem lines); or ('halt', the
+    fix-failed detail).
+    """
+    if not why:
+        return "fixed", None
+    outside = _OUTSIDE.match(why)
+    if outside:  # no model can fix files the stage does not own: no step up
+        return _elsewhere(fix, [p.strip(" `") for p in outside.group(1).split(",")], stages)
+    if not fix["tries"]:
+        return "up", None
+    practiced = [f for f in fix["found"] if f["type"] in PRACTICE_TYPES]
+    lines = [*map(practice_line, high),
+             *(f"  - {f['level']} {f['kind']} {f['file']}:{f['line']}: {f['evidence']}" for f in practiced)]
+    kinds = {f["kind"] for f in [*practiced, *high]}
+    if fix["tries"] > 1:  # climbing already: the ladder decides when it ends
+        return "climb", lines
+    if not (fix["routed"] and kinds):
+        return "halt", _failed(f"{fix['stage']}: {why}", fix["found"])
+    return ("revise" if kinds & set(SIZE_KINDS) else "climb"), lines
+
+
+def _elsewhere(fix, paths, stages):
+    sid = fix["stage"]
+    owner = None if fix["moved"] else next((k for k, o in stages.items() if k != sid
+                                            and set(paths) <= {f["path"] for f in o["brief"]["files"]}), None)
+    if owner:
+        return "move", {**fix, "stage": owner, "found": [{**f, "stage": owner} for f in fix["found"]], "tries": 0,
+                        "moved": True}
+    line = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
+    if not fix["routed"]:
+        return "halt", _failed(line, fix["found"])
+    return "revise", [line]
+
+
+def _failed(first, found):
+    return "\n".join([first, *(describe(f, "open") for f in found)])
+
+
+def after_unfixed(record: dict, keys: list) -> tuple[str, list]:
+    """What follows a fix that goes to the reviser, from phase.json's RECORD: ('revise', the passes of KEYS to
+    shelve) the first time in a phase, the review then restarting; after that ('noted', [])."""
+    if record.get("review_restarts", 0):
+        return "noted", []
+    return "revise", sorted({k[0] for k in keys})
+
+
+def fix_halt(rnd: int, reason: str) -> str:
+    """Whether a fix's halt in round RND stops the run ('halt') or, a failed fix in round 2, the last, is only
+    reported ('noted')."""
+    return "halt" if rnd == 1 or reason != "fix-failed" else "noted"
+
+
+def suite_reused(ran: list, head: str) -> dict | None:
+    """phase.json's last suite entry, of RAN, when it passed on HEAD: the review reuses it instead of running the
+    suite."""
+    return ran[-1] if ran and not ran[-1]["exit"] and ran[-1]["head"] == head else None
