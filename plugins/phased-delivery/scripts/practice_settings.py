@@ -19,13 +19,14 @@ def load_settings(top, plan_dir):
     files = [read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         files.append(read(os.path.join(plan_dir, "build.json")))
-    helpers, limits = {}, {}
+    helpers, limits, reference = {}, {}, []
     for found in files:
         for helper in found.get("helpers", []):
             helpers[helper["name"]] = {**helpers.get(helper["name"], {}), **helper}
         limits.update(found.get("limits", {}))
+        reference += found.get("reference", [])
     return {"helpers": list(helpers.values()), "limits": limits,
-            "reference": [g for found in files for g in found.get("reference", [])],
+            "reference": reference,
             "premium_reviser": next((f["premium_reviser"] for f in reversed(files) if "premium_reviser" in f), True),
             "fail_level": next((f["fail_level"] for f in reversed(files) if "fail_level" in f), "high")}
 
