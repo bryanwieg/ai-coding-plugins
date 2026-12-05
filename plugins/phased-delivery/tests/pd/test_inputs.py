@@ -1,13 +1,23 @@
 """call_inputs gives each call the inline items and context.md run-phase.py gives it, over fixture records."""
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
+
+from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
 
 from pd.render.inputs import failed_patch_line
 from pd.services.inputs import INLINE_PACK_CAP, PLUGIN, call_inputs
 from pd.services.run_context import planning
-from test_pd_plan_check import unloaded
-from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
+
+LOAD_NEEDS = re.compile(r"(?m)^(Load: .*?)span \d+, (.*?); needs \S+$")
+
+
+def unloaded(text):
+    """text with each Load line's span and needs, and each comprehension need, left out: pd counts only a stage's
+    own substantive files as its modules."""
+    return re.sub(r"comprehension:\d", "comprehension:_", LOAD_NEEDS.sub(r"\1\2", text))
+
 
 # run-phase.py's and plan-check.py's outputs on fixture(), captured while those scripts held their bodies
 OLD = json.loads((Path(__file__).parent / "fixtures" / "inputs_old.json").read_text())
