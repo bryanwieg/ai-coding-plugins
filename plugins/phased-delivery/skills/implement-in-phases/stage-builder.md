@@ -111,8 +111,8 @@ seen yet.
 
   A module body and a class body outside its methods are each measured
   like a function for statements, nesting and branches, counting logic
-  only: imports, function and class definitions, docstrings and plain
-  assignments directly in the body are free.
+  only: imports, function and class definitions, docstrings and
+  assignments directly in the body (`x = ...`, `x: int = 0`) are free.
 
   New code also keeps these rules, each a medium finding (`flatten_fors`
   low), which fails the gate when the plan sets `fail_level` to medium:
