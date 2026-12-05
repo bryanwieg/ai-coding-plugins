@@ -126,13 +126,21 @@ fit the budget together. Split a stage over the budget:
 - mechanical edits (renames, copy-the-pattern changes) in their own stage
   with the example named as its `pattern`. That removes only the
   no-pattern reasoning item: span, context lines, untested files and the
-  other items still count, so the stage tries the cheapest candidate first
-  only when every need and the thinking count are 0 (model-selection.md,
-  "Needs");
+  other items still count, so the stage routes to a lower tier only when
+  its needs drop (model-selection.md, "Needs");
 - an edit of over 150 lines to one existing file in a stage alone;
 - tests with the behaviour they prove, never in a stage of their own;
 - a format change across many files as expand, migrate, contract: accept
   both forms, move the users, then drop the old form.
+
+**Size for the cheapest tier.** Size each stage for the cheapest tier where
+it stays a coherent unit with its own contract and test (model-selection.md,
+"Roles"). When the plan folder holds `models-available.json`, plan-check
+shows each stage's `build` row in the Tier column of `phase.md`, and warns
+`tier-near` for a stage one need level short of a cheaper tier, naming the
+need. Split a stage for a tier only when every part drops a tier and each
+part stays at the `small-stage` size (80 non-test lines) or shares no file
+or contract with the others; otherwise keep the stage and its tier.
 
 ## provides
 Every interface, format or name this stage builds that something outside

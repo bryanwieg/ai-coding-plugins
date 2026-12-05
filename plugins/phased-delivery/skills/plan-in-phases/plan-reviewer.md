@@ -91,16 +91,18 @@ only if it is one of the finding types below.
   `skeleton+interfaces` stage (stage-kinds.md, Opening stage), and a stage
   that plan-check warns `small-stage` for is reported when it could merge
   with a stage it shares a file or contract with (phase-guide.md, Budget).
+  A stage plan-check warns `tier-near` for is reported when a split
+  meeting phase-guide.md's rule ("Size for the cheapest tier") would drop
+  every part a tier; recommend that split.
 - **Simplicity and rules:** no stage checks internal data, adds unrequested
   tooling or dependencies, or breaks a project rule or limit.
 - **Model table:** `models-available.json` reflects what the tool offers
   (check the source it names), and `models.md` is the selector's output for
-  it and current against the routing table: `scripts/select-models.py check
-  <plan>/models.md` exits 0 (exit 1: out of date, the selector must be
-  rerun). Read the Matches and Excluded lists for wrong or missing
-  matches. If the selector could not run, check the fallback was used as model-selection.md describes, with no
-  thinking level above its model's ceiling. Briefs and stage tables hold load facts and
-  needs, never model names or effort levels.
+  it and current against the plugin's `models.json`: `scripts/select-models.py
+  check <plan>/models.md` exits 0 (exit 1: out of date, the selector must
+  be rerun). Read its offered rows for a model the tool offers that is
+  missing. Briefs hold load facts, never model names or effort levels;
+  the Tier column is rendered from the needs.
 - **Load facts:** each brief's `load` facts match the code and the rules in
   [model-selection.md](model-selection.md) ("The five dimensions"): each
   `relies_on` fact holds at its cited lines, each `pattern` shows what it
@@ -121,8 +123,8 @@ only if it is one of the finding types below.
 | `contradicts-code` | a contract or assumption is false about existing code, so a phase cannot work as planned; cite the line | a detail a builder will notice when opening the file |
 | `outcome-untestable` | an outcome test cannot be written or made to pass at its planned stages, or does not go through the real entry point | a test you would structure differently |
 | `order-wrong` | a stage depends on work a later stage builds, or a phase leaves the repository incoherent | a parallel mark that could be added |
-| `layering` | a work phase with two or more internals stages does not open with its `skeleton+interfaces` stage, or a stage plan-check warns `small-stage` for could merge with a stage it shares a file or contract with | a stage you would split or merge by taste |
-| `model-table` | `models.md` is not the selector's output for `models-available.json`, or the fallback was misapplied | |
+| `layering` | a work phase with two or more internals stages does not open with its `skeleton+interfaces` stage, or a stage plan-check warns `small-stage` for could merge with a stage it shares a file or contract with, or a stage plan-check warns `tier-near` for has a split meeting phase-guide.md's rule that drops every part a tier (recommend that split) | a stage you would split or merge by taste |
+| `model-table` | `models.md` is not the selector's output for `models-available.json`, or is stale against `models.json` | |
 | `load-fact-wrong` | a brief's `load` fact is false about the code, or leaves out a reasoning or thinking item the code and model-selection.md show holds | an item you would add by taste |
 | `over-specified` | a brief dictates code: function bodies, expressions, statement order, private helpers | precise interfaces, routes, formats or rules |
 

@@ -257,10 +257,28 @@ and the scores drifted from the code as the plan was revised. Decisions:
   plan reviewer reports a wrong fact as `load-fact-wrong`.
 - **Needs are levels per dimension.** load.py maps the facts to coding,
   comprehension and context needs from 0 to 2, and a thinking need equal to
-  the thinking-item count; the router matches them to candidate levels in
-  the routing table, so no guide names a model.
+  the thinking-item count; the router matches them to each row's ratings
+  in `models.json`, so no guide names a model.
 - **Old briefs convert.** A brief with scores and no `load` is converted
   when read (reasoning from the scores at 2, thinking from K); the reviser
   writes its `load` when it next touches it.
 - **A split stage counts its own load**, so each part routes by what it
   holds rather than by the original's.
+
+## Tiers replaced benchmark levels (2026-12-04)
+
+Routing compared candidates by levels from benchmark floors in a weekly
+`routing-table.json`, refined by levels observed over past builds. The
+floors moved with every new top score, the observed levels needed 15
+first builds per candidate before they counted, and a planner could not
+see where a stage would route. Decisions:
+
+- **A table of tiers.** The plugin's `models.json` holds a few rows, each
+  with four one-sided ratings and a tier; a stage takes the lowest tier
+  meeting its needs, and each role's pick is a tier rule.
+- **Planners see the tier.** plan-check shows each stage's tier, each
+  phase's tier mix and estimated cost, and warns `tier-near` when one need
+  level keeps a stage off a cheaper tier, so a planner sizes stages for
+  the cheapest tier where each stays a coherent unit (user, 2026-12-04).
+- **Codex stays deprecated.** `models.json` has no Codex rows, so plans
+  write no `models-codex.md` (the plugin-rewrite design's decision 3).
