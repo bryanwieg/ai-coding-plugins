@@ -56,9 +56,8 @@ class Routing:
         """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off."""
         if self.allow_fable:
             return math.inf
-        reading = usage.newest(recent_streams(self.work))
-        week = reading[1].get("seven_day") if reading else None
-        record = load_week(fable_path(), week[1] if week else None)
+        _, resets_at = week_reading(recent_streams(self.work))
+        record = load_week(fable_path(), resets_at)
         phases = len(load_json(os.path.join(self.plan_dir, "plan.json"))["phases"])
         here = self._where()
         cap, why = rules.premium_cap(record, rules.room(record, here["plan"], phases, here["phase"]), False)
