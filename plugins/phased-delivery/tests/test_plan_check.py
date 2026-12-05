@@ -738,10 +738,10 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     plan, repo = str(tmp_path / "plan"), str(tmp_path)
     full = plan_check.pack(plan, ["01.2"], repo, base)
     assert "Left out (over the cap):\nnone\n" in full
-    # Definitions is left out before any excerpt, so the cap is under the pack without it
+    # the largest excerpt is left out first; Definitions, the contracts code is checked against, go last
     definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
-    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - len(definitions) - 100)
-    assert len(cut) <= len(full) - len(definitions) - 100
+    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - 1)
+    assert len(cut) < len(full) and f"\nDefinitions:\n{definitions}\n\nHeadroom:" in cut
     assert "### app/big.py" not in cut and "### app/small.py:1-1\n1: S = 1\n" in cut
     assert "Left out (over the cap):\n- `app/big.py:1-40`\n" in cut and "+    return 1\n" in cut
     tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50)

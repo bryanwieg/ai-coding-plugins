@@ -1273,7 +1273,8 @@ def test_handoffs_reach_later_calls(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     [two] = call_inputs(repo.parent / "work", "build-01.2")
     for text in (two, review_inputs(repo)):
-        assert "Handoffs from earlier sessions:\n\nHandoff from build-01.1:\none.txt is read by nothing yet" in text
+        assert re.search(r"Handoffs from earlier sessions:\n\nHandoff from build-01\.1 \(call \d+\):\n"
+                         r"one\.txt is read by nothing yet", text)
 
 
 def test_retry_told_why(tmp_path):
@@ -1293,7 +1294,7 @@ def test_failed_try_handoff_marked(repo):
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     [_, retry] = call_inputs(repo.parent / "work", "build-01.2")
-    assert "Handoff from build-01.2 (failed try):\ntwo.txt is missing" in retry
+    assert re.search(r"Handoff from build-01\.2 \(call \d+\) \(failed try\):\ntwo\.txt is missing", retry)
 
 
 def three_phases(tmp_path, phase_json=PHASE_JSON, code_read=()):
@@ -1340,7 +1341,7 @@ def test_dependent_phase_gets_review_summary(tmp_path):
              for d in ("02-more", "03-docs")}
     assert len(texts["02-more"]) == 4 and len(texts["03-docs"]) == 4
     assert not any("of 01" in t for t in texts["02-more"])
-    assert all("Handoff from review:\nreview summary of 01" in t and "build note of 01" not in t
+    assert all(re.search(r"Handoff from review \(call \d+\):\nreview summary of 01", t) and "build note of 01" not in t
                for t in texts["03-docs"])
 
 
@@ -1375,7 +1376,8 @@ def test_handoffs_capped(tmp_path):
     work = tmp_path / "work"
     [build] = [p for p in work.iterdir() if p.name.endswith("-build-03.1")]
     kept = (build / "handoff.md").read_text().splitlines()
-    assert kept == ["Handoff from build-03.1:", *long[:50], "(10 more lines cut)"]
+    assert re.fullmatch(r"Handoff from build-03\.1 \(call \d+\):", kept[0]) and kept[1:] == [*long[:50],
+                                                                                         "(10 more lines cut)"]
     # its 52 lines and four seeds of 51 fit in 300; the three oldest seeds are dropped
     [review] = call_inputs(work, "review")
     assert "(3 earlier handoffs dropped to keep them under 300 lines)" in review

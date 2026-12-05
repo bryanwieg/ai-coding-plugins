@@ -16,17 +16,20 @@ def render_pack(sections: dict, kept: list, left: list, definitions: list[str]) 
 
 
 def fit_pack(sections: dict, kept: list, left: list, definitions: list[str], cap: int) -> str:
-    """Leaves Definitions out, then the largest design section, then the largest excerpt, until the pack fits."""
+    """Leaves the largest design section out, then the largest excerpt, then Definitions, until the pack fits.
+
+    Definitions go last: they are the contracts a builder or reviewer checks the code against, and the left-out
+    list names each excerpt so it can still be opened."""
     text = render_pack(sections, kept, left, definitions)
     if len(text) <= cap or (not kept and not sections["design"] and definitions == OMITTED):
         return text
-    if definitions != OMITTED:
-        return fit_pack(sections, kept, left, OMITTED, cap)
     if sections["design"]:
         rest, names = _without_largest(sections["design"])
         return fit_pack({**sections, "design": rest}, kept, left + names, definitions, cap)
-    rest, names = _without_largest(kept)
-    return fit_pack(sections, rest, left + names, definitions, cap)
+    if kept:
+        rest, names = _without_largest(kept)
+        return fit_pack(sections, rest, left + names, definitions, cap)
+    return fit_pack(sections, kept, left, OMITTED, cap)
 
 
 def _without_largest(blocks):
