@@ -2,8 +2,8 @@ import math
 
 import pytest
 
-from pd.rules.routing import (NO_NEEDS, PLAN_PERCENT, START_RATES, charged, current, is_top, new_week,
-                              premium_cap, request, room, route_args)
+from pd.rules.routing import (NO_NEEDS, PLAN_PERCENT, START_RATES, build_cap, charged, current, is_top,
+                              new_week, premium_cap, request, room, route_args)
 
 HARD = {"coding": 2, "comprehension": 1, "context": 1, "thinking": 0}
 PLAN = "/plans/one"
@@ -32,6 +32,8 @@ ROWS = [  # old test, the decision, what it decides
     ("review_routed_by_hardest_stage: coding 2, two thinking items", lambda: is_top([{**HARD, "thinking": 2}]), True),
     ("review_routed_by_hardest_stage: every need at 2",
      lambda: is_top([{"coding": 2, "comprehension": 2, "context": 2, "thinking": 0}]), True),
+    ("routes_by_load: prompt and change lines raise the cap",
+     lambda: build_cap(request("fix", HARD, {"prompt_tokens": 20000, "change_lines": 30}, 0.0)), 480000),
     ("routes_by_load: fix arguments", lambda: args("fix", HARD, {"up": 1, "change_lines": 30, "prompt_tokens": 9}, 2.5),
      ["--role", "build", "--needs", "coding:2,comprehension:1,context:1,thinking:0", "--up", "1",
       "--premium-cap-usd", "2.5", "--prompt-tokens", "9", "--change-lines", "30"]),
