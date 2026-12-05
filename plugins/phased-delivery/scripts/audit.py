@@ -174,5 +174,6 @@ def main(argv):
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":  # the command runs pd; old scripts and the parity tests still load the module body
+    import pd_command
+    sys.exit(pd_command.run("audit", sys.argv[1:]))

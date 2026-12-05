@@ -256,7 +256,9 @@ is `build.json`'s `suite`, which the driver runs once per phase, and
 plan-check rejects a stage check equal to it. Select the tests the stage
 writes or changes (`file::test`, `-k`), not whole test files: plan-check
 warns `checks-scope` for a pytest check that names a test file without
-selecting tests in it. It warns `script-tests` when a stage edits a file
+selecting tests in it, and rejects a stage whose pytest checks leave out
+a test its `tests` list writes or turns on, so the gate never passes
+a test the stage wrote without running it. It warns `script-tests` when a stage edits a file
 whose name a tracked test file mentions and neither the stage's files nor
 its checks name that test file: add it to one or the other, so a change
 the test notices does not first fail the suite. With a spec, it warns
@@ -287,9 +289,12 @@ applies.
   changing it.
 - `semantics`: each of `concurrency`, `ordering`, `format`,
   `trust_boundary`, `secrets` and `permissions` the change touches:
-  threads or async work; the order of events or writes; a persisted, file
-  or wire format; input from outside the program; keys, tokens or
-  passwords; who may do what.
+  threads or async work; the order of events or writes; a format code or
+  a schema reads (JSON, a file another program parses, a wire protocol,
+  or the declared key words of a text output a skill names); input from
+  outside the program; keys, tokens or passwords; who may do what. Text
+  only people or models read is not `format`, even when a test compares
+  it exactly.
 - `after_run`: `true` when a step depends on what a run shows (run, read
   the result, then act), else `false`.
 - `retires`: each code path, option or format the stage removes, `[]` when

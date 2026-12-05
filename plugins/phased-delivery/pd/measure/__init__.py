@@ -28,6 +28,10 @@ from . import go_counts, python_items, text
 
 LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params")
+# the rules of new code beside the limits; the builder's and the structure reviewer's guides name each (test_guides)
+DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
+SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name")
+SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
 LEVELS = ["low", "medium", "high"]
 NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
 BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
@@ -212,7 +216,7 @@ def split_rules(qual, now, refs):
     name = qual.rsplit(".", 1)[-1]
     if not now["private"] or refs[name] != 1:
         return []
-    return [rule for rule, hit in (("private_params", now["params"] >= 4), ("private_kwargs", now["kwargs"]),
+    return [rule for rule, hit in (("private_params", now["params"] >= SPLIT_PARAMS), ("private_kwargs", now["kwargs"]),
                                    ("numbered_name", re.search(r"\d$", name) is not None)) if hit]
 
 

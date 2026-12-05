@@ -325,9 +325,23 @@ def test_whole_file_check_warned(tmp_path):
         return [x["msg"] for x in rows if x["kind"] == "checks-scope"]
     assert warned("python -m pytest -q tests/test_limit.py") == [
         "check runs all of tests/test_limit.py; select the stage's tests with ::name or -k"]
-    assert warned("python -m pytest -q tests/test_limit.py::test_a tests/test_b.py::test_c") == []
+    assert warned("python -m pytest -q tests/test_limit.py::test_sixth tests/test_b.py::test_c") == []
     assert warned("python -m pytest -q tests/test_limit.py -k 'limit'") == []
     assert warned("python3 scripts/check.py", "test -f src/a.py") == []
+
+
+def test_written_test_run_by_a_check(tmp_path):
+    """A test the stage writes (01.2 writes tests/test_limit.py::test_sixth) must be run by one of its pytest
+    checks."""
+    def unrun(*checks):
+        code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2").update(checks=list(checks))))
+        return code, [x["msg"] for x in rows if "run by none" in x["msg"]]
+    assert unrun("python -m pytest -q tests/test_limit.py::test_other") == (
+        1, ["tests/test_limit.py::test_sixth (writes) is run by none of the checks"])
+    assert unrun("python -m pytest -q tests/test_other.py")[1] != []
+    for covered in ("python -m pytest -q tests/test_limit.py::test_sixth", "python -m pytest -q tests/test_limit.py",
+                    "python -m pytest -q tests/test_limit.py -k limit", "python3 scripts/check.py"):
+        assert unrun(covered)[1] == [], covered
 
 
 def test_script_tests_warned(tmp_path):
@@ -724,10 +738,10 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     plan, repo = str(tmp_path / "plan"), str(tmp_path)
     full = plan_check.pack(plan, ["01.2"], repo, base)
     assert "Left out (over the cap):\nnone\n" in full
-    # Definitions is left out before any excerpt, so the cap is under the pack without it
+    # the largest excerpt is left out first; Definitions, the contracts code is checked against, go last
     definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
-    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - len(definitions) - 100)
-    assert len(cut) <= len(full) - len(definitions) - 100
+    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - 1)
+    assert len(cut) < len(full) and f"\nDefinitions:\n{definitions}\n\nHeadroom:" in cut
     assert "### app/big.py" not in cut and "### app/small.py:1-1\n1: S = 1\n" in cut
     assert "Left out (over the cap):\n- `app/big.py:1-40`\n" in cut and "+    return 1\n" in cut
     tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50)

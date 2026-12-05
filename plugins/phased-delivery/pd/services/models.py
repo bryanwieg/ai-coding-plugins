@@ -27,6 +27,7 @@ DEFAULT_EFFORT = "default"
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
 MODEL_ROW_KEYS = ("model", "effort", "tier", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
+SCREEN_KEEP = 300  # seconds a /usage reading is used before it is read again
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
 
@@ -40,6 +41,7 @@ class Routing:
         self.table = table or MODELS_TABLE
         self.allow_fable = allow_fable
         self.work = work
+        self.screen = (-math.inf, {})  # (read at, the /usage reading)
 
     def stale(self) -> str | None:
         """Why models.md no longer matches the table's fingerprint, or None when it does."""
@@ -56,21 +58,34 @@ class Routing:
         """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off."""
         if self.allow_fable:
             return math.inf
-        _, resets_at = week_reading(recent_streams(self.work))
+        now = Clock().now()
+        used, resets_at, fable = self.week(now)
         record = load_week(fable_path(), resets_at)
         phases = len(load_json(os.path.join(self.plan_dir, "plan.json"))["phases"])
         here = self._where()
-        cap, why = rules.premium_cap(record, rules.room(record, here["plan"], phases, here["phase"]), False)
+        pace = rules.pace_room(used, resets_at, now)
+        room = rules.room(record, here["plan"], phases, here["phase"], pace)
+        cap, why = rules.premium_cap(record, room, False, pace, fable)
         if why:
             print(f"[driver] {why}", file=sys.stderr, flush=True)
         return cap
+
+    def week(self, now: float) -> tuple[float | None, float | None, float | None]:
+        """(the whole week's percent used, its reset time, the Fable week's percent used), the one reading both the
+        Fable gate and tier 0's fast row route on: /usage, read again once SCREEN_KEEP seconds old, which counts use
+        by any session or tool; else the newest status line or stream reading, with no Fable figure."""
+        if now - self.screen[0] >= SCREEN_KEEP:
+            self.screen = (now, usage.screen_reading(now))
+        screen = self.screen[1]
+        used, resets_at = screen.get("seven_day") or week_reading(recent_streams(self.work))
+        return used, resets_at, screen.get("fable_week", (None, None))[0]
 
     def route(self, role: str, needs: dict, request: dict) -> dict:
         """The pair for role with needs and request, as pd.cli.select_models route prints it; request's last names
         the tool's model, read back as its row's."""
         rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table)
         asked = {**request, **({"last": row_of(rows, request["last"])} if "last" in request else {})}
-        return pair_for(rows, role, needs, asked, recent_streams(self.work))
+        return pair_for(rows, role, needs, asked, self.week(Clock().now())[:2])
 
     def charge(self, pair: dict, cost: float | None, stage: str) -> None:
         """Charges a premium pair's cost for stage to the weekly Fable record; a cost unknown (None, a stall) is
@@ -231,9 +246,11 @@ def row_of(rows: list[dict], last: dict) -> dict:
     return {"model": row["model"], "effort": row["effort"]}
 
 
-def pair_for(rows: list[dict], role: str, needs: dict | None, asked: dict, streams: list[str]) -> dict:
-    """The pair of the row choose picks for role, needs and asked, tier 0 fast while the streams' week has room."""
-    used, resets_at = week_reading(streams)
+def pair_for(rows: list[dict], role: str, needs: dict | None, asked: dict,
+             week: tuple[float | None, float | None]) -> dict:
+    """The pair of the row choose picks for role, needs and asked, tier 0 fast while the week (percent used, reset
+    time) has room."""
+    used, resets_at = week
     pick, why = choose(rows, role, needs, asked, tier0_fast(used, resets_at, Clock().now()))
     return routed(pick, why, asked)
 

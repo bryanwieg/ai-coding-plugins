@@ -387,5 +387,6 @@ def main():
         write_observed(args)
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__":  # the command runs pd; old scripts and the parity tests still load the module body
+    import pd_command
+    sys.exit(pd_command.run("assess_run", sys.argv[1:]))

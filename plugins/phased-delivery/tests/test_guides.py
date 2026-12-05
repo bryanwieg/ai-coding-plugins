@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from pd.render import assess as assess_render, audit as audit_render, stats as stats_render
+
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "skills" / "plan-in-phases" / "model-selection.md"
 DRIVER = ROOT / "scripts" / "run-phase.py"
@@ -178,6 +180,7 @@ def test_assess_skill():
     text = " ".join(skill.split())
     assert re.search(r"^---\nname: assess-delivery\n", skill)
     assert "scripts/assess-run.py" in text and (ROOT / "scripts" / "assess-run.py").exists()
+    assert "--fable-rates" in text and "relearns the Fable rates only" in text and "--observed" not in text
     assert "${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/<plan>-<YYYY-MM-DD>.md" in text
     readings = ("Effectiveness", "Efficiency", "Time", "Failures", "Agent concerns", "Revisions", "Improvements")
     assert all(f"### {h}" in text for h in readings)
@@ -185,6 +188,19 @@ def test_assess_skill():
     implement = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
     after_last = implement[implement.index("After the last phase is committed"):]
     assert "assess-delivery" in after_last
+
+
+def test_report_keywords():
+    skills = ROOT / "skills"
+    assess, implement, audit = (" ".join((skills / d / "SKILL.md").read_text().split())
+                                for d in ("assess-delivery", "implement-in-phases", "audit-practice"))
+    sections = re.search(r"Read every section: ([^.]+)\.", assess).group(1).split(", ")
+    columns = set(re.findall(r"`([A-Z][A-Za-z /]*)`", assess + implement))
+    audit_sections = re.findall(r"`## ([^`]+)`", audit)
+    assert "Work by model" in sections and "Clean" in columns and audit_sections == ["Not measured"]
+    assert set(sections) <= set(assess_render.SECTIONS)
+    assert columns <= set(stats_render.COLUMNS)
+    assert set(audit_sections) <= set(audit_render.SECTIONS)
 
 
 def test_out_of_reach_is_plan_gap():
@@ -200,3 +216,19 @@ def test_revisions_name_callers():
     skill = (ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text()
     row = next(line for line in skill.splitlines() if line.startswith("| `plan-gap` |"))
     assert "search every caller of that behaviour and name each in the revised brief" in row
+
+
+def test_measure_rules_in_guides():
+    """The builder's limits table holds the measure's limits, and the builder and the structure reviewer name every
+    rule the measure applies to new code, so a gate finding is never news to either."""
+    from pd import measure
+    skills = ROOT / "skills" / "implement-in-phases"
+    builder = " ".join((skills / "stage-builder.md").read_text().split())
+    reviewer = " ".join((skills / "structure-reviewer.md").read_text().split())
+    rows = dict(re.findall(r"\| ([A-Z][^|]+?) \| (\d+) \|", builder))
+    assert sorted(int(v) for v in rows.values()) == sorted(measure.LIMITS.values())
+    rules = measure.DENSE_RULES + measure.SPLIT_RULES
+    assert [(r, g) for r in rules for g, text in (("builder", builder), ("reviewer", reviewer))
+            if f"`{r}`" not in text] == []
+    assert f"at most {measure.SPLIT_PARAMS - 1} parameters" in builder
+    assert f"at most {measure.SPLIT_PARAMS - 1} parameters" in reviewer

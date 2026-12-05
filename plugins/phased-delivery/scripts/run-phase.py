@@ -465,7 +465,8 @@ def keep_handoff(res, failed=False):
     end = len(body) - 1 if body and re.match(r"(Result|Verdict):", body[-1]) else len(body)
     section = "\n".join(body[:end]).strip("\n").splitlines()
     cut = len(section) - HANDOFF_CAP
-    label = os.path.basename(res["folder"]).split("-", 1)[1] + (" (failed try)" if failed else "")
+    number, name = os.path.basename(res["folder"]).split("-", 1)
+    label = f"{name} (call {number})" + (" (failed try)" if failed else "")  # as pd.services.calls
     kept = [f"Handoff from {label}:", *section[:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])]
     with open(os.path.join(res["folder"], "handoff.md"), "w") as f:
         f.write("\n".join(kept) + "\n")

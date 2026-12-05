@@ -12,12 +12,12 @@ from pd.rules.review import entry_key
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
                                stage_pair)
 from pd.services.gate import Refused
-from pd.services.inputs import PLUGIN, call_inputs
+from pd.services.inputs import call_inputs
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
                                      read_stages, restore, say, utc)
+from pd.services.stats import work_report
 
-STATS = os.path.join(PLUGIN, "scripts", "stage-stats.sh")
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}  # build-check.py record's exit for its result
 
 
@@ -70,7 +70,7 @@ def _report(ctx, halt):
     # the record has findings only for review files that passed their checks; each entry is read from its own
     found = [load_json(os.path.join(ctx.pdir, NAMES[entry_key(x)[:2]]))["findings"][x["index"]]
              for x in rec.get("findings", [])]
-    stats = None if halt else ctx.runner.run(["sh", STATS, f"{rec['start_commit']}..HEAD"], ctx.top).out
+    stats = None if halt else work_report(ctx.top, f"{rec['start_commit']}..HEAD")[0]
     return [f"Phase {os.path.basename(ctx.pdir)}", *report(read_stages(ctx), rec, found, halt, stats)]
 
 

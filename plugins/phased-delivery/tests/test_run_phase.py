@@ -609,8 +609,10 @@ def test_fable_week_gates_premium(repo):
     import fable_week
     five_models(repo, TOP_BASIS)
     path = Path(os.environ["XDG_CONFIG_HOME"]) / "phased-delivery" / "fable-week.json"
-    spent = {**fable_week.new_week(None, fable_week.START_RATES), "used": 50.0}
-    fable_week.save(path, spent)
+    # the week is spent by recorded calls; a stored total alone no longer counts
+    other = {"plan": "/plans/other", "phase": "01-x", "stage": "01.1", "model": "gpt-9-nova", "effort": "medium",
+             "cost": 1.0, "percent": 50.0}
+    fable_week.save(path, {**fable_week.new_week(None, fable_week.START_RATES), "used": 50.0, "calls": [other]})
     steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1271,7 +1273,8 @@ def test_handoffs_reach_later_calls(repo):
     assert result.returncode == 0, result.stdout + result.stderr
     [two] = call_inputs(repo.parent / "work", "build-01.2")
     for text in (two, review_inputs(repo)):
-        assert "Handoffs from earlier sessions:\n\nHandoff from build-01.1:\none.txt is read by nothing yet" in text
+        assert re.search(r"Handoffs from earlier sessions:\n\nHandoff from build-01\.1 \(call \d+\):\n"
+                         r"one\.txt is read by nothing yet", text)
 
 
 def test_retry_told_why(tmp_path):
@@ -1291,7 +1294,7 @@ def test_failed_try_handoff_marked(repo):
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
     [_, retry] = call_inputs(repo.parent / "work", "build-01.2")
-    assert "Handoff from build-01.2 (failed try):\ntwo.txt is missing" in retry
+    assert re.search(r"Handoff from build-01\.2 \(call \d+\) \(failed try\):\ntwo\.txt is missing", retry)
 
 
 def three_phases(tmp_path, phase_json=PHASE_JSON, code_read=()):
@@ -1338,7 +1341,7 @@ def test_dependent_phase_gets_review_summary(tmp_path):
              for d in ("02-more", "03-docs")}
     assert len(texts["02-more"]) == 4 and len(texts["03-docs"]) == 4
     assert not any("of 01" in t for t in texts["02-more"])
-    assert all("Handoff from review:\nreview summary of 01" in t and "build note of 01" not in t
+    assert all(re.search(r"Handoff from review \(call \d+\):\nreview summary of 01", t) and "build note of 01" not in t
                for t in texts["03-docs"])
 
 
@@ -1373,7 +1376,8 @@ def test_handoffs_capped(tmp_path):
     work = tmp_path / "work"
     [build] = [p for p in work.iterdir() if p.name.endswith("-build-03.1")]
     kept = (build / "handoff.md").read_text().splitlines()
-    assert kept == ["Handoff from build-03.1:", *long[:50], "(10 more lines cut)"]
+    assert re.fullmatch(r"Handoff from build-03\.1 \(call \d+\):", kept[0]) and kept[1:] == [*long[:50],
+                                                                                         "(10 more lines cut)"]
     # its 52 lines and four seeds of 51 fit in 300; the three oldest seeds are dropped
     [review] = call_inputs(work, "review")
     assert "(3 earlier handoffs dropped to keep them under 300 lines)" in review
@@ -1395,3 +1399,15 @@ def test_stale_measured_finding_is_not_fixed(tmp_path, monkeypatch):
              ("structure", 1, 1): {"file": "src/b.py", "kind": "growth", "by": "driver"},
              ("reuse", 1, 0): {"file": "src/b.py", "kind": "duplicate"}}
     assert rp.resolved(SimpleNamespace(pdir=str(tmp_path)), {}, found) == [("structure", 1, 1)]
+
+
+def test_usage_screen_gates_fable(repo, monkeypatch):
+    """The driver reads `claude -p /usage`: a Fable week at its limit turns Fable off, without taking a step."""
+    five_models(repo, TOP_BASIS)
+    monkeypatch.setenv("FAKE_CLAUDE_USAGE", "Current week (all models): 1% used · resets Dec 10, 12pm (UTC)\n"
+                                            "Current week (Fable): 50% used · resets Dec 10, 12pm (UTC)")
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Fable off: Fable week 50% used" in result.stderr
+    assert all(model != "gpt-9-nova" for model, _ in made_pairs(repo))

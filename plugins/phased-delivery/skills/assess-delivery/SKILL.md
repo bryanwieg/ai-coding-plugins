@@ -17,15 +17,16 @@ plan file, a record, a transcript or a plugin file.
 Run, from the repository:
 
 ```sh
-python3 <plugin>/scripts/assess-run.py <plan dir> --repo <repo top> --observed
+python3 <plugin>/scripts/assess-run.py <plan dir> --repo <repo top> --fable-rates
 ```
 
 Add `--transcripts DIR` only when the transcripts are not under
-`~/.claude/projects`. It prints the fact sheet on stdout. With `--observed`
-it also relearns the premium weekly budget's rates (the Fable week's percent
-per dollar and weight), kept outside any repository. Routing reads no
-observed levels, so `--observed` never makes a plan's `models.md` stale; only
-a change to `models.json` does. Exit 2 means plan.json is missing or
+`~/.claude/projects`. It prints the fact sheet on stdout. With `--fable-rates`
+it also relearns the Fable rates only: the premium weekly budget's percent
+per dollar and weight, from the call folders of the plans beside this one
+(`--plans DIR` to read another folder's), kept outside any repository. It
+writes no observed levels and never makes a plan's `models.md` stale; only a
+change to `models.json` does. Exit 2 means plan.json is missing or
 unreadable: stop and tell the user.
 
 Read every section: Plan, Time, Tokens by role, Failures, Halts, Revisions,

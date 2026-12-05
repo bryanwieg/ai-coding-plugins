@@ -286,8 +286,15 @@ Fix the `now` findings in the JSON and rerun the script. Do not fix a
 (`Review round <n>, at build: <stage>: <problem>; <recommended change>`),
 where the phase's prepare run and the stage's builder see it. Repeat with
 a new reviewer after each round of fixes until a round reports no `now`
-findings; a later round checks the previous findings and reviews only the
-phases that changed and what depends on them. The plan does not have to
+findings. A later round checks the previous findings and reviews only its
+Scope: give it the phases changed since the previous round and those whose
+`depends_on` names one of them, never the whole plan again. From round 3
+on, a `now` finding whose fix edits only one stage file's brief, and
+changes no `provides` or `uses` of it, no other stage file, no
+`phase.json` and no `plan.json`, is fixed without a new round: record it
+in that phase's `notes` (`Review round <n>, fixed: <stage>: <problem>;
+<change made>`), so the phase's prepare run checks it. Only a round with a
+`now` finding beyond that starts another round. The plan does not have to
 be perfect; that is impossible. It has to be enough that a competent
 agent can take over each stage, know what to do and why, and not lose the
 spec's goals. If rounds keep finding new problems in the same area, the

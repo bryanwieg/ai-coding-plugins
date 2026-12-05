@@ -1,0 +1,212 @@
+"""The assessment fact sheet's Markdown: its title and its ## sections in order, an empty section as None."""
+
+import calendar
+from collections import Counter
+import itertools
+import time
+
+from pd.data.plan import RecordedPhase
+from pd.render.stats import TITLE
+
+# format contract: the assess skill names the fact sheet's sections
+SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings", "Process feedback",
+            "Planning sessions", "Load and routing", TITLE)
+
+
+def record_sections(plan: dict, phases: list[RecordedPhase]) -> list[list[str]]:
+    """The bodies of Plan, Time, Tokens by role, Failures, Halts, Revisions, Review findings and Process feedback."""
+    return [_plan_lines(plan, phases), _time_lines(phases), _token_lines(phases), _failure_lines(phases),
+            _halt_lines(phases), _revision_lines(phases), _finding_lines(phases), _feedback_lines(phases)]
+
+
+def sheet(description: str, bodies: list[list[str]], work: str | None) -> str:
+    """The fact sheet of the plan described by description: each body under its section, then the work report."""
+    parts = [_section(title, body) for title, body in zip(SECTIONS, bodies)]
+    return f"# Assessment facts: {description}\n\n" + "\n\n".join([*parts, work or _section(TITLE, [])]) + "\n"
+
+
+def seconds_of(stamp: str) -> int:
+    """Seconds since the epoch of a record's UTC stamp, such as 2026-12-05T03:03:36Z."""
+    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def calls(phases: list[RecordedPhase]) -> list[tuple[str, str, dict]]:
+    """(role, where, entry) of every call: build and fix attempts, review, prepare and revise runs."""
+    tried = [("fix" if a["fix"] else "build", sid, a) for sid, a in _tries(phases)]
+    return tried + [(r["stage"], pid, r) for pid, r in _recorded(phases, "runs")]
+
+
+def _section(title, lines):
+    return f"## {title}\n\n" + ("\n".join(lines) if lines else "None.")
+
+
+def _tries(phases):
+    """(stage id, attempt) of every attempt of the phases, in phase and stage order."""
+    found = []
+    for ph in phases:
+        for sid, s in ph.stages.items():
+            found.extend((sid, a) for a in s["record"].get("attempts", []))
+    return found
+
+
+def _recorded(phases, key):
+    """(phase id, entry) of each entry of the phases' record lists key."""
+    found = []
+    for ph in phases:
+        found.extend((ph.id, x) for x in ph.rec.get(key, []))
+    return found
+
+
+def _span(total):
+    return f"{total // 60}m {total % 60}s"
+
+
+def _who(x):
+    return f"{x['model']} {x['effort']}"
+
+
+def _plan_lines(plan, phases):
+    stages = list(itertools.chain.from_iterable(ph.stages.values() for ph in phases))
+    lines = [f"- Description: {plan['description']}", f"- Size: {plan['size']['verdict']}",
+             f"- Phases built: {sum(bool(ph.rec.get('built')) for ph in phases)} of {len(phases)}",
+             f"- Stages committed: {sum(bool(s['record'].get('commit')) for s in stages)} of {len(stages)}"]
+    return lines + [f"- {ph.id} {ph.name}: " + (f"built at {ph.rec['built']}" if ph.rec.get("built") else "not built")
+                    for ph in phases]
+
+
+def _known_sum(entries, key):
+    """'3m 2s' of key over entries, with how many lack it; 'unknown' when none has it."""
+    have = [x[key] for x in entries if key in x]
+    missing = len(entries) - len(have)
+    if not entries:
+        return "none"
+    if not have:
+        return "unknown"
+    return _span(sum(have)) + (f" ({missing} unknown)" if missing else "")
+
+
+def _time_lines(phases):
+    return [line for line in map(_phase_time, phases) if line]
+
+
+def _phase_time(ph):
+    """One phase's Time line, None when nothing of it was timed."""
+    tries = [a for _, a in _tries([ph])]
+    timed = tries + ph.rec.get("runs", [])
+    suite = ph.rec.get("suite", [])
+    started = [x for x in timed + suite if "started" in x]
+    if not started:
+        return None
+    starts = [seconds_of(x["started"]) + x["seconds"] for x in started if "seconds" in x]
+    checks = [seconds_of(x["check_started"]) + x["check_seconds"] for x in tries
+              if "check_started" in x and "check_seconds" in x]
+    ends = starts + checks
+    elapsed = _span(max(ends) - min(seconds_of(x["started"]) for x in started)) if ends else "unknown"
+    # an attempt timed by its call without check_seconds ran no checks (as the driver's time_line)
+    checked = [x for x in tries if "check_seconds" in x or "seconds" not in x]
+    return (f"- {ph.id} {ph.name}: elapsed {elapsed}, model {_known_sum(timed, 'model_seconds')}, "
+            f"checks {_known_sum(checked, 'check_seconds')}, suite {_known_sum(suite, 'seconds')}, "
+            f"halt wait {_halt_wait(ph.rec.get('halts', []))}")
+
+
+def _halt_wait(halts):
+    cleared = [h for h in halts if h["cleared"]]
+    wait = _span(sum(seconds_of(h["cleared"]) - seconds_of(h["raised"]) for h in cleared)) if cleared else "none"
+    still = len(halts) - len(cleared)
+    return wait + (f" ({still} open)" if still else "")
+
+
+def _token_table(head, rows):
+    """A Markdown table of calls, tokens, cost and unknown counts per key of rows ({key tuple: [entries]})."""
+    lines = [f"| {' | '.join(head)} | Calls | Tokens | Cost | Unknown tokens | Unknown cost |",
+             "|" + "---|" * (len(head) + 5)]
+    for key, entries in rows.items():
+        tokens = sum(x["tokens"] for x in entries if x["tokens"] is not None)
+        cost = sum(x["cost"] for x in entries if x["cost"] is not None)
+        lines.append(f"| {' | '.join(key)} | {len(entries)} | {tokens:.0f} | ${cost:.2f} | "
+                     f"{sum(x['tokens'] is None for x in entries)} | {sum(x['cost'] is None for x in entries)} |")
+    return lines
+
+
+def _token_lines(phases):
+    every = calls(phases)
+    if not every:
+        return []
+    by_role, by_model = {}, {}
+    for role, _, x in every:
+        by_role.setdefault((role,), []).append(x)
+        by_model.setdefault((x["model"], x["effort"]), []).append(x)
+    return _token_table(("Role",), by_role) + [""] + _token_table(("Model", "Effort"), by_model)
+
+
+def _failure_lines(phases):
+    tried = _tries(phases)
+    suites = [(pid, s) for pid, s in _recorded(phases, "suite") if s["exit"] != 0]
+    if not tried and not suites:
+        return []
+    counts = Counter(a["result"] for _, a in tried)
+    lines = ["Attempts by result: " + (", ".join(f"{r} {n}" for r, n in sorted(counts.items())) or "none")]
+    lines += [f"- {sid} revision {a['revision']} attempt {a['n']}{' fix' if a['fix'] else ''} ({_who(a)}): "
+              f"{a['result']}: {a['why'] or 'unknown'}" for sid, a in tried if a["result"] != "accepted"]
+    return lines + [f"- suite of phase {pid} at {s['when']} ({s['started']}): exit {s['exit']}" for pid, s in suites]
+
+
+def _halts(phases):
+    """(phase, halt) of every halt; one recorded before the halt history has no times."""
+    found = []
+    for ph in phases:
+        history = ph.rec.get("halts")
+        untimed = [{**ph.rec["halt"], "raised": None, "cleared": None}] if ph.rec.get("halt") else []
+        found.extend((ph, h) for h in (untimed if history is None else history))
+    return found
+
+
+def _wait(h):
+    if h["raised"] is None:
+        return "unknown"
+    return _span(seconds_of(h["cleared"]) - seconds_of(h["raised"])) if h["cleared"] else "open"
+
+
+def _halt_lines(phases):
+    return [f"- {ph.id} {h['step']} {h['stage'] or '-'}: {h['reason']}, wait {_wait(h)}"
+            + (f": {h['detail']}" if h["detail"] else "") for ph, h in _halts(phases)]
+
+
+def _revision_line(sid, s):
+    rev = s["brief"]["revision"]
+    accepted = any(a["revision"] == rev and a["result"] == "accepted" for a in s["record"].get("attempts", []))
+    return f"- {sid} built at revision {rev}: latest revision " + ("accepted" if accepted else "not accepted")
+
+
+def _revision_lines(phases):
+    lines, notes = [], 0
+    for ph in phases:
+        lines += [_revision_line(sid, s) for sid, s in ph.stages.items() if s["brief"]["revision"] > 1]
+        lines += [f"- {ph.id} {r['stage']} ({_who(r)}): {r['why'].removeprefix('Result: ') or 'unknown'}"
+                  for r in ph.rec.get("runs", []) if r["stage"] in ("prepare", "revise")]
+        notes += sum("at build:" in n for n in ph.notes)
+    return lines + ([f"Build-time review notes: {notes}"] if notes else [])
+
+
+def _pass_counts(ph, key, review):
+    """'- 03 structure round 1 type, action, status: N' lines of one review file; record entries without pass are
+    conformance round 1."""
+    status = {f["index"]: f["status"] for f in ph.rec.get("findings", [])
+              if (f.get("pass", "conformance"), f.get("round", 1)) == key}
+    counts = Counter((f["type"], f["action"], status.get(i, "unknown")) for i, f in enumerate(review["findings"]))
+    return [f"- {ph.id} {key[0]} round {key[1]} {t}, {a}, {s}: {n}" for (t, a, s), n in sorted(counts.items())]
+
+
+def _finding_lines(phases):
+    lines = []
+    for ph in phases:
+        for key, review in ph.reviews.items():
+            lines += _pass_counts(ph, key, review)
+        for sid, s in ph.stages.items():
+            lines += [f"- {ph.id} {sid} allow {x['where']} {x['metric']} {x['value']}: {x['why']}"
+                      for x in s["brief"].get("allow", [])]
+    return lines
+
+
+def _feedback_lines(phases):
+    return [f"- {where} {role} ({_who(x)}): {x['feedback']}" for role, where, x in calls(phases) if "feedback" in x]

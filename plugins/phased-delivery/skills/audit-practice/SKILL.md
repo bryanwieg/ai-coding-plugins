@@ -43,9 +43,10 @@ covers every listed non-test `.py` and `.go` file; the review covers the
 top N hotspots, one structure and one reuse call each, every call in a
 temporary copy of the repository's files.
 
-Exit 2 means an invalid `.phased-delivery/helpers.json` or an `--out`
-inside the repository: report the message to the user and stop. Any other
-non-zero exit: report its last stderr line and stop.
+Exit 2 means an invalid `.phased-delivery/helpers.json`, an `--out`
+inside the repository or a `--repo` outside a git repository: report the
+message to the user and stop. Any other non-zero exit: report its last
+stderr line and stop.
 
 ## 3. Report
 

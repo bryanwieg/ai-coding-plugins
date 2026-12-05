@@ -207,17 +207,18 @@ def render_pack(sections, kept, left, definitions):
 
 
 def fit_pack(sections, kept, left, definitions, cap):
-    """Leaves Definitions out, then the largest design section, then the largest excerpt, until the pack fits."""
+    """Leaves the largest design section out, then the largest excerpt, then Definitions, until the pack fits
+    (pd.render.pack's order, kept here for the parity tests until the cutover)."""
     text = render_pack(sections, kept, left, definitions)
     if len(text) <= cap or (not kept and not sections["design"] and definitions == OMITTED):
         return text
-    if definitions != OMITTED:
-        return fit_pack(sections, kept, left, OMITTED, cap)
     if sections["design"]:
         rest, names = without_largest(sections["design"])
         return fit_pack({**sections, "design": rest}, kept, left + names, definitions, cap)
-    rest, names = without_largest(kept)
-    return fit_pack(sections, rest, left + names, definitions, cap)
+    if kept:
+        rest, names = without_largest(kept)
+        return fit_pack(sections, rest, left + names, definitions, cap)
+    return fit_pack(sections, kept, left, OMITTED, cap)
 
 
 def without_largest(blocks):

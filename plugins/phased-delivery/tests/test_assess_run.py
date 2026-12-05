@@ -180,10 +180,6 @@ def call(model, cost, *events):
             {"type": "result", "total_cost_usd": cost}]
 
 
-# assess-run.py --observed still reads the old routing table's rows for the observed levels it writes
-ROUTING_TABLE = SCRIPTS.parent / "tests" / "fixtures" / "routing-table.json"
-
-
 def route(available):
     result = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", available, "--role", "build",
                              "--needs", "coding:1,comprehension:2,context:0,thinking:0", "--table", TABLE],
@@ -238,7 +234,7 @@ def test_load_section_and_observed(tmp_path):
     assert route(available) == "model-c high"
 
     result = subprocess.run([sys.executable, SCRIPTS / "assess-run.py", plans / "one", "--repo", tmp_path,
-                             "--transcripts", tmp_path / "none", "--table", ROUTING_TABLE, "--observed"], capture_output=True, text=True)
+                             "--transcripts", tmp_path / "none", "--fable-rates"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     found = sections(result.stdout)
     assert list(found) == TITLES
@@ -261,9 +257,7 @@ def test_load_section_and_observed(tmp_path):
     assert "- Fable weekly percent, plan: 0.84 of its share 4.08" in body
 
     config = os.environ["XDG_CONFIG_HOME"] + "/phased-delivery"
-    levels = json.loads(open(config + "/assessments/observed-levels.json").read())
-    assert levels["candidates"] == {"Model D high": {"comprehension": 2, "context": 0, "builds": 15}}
-    assert route(available) == "model-c high"  # observed levels no longer route
+    assert not os.path.exists(config + "/assessments/observed-levels.json")
     rates = json.loads(open(config + "/fable-week.json").read())["rates"]
     # the week moved 3 points on 2 + 2 x 1.4 dollars; the 5-hour window 6 points a Fable dollar, 1 an other dollar
     assert rates == {"percent_per_usd": pytest.approx(3 / 4.8), "fable_weight": pytest.approx(3.0)}

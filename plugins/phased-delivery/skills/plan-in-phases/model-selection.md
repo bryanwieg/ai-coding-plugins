@@ -155,7 +155,7 @@ the week, and a phase's share is that divided by its plan's phase count.
 Plans are told apart by the plan folder's absolute path. Usage readings
 come in whole percent, so each premium call is charged its dollar cost
 times a learned weekly percent per dollar times a premium weight (starting
-at 0.10 and 1.4); `assess-run.py --observed` relearns both from whole-run
+at 0.10 and 1.4); `assess-run.py --fable-rates` relearns both from whole-run
 totals. The driver keeps the week's record outside the repository and
 starts it over at the weekly reset. A premium call's dollar cap is the
 room left; room for less than one useful call ($3.50) counts as none, and

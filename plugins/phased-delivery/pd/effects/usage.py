@@ -3,25 +3,49 @@
 import datetime
 import json
 import os
+import subprocess
 
 from pd.effects.system import Clock
+from pd.rules.usage import usage_screen
 
 LIMIT = 95.0
+SCREEN_TIMEOUT = 60  # seconds; /usage answered in about 3
 WINDOWS = {"five_hour": "5h window", "seven_day": "weekly"}
+
+
+def _saved_path() -> str:
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.join(config, "claude-usage.json")
+
+
+def saved_usage() -> tuple[dict, float]:
+    """claude-usage.json's object and its modified time; OSError or ValueError when unreadable."""
+    with open(_saved_path(), encoding="utf-8") as saved:
+        return json.load(saved), os.fstat(saved.fileno()).st_mtime
 
 
 def status_line_reading():
     """(written, {window: (percent used, resets_at)}) from claude-usage.json, or None."""
-    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    path = os.path.join(config, "claude-usage.json")
     try:
-        with open(path, encoding="utf-8") as f:
-            limits = json.load(f).get("rate_limits") or {}
-        written = os.path.getmtime(path)
+        data, written = saved_usage()
+        limits = data.get("rate_limits") or {}
         return written, {k: (float(limits[k]["used_percentage"]), float(limits[k]["resets_at"]))
                          for k in WINDOWS if isinstance(limits.get(k), dict)}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def screen_reading(now: float) -> dict:
+    """The plan's week meters from `claude -p /usage` (see pd.rules.usage.usage_screen); {} when it cannot be run or
+    shows none. Its limits load only with nonessential traffic allowed, so that setting is left out of its
+    environment."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}
+    try:
+        done = subprocess.run(["claude", "-p", "/usage"], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=SCREEN_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return usage_screen(done.stdout, now) if done.returncode == 0 else {}
 
 
 def last_event(stream: str) -> dict | None:

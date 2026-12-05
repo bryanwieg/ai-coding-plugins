@@ -131,11 +131,19 @@ is retried one tier up. A review fix whose fixer stops is not retried up: its
 findings go to the reviser in round 1 and are noted in round 2. The caps and
 cutoffs are not yet calibrated.
 
-Premium rows (fable) draw on a weekly budget, the Fable week. Their use is
-capped at 50% of the week's usage. A plan gets 4.1% of the week (50% over 12.25
-plans a week), split across its phases, and a phase's room is what is left of
-the plan's share and of the week. A premium call's cap is that room at the
-learned rate, and is 0 (Fable off) below $3.50. Each premium call's dollar
+Premium rows (fable) draw on a weekly budget. Fable drains the whole week's
+usage fast, so before each call the driver reads the plan's meters from
+`claude -p /usage` (run without `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`,
+read again every 5 minutes), which count Fable used anywhere: other sessions
+and other tools too. Fable runs only while the whole week is on pace: its
+percent used at most 5 points over the share of the week elapsed. It is off
+once the Fable week itself is 50% used. Without a `/usage` reading the pace
+comes from the status line or the build streams, and with none at all only
+the shares below apply. A plan gets 4.1% of the week (50% over 12.25 plans a
+week), split across its phases, and a phase's room is the least of what is
+left of the plan's share, of the plugin's 50% of the week and of the pace
+room. A premium call's cap is that room at the learned rate, and is 0 (Fable
+off) below $3.50. Each premium call's dollar
 cost times that rate is added to the week's record, `fable-week.json` under
 `$XDG_CONFIG_HOME/phased-delivery` (`~/.config` when unset). When Fable is
 off, `run-phase.py` routes no premium call and says why in its feed;
@@ -258,7 +266,7 @@ recommends keeping the code as it is and says why.
 
 `build-check.py checks` also measures the stage's changed files from the
 commit before the build with `plugins/phased-delivery/scripts/measure.py`
-(standard library only; run-phase and `audit.py` import it too). Python is
+(standard library only; run-phase imports it too; the `audit.py` command measures with `pd.measure`). Python is
 parsed with `ast`; Go with Go's own parser, through `go run` of
 `scripts/measure-go/main.go`, so measuring Go needs `go` on PATH. Test files
 are never measured: plan-check's test-file pattern, or names ending
@@ -505,7 +513,7 @@ before every stage and before the phase review:
 - Claude nearly out: every build stage and the phase review.
 
 Until Claude is nearly out, refactors and stages that must make sense of
-large data stay in Claude. `scripts/claude-usage.py` reads Claude's level;
+large data stay in Claude. `scripts/claude-usage.py` (which runs `pd`) reads Claude's level;
 `scripts/codex-usage.py` reads Codex's remaining limits from its local
 session logs (as of the last Codex request). When Codex has no room, stages
 are built in Claude; when both are nearly out, the phase stops after the
@@ -547,7 +555,8 @@ unknown), lines read beyond the pack (Beyond pack), test runs (Test runs),
 wasted tokens, build tokens per stage and output tokens per second of model
 time (Out tok/s), and a short reading of which models earned
 their place in routing.
-The tables come from a script you can run on any range yourself:
+The tables come from a command you can run on any range yourself (it runs
+`pd`, and sorts the model rows by model, then effort):
 
 ```
 sh plugins/phased-delivery/scripts/stage-stats.sh [rev-range]
@@ -561,8 +570,14 @@ it itself after the last phase's work report. It starts from a fact sheet
 that a script prints as Markdown on stdout, writing nothing:
 
 ```
-python3 plugins/phased-delivery/scripts/assess-run.py PLAN_DIR [--repo R] [--transcripts DIR]
+python3 plugins/phased-delivery/scripts/assess-run.py PLAN_DIR [--repo R] [--transcripts DIR] [--fable-rates [--plans DIR]]
 ```
+
+The command runs `pd` (`python3 -m pd.cli.assess_run`). `--fable-rates`
+relearns only the Fable week's rates (`percent_per_usd`, `fable_weight` in
+`fable-week.json`) from the call folders of the plans under `--plans` (default
+the plan directory's parent); it is the one option that writes, and nothing
+writes observed levels (`--observed` and `--table` are gone).
 
 The sheet covers time, tokens by role, failures, halts (from `record.halts`),
 revisions, review findings, the calls' `Process:` feedback, the planning and
@@ -595,8 +610,8 @@ report has `## Hotspots`, `## Findings` by file and `## Not measured`; the
 skill saves it to
 `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-DD>.md`.
 It reports only: it never edits, commits or plans in the repository.
-`audit.py` exits 0 even with high findings, and 2 on an invalid registry or
-an `--out` inside the repository.
+The command runs `pd` (`python3 -m pd.cli.audit`). `audit.py` exits 0 even with high findings, and 2 on an invalid registry, an
+`--out` inside the repository, or a `--repo` not in a git repository.
 
 ## Use
 

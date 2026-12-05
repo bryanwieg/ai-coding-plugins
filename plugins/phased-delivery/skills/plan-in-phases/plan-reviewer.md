@@ -14,6 +14,8 @@ Inputs the orchestrator fills in:
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Round: `<n>`; for rounds after the first, the previous round's findings and
   what was changed for each
+- Scope, for rounds after the first: the phases changed since the previous
+  round and the phases whose `depends_on` names one of them
 
 ---
 
@@ -47,16 +49,19 @@ phase's diff once, so a slip inside one stage is caught there.
 ## How to review
 
 1. Read the project instructions, the specification, the design, `plan.md`
-   and every `phase.md` in full. They are rendered from the plan's JSON
+   and every `phase.md` in full; in a later round, only the `phase.md` of
+   the phases in its Scope. They are rendered from the plan's JSON
    (`plan.json`, each `phase.json` and the stage files) and show all of it
    that is planned; open the JSON only to name a field in a finding.
 2. Read the code. For every name, signature, path, format and behavior a
-   brief takes from existing code, open that code and check it. Do not trust
+   brief takes from existing code, open that code and check it; in a later
+   round, only what the briefs in its Scope take. Do not trust
    the plan's claims, its cited files or your own memory of the codebase.
 3. For later rounds, first confirm each earlier `now` finding is actually
    fixed and each `build` finding is in its phase's `notes`, then review
-   the phases that changed and what depends on them; fixes often break
-   something in the same phase or a phase that depends on it.
+   the phases in Scope; fixes often break something in the same phase or a
+   phase that depends on it. Report nothing outside Scope: an earlier round
+   reviewed it.
 
 ## Where to look
 

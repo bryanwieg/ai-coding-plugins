@@ -310,8 +310,14 @@ of `pd/rules/routing.py`.
   split an `internals` stage. Unchanged, the stage is retried one tier
   down; revised, the new revision is built. Later budget stops of that
   revision step down a tier without the reviser (see "Build each stage" above).
-- **Weekly Fable budget:** Fable may use at most 50% of the week, at 1.75
-  plans a day: a plan's share is 50 / 12.25 percent of the week and a
+- **Weekly Fable budget:** Fable drains the whole week fast, so it runs only
+  while the week is on pace: before each call the driver reads `claude -p
+  /usage` (every 5 minutes, without `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`;
+  the status line or the build streams when it gives no reading), and Fable's
+  room is at most the share of the week elapsed plus 5 points, minus the
+  week's percent used. Fable is off once the Fable week itself, used anywhere,
+  is 50% used. Within that, the plugin's own Fable calls may use at most 50%
+  of the week, at 1.75 plans a day: a plan's share is 50 / 12.25 percent of the week and a
   phase's that over its plan's phase count. The record is
   `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/fable-week.json`, outside
   any repository, kept by `scripts/fable_week.py` and started over at the
@@ -321,7 +327,8 @@ of `pd/rules/routing.py`.
   Fable weight, starting at 0.10 and 1.4; `assess-run.py` relearns both.
   Before each call the driver passes the room left, in dollars, as
   `--premium-cap-usd`, or 0 when it is under one useful Fable call ($3.50)
-  or the phase or the week is spent, and prints `Fable off: <reason>`.
+  or the phase, the week or the pace room is spent, and prints `Fable off:
+  <reason>`.
   After that Fable is off for the rest of the week unless the user runs
   `run-phase.py --allow-fable`, which lifts the checks for that run.
 - **Reviews** use `route --role review`, or `--role top` for a phase whose

@@ -101,6 +101,18 @@ of the pack hold what the gate measures against:
   | Parameters of a function | 5 |
   | Lines in a file | 500 |
 
+  New code also keeps these rules, each a medium finding (`flatten_fors`
+  low), which fails the gate when the plan sets `fail_level` to medium:
+
+  - `private_params`: a new private function with one caller takes at most
+    3 parameters (4 or more is a finding, stricter than the table's 5);
+  - `private_kwargs`: such a function takes no `**kwargs`;
+  - `numbered_name`: no new private function's name ends in a digit;
+  - `comprehension_fors`: one comprehension holds at most one `for`;
+    write a second list on its own statement instead;
+  - `flatten_fors`: two `for`s that only flatten a nested list (low);
+  - `nested_conditional`: no conditional expression inside another.
+
   It also reports growth of code already over a limit, unused and
   duplicated code, leftover residue and code a helper forbids. The check
   command prints each measured finding as `[measure-NN.n] <finding JSON>`

@@ -117,3 +117,29 @@ def test_route_check_charge(tmp_path, monkeypatch, capsys):
     check_stale(routing, env, tmp_path)
     check_charge(routing, old, monkeypatch, capsys)
     check_load(old, tmp_path)
+
+
+def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
+    """The /usage week meters gate Fable: the whole week ahead of pace, or the Fable week at its limit, turns it off;
+    a reading is kept SCREEN_KEEP seconds."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    now = [1000.0]
+    monkeypatch.setattr(models, "Clock", lambda: type("C", (), {"now": lambda self: now[0]})())
+    half = now[0] + 3.5 * 86400  # the week resets with half of it elapsed
+    screens = []
+    monkeypatch.setattr(models.usage, "screen_reading", lambda at: screens.append(at) or screen)
+    p = plan(tmp_path)
+    routing = models.Routing(str(p), str(p / "02-two"), str(TABLE), False, str(tmp_path / "work"))
+    screen = {"seven_day": (40.0, half), "fable_week": (5.0, half)}
+    assert routing.premium_cap() > 0
+    screen = {"seven_day": (60.0, half), "fable_week": (5.0, half)}
+    assert routing.premium_cap() > 0 and len(screens) == 1  # kept: not read again within SCREEN_KEEP
+    now[0] += models.SCREEN_KEEP
+    capsys.readouterr()
+    assert routing.premium_cap() == 0.0 and len(screens) == 2
+    assert capsys.readouterr().err == "[driver] Fable off: week ahead of pace\n"
+    screen = {"seven_day": (40.0, half), "fable_week": (rules.FABLE_METER_LIMIT, half)}
+    now[0] += models.SCREEN_KEEP
+    assert routing.premium_cap() == 0.0
+    assert capsys.readouterr().err == f"[driver] Fable off: Fable week {rules.FABLE_METER_LIMIT:g}% used\n"

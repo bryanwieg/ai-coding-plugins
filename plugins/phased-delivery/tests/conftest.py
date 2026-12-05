@@ -17,6 +17,15 @@ def config_home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home))
 
 
+@pytest.fixture(autouse=True)
+def no_usage_screen(monkeypatch):
+    # no in-process test runs the real `claude -p /usage`; a test of the reading takes the real one from the fixture
+    from pd.effects import usage
+    real = usage.screen_reading
+    monkeypatch.setattr(usage, "screen_reading", lambda now: {})
+    return real
+
+
 def pytest_configure(config):
     # Inside a build call claude-stream.py sets these for the builder; a stub call would see the prefix
     # as the user's and log nothing, so the suite runs as it does outside one.
