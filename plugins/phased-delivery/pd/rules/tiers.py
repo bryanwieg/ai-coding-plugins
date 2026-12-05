@@ -114,4 +114,7 @@ def tier0_fast(used: float | None, resets_at: float | None, now: float) -> bool:
 
 def highest(needs: list[dict]) -> dict:
     """The highest of each need across needs."""
-    return {k: max((n[k] for n in needs), default=0) for k in NEEDS}
+    top = dict.fromkeys(NEEDS, 0)
+    for n in needs:
+        top = {k: max(top[k], n[k]) for k in NEEDS}
+    return top
