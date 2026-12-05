@@ -23,11 +23,9 @@ def saved_usage() -> tuple[dict, float]:
 
 def status_line_reading():
     """(written, {window: (percent used, resets_at)}) from claude-usage.json, or None."""
-    path = _saved_path()
     try:
-        with open(path, encoding="utf-8") as f:
-            limits = json.load(f).get("rate_limits") or {}
-        written = os.path.getmtime(path)
+        data, written = saved_usage()
+        limits = data.get("rate_limits") or {}
         return written, {k: (float(limits[k]["used_percentage"]), float(limits[k]["resets_at"]))
                          for k in WINDOWS if isinstance(limits.get(k), dict)}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
