@@ -15,8 +15,8 @@ from test_build_check import strict_problems
 
 TESTS = Path(__file__).resolve().parent
 SCRIPTS = TESTS.parent / "scripts"
-TABLE = TESTS / "fixtures" / "routing-table.json"
-MATCHES = dict(zip(("luna", "terra", "sol", "astra", "nova"), ("Model A", "Model B", "Model C", "Model E", "Model Fable")))
+TABLE = TESTS / "fixtures" / "models.json"
+MATCHES = dict(zip(("luna", "terra", "sol", "astra", "nova"), ("haiku", "sonnet", "Model C", "opus", "fable")))
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -462,14 +462,14 @@ def test_feed_reaches_stderr(repo):
 
 
 def test_self_hosted_runs_repo_snapshot(tmp_path):
-    # the fixture repo tracks a copy of this plugin whose run-phase.py marks its start line
+    # the fixture repo tracks a copy of this plugin whose pd driver marks its start line
     plugin = tmp_path / "repo" / "tools" / "phased-delivery"
-    for part in ("scripts", "skills", ".claude-plugin"):
+    for part in ("pd", "scripts", "skills", ".claude-plugin"):
         shutil.copytree(TESTS.parent / part, plugin / part, ignore=shutil.ignore_patterns("__pycache__"))
-    driver = plugin / "scripts" / "run-phase.py"
-    start = 'say(f"phase {os.path.basename(pdir)}: start")'
+    driver = plugin / "pd" / "services" / "run_phase.py"
+    start = 'say(f"phase {os.path.basename(ctx.pdir)}: start")'
     assert start in driver.read_text()
-    driver.write_text(driver.read_text().replace(start, 'say(f"phase {os.path.basename(pdir)}: start (snapshot)")'))
+    driver.write_text(driver.read_text().replace(start, 'say(f"phase {os.path.basename(ctx.pdir)}: start (snapshot)")'))
     repo = make_repo(tmp_path, PLAN, {f"01-demo/{sid}.json": s for sid, s in STAGES.items()})
     short = git(repo, "rev-parse", "--short", "HEAD").strip()
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE])
@@ -478,7 +478,7 @@ def test_self_hosted_runs_repo_snapshot(tmp_path):
     assert lines[:2] == [f"[driver] work: {repo.parent / 'work'}", f"[driver] plugin: repo at {short}"], result.stderr
     assert sum("plugin: repo at" in x for x in lines) == 1, result.stderr
     assert "[driver] phase 01-demo: start (snapshot)" in lines, result.stderr
-    assert (repo / PLAN_DIR / "runs" / "01-demo" / f"plugin-{short}" / "scripts" / "run-phase.py").is_file()
+    assert (repo / PLAN_DIR / "runs" / "01-demo" / f"plugin-{short}" / "pd" / "cli" / "run_phase.py").is_file()
     assert read(repo, "phase.json")["record"].get("built")
     assert not git(repo, "status", "--porcelain")
 
@@ -578,7 +578,7 @@ def test_routes_by_load(repo):
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, review, *PRACTICE, {"report": "Result: done"}, fixed])
     assert result.returncode == 0, result.stdout + result.stderr
     pairs = made_pairs(repo)
-    assert pairs[0] == review_pair(repo, "review") and pairs[3] == review_pair(repo, "review")
+    assert pairs[0] == review_pair(repo, "prepare") and pairs[3] == review_pair(repo, "review")
     assert pairs[4] == review_pair(repo, "pass")
     assert pairs[1] != pairs[5] != pairs[6]
     assert "again one step up" in result.stderr
@@ -1141,8 +1141,8 @@ def test_budget_stop_goes_to_reviser(repo):
         {"id": f"gpt-9-{name}", "efforts": efforts, "match": MATCHES[name]} for name in ("luna", "terra", "sol", "astra", "nova")]}))
     for sid in ("01.1", "01.2"):
         s = json.loads((plan / f"01-demo/{sid}.json").read_text())
-        # coding need 1 with one thinking item: routed a thinking step up, so a step down is left
-        s["brief"]["model_basis"].update(J=2, K=1)
+        # coding need 2: routed above tier 0, so a step down is left
+        s["brief"]["model_basis"].update(J=2, P=2)
         (plan / f"01-demo/{sid}.json").write_text(json.dumps(s))
     for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", repo]):
@@ -1159,8 +1159,8 @@ def test_budget_stop_goes_to_reviser(repo):
     assert "[driver] stage 01.1: revising: its build reached its budget" in lines, result.stderr
     one = read(repo, "01.1.json")["record"]["attempts"]
     assert [x["result"] for x in one] == ["stopped", "accepted"]
-    # one step down on this frontier keeps the model and lowers the thinking
-    assert one[1]["model"] == one[0]["model"] and efforts.index(one[1]["effort"]) < efforts.index(one[0]["effort"])
+    # one step down: tier 1 to tier 0
+    assert [x["routed"]["name"] for x in one] == ["sonnet high", "haiku high"]
     two = read(repo, "01.2.json")
     assert two["brief"]["revision"] == 2
     assert [(x["revision"], x["result"]) for x in two["record"]["attempts"]] == [(1, "stopped"), (2, "accepted")]

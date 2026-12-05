@@ -18,7 +18,7 @@ from test_gate import strict_problems
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
 FAKE_CLAUDE = PLUGIN / "tests" / "fake-claude.sh"
-TABLE = PLUGIN / "tests" / "fixtures" / "routing-table.json"
+TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -113,9 +113,10 @@ def make_repo(tmp_path, stages=STAGES):
     for name, data in files.items():
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     plan = r / PLAN_DIR
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
+    for cmd in (["-m", "pd.cli.select_models", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", r]):
-        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
+        subprocess.run([sys.executable, *cmd], env={**os.environ, "PYTHONPATH": str(PLUGIN)}, check=True,
+                       capture_output=True)
     git(r, "init", "-q")
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "base")
@@ -136,11 +137,11 @@ def fake_env(repo, steps, stall=None):
             **({"CLAUDE_BUILD_STALL": str(stall)} if stall else {})}
 
 
-def drive(repo, steps, phase=PHASE, stall=None):
+def drive(repo, steps, phase=PHASE, stall=None, table=TABLE):
     """python3 -m pd.cli.run_phase on the phase with the fake claude; the fixture plan's records then pass their
     strict schemas."""
     env = {**os.environ, **fake_env(repo, steps, stall), "PYTHONPATH": str(PLUGIN)}
-    result = subprocess.run([sys.executable, "-m", "pd.cli.run_phase", phase, "--repo", repo, "--table", TABLE,
+    result = subprocess.run([sys.executable, "-m", "pd.cli.run_phase", phase, "--repo", repo, "--table", table,
                              "--work", repo.parent / "work"], cwd=repo, env=env, capture_output=True, text=True)
     assert strict_problems(repo) == [], strict_problems(repo)
     return result
@@ -345,6 +346,32 @@ SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, rev
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
+
+
+def test_prepare_and_revise_tiers(tmp_path):
+    # 01.1's coding 2 routes to opus high, so prepare takes opus medium; 01.2's thinking 2 routes to sonnet high, and
+    # its builder stops, so the revise takes the tier above it, opus medium
+    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"])
+    two = stage("Write two", "after 01.1", "src/two.txt")
+    one["brief"]["model_basis"].update(P=2, J=2)
+    two["brief"]["model_basis"].update(K=2)
+    repo = make_repo(tmp_path, {"01.1": one, "01.2": two})
+    plan = repo / PLAN_DIR
+    (plan / "models-available.json").write_text(json.dumps(
+        {**AVAILABLE, "models": [{"id": m, "efforts": ["low", "medium", "high"]} for m in ("haiku", "sonnet", "opus")]}))
+    subprocess.run([sys.executable, "-m", "pd.cli.select_models", plan / "models-available.json", "--out",
+                    plan / "models.md"], env={**os.environ, "PYTHONPATH": str(PLUGIN)}, check=True, capture_output=True)
+    git(repo, "commit", "-q", "-am", "tiers")
+    stopped = {"report": "Cannot.\nResult: stopped: cannot"}
+    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
+    built(drive(repo, [REVISED_NOTHING, BUILD_ONE, stopped, revised, BUILD_TWO, REVIEW, *PRACTICE],
+                table=PLUGIN / "models.json"))
+    runs = read(repo, "phase.json")["record"]["runs"]
+    assert [(x["stage"], x["model"], x["effort"]) for x in runs if x["stage"] in ("prepare", "revise")] == [
+        ("prepare", "opus", "medium"), ("revise", "opus", "medium")]
+    assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][0] == ("sonnet", "high")
+    trailers = git(repo, "log", "--grep=Stage: 01.1", "--format=%B")
+    assert "Model: opus" in trailers and "Effort: high" in trailers, trailers
 
 
 def cpu_seconds():

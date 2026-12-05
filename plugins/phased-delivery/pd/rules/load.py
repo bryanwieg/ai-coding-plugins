@@ -51,10 +51,9 @@ def reasoning(brief: dict) -> int:
 
 
 def modules(brief: dict) -> set[str]:
-    """A source file is its path without the extension; a test file is the source file whose stem it names, else that stem."""
-    cites = [cited(c["where"]) for c in brief["context"]["code_read"]]
-    named = [f["path"] for f in brief["files"]] + [c[0] for c in cites if c]
-    paths = [p for p in named if not p.endswith(DOCS)]
+    """The modules of the brief's own files, not of the files its context cites: a source file is its path without
+    the extension; a test file is the source file whose stem it names, else that stem."""
+    paths = [f["path"] for f in brief["files"] if not f["path"].endswith(DOCS)]
     sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
     return {sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
 

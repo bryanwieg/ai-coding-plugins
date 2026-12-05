@@ -44,7 +44,8 @@ NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Mat
 BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 RESIDUE_LEVELS = {"unused_local": "high", "unreachable": "high", "change_comment": "low"}
-SCAFFOLD_FINDINGS = {("unreferenced", "references"), ("residue", "unused_param")}
+SCAFFOLD_FINDINGS = {("unreferenced", "references"), ("residue", "unused_param"),
+                     ("residue", "unused_default")}
 _spec = importlib.util.spec_from_file_location("duplicates", os.path.join(os.path.dirname(__file__), "duplicates.py"))
 duplicates = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(duplicates)
@@ -296,7 +297,14 @@ def boundary_findings(top, olds, news, paths, exempt):
     private = [(p, r) for p, r in first.values() if r[0] != "import"]
     return [{**rule_finding("boundary", {"file": p, "line": r[3], "name": r[1],
                                          "edited": p in olds and (not r[1] or r[1] in olds[p]["names"])}, r[0]),
-             "level": "medium" if r[0] == "outside_import" else "high", "detail": r[2]} for p, r in outside + private]
+             "level": "medium" if r[0] == "outside_import" else "high", "detail": detail(r)} for p, r in outside + private]
+
+
+def detail(rule):
+    """A boundary finding's detail: an outside import's says how to clear it."""
+    if rule[0] != "outside_import":
+        return rule[2]
+    return f"{rule[2]}: list its contract in the stage's uses or in plan.json existing"
 
 
 def module_files(path, module, files):
@@ -410,13 +418,12 @@ def is_high(result):
 
 
 def stage_scope(brief, existing):
-    """The brief's allow, the file part of each plan.json existing contract its uses name, and the functions and
-    classes it provides: a contract is named only when something outside the stage uses it, so it is not unreferenced
-    while that user is still to be built."""
-    used = set(brief["uses"])
+    """The brief's allow, the file part of every existing contract, and the functions and classes it provides: a
+    module the plan names may be imported whether or not the stage's uses list it, and a provided contract is not
+    unreferenced while its user is still to be built."""
     shapes = (re.match(r"\s*(\w+)\s*\(", c["shape"]) for c in brief["provides"] if c["kind"] in ("function", "class"))
     return {"allow": brief.get("allow", []),
-            "contract_paths": sorted({e["path"].split(":")[0] for e in existing if e["name"] in used}),
+            "contract_paths": sorted({e["path"].split(":")[0] for e in existing}),
             "provided": sorted({m.group(1) for m in shapes if m})}
 
 
@@ -431,7 +438,7 @@ def plan_existing(plan_dir):
 
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):
     """measure() of the stage's brief files, less the preexisting paths and the plan directory's; in a scaffold
-    stage without the unreferenced and unused-parameter findings; under fail_level medium each medium finding is high."""
+    stage without the unreferenced, unused-parameter and unused-default findings; under fail_level medium each medium finding is high."""
     plan_rel = os.path.relpath(os.path.realpath(plan_dir), top)
     paths = [f["path"] for f in brief["files"]
              if f["path"] not in preexisting and not (f["path"] + "/").startswith(plan_rel + "/")]

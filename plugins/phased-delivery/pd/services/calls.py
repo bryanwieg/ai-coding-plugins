@@ -15,11 +15,14 @@ from pd.effects.usage import rejected, wait_under_limit
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
+from pd.rules.load import needs
+from pd.rules.tiers import highest
 from pd.data.plan import STAGE_FILE
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
+from pd.services.load import dimensions
 from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
-from pd.services.run_context import Halt, gated, last_line, phase_record, plan_rel, restore, say, utc
+from pd.services.run_context import Halt, gated, last_line, phase_record, plan_rel, read_stages, restore, say, utc
 
 GUIDE_DIR = os.path.join(PLUGIN, "skills", "implement-in-phases")
 REVISE_GUIDE = os.path.join(GUIDE_DIR, "revise-guide.md")
@@ -206,6 +209,12 @@ def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> 
     load = stage_load(brief, ctx.git, phase_record(ctx)["start_commit"], text, found)
     request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
     return {**route(ctx, "build", load["needs"], request), "load": load}
+
+
+def prepare_needs(ctx) -> dict:
+    """The highest of each need of the phase's stages at its start commit, as the conformance review computes them."""
+    base = phase_record(ctx)["start_commit"]
+    return highest([needs(dimensions(s["brief"], ctx.git, base)) for s in read_stages(ctx).values()])
 
 
 def premium_pair(ctx) -> dict | None:

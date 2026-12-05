@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import inspect
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "plan"
 # the packet, pack and relocate modes are phase 02's; their scenarios run against pd there
 OTHER_MODES = ("--packet", "--pack", "--relocate", "packet(", "pack(", "relocate(")
 VARIANTS = [[], ["--outline"], ["--phase", "01"]]
+LOAD_NEEDS = re.compile(r"(?m)^(Load: .*?)span \d+, (.*?); needs \S+$")
 
 
 def old_tests(name):
@@ -62,6 +64,15 @@ def test_old_check_scenarios(tmp_path, monkeypatch):
     monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
     monkeypatch.setattr(shape_tests, "SCRIPTS", SHIMS)
     assert failures(plan_tests, tmp_path / "plan_check") + failures(shape_tests, tmp_path / "stage_shape") == []
+
+
+def unloaded(text):
+    """text with each Load line's span and needs left out: pd counts only a stage's own files as its modules."""
+    return LOAD_NEEDS.sub(r"\1\2", text)
+
+
+def unloaded_files(files):
+    return {name: unloaded(data.decode()) for name, data in files.items()}
 
 
 def rendered(root):
@@ -122,5 +133,21 @@ def test_render_matches(tmp_path):
     assert (checked.rendered, cleared(tmp_path)) == (summary["rendered"], old_checked)
     old_paths = plan_tests.plan_check.render_plan(str(plan))
     old_rendered = cleared(tmp_path)
-    assert (render_plan(str(plan)), rendered(tmp_path)) == (old_paths, old_rendered)
+    assert (render_plan(str(plan)), unloaded_files(rendered(tmp_path))) == (old_paths, unloaded_files(old_rendered))
     assert "02-more/phase.md" in "".join(old_rendered)
+
+
+def test_tier_lines(tmp_path, monkeypatch):
+    plan_tests = old_tests("test_plan_check")
+    monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
+    offered = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
+    files = {**plan_tests.FILES, "models-available.json": {"tool": "claude", "subagent_model_choice": "allowed",
+                                                           "models": offered}}
+    code, rows, _ = plan_tests.run(tmp_path, files)
+    phase_md = (tmp_path / "plan" / plan_tests.P1 / "phase.md").read_text()
+    assert code == 0, rows
+    assert "| Stage | Goal | Needs | Tier | Order | Status | Kind |" in phase_md
+    assert "| coding:0,comprehension:1,context:0,thinking:1 | sonnet high | after 01.1 |" in phase_md
+    assert "\nTiers: 0: 1, 1: 1; estimated build cost: 11\n" in phase_md
+    assert [(x["where"], x["level"], x["msg"]) for x in rows if x["kind"] == "tier-near"] == [
+        ("01.2", "warning", "stage 01.2 routes to tier 1; tier 0 meets its needs but for comprehension, one level short")]

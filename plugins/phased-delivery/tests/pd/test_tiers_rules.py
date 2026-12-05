@@ -1,0 +1,76 @@
+"""The tier rules of pd.rules.tiers over the plugin's models.json rows."""
+import json
+from pathlib import Path
+
+import pytest
+
+from pd.rules import tiers
+
+ROWS = json.loads((Path(__file__).resolve().parents[2] / "models.json").read_text())["candidates"]
+STANDARD = [r for r in ROWS if not r["premium"]]
+DAY = 86400
+NOW = 1_000_000.0
+
+
+def needs(coding, comprehension, context, thinking):
+    return {"coding": coding, "comprehension": comprehension, "context": context, "thinking": thinking}
+
+
+def asked(up=0, down=0, cap=0.0, last=None):
+    return {"up": up, "down": down, "premium_cap_usd": cap, **({"last": last} if last else {})}
+
+
+LOW, MID, TOP = needs(1, 1, 0, 1), needs(2, 1, 0, 1), needs(2, 2, 2, 3)
+CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
+    (ROWS, "build", LOW, asked(), False, ("sonnet", "high")),
+    (ROWS, "build", MID, asked(), False, ("opus", "high")),
+    (ROWS, "build", needs(2, 2, 2, 4), asked(), False, ("opus", "high")),
+    (ROWS, "build", needs(2, 2, 2, 5), asked(), False, ("opus", "high")),
+    (ROWS, "build", needs(1, 1, 1, 4), asked(), False, ("opus", "high")),
+    (ROWS, "build", needs(3, 0, 0, 0), asked(), False, ("opus", "high")),
+    (ROWS, "build", LOW, asked(up=1), False, ("opus", "medium")),
+    (ROWS, "build", LOW, asked(up=2, cap=20.0), False, ("opus", "high")),
+    (ROWS, "build", LOW, asked(up=3, cap=20.0), False, ("fable", "low")),
+    (ROWS, "build", TOP, asked(up=2, cap=20.0), False, ("fable", "medium")),
+    (ROWS, "build", MID, asked(up=1, cap=20.0), False, ("opus", "high")),
+    (ROWS, "build", MID, asked(up=2), False, ("opus", "high")),
+    (STANDARD, "build", MID, asked(up=2, cap=20.0), False, ("opus", "high")),
+    (ROWS, "build", MID, asked(up=2, cap=20.0), False, ("fable", "medium")),
+    (ROWS, "build", MID, asked(down=1), False, ("opus", "medium")),
+    (ROWS, "build", LOW, asked(down=1), False, ("haiku", "high")),
+    (ROWS, "build", LOW, asked(down=1), True, ("sonnet", "medium")),
+    (ROWS, "build", LOW, asked(down=3), False, ("haiku", "high")),
+    (ROWS, "build", needs(0, 0, 0, 0), asked(), True, ("sonnet", "medium")),
+    (ROWS, "build", needs(0, 0, 0, 0), asked(), False, ("haiku", "high")),
+    (ROWS, "pass", None, asked(), True, ("sonnet", "high")),
+    (ROWS, "review", None, asked(cap=20.0), True, ("opus", "high")),
+    (ROWS, "top", None, asked(cap=20.0), False, ("fable", "medium")),
+    (ROWS, "top", None, asked(), False, ("opus", "high")),
+    (STANDARD, "top", None, asked(cap=20.0), False, ("opus", "high")),
+    (ROWS, "prepare", MID, asked(), False, ("opus", "medium")),
+    (ROWS, "prepare", needs(1, 2, 0, 0), asked(), False, ("sonnet", "high")),
+    (ROWS, "prepare", LOW, asked(), True, ("sonnet", "high")),
+    (ROWS, "prepare", needs(0, 0, 0, 0), asked(), True, ("sonnet", "high")),
+    (ROWS, "revise", LOW, asked(last={"model": "sonnet", "effort": "high"}), False, ("opus", "medium")),
+    (ROWS, "revise", LOW, asked(last={"model": "haiku", "effort": "high"}), False, ("sonnet", "high")),
+    (ROWS, "revise", LOW, asked(last={"model": "opus", "effort": "high"}), False, ("opus", "high")),
+    (ROWS, "revise", LOW, asked(last={"model": "fable", "effort": "medium"}), False, ("opus", "high")),
+    (ROWS, "revise", LOW, asked(last={"model": "gpt", "effort": "high"}), False, ("opus", "high")),
+    (ROWS, "revise", LOW, asked(), False, ("opus", "high")),
+]
+
+
+@pytest.mark.parametrize("rows, role, given, asking, fast, want", CASES)
+def test_choose_table(rows, role, given, asking, fast, want):
+    pick, why = tiers.choose(rows, role, given, asking, fast)
+    assert (pick["model"], pick["effort"]) == want and why
+
+
+@pytest.mark.parametrize("used, resets_at, want", [
+    (59.0, NOW + 7 * DAY, True), (60.0, NOW + 7 * DAY, True), (60.1, NOW + 7 * DAY, False),
+    (80.0, NOW + 3.5 * DAY, True), (80.1, NOW + 3.5 * DAY, False),
+    (99.9, NOW + 60, True), (100.0, NOW, True), (100.0, NOW - DAY, True), (95.0, NOW + 9 * DAY, False),
+    (None, NOW + DAY, False), (10.0, None, False), (None, None, False),
+])
+def test_tier0_pace(used, resets_at, want):
+    assert tiers.tier0_fast(used, resets_at, NOW) is want

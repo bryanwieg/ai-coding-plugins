@@ -1,0 +1,120 @@
+"""Tier routing over models.json's rows: the row each call takes, whether tier 0 takes its fast row, and the
+highest needs of a phase's stages.
+
+Pure: no file, process or clock access. A row's ratings meet a need at or below them.
+"""
+
+from pd.rules.load import NEEDS
+
+WEEK = 7 * 86400
+FAST_ROOM = 40  # the weekly percent left that tier 0's fast row needs at the week's start, falling to 0 at its end
+TOP_THINKING = 3  # the highest thinking rating; the thinking need sums five flags, so it runs to 5
+PASS_NEEDS = {"coding": 1, "comprehension": 1, "context": 1, "thinking": 0}
+
+
+def meets(row: dict, needs: dict) -> bool:
+    capped = {**needs, "thinking": min(needs["thinking"], TOP_THINKING)}
+    return all(row["ratings"][k] >= capped[k] for k in NEEDS)
+
+
+def ladder(rows: list[dict]) -> list[int]:
+    """The standard tiers offered, lowest first."""
+    return sorted({r["tier"] for r in rows if not r["premium"]})
+
+
+def row_at(rows: list[dict], tier: int, fast: bool) -> dict:
+    """The tier's fast row when fast and it has one, else its cheapest row."""
+    at = [r for r in rows if r["tier"] == tier and not r["premium"]]
+    quick = [r for r in at if r["fast"]] if fast else []
+    return min(quick or at, key=lambda r: r["cost"])
+
+
+def rated(row: dict) -> int:
+    return sum(row["ratings"].values())
+
+
+def premium_pick(rows: list[dict], needs: dict) -> dict | None:
+    """The cheapest premium row meeting needs, else the highest-rated premium row; None when none is offered."""
+    premium = [r for r in rows if r["premium"]]
+    met = [r for r in premium if meets(r, needs)]
+    return min(met, key=lambda r: r["cost"]) if met else max(premium, key=rated, default=None)
+
+
+def build_tier(rows: list[dict], needs: dict) -> int:
+    """The lowest standard tier with a row meeting needs, else the top standard tier."""
+    met = [r["tier"] for r in rows if not r["premium"] and meets(r, needs)]
+    return min(met) if met else ladder(rows)[-1]
+
+
+def build(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
+    tiers = ladder(rows)
+    base = build_tier(rows, needs)
+    index = tiers.index(base) + request["up"] - request["down"]
+    premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
+    if index >= len(tiers) and premium is not None:
+        return premium, f"up {request['up']} past the top standard tier: the premium step"
+    tier = tiers[min(max(index, 0), len(tiers) - 1)]
+    return row_at(rows, tier, fast), f"needs met at tier {base}, up {request['up']}, down {request['down']}"
+
+
+def passed(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    del needs  # a pass has fixed needs
+    pick, why = build(rows, PASS_NEEDS, request, fast)
+    return pick, f"pass, routed as a build: {why}"
+
+
+def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    del needs, request  # the review takes the top standard tier whatever the stage
+    return row_at(rows, ladder(rows)[-1], fast), "review: the top standard tier"
+
+
+def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    premium = max((r for r in rows if r["premium"]), key=rated, default=None)
+    if request["premium_cap_usd"] > 0 and premium is not None:
+        return premium, "top: the highest-rated premium row"
+    pick, _ = review(rows, needs, request, fast)
+    return pick, "top: no premium room, the review pick"
+
+
+def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
+    del request  # prepare takes no steps
+    base = build_tier(rows, needs)
+    upper = [t for t in ladder(rows) if t >= 1] or ladder(rows)[-1:]
+    below = [t for t in upper if t < base]
+    tier = below[-1] if below else upper[0]
+    return row_at(rows, tier, fast), f"prepare: one tier below the build pick's tier {base}, at least tier 1"
+
+
+def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    del needs  # a revise follows the stage's last builder
+    last = request.get("last") or {}
+    builder = next((r for r in rows if (r["model"], r["effort"]) == (last.get("model"), last.get("effort"))), None)
+    tiers = ladder(rows)
+    if builder is None or builder["premium"]:
+        return row_at(rows, tiers[-1], fast), "revise: last builder premium or not offered, the top standard tier"
+    above = [t for t in tiers if t > builder["tier"]] or tiers[-1:]
+    return row_at(rows, above[0], fast), f"revise: one tier above the last builder's tier {builder['tier']}"
+
+
+ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "revise": revise}
+
+
+def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    """The row role takes for needs and request among the offered rows, tier 0's fast row when fast, and why."""
+    return ROLE_RULES[role](rows, needs, request, fast)
+
+
+def tier0_fast(used: float | None, resets_at: float | None, now: float) -> bool:
+    """Whether tier 0 may take its fast row: the week's weekly used percent and reset time at now."""
+    if used is None or resets_at is None:
+        return False
+    left = min(max((resets_at - now) / WEEK, 0.0), 1.0)
+    return 100 - used >= FAST_ROOM * left
+
+
+def highest(needs: list[dict]) -> dict:
+    """The highest of each need across needs."""
+    top = dict.fromkeys(NEEDS, 0)
+    for n in needs:
+        top = {k: max(top[k], n[k]) for k in NEEDS}
+    return top

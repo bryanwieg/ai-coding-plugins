@@ -14,16 +14,21 @@ from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_overview, render_phase
 from pd.rules.citations import WHERE, norm
+from pd.rules.load import NEEDS, needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, strings)
+from pd.rules.tiers import TOP_THINKING, choose, meets
 from pd.services.load import dimensions
+from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.sources import over_limit_problems, relocated
 
 FORMAT = 2
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
+# the Tier column is the build rule's pick with no steps and no premium room, so it reads no usage
+STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 class Checked(NamedTuple):
@@ -59,7 +64,9 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
     phases, found = _plan_checked(plan_dir, plan, {"git": git, "raw": raw, "outline": outline, "scope": scope})
     problems = loaded + found
     clean = _clean(phases, problems)
-    return Checked(problems, write(plan_dir, git, plan, phases, clean) if clean else [], sorted(raw))
+    staged = with_tiers(plan_dir, with_loads(git, phases, clean))
+    return Checked(problems + _near_problems(staged), write(plan_dir, plan, staged, clean) if clean else [],
+                   sorted(raw))
 
 
 def _clean(phases, problems):
@@ -292,11 +299,55 @@ def _with_dims(git, base, found):
     return {sid: {**s, "dims": dimensions(s["brief"], git, base)} for sid, s in found.items()}
 
 
-def write(plan_dir: str, git: Git, plan: dict, phases: list, nums: list[str]) -> list[str]:
-    """Write phase.md of the phases in nums, then plan.md; the names written, relative to plan_dir."""
+def with_tiers(plan_dir: str, phases: list) -> list:
+    """The phases, each stage with dims given its tier row and its near miss, when the plan folder's
+    models-available.json offers a standard row of the plugin's models.json; else the phases as they are."""
+    try:
+        rows = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
+    except ValueError:
+        return phases  # no models to route to: phase.md shows no tiers
+    return [(ph, pj, _stage_tiers(rows, found)) for ph, pj, found in phases]
+
+
+def _stage_tiers(rows, found):
+    return {sid: _tiered(rows, s) if "dims" in s else s for sid, s in found.items()}
+
+
+def _tiered(rows, s):
+    stage_needs = needs(s["dims"])
+    pick, _ = choose(rows, "build", stage_needs, STILL, False)
+    return {**s, "tier": pick, "near": _near(rows, stage_needs, pick["tier"])}
+
+
+def _near(rows, stage_needs, tier):
+    """(the cheapest standard tier below tier with a row short of stage_needs by one level of one need, that need),
+    or None."""
+    lower = sorted((r for r in rows if not r["premium"] and r["tier"] < tier), key=lambda r: r["tier"])
+    return next(((r["tier"], k) for r in lower if (k := _one_short(r, stage_needs))), None)
+
+
+def _one_short(row, stage_needs):
+    """The need the row would meet one level lower, with thinking capped as the tier rules' row match caps it."""
+    capped = {**stage_needs, "thinking": min(stage_needs["thinking"], TOP_THINKING)}
+    return next((k for k in NEEDS if meets(row, {**capped, k: capped[k] - 1})), None)
+
+
+def _near_problems(phases):
+    return [_near_problem(sid, s) for sid, s in flatten(phases).items() if s.get("near")]
+
+
+def _near_problem(sid, s):
+    tier, need = s["near"]
+    return problem(s["file"], sid, "tier-near", f"stage {sid} routes to tier {s['tier']['tier']}; tier {tier} meets "
+                                                f"its needs but for {need}, one level short")
+
+
+def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:
+    """Write phase.md of the phases in nums, each stage of those with dims, then plan.md; the names written,
+    relative to plan_dir."""
     stages = flatten(phases)
     texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
-             for ph, pj, found in with_loads(git, phases, nums) if ph["phase"] in nums}
+             for ph, pj, found in phases if ph["phase"] in nums}
     texts["plan.md"] = render_overview(plan, phases, stages)
     for name, text in texts.items():
         with open(os.path.join(plan_dir, name), "w") as f:
@@ -309,6 +360,7 @@ def render_plan(plan_dir: str) -> list[str]:
     plan, phases = read_plan_files(plan_dir)
     git = Git(plan_dir, Runner())
     top = Git(git.toplevel() or plan_dir, Runner())
-    names = write(plan_dir, top, plan, phases, [ph["phase"] for ph in plan["phases"]])
+    nums = [ph["phase"] for ph in plan["phases"]]
+    names = write(plan_dir, plan, with_tiers(plan_dir, with_loads(top, phases, nums)), nums)
     return [os.path.join(plan_dir, n) for n in names]
 

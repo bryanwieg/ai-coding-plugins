@@ -159,3 +159,26 @@ def test_plan_existing(tmp_path):
     cases.test_plan_contracts_are_importable(tmp_path)  # writes its plan into tmp_path
     assert pd.measure.plan_existing(str(tmp_path)) == old.plan_existing(str(tmp_path))
     assert {"name": "store.load", "path": "lib/store.py"} in pd.measure.plan_existing(str(tmp_path))
+
+
+def test_gate_trusts_plan(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    git(tmp_path, "init", "-q")
+    write(tmp_path, {**STORE, "docs/plan/plan.json": "{}"})
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "base")
+    write(tmp_path, {"src/app.py": "import store\nfrom contract import api\n\n\ndef main():\n    return api(), store.load()\n",
+                     "src/rates.py": "def set_rates(path, rate=1.0):\n    return path, rate\n"})
+    existing = [{"name": "contract.api", "path": "lib/contract.py"}]
+
+    def gated(path, kind):
+        brief = {"kind": kind, "files": [{"path": path}], "uses": [], "provides": [], "allow": []}
+        args = (str(tmp_path), "HEAD", str(tmp_path / "docs/plan"), [], brief, existing)
+        assert pd.measure.measure_stage(*args) == old.measure_stage(*args)
+        return [(f["metric"], f["detail"]) for f in pd.measure.measure_stage(*args)["findings"]
+                if f["kind"] in ("boundary", "residue")]
+
+    assert gated("src/app.py", "internals") == [
+        ("outside_import", "store: list its contract in the stage's uses or in plan.json existing")]
+    assert gated("src/rates.py", "internals") == [("unused_default", "")]
+    assert gated("src/rates.py", "skeleton") == []

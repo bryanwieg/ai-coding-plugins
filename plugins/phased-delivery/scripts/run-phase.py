@@ -1307,9 +1307,5 @@ def parse_args(argv):
     return argparse.Namespace(**vars(a), build=build)
 
 
-if __name__ == "__main__":
-    args = parse_args(sys.argv[1:])
-    if not SNAPSHOT:
-        plugin_snapshot.reexec_repo_plugin(build_check.toplevel(args.repo), plan_check.read_json(os.path.join(
-            args.phase_dir, "phase.json"))["record"].get("start_commit") or "HEAD", os.path.realpath(args.phase_dir))
-    sys.exit(run(args))
+if __name__ == "__main__":  # the command runs pd; old scripts still load the module body
+    sys.exit(plan_check.sibling("pd_command").run("run_phase", sys.argv[1:]))

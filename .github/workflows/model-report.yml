@@ -1,14 +1,12 @@
 name: Model report
 
-# Fetch the Artificial Analysis report and Cognition's FrontierCode page once a
-# week into the runner's temp folder and rebuild
+# Fetch the Artificial Analysis report and Cognition's FrontierCode page, when
+# run by hand, into the runner's temp folder and rebuild
 # plugins/phased-delivery/routing-table.json from them. Only the table is
 # committed, and only when its fingerprint changed; the sources' terms allow
 # personal use, so their raw values stay out of the repository.
 
 on:
-  schedule:
-    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:

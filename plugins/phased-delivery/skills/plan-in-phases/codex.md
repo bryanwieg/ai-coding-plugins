@@ -5,6 +5,13 @@ built there with `scripts/codex-build.sh`. Codex runs on its own plan, so
 this spares the session's quota, and Codex models follow a brief closely
 when it is narrow. How much goes to Codex depends on both tools' usage.
 
+The Codex path stays deprecated: Codex is not subscribed to and cannot be
+tested (the plugin-rewrite design's decision 3, user, 2026-12-03), and
+`models.json` has no Codex rows. So no `models-available-codex.json` or
+`models-codex.md` is written at plan time, and every stage and review is
+built in the session. The rest of this file is kept as reference for when
+Codex returns.
+
 ## Codex availability
 
 Codex is **off** for the rest of the day when any of these holds, and
@@ -52,7 +59,7 @@ the cause, the user runs `codex-usage.py --recheck`.
   exit 5 at a check before a dispatch builds that stage in the session. Only when the plan has `models-codex.md` and the
   session is not Codex.
 - **Off means not loaded:** no refresh of the Codex model files, no usage
-  scripts, no routing table, nothing routed to Codex; the phase runs as it
+  scripts, no Codex routing rule, nothing routed to Codex; the phase runs as it
   would without Codex. Record `Codex off today: <cause and the script's
   line>` in the phase's Notes and in the phase report.
 - **Day scope:** off lasts the local day, in every session, until
@@ -106,7 +113,7 @@ the session cannot continue does sparing its quota outweigh that.
   work stay in the session at every level; only stage builds and the phase
   review are routed (`codex-build.sh` can write only the repository and
   /tmp, hence the session-only stages above).
-- Without `models-codex.md` (no Codex at plan time), none of this
+- Without `models-codex.md`, which plans no longer write, none of this
   applies: every stage and the review are built in the session.
 - When the level changes during a phase, record it in the phase's Notes
   with both scripts' output lines.

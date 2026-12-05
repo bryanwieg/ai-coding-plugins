@@ -160,10 +160,12 @@ hand. The shared files are `models.md`, the plan's model table, and the
 
 1. List the models the running tool offers now in `models-available.json`
    and generate `models.md` with the plugin's `scripts/select-models.py`
-   (see [model-selection.md](model-selection.md)). Never write either from
-   memory. When the session can also build with Codex, do the same for
-   Codex in `models-available-codex.json` and `models-codex.md` (see
-   "Builders in another tool" in [codex.md](codex.md)). Write `build.json` from the
+   from the plugin's `models.json` (see [model-selection.md](model-selection.md)).
+   Never write either from memory. `models.json` has no Codex rows and the
+   Codex path stays deprecated (the plugin-rewrite design's decision 3,
+   user, 2026-12-03), so write no `models-codex.md`, even when the session
+   could build with Codex (see "Builders in another tool" in
+   [codex.md](codex.md)). Write `build.json` from the
    project's instructions (CLAUDE.md, AGENTS.md and what they require of
    commits): `{"instructions": [repo-relative paths of the instruction
    files], "subject_suffix": "the required commit subject annotation, or
