@@ -54,7 +54,10 @@ def pass_pair(available: str, table: str) -> dict:
 def main(argv: list[str]) -> int:
     prog = os.path.basename(sys.argv[0])
     a = parse_args(argv)
-    found = Git(a.repo, Runner()).toplevel()
+    try:
+        found = Git(a.repo, Runner()).toplevel()
+    except OSError:  # a missing folder or a file: git cannot start in it
+        found = None
     if found is None:
         print(f"{prog}: --repo {a.repo} is not in a git repository", file=sys.stderr)
         return 2

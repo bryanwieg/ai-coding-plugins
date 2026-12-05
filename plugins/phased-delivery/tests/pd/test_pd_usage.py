@@ -49,11 +49,16 @@ def saved(config, text):
         os.utime(path, (time.time() - HOUR,) * 2)
 
 
+def status_text(windows, now):
+    """A saved status line's text of windows {key: (percent used, seconds to reset)} at now."""
+    limits = {k: {"used_percentage": used, "resets_at": now + left} for k, (used, left) in windows.items()}
+    return json.dumps({"rate_limits": limits})
+
+
 def test_usage_commands_match(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     now = time.time()
-    lines = [json.dumps({"rate_limits": {k: {"used_percentage": used, "resets_at": now + left}
-                                         for k, (used, left) in w.items()}}) for w in WINDOWS]
+    lines = [status_text(w, now) for w in WINDOWS]
     for text in [*TEXTS, *lines]:
         saved(tmp_path, text)
         assert pd_main("pd.cli.claude_usage") == old_main(monkeypatch, capsys, "claude-usage.py",

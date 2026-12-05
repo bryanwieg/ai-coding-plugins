@@ -84,6 +84,7 @@ def test_matches_audit(tmp_path, monkeypatch, capsys):
 def test_not_a_repository(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     monkeypatch.setattr(sys, "argv", ["audit.py"])
-    assert audit_cli.main(["--repo", str(tmp_path)]) == 2
-    captured = capsys.readouterr()
-    assert (captured.out, captured.err) == ("", f"audit.py: --repo {tmp_path} is not in a git repository\n")
+    for repo in (tmp_path, tmp_path / "nope"):
+        assert audit_cli.main(["--repo", str(repo)]) == 2
+        captured = capsys.readouterr()
+        assert (captured.out, captured.err) == ("", f"audit.py: --repo {repo} is not in a git repository\n")
