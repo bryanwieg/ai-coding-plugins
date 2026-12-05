@@ -216,3 +216,19 @@ def test_revisions_name_callers():
     skill = (ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text()
     row = next(line for line in skill.splitlines() if line.startswith("| `plan-gap` |"))
     assert "search every caller of that behaviour and name each in the revised brief" in row
+
+
+def test_measure_rules_in_guides():
+    """The builder's limits table holds the measure's limits, and the builder and the structure reviewer name every
+    rule the measure applies to new code, so a gate finding is never news to either."""
+    from pd import measure
+    skills = ROOT / "skills" / "implement-in-phases"
+    builder = " ".join((skills / "stage-builder.md").read_text().split())
+    reviewer = " ".join((skills / "structure-reviewer.md").read_text().split())
+    rows = dict(re.findall(r"\| ([A-Z][^|]+?) \| (\d+) \|", builder))
+    assert sorted(int(v) for v in rows.values()) == sorted(measure.LIMITS.values())
+    rules = measure.DENSE_RULES + measure.SPLIT_RULES
+    assert [(r, g) for r in rules for g, text in (("builder", builder), ("reviewer", reviewer))
+            if f"`{r}`" not in text] == []
+    assert f"at most {measure.SPLIT_PARAMS - 1} parameters" in builder
+    assert f"at most {measure.SPLIT_PARAMS - 1} parameters" in reviewer

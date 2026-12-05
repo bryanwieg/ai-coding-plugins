@@ -41,8 +41,14 @@ conformance and reuse passes cover the rest.
 
 Start from the position that the phase's code can be improved. For each
 changed function and file, look for a better alternative: a change that
-lowers at least one measured value, raises none past its limit, and keeps
-the behaviour every brief and test names. Report each better alternative
+lowers at least one measured value, raises none past its limit, breaks
+none of the rules on new code, and keeps the behaviour every brief and
+test names. Those rules: a new private function with one caller takes at
+most 3 parameters (`private_params`) and no `**kwargs` (`private_kwargs`),
+and its name ends in no digit (`numbered_name`); one comprehension holds
+one `for` (`comprehension_fors`, `flatten_fors`); no conditional
+expression sits inside another (`nested_conditional`). An alternative that
+moves code into a new helper must keep that helper within them. Report each better alternative
 you find. Do not argue that the code as built is good enough; when you find
 no better alternative, report nothing for it.
 
