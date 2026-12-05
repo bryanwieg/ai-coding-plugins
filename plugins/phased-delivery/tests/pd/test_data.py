@@ -149,6 +149,12 @@ def check_errors(tmp_path):
         files.load_json(str(tmp_path / "missing.json"))
 
 
+@pytest.mark.parametrize("line, expected", [('{"a": 1}', {"a": 1}), ("[1]", None), ('"s"', None), ("3", None),
+                                             ("not json", None), ("", None)])
+def test_json_object(line, expected):
+    assert files.json_object(line) == expected
+
+
 def test_round_trip_and_errors(tmp_path):
     check_fixture_layouts(tmp_path)
     check_fixture_plan(tmp_path)

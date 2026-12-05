@@ -2,10 +2,10 @@
 
 import glob
 import itertools
-import json
 import os
 import re
 
+from pd.data.files import json_object
 from pd.data.plan import RecordedPhase
 from pd.effects.stream_reads import tool_reads, tool_uses
 from pd.effects.system import Git, Runner
@@ -76,13 +76,6 @@ def _first_folder(runs, sid):
     return next((p for _, label, p in called if label == f"build-{sid}"), None)
 
 
-def _parsed(line):
-    try:
-        return json.loads(line)
-    except ValueError:
-        return None
-
-
 def _events(path):
     """The JSON objects of a stream.jsonl's lines; none when it cannot be read."""
     try:
@@ -90,7 +83,7 @@ def _events(path):
             lines = f.readlines()
     except OSError:
         return []
-    return [e for e in map(_parsed, lines) if isinstance(e, dict)]
+    return [e for e in map(json_object, lines) if e is not None]
 
 
 def _first_turn(folder):

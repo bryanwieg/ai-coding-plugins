@@ -1,10 +1,10 @@
 """What a call read beyond its inputs' excerpts and how often it ran tests, read from its stream.jsonl (scripts/stream_reads.py)."""
 
-import json
 import os
 import re
 import shlex
 
+from pd.data.files import json_object
 from pd.effects.commands import blocks
 
 OPS = set(";&|<>()\n")
@@ -69,11 +69,8 @@ def tool_uses(stream):
     """The tool_use blocks of the stream's assistant events, a subagent's included."""
     with open(stream) as f:
         for line in f:
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(event, dict) and event.get("type") == "assistant":
+            event = json_object(line)
+            if event and event.get("type") == "assistant":
                 yield from (b for b in blocks(event) if b.get("type") == "tool_use")
 
 

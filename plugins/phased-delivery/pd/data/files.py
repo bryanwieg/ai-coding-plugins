@@ -20,6 +20,15 @@ def load_json(path: str) -> dict:
         raise ValueError(f"{path}: {e}") from e
 
 
+def json_object(line: str) -> dict | None:
+    """The JSON object a line holds; None for a line of any other JSON or none."""
+    try:
+        parsed = json.loads(line)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def save_json(path: str, data: dict) -> None:
     """Write data to path as JSON with indent 1 and a trailing newline."""
     with open(path, "w") as f:

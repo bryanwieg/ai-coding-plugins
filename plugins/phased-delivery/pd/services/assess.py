@@ -5,7 +5,6 @@ from collections import Counter
 import functools
 import glob
 import itertools
-import json
 import os
 import re
 from typing import NamedTuple
@@ -91,17 +90,9 @@ def _read_text(path):
         return f.read()
 
 
-def _entry(line):
-    try:
-        found = json.loads(line)
-    except ValueError:
-        return None
-    return found if isinstance(found, dict) else None
-
-
 def _read_transcript(path):
     """(raw line, entry or None when the line is not a JSON object) of each non-empty line."""
-    return [(line, _entry(line)) for line in _read_text(path).splitlines() if line.strip()]
+    return [(line, files.json_object(line)) for line in _read_text(path).splitlines() if line.strip()]
 
 
 def _skipped(read):
