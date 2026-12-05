@@ -232,9 +232,16 @@ when the offered models changed. The model-selector plan replaced both:
   the review of a phase whose stage meets route_call.is_top).
 - **A local fix routes as a build** with the finding's change lines, not
   on a fixed cheapest model first.
-- **Levels come from the routing table**, and from observed levels once
-  assess-run.py `--observed` has seen enough first builds; a change in
-  either makes every plan's models.md stale.
+- **Calls route by tier.** models.json rates each model and thinking
+  level on four needs and sorts the standard rows into tiers, so a call
+  takes the lowest tier that meets its needs and a failure steps up one
+  tier. Benchmark levels, observed levels and failure-rate cost estimates
+  gave picks nobody could check by reading the table; a change to
+  models.json makes every plan's models.md stale.
+- **Prepare runs one tier below the build pick, a stage revise one tier
+  above the last builder.** Prepare edits briefs before any build, so the
+  tier below the phase's highest need is enough; a revise follows a
+  failure, so it starts above the builder that failed.
 - **Each build and fix records what it was routed with**, so the commit
   trailer and the assessment read the needs routing used instead of
   recomputing them from a brief that may have changed since.
