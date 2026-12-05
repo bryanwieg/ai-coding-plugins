@@ -54,9 +54,7 @@ def _review(top: str, spots: list[dict], pair: dict) -> list[list[str]]:
     """Per hotspot, the lines of its structure and reuse passes, run in one temporary copy of top's listed files."""
     with tempfile.TemporaryDirectory(prefix="audit-") as tmp:
         copy = os.path.join(tmp, "repo")
-        for p in _listed(top):
-            os.makedirs(os.path.dirname(os.path.join(copy, p)), exist_ok=True)
-            shutil.copy2(os.path.join(top, p), os.path.join(copy, p))
+        _copied(top, copy)
         clock = Clock()
         models = Models(Runner(clock), clock, copy)
         reviews = []
@@ -71,6 +69,13 @@ def _review(top: str, spots: list[dict], pair: dict) -> list[list[str]]:
                 lines += _pass_lines(kind, result.exit, path)
             reviews.append(lines)
         return reviews
+
+
+def _copied(top: str, copy: str) -> None:
+    """Copies top's listed files into copy."""
+    for p in _listed(top):
+        os.makedirs(os.path.dirname(os.path.join(copy, p)), exist_ok=True)
+        shutil.copy2(os.path.join(top, p), os.path.join(copy, p))
 
 
 def _pass_inputs(spot: dict, path: str) -> list[str]:
