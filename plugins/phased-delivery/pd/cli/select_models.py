@@ -34,8 +34,8 @@ from pd.services.models import MODELS_TABLE, fingerprint, load_models, offered_r
 PROG = "python3 -m pd.cli.select_models"
 SUBCOMMANDS = ("check", "route")
 # the picks models.md shows: (label, role, needs); its tier 0 is the cheaper row, as the fast one follows the week
-SHOWN = [*((f"build, needs {n}", "build", dict.fromkeys(NEEDS, n)) for n in range(3)),
-         *((role, role, None) for role in ("pass", "review", "top"))]
+BUILD_SHOWN = [(f"build, needs {n}", "build", dict.fromkeys(NEEDS, n)) for n in range(3)]
+SHOWN = BUILD_SHOWN + [(role, role, None) for role in ("pass", "review", "top")]
 
 
 def needs_value(text: str) -> dict:
