@@ -45,6 +45,7 @@ table offers no candidate.
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 import re
@@ -386,5 +387,5 @@ def main(argv):
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+if __name__ == "__main__":  # the command runs pd; old scripts still load the module body
+    sys.exit(importlib.import_module("pd_command").run("select_models", sys.argv[1:]))

@@ -120,7 +120,7 @@ def test_audit_review(tmp_path):
         env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_CLAUDE_PLAN": str(plan)}
         r = subprocess.run(["python3", str(SCRIPTS / "audit.py"), "--repo", str(repo), "--review", "--available",
                             str(available), "--table",
-                            str(TESTS / "fixtures" / "routing-table.json"), *args], capture_output=True, text=True, env=env)
+                            str(TESTS / "fixtures" / "models.json"), *args], capture_output=True, text=True, env=env)
         assert r.returncode == 0, r.stderr
         return r.stdout, len(Path(f"{plan}.calls").read_text().splitlines())
 

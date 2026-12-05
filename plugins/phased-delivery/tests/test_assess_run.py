@@ -180,9 +180,13 @@ def call(model, cost, *events):
             {"type": "result", "total_cost_usd": cost}]
 
 
-def route(available, *observed):
+# assess-run.py --observed still reads the old routing table's rows for the observed levels it writes
+ROUTING_TABLE = SCRIPTS.parent / "tests" / "fixtures" / "routing-table.json"
+
+
+def route(available):
     result = subprocess.run([sys.executable, SCRIPTS / "select-models.py", "route", available, "--role", "build",
-                             "--needs", "coding:1,comprehension:2,context:0,thinking:0", "--table", TABLE, *observed],
+                             "--needs", "coding:1,comprehension:2,context:0,thinking:0", "--table", TABLE],
                             capture_output=True, text=True, check=True)
     return json.loads(result.stdout)["name"]
 
@@ -231,10 +235,10 @@ def test_load_section_and_observed(tmp_path):
     available = tmp_path / "available.json"
     available.write_text(json.dumps({"tool": "claude-code", "subagent_model_choice": "allowed", "models": [
         {"id": "d", "efforts": ["high"], "match": "Model D"}, {"id": "c", "efforts": ["high"], "match": "Model C"}]}))
-    assert route(available) == "Model C (high)"
+    assert route(available) == "model-c high"
 
     result = subprocess.run([sys.executable, SCRIPTS / "assess-run.py", plans / "one", "--repo", tmp_path,
-                             "--transcripts", tmp_path / "none", "--table", TABLE, "--observed"], capture_output=True, text=True)
+                             "--transcripts", tmp_path / "none", "--table", ROUTING_TABLE, "--observed"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     found = sections(result.stdout)
     assert list(found) == TITLES
@@ -259,7 +263,7 @@ def test_load_section_and_observed(tmp_path):
     config = os.environ["XDG_CONFIG_HOME"] + "/phased-delivery"
     levels = json.loads(open(config + "/assessments/observed-levels.json").read())
     assert levels["candidates"] == {"Model D high": {"comprehension": 2, "context": 0, "builds": 15}}
-    assert route(available) == d
+    assert route(available) == "model-c high"  # observed levels no longer route
     rates = json.loads(open(config + "/fable-week.json").read())["rates"]
     # the week moved 3 points on 2 + 2 x 1.4 dollars; the 5-hour window 6 points a Fable dollar, 1 an other dollar
     assert rates == {"percent_per_usd": pytest.approx(3 / 4.8), "fable_weight": pytest.approx(3.0)}
