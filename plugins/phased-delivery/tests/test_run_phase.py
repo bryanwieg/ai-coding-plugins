@@ -568,7 +568,7 @@ def test_review_routed_by_hardest_stage(repo, basis, pair):
 def test_routes_by_load(repo):
     five_models(repo)
     finding = {"type": "unneeded-code", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
-               "line": 1, "evidence": "e" * 90000, "action": "remove", "size": "local"}
+               "line": 1, "evidence": "e" * 160000, "action": "remove", "size": "local"}
     second = {**finding, "line": 2, "evidence": "e"}
     review = {"files": {PHASE + "/review.json": json.dumps({"findings": [finding, second], "verdict": "ready"})},
               "report": "Reviewed."}

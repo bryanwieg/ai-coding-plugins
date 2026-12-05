@@ -109,7 +109,7 @@ summed or averaged.
 | comprehension, from span | under 4 | 4 to 6 | 7 or more, or 4 or more modules |
 | context, from context lines | under 1000 | 1000 to 2999 | 3000 or more |
 
-Context is at least 1 when the prompt estimate is 20000 tokens or more.
+Context is at least 1 when the prompt estimate is 35000 tokens or more.
 Thinking is the thinking-item count.
 
 Example: reasoning 2, span 3, modules 1, context lines 172 and thinking 1

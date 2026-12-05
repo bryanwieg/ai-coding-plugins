@@ -251,7 +251,7 @@ python3 scripts/select-models.py route <plan>/models-available.json --role build
 [model-selection.md](../plan-in-phases/model-selection.md)), computed from
 its brief at the phase's `start_commit` with the prompt estimate (the
 characters of the call's guide and inputs over 4), which raises the context
-need to at least 1 from 20000 tokens. `--premium-cap-usd` is the dollar cap
+need to at least 1 from 35000 tokens. `--premium-cap-usd` is the dollar cap
 the weekly Fable budget leaves (see "Limits"); `--prompt-tokens` and
 `--change-lines` size a build's token cap. `--last` names the row of the
 stage's last builder, for `revise`. `--table` defaults to the plugin's

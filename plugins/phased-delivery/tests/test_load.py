@@ -93,7 +93,7 @@ def test_dimensions_and_needs(repo):
     assert [needs(span=n, modules=1)["comprehension"] for n in (3, 4, 6, 7)] == [0, 1, 1, 2]
     assert [needs(span=n, modules=m)["comprehension"] for n, m in ((4, 3), (4, 4))] == [1, 2]
     assert [needs(context_lines=n)["context"] for n in (999, 1000, 2999, 3000)] == [0, 1, 1, 2]
-    assert [needs(t, context_lines=n)["context"] for t, n in ((19999, 0), (20000, 0), (20000, 3000))] == [0, 1, 2]
+    assert [needs(t, context_lines=n)["context"] for t, n in ((34999, 0), (35000, 0), (35000, 3000))] == [0, 1, 2]
     assert needs(thinking=3) == {"coding": 0, "comprehension": 1, "context": 0, "thinking": 3}
     assert load.needs_arg({"coding": 1, "comprehension": 2, "context": 0, "thinking": 1}) == \
         "coding:1,comprehension:2,context:0,thinking:1"
