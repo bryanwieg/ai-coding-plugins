@@ -15,6 +15,7 @@ import glob
 import os
 import sys
 
+from pd.data.files import load_json
 from pd.services.assess import fact_sheet
 from pd.services.assess_load import relearn_rates
 
@@ -28,12 +29,13 @@ def main(argv: list[str]) -> int:
     p.add_argument("--fable-rates", action="store_true")
     p.add_argument("--plans")
     args = p.parse_args(argv)
+    plan_path = os.path.join(args.plan_dir, "plan.json")
     try:
-        text = fact_sheet(args.plan_dir, args.repo, args.transcripts)
+        load_json(plan_path)
     except (OSError, ValueError) as e:
-        print(f"{prog}: cannot read {os.path.join(args.plan_dir, 'plan.json')}: {e}", file=sys.stderr)
+        print(f"{prog}: cannot read {plan_path}: {e}", file=sys.stderr)
         return 2
-    sys.stdout.write(text)
+    sys.stdout.write(fact_sheet(args.plan_dir, args.repo, args.transcripts))
     if args.fable_rates:
         top = args.plans or os.path.dirname(os.path.abspath(args.plan_dir))
         relearn_rates(sorted(os.path.dirname(path) for path in glob.glob(os.path.join(top, "*", "plan.json"))))

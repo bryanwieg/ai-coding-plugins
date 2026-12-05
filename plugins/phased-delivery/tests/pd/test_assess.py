@@ -211,3 +211,12 @@ def test_fable_rates(tmp_path, monkeypatch):
     assert json.loads((config / "fable-week.json").read_text())["rates"] == pytest.approx(old)
     assert not list(config.rglob("observed-levels.json"))
     assert [pd_assess(*args, *gone).returncode for gone in (["--observed"], ["--table", "t.json"])] == [2, 2]
+
+
+def test_bad_phase_file_is_not_plan_json(tmp_path):
+    (tmp_path / "01-a").mkdir()
+    (tmp_path / "plan.json").write_text(json.dumps({"description": "d", "phases": [
+        {"phase": "01", "name": "A", "dir": "01-a"}]}))
+    (tmp_path / "01-a" / "phase.json").write_text("{bad")
+    result = pd_assess(tmp_path, "--repo", tmp_path, "--transcripts", tmp_path / "none")
+    assert result.returncode != 2 and "phase.json" in result.stderr and "cannot read" not in result.stderr
