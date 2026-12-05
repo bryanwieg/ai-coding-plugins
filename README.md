@@ -505,7 +505,7 @@ before every stage and before the phase review:
 - Claude nearly out: every build stage and the phase review.
 
 Until Claude is nearly out, refactors and stages that must make sense of
-large data stay in Claude. `scripts/claude-usage.py` reads Claude's level;
+large data stay in Claude. `scripts/claude-usage.py` (which runs `pd`) reads Claude's level;
 `scripts/codex-usage.py` reads Codex's remaining limits from its local
 session logs (as of the last Codex request). When Codex has no room, stages
 are built in Claude; when both are nearly out, the phase stops after the
@@ -547,7 +547,8 @@ unknown), lines read beyond the pack (Beyond pack), test runs (Test runs),
 wasted tokens, build tokens per stage and output tokens per second of model
 time (Out tok/s), and a short reading of which models earned
 their place in routing.
-The tables come from a script you can run on any range yourself:
+The tables come from a command you can run on any range yourself (it runs
+`pd`, and sorts the model rows by model, then effort):
 
 ```
 sh plugins/phased-delivery/scripts/stage-stats.sh [rev-range]
@@ -561,8 +562,14 @@ it itself after the last phase's work report. It starts from a fact sheet
 that a script prints as Markdown on stdout, writing nothing:
 
 ```
-python3 plugins/phased-delivery/scripts/assess-run.py PLAN_DIR [--repo R] [--transcripts DIR]
+python3 plugins/phased-delivery/scripts/assess-run.py PLAN_DIR [--repo R] [--transcripts DIR] [--fable-rates [--plans DIR]]
 ```
+
+The command runs `pd` (`python3 -m pd.cli.assess_run`). `--fable-rates`
+relearns only the Fable week's rates (`percent_per_usd`, `fable_weight` in
+`fable-week.json`) from the call folders of the plans under `--plans` (default
+the plan directory's parent); it is the one option that writes, and nothing
+writes observed levels (`--observed` and `--table` are gone).
 
 The sheet covers time, tokens by role, failures, halts (from `record.halts`),
 revisions, review findings, the calls' `Process:` feedback, the planning and
@@ -595,7 +602,7 @@ report has `## Hotspots`, `## Findings` by file and `## Not measured`; the
 skill saves it to
 `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-DD>.md`.
 It reports only: it never edits, commits or plans in the repository.
-`audit.py` exits 0 even with high findings, and 2 on an invalid registry or
+The command runs `pd` (`python3 -m pd.cli.audit`). `audit.py` exits 0 even with high findings, and 2 on an invalid registry or
 an `--out` inside the repository.
 
 ## Use
