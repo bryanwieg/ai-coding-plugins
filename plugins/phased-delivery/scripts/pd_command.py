@@ -1,4 +1,4 @@
-"""Runs a pd command for the old command scripts, whose module bodies old scripts still load until the cutover."""
+"""Runs a pd command for the entry points in this folder, the one place that puts the plugin folder on sys.path."""
 
 import importlib
 import os

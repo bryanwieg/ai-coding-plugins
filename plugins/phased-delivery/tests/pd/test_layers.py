@@ -123,11 +123,18 @@ def test_audit_clean(monkeypatch):
     monkeypatch.setattr(audit_service, "_listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
     result = audit_service.audit(top, load_settings(top, None), 0, None)
     assert result["not_measured"] == []
-    old = (PLUGIN / "scripts").relative_to(Path(top).resolve()).as_posix() + "/"
-    # pd ports parts of the old scripts on purpose; the cutover deletes them and this exception with them
-    ported = lambda f: f["kind"] == "duplicate" and f["detail"].startswith(f"same as {old}")
-    assert [f for f in result["findings"]
-            if f["level"] in ("high", "medium") and not ported(f)] == []
+    assert [f for f in result["findings"] if f["level"] in ("high", "medium")] == []
+
+
+def test_scripts_hold_entry_points_only():
+    entry = {f"{n}.py" for n in ("run-phase", "build-check", "plan-check", "select-models", "plan-mode", "assess-run",
+                                 "audit", "usage_gate", "claude-usage")}
+    kept = {"pd_command.py", "shell-log.sh", "stage-stats.sh", "codex-build.sh", "codex-usage.py"}
+    held = {p.name for p in SCRIPTS.iterdir() if p.name != "__pycache__"}
+    assert held - entry - kept == set()
+    assert (entry | kept) - held == set()
+    assert not (PLUGIN / "routing-table.json").exists()
+    assert not (PLUGIN.parents[1] / ".github" / "workflows" / "model-report.yml").exists()
 
 
 LOADERS = {"spec_from_file_location", "run_path", "syspath_prepend", "insert"}

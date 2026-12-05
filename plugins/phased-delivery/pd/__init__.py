@@ -21,7 +21,5 @@ Tests live in tests/pd/; pytest.ini puts this plugin directory on the path, so
 `python3 -m pytest plugins/phased-delivery/tests/pd` runs them from the repository root.
 tests/pd/test_layers.py enforces the layer order.
 
-Until the cutover the skills still run the old scripts in scripts/, and the old tests keep
-running against them; the pd planning commands match their stdout and
-exit codes on the same input.
+The scripts in scripts/ are thin entry points: each calls its pd.cli module through pd_command.py.
 """

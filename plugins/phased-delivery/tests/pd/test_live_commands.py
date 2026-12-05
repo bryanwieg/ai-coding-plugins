@@ -1,4 +1,4 @@
-"""O6: run as commands, assess-run.py, audit.py, claude-usage.py, usage_gate.py and stage-stats.sh run pd, and the
+"""Run as commands, assess-run.py, audit.py, claude-usage.py, usage_gate.py and stage-stats.sh run pd, and the
 assess skill names --fable-rates."""
 import os
 from pathlib import Path
