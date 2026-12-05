@@ -134,13 +134,16 @@ def plugin_settings(say) -> dict:
 
 
 def _child_env(folder: str, say) -> dict:
-    """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh."""
+    """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh, and the
+    5-minute prompt cache unless the environment names a TTL: a call's turns come seconds apart, and the 1-hour
+    cache a subscription defaults to bills its writes at 2x the input rate against 1.25x."""
+    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
         say("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written")
-        return {k: v for k, v in os.environ.items() if k != "CLAUDE_BUILD_COMMANDS"}
+        return {k: v for k, v in base.items() if k != "CLAUDE_BUILD_COMMANDS"}
     commands = os.path.join(os.path.abspath(folder), "commands")
     os.makedirs(commands, exist_ok=True)
-    return {**os.environ, "CLAUDE_CODE_SHELL_PREFIX": SHELL_LOG, "CLAUDE_BUILD_COMMANDS": commands}
+    return {**base, "CLAUDE_CODE_SHELL_PREFIX": SHELL_LOG, "CLAUDE_BUILD_COMMANDS": commands}
 
 
 def _heartbeat(say) -> int:

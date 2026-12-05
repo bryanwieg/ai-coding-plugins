@@ -45,6 +45,7 @@ def call(tmp_path, script, reference=None):
 def test_call_flags_and_files(tmp_path, monkeypatch):
     # a build session sets its own prefix, which Models keeps (and then logs nothing), as claude-stream.py did
     monkeypatch.delenv("CLAUDE_CODE_SHELL_PREFIX", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_PROMPT_CACHE_TTL", raising=False)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     result, runner, _, folder = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")], reference="# Context\n")
     cmd, cwd, env, stdin = next(c for c in runner.calls if c[0][:2] == ["claude", "-p"])
@@ -53,7 +54,7 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     assert has(cmd, ["--append-system-prompt-file", str(tmp_path / "guide.md")])
     assert {"--settings", "--permission-mode"} <= set(cmd)
     assert env["CLAUDE_CODE_SHELL_PREFIX"].endswith("shell-log.sh")
-    assert env["CLAUDE_BUILD_COMMANDS"] == str(folder / "commands")
+    assert env["CLAUDE_BUILD_COMMANDS"] == str(folder / "commands") and env["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
     inputs = (folder / "inputs.md").read_text()
     assert stdin == inputs and "- Stage: 02.1\n- Check: pytest\n" in inputs
     assert str(folder / "context.md") in inputs and (folder / "context.md").read_text() == "# Context\n"
