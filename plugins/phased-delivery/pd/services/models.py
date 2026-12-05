@@ -203,7 +203,8 @@ def offered_rows(available_path: str, table_path: str) -> list[dict]:
         rows += [{**row, "tool_model": entry["id"]}] if entry else []
     kept = session_rows(available, rows)
     if all(r["premium"] for r in kept):
-        raise ValueError(f"{available_path} offers no standard row of {table_path}")
+        raise ValueError(f"{available_path}: the session offers no standard model of {table_path}; premium-only"
+                         " sessions are not supported, so use a standard session model")
     return kept
 
 
