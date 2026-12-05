@@ -307,7 +307,7 @@ of `pd/rules/routing.py`.
   `claude` stops the call there (`--max-budget-usd`). There is no time limit per
   attempt; the stall watchdog stays as it is.
 - **Budget stop:** the first build of a stage's revision that
-  `claude` stops at its cap (exit 8) runs the reviser, which may
+  stops at its cap (`--max-budget-usd`; the call's exit 8) runs the reviser, which may
   split an `internals` stage. Unchanged, the stage is retried one tier
   down; revised, the new revision is built. Later budget stops of that
   revision step down a tier without the reviser (see "Build each stage" above).
@@ -390,7 +390,7 @@ stopped on its own: it exits 124 with a `[build watchdog] stopped` line on
 its stderr and the call goes on. The call's third hung command stops the
 call with exit 10.
 
-To watch a call as it runs, `tail -f OUTDIR/live.log`; `progress.log` has
+To watch a call as it runs, `tail -f` the call folder's `live.log` (the folder named in "Model calls"); `progress.log` has
 one line per event.
 
 ## Review and fix
