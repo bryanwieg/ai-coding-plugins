@@ -26,6 +26,7 @@ from pd.services.sources import over_limit_problems, relocated
 
 FORMAT = 2
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
+FIXTURE = re.compile(r"(?:[\w.-]+/)*fixtures/[\w-]+(?:[./][\w-]+)*")  # a path under a fixtures folder
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 # the Tier column is the build rule's pick with no steps and no premium room, so it reads no usage
 STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
@@ -111,7 +112,7 @@ def _plan_checked(plan_dir, plan, opts):
     limits, settings = _limits(repo, plan_dir)
     ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, "limits": limits,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
-           "tracked": git.tracked()}
+           "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
@@ -216,10 +217,18 @@ def _repo_problems(sid, s, ctx):
     whole = [TEST_FILE.findall(cmd) if "pytest" in cmd and " -k " not in f"{cmd} " else [] for cmd in b["checks"]]
     scoped = [problem(file, sid, "checks-scope", f"check runs all of {', '.join(w)}; select the stage's tests with "
                                                  "::name or -k") for w in whole if w]
-    missed = _script_tests(b, ctx)
-    tests = [problem(file, sid, "script-tests", f"{', '.join(missed)} mention an edited file; add them to files or "
-                                                "checks")] if missed else []
-    return cites + scoped + tests + over_limit_problems(sid, s, ctx["git"])
+    tests = [problem(file, sid, kind, f"{', '.join(missed)} mention {what}; add them to files or checks")
+             for kind, what, missed in _script_tests(b, ctx) if missed]
+    return cites + scoped + tests + _unlisted_fixtures(sid, s, ctx) + over_limit_problems(sid, s, ctx["git"])
+
+
+def _unlisted_fixtures(sid, s, ctx):
+    """A fixtures/ path the brief names that no stage lists and the repository lacks: the gate rejects it unlisted."""
+    known = ctx["planned"] | set(ctx["tracked"])
+    named = {m for _, text in strings({k: v for k, v in s["brief"].items() if k != "checks"})
+             for m in FIXTURE.findall(text)}
+    return [problem(s["file"], sid, "fixture", f"{p} is named but in no stage's files; list it where it is created")
+            for p in sorted(named) if not any(f"/{p}/" in f"/{k}/" for k in known)]
 
 
 def _cite_msg(x, s, git):
@@ -236,8 +245,18 @@ def _cite_msg(x, s, git):
 
 
 def _script_tests(b, ctx):
-    """Tracked test files naming a non-test file the stage edits, named by neither its files nor its checks."""
-    names = {os.path.basename(f["path"]) for f in b["files"] if f["action"] == "edit" and not is_test(f["path"])}
+    """(kind, what, tests) for the tracked test files, named by neither the stage's files nor its checks, naming a
+    non-test file it deletes or edits by over 150 lines (an error: such tests likely break), or that it edits less."""
+    code = [f for f in b["files"] if f["action"] in ("edit", "delete") and not is_test(f["path"])]
+    big = {os.path.basename(f["path"]) for f in code if f["action"] == "delete" or f.get("lines") == "over 150"}
+    small = {os.path.basename(f["path"]) for f in code if f["action"] == "edit"} - big
+    removed = _naming(b, ctx, big)
+    return [("script-tests-removed", "a file it deletes or rewrites", removed),
+            ("script-tests", "an edited file", [t for t in _naming(b, ctx, small) if t not in removed])]
+
+
+def _naming(b, ctx, names):
+    """Tracked test files naming one of names, named by neither the brief's files nor its checks."""
     if not names:
         return []
     named = {f["path"] for f in b["files"]}

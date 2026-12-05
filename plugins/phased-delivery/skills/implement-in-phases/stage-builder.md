@@ -118,6 +118,10 @@ of the pack hold what the gate measures against:
   command prints each measured finding as `[measure-NN.n] <finding JSON>`
   and each file it could not measure on stderr, and exits 1 on a high
   finding as on a failed check.
+- A file or function already over a limit (Headroom shows it) must not
+  measure higher after your edit: one line added to a file over 500 lines
+  fails the gate. Offset what you add in the same file or function, or
+  put the new code in another of the brief's files that has room.
 - In a stage of kind skeleton, interfaces or skeleton+interfaces, write
   only files, signatures, wiring and mock bodies that return the brief's
   fixed values or raise NotImplementedError, and the outcome tests marked
