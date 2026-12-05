@@ -51,7 +51,7 @@ def repository(root, briefs):
                           check=True).stdout.strip()
 
 
-# scripts/load.py's dimensions, then its needs at no prompt estimate and at 25000 tokens and their arguments, for each
+# scripts/load.py's dimensions, then its needs at no prompt estimate and at 35000 tokens and their arguments, for each
 # of briefs() on repository(), captured while that script held its body
 OLD = [
     ({"reasoning": 1, "span": 1, "modules": 1, "context_lines": 4, "thinking": 1, "change_lines": 15},
@@ -80,7 +80,7 @@ def test_load_matches(tmp_path):
         assert without(dims) == without(expected), brief["title"]
         assert dims["span"] - dims["modules"] == expected["span"] - expected["modules"], brief["title"]
         assert dims["modules"] <= expected["modules"], brief["title"]
-        for tokens, want, arg in zip((None, 25000), needs, args):
+        for tokens, want, arg in zip((None, 35000), needs, args):
             assert rules.needs(expected, tokens) == want
             assert rules.needs_arg(want) == arg
 
@@ -99,3 +99,11 @@ def test_modules_count_substantive_files():
     assert rules.modules(brief(("app/new.py", "create", "under 30"), ("app/core.py", "edit", "30-150"),
                                ("app/big.py", "edit", "over 150"), ("tests/test_core.py", "edit", "30-150"),
                                ("README.md", "edit", "over 150"))) == {"app/new", "app/core", "app/big"}
+    # a move, a file created under the name of one the brief deletes, is no more work than the deletion
+    assert rules.modules(brief(("tests/test_a.py", "delete", "over 150"), ("tests/pd/test_a.py", "create", "over 150"),
+                               ("app/b.py", "delete", "30-150"), ("lib/b.py", "create", "30-150"))) == set()
+
+
+def test_prompt_threshold():
+    dims = {"reasoning": 0, "span": 1, "modules": 1, "context_lines": 0, "thinking": 0, "change_lines": 1}
+    assert [rules.needs(dims, t)["context"] for t in (34999, 35000)] == [0, 1]

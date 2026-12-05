@@ -61,10 +61,11 @@ thinking 1.
 
 Span is the number of modules plus the number of contracts. The modules
 are the paths of the brief's substantive files, docs left out: a file it
-creates, or edits with `lines` of `30-150` or `over 150`. A deleted file
-and an edit `under 30` (a rename, a changed call, an import) are not
-modules: they ask little comprehension however many files they span, and
-what a deletion risks is a thinking item. Context citations are not
+creates, or edits with `lines` of `30-150` or `over 150`. A deleted file,
+an edit `under 30` (a rename, a changed call, an import) and a move (a
+file created under the name of a file the brief deletes) are not modules:
+they ask little comprehension however many files they span, and what a
+deletion risks is a thinking item. Context citations are not
 modules either. A source file is its path without the last extension, and
 a test file counts as the source file whose name it tests
 (`test_ratelimit.py` counts as `app/ratelimit`), or as its own name when
@@ -108,7 +109,7 @@ summed or averaged.
 | comprehension, from span | under 4 | 4 to 6 | 7 or more, or 4 or more modules |
 | context, from context lines | under 1000 | 1000 to 2999 | 3000 or more |
 
-Context is at least 1 when the prompt estimate is 20000 tokens or more.
+Context is at least 1 when the prompt estimate is 35000 tokens or more.
 Thinking is the thinking-item count.
 
 Example: reasoning 2, span 3, modules 1, context lines 172 and thinking 1

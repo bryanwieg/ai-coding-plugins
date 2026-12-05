@@ -22,7 +22,8 @@
 # The driver's /usage reading: answer with FAKE_CLAUDE_USAGE (no week line by default), without taking a step
 case " $* " in *" /usage "*) printf '%s\n' "${FAKE_CLAUDE_USAGE:-}"; exit 0;; esac
 case " $* " in *" --version "*) echo "error: option '--thinking-display <display>' argument is invalid" >&2; exit 1;; esac
-FAKE_CLAUDE_STDIN=$(cat) && export FAKE_CLAUDE_STDIN  # the prompt; the heredoc below takes stdin next
+# the prompt, in a file: the heredoc below takes stdin next, and one variable or argument holds at most 128 KiB
+FAKE_CLAUDE_STDIN=$(mktemp) && cat > "$FAKE_CLAUDE_STDIN" && export FAKE_CLAUDE_STDIN
 exec python3 - "$@" <<'PY'
 import json, os, subprocess, sys, time
 
@@ -31,7 +32,9 @@ steps = json.load(open(plan))
 with open(plan + ".calls", "a+") as calls:
     calls.seek(0)
     index = len(calls.readlines())
-    calls.write(json.dumps(sys.argv[1:] + ["--stdin", os.environ["FAKE_CLAUDE_STDIN"]]) + "\n")
+    with open(os.environ["FAKE_CLAUDE_STDIN"]) as prompt:
+        calls.write(json.dumps(sys.argv[1:] + ["--stdin", prompt.read()]) + "\n")
+    os.unlink(os.environ["FAKE_CLAUDE_STDIN"])
 if index >= len(steps):
     sys.exit(f"fake claude: call {index + 1} but the plan has {len(steps)} steps")
 step = steps[index]
