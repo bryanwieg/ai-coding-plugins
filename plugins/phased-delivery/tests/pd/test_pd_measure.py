@@ -1,5 +1,4 @@
-"""The cases of tests/test_measure.py against pd.measure: each case's findings equal today's measure.py's."""
-import importlib.util
+"""The measure cases against pd.measure: each case's findings equal the old measure module's, captured in a fixture."""
 import json
 import os
 from pathlib import Path
@@ -9,11 +8,9 @@ import subprocess
 import pytest
 
 import pd.measure
+import test_measure
 
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
-_spec = importlib.util.spec_from_file_location("measure", SCRIPTS / "measure.py")
-old = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(old)
+OLD = json.loads((Path(__file__).parent / "fixtures" / "measure_old.json").read_text())
 
 HELPERS = ".phased-delivery/helpers.json"
 LOG = {"name": "log", "rules": "log through log()", "forbid": [r"print\("], "interface": {"where": "src/log.py:1",
@@ -127,15 +124,20 @@ def git(repo, *args):
     subprocess.run(["git", "-C", str(repo), *args], env={**os.environ, **GIT_ENV}, capture_output=True, check=True)
 
 
+def plain(value):
+    """VALUE as JSON holds it: tuples as lists, sets as sorted lists."""
+    return json.loads(json.dumps(value, default=sorted))
+
+
 def write(repo, texts):
     for path, text in texts.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text(text)
 
 
-@pytest.mark.parametrize("base,change,extra", [pytest.param(*c[1:], id=c[0], marks=c[3].get("marks", ())) for c in CASES])
-def test_measure_cases(tmp_path, monkeypatch, base, change, extra):
-    monkeypatch.syspath_prepend(str(SCRIPTS))  # measure.py's scaffold rule loads stage_shape.py, which imports load
+@pytest.mark.parametrize("name,base,change,extra", [pytest.param(*c, id=c[0], marks=c[3].get("marks", ())) for c in CASES])
+def test_measure_cases(tmp_path, name, base, change, extra):
+    expected = OLD["cases"][name]
     git(tmp_path, "init", "-q")
     write(tmp_path, {**base, "docs/plan/plan.json": "{}"})
     git(tmp_path, "add", ".")
@@ -144,25 +146,18 @@ def test_measure_cases(tmp_path, monkeypatch, base, change, extra):
     brief = {"kind": extra.get("kind", "internals"), "files": [{"path": p} for p in change], "uses": [],
              "provides": extra.get("provides", []), "allow": extra.get("allow", [])}
     args = (str(tmp_path), "HEAD", str(tmp_path / "docs/plan"), [], brief, [])
-    assert pd.measure.measure_stage(*args) == old.measure_stage(*args)
+    assert pd.measure.measure_stage(*args) == expected["measure_stage"]
     if "direct" in extra:
-        direct = (str(tmp_path), "HEAD", list(change), *extra["direct"])
-        assert pd.measure.measure(*direct) == old.measure(*direct)
-    for path in (p for p in change if p.endswith(".py")):
-        assert pd.measure.python_counts(change[path]) == old.python_counts(change[path])
+        assert pd.measure.measure(str(tmp_path), "HEAD", list(change), *extra["direct"]) == expected["measure"]
+    assert {p: plain(pd.measure.python_counts(change[p])) for p in change if p.endswith(".py")} == expected["python_counts"]
 
 
 def test_plan_existing(tmp_path):
-    spec = importlib.util.spec_from_file_location("old_measure_tests", SCRIPTS.parent / "tests" / "test_measure.py")
-    cases = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(cases)
-    cases.test_plan_contracts_are_importable(tmp_path)  # writes its plan into tmp_path
-    assert pd.measure.plan_existing(str(tmp_path)) == old.plan_existing(str(tmp_path))
-    assert {"name": "store.load", "path": "lib/store.py"} in pd.measure.plan_existing(str(tmp_path))
+    test_measure.test_plan_contracts_are_importable(tmp_path)  # writes its plan into tmp_path
+    assert pd.measure.plan_existing(str(tmp_path)) == [{"name": "store.load", "path": "lib/store.py"}]
 
 
-def test_gate_trusts_plan(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(SCRIPTS))
+def test_gate_trusts_plan(tmp_path):
     git(tmp_path, "init", "-q")
     write(tmp_path, {**STORE, "docs/plan/plan.json": "{}"})
     git(tmp_path, "add", ".")
@@ -174,9 +169,9 @@ def test_gate_trusts_plan(tmp_path, monkeypatch):
     def gated(path, kind):
         brief = {"kind": kind, "files": [{"path": path}], "uses": [], "provides": [], "allow": []}
         args = (str(tmp_path), "HEAD", str(tmp_path / "docs/plan"), [], brief, existing)
-        assert pd.measure.measure_stage(*args) == old.measure_stage(*args)
-        return [(f["metric"], f["detail"]) for f in pd.measure.measure_stage(*args)["findings"]
-                if f["kind"] in ("boundary", "residue")]
+        result = pd.measure.measure_stage(*args)
+        assert result == OLD["gate_trusts_plan"][f"{path} {kind}"]
+        return [(f["metric"], f["detail"]) for f in result["findings"] if f["kind"] in ("boundary", "residue")]
 
     assert gated("src/app.py", "internals") == [
         ("outside_import", "store: list its contract in the stage's uses or in plan.json existing")]

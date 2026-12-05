@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -7,13 +6,10 @@ import subprocess
 
 import pytest
 
+import pd.measure as measure
+from pd.data.settings import load_settings
 
-_spec = importlib.util.spec_from_file_location("measure", Path(__file__).resolve().parents[1] / "scripts" / "measure.py")
-measure = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(measure)
-
-
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "build-check.py"
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "build-check.py"
 PHASE = "docs/plan/01-demo"
 TAG = "[measure-01.1] "
 HELPERS = ".phased-delivery/helpers.json"
@@ -341,7 +337,7 @@ def test_fail_level_medium(tmp_path):
     (bad / HELPERS).parent.mkdir(parents=True)
     (bad / HELPERS).write_text(json.dumps({"fail_level": "low"}))
     with pytest.raises(ValueError, match="helpers.json: fail_level"):
-        measure.practice_settings.load_settings(str(bad), None)
+        load_settings(str(bad), None)
 
 
 def test_provided_function_not_unreferenced(tmp_path):
