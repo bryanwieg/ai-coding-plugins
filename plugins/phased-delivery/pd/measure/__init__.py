@@ -26,11 +26,11 @@ from pd.data.settings import load_settings
 
 from . import go_counts, python_items, text
 
-LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "file_lines": 500}
-METRICS = ("statements", "nesting", "branches", "params")
+LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "returns": 4, "file_lines": 500}
+METRICS = ("statements", "nesting", "branches", "params", "returns")
 # the rules of new code beside the limits; the builder's and the structure reviewer's guides name each (test_guides)
 DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
-SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name")
+SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_returns")
 SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
 LEVELS = ["low", "medium", "high"]
 NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
@@ -103,12 +103,15 @@ def parse_python(read, path):
 
 
 def python_counts(text):
-    """{functions: {qualname: counts}, names: bindings, refs: Counter of referenced names, lines, residue,
-    calls} of a Python source."""
+    """{functions: {qualname: counts}, bodies: {`<module>` | class qualname: counts}, names: bindings, refs: Counter
+    of referenced names, lines, residue, calls} of a Python source."""
     tree = ast.parse(text)
     names = bindings(tree)
+    classes = [(q, c.lineno) for q, c in python_items.defs(tree.body, "") if isinstance(c, ast.ClassDef)]
     return {"functions": {q: function_counts(f) for q, f in python_items.defs(tree.body, "")
                           if not isinstance(f, ast.ClassDef)},
+            "bodies": {q: {"line": line, "statements": 0, "nesting": 0, "branches": 0}
+                       for q, line in [("<module>", 1), *classes]},
             "names": names, "residue": python_items.residue(tree, text, names),
             "boundary": python_items.boundary(tree),
             "calls": [call_shape(n) for n in ast.walk(tree) if isinstance(n, ast.Call)],
@@ -145,7 +148,7 @@ def function_counts(f):
             "statements": sum(isinstance(n, ast.stmt) for n in nodes),
             "nesting": block_depth(body, 0),
             "branches": sum(isinstance(n, BRANCHES) for n in nodes),
-            "params": len(params) - (params[:1] in (["self"], ["cls"])),
+            "params": len(params) - (params[:1] in (["self"], ["cls"])), "returns": 0,
             "kwargs": a.kwarg is not None, "private": python_items.is_private(f.name), "dense": dense, "defaults": python_items.default_params(f)}
 
 

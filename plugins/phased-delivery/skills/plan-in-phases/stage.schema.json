@@ -72,7 +72,7 @@
         "allow": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["where", "metric", "value", "why", "cites"],
           "properties": {"where": {"type": "string"},
-            "metric": {"enum": ["statements", "nesting", "branches", "params", "file_lines", "references"]},
+            "metric": {"enum": ["statements", "nesting", "branches", "params", "returns", "file_lines", "references"]},
             "value": {"type": "integer", "minimum": 0}, "why": {"type": "string"},
             "cites": {"type": "object", "additionalProperties": false, "required": ["where", "shows"],
               "properties": {"where": {"type": "string"}, "shows": {"type": "string"}}}}}}}},

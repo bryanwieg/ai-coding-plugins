@@ -106,7 +106,13 @@ seen yet.
   | Nesting depth of blocks in a function | 3 |
   | Branches in a function | 10 |
   | Parameters of a function | 5 |
+  | Values a return statement hands back (Go: results, a trailing `error` not counted) | 4 |
   | Lines in a file | 500 |
+
+  A module body and a class body outside its methods are each measured
+  like a function for statements, nesting and branches, counting logic
+  only: imports, function and class definitions, docstrings and plain
+  assignments directly in the body are free.
 
   New code also keeps these rules, each a medium finding (`flatten_fors`
   low), which fails the gate when the plan sets `fail_level` to medium:
@@ -115,6 +121,8 @@ seen yet.
     3 parameters (4 or more is a finding, stricter than the table's 5);
   - `private_kwargs`: such a function takes no `**kwargs`;
   - `numbered_name`: no new private function's name ends in a digit;
+  - `private_returns`: such a function hands back at most 2 values (a
+    tuple of 3 or more is a finding; Go's trailing `error` not counted);
   - `comprehension_fors`: one comprehension holds at most one `for`;
     write a second list on its own statement instead;
   - `flatten_fors`: two `for`s that only flatten a nested list (low);

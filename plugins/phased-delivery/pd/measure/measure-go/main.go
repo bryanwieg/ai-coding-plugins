@@ -27,6 +27,7 @@ type function struct {
 	Nesting    int    `json:"nesting"`
 	Branches   int    `json:"branches"`
 	Params     int    `json:"params"`
+	Returns    int    `json:"returns"`
 	Signature  string `json:"signature"`
 	Body       string `json:"body"`
 }
@@ -172,7 +173,7 @@ func count(fset *token.FileSet, path string, d *ast.FuncDecl) function {
 	signature := *d
 	signature.Doc, signature.Body = nil, nil
 	return function{path, qualname(d), fset.Position(d.Pos()).Line, fset.Position(d.End()).Line,
-		statements, depth(d.Body, 0), branches, params, render(fset, &signature), render(fset, d.Body)}
+		statements, depth(d.Body, 0), branches, params, 0, render(fset, &signature), render(fset, d.Body)}
 }
 
 // render is the node's source as gofmt prints it.
