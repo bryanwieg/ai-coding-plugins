@@ -30,6 +30,8 @@ CANDIDATE_KEYS = ("creator", "model", "effort", "name", "premium", "price_in", "
                   "cost_rel", "time_rel")
 ROUTED_KEYS = ("name", "premium", "levels", "needs", "cap_tokens", "cap_usd", "why")
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
+MODELS_KEYS = ("format", "checked", "source", "candidates")
+MODEL_ROW_KEYS = ("model", "effort", "tier", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
 
@@ -185,20 +187,31 @@ def table_line(table: dict, observed: dict) -> str:
 
 def offered(available_path: str, table_path: str) -> list[dict]:
     """The candidates the tool offers after matching, the thinking cap and the model lock."""
+    available = load_available(available_path)
+    return session_rows(available, build_candidates(available, load_table(table_path)))
+
+
+def load_available(path: str) -> dict:
+    """The models-available.json in path; ValueError when it lacks 'tool' or a non-empty 'models' list."""
     try:
-        available = load_json(available_path)
+        available = load_json(path)
         if not isinstance(available, dict) or not available.get("models") or not available.get("tool"):
             raise ValueError("needs 'tool' and a non-empty 'models' list")
     except ValueError as error:
         raise ValueError(f"bad available file: {error}") from error
-    candidates = build_candidates(available, load_table(table_path))
+    return available
+
+
+def session_rows(available: dict, rows: list[dict]) -> list[dict]:
+    """The rows subagents may take: all when the tool lets them choose or the user opted in, else the session
+    model's."""
     if available.get("subagent_model_choice") == "allowed" or available.get("opted_in"):
-        return candidates
+        return rows
     session = available.get("session_model")
     if not session:
         raise ValueError("bad available file: subagents inherit the session model here, so"
                          " 'session_model' is required")
-    return [c for c in candidates if c["tool_model"] == session]
+    return [r for r in rows if r["tool_model"] == session]
 
 
 def build_candidates(available: dict, table: dict) -> list[dict]:
@@ -248,25 +261,41 @@ def effort_allowed(effort: str) -> bool:
 
 def load_models(path: str) -> dict:
     """The models.json table in path; ValueError naming the file and the first missing key."""
-    del path  # shortcut: mock body, until 01.3 writes the service
-    return {"format": 1, "checked": "", "source": "", "candidates": []}
+    table = load_json(path)
+    rows = table.get("candidates", []) if isinstance(table, dict) else []
+    missing = [k for k in MODELS_KEYS if not isinstance(table, dict) or k not in table]
+    for i, row in enumerate(rows):
+        missing += [f"candidates[{i}].{k}" for k in MODEL_ROW_KEYS if k not in row]
+    if missing:
+        raise ValueError(f"{path}: the models table has no key {missing[0]}")
+    return table
 
 
 def offered_rows(available_path: str, table_path: str) -> list[dict]:
     """The table rows the tool offers, each with the tool's model name as tool_model."""
-    del available_path, table_path  # shortcut: mock body, until 01.3 writes the service
-    return [{"model": "haiku", "effort": "high", "tier": 0, "fast": False, "premium": False,
-             "ratings": dict.fromkeys(("coding", "comprehension", "context", "thinking"), 0),
-             "cost": 1, "time": 1, "price_in": 0, "price_out": 0, "tool_model": "haiku"}]
+    available = load_available(available_path)
+    rows = []
+    for row in load_models(table_path)["candidates"]:
+        entry = next((e for e in available["models"] if names_row(e, row)), None)
+        rows += [{**row, "tool_model": entry["id"]}] if entry else []
+    kept = session_rows(available, rows)
+    if all(r["premium"] for r in kept):
+        raise ValueError(f"{available_path} offers no standard row of {table_path}")
+    return kept
+
+
+def names_row(entry: dict, row: dict) -> bool:
+    """Whether the tool's entry names the row's model, by its match or else its id, at an effort it lists."""
+    name = normalize(entry.get("match") or entry["id"])
+    return (name == row["model"] or row["model"] in name.split("-")) and row["effort"] in efforts_of(entry)
 
 
 def week_reading(streams: list[str]) -> tuple[float | None, float | None]:
     """The weekly used percent and reset time of the newest usage reading, (None, None) when there is none."""
-    del streams  # shortcut: mock body, until 01.3 writes the service
-    return None, None
+    reading = usage.newest(streams)
+    return reading[1].get("seven_day", (None, None)) if reading else (None, None)
 
 
 def fingerprint(table: dict) -> str:
     """The sha256 of the table's candidates."""
-    del table  # shortcut: mock body, until 01.3 writes the service
-    return "scaffold"
+    return hashlib.sha256(json.dumps(table["candidates"], sort_keys=True).encode()).hexdigest()

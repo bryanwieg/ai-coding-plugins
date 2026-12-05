@@ -7,8 +7,6 @@ import subprocess
 import sys
 import time
 
-import pytest
-
 from pd.services import models
 from test_run_throughs import PHASE, PLAN_DIR, STAGES, make_repo, stage
 
@@ -49,7 +47,6 @@ def picked(tmp_path, *args):
     return pick["model"], pick["effort"]
 
 
-@pytest.mark.xfail(strict=True, reason="01.3 writes the service, the command and the renderer")
 def test_models_md_from_table(tmp_path):
     table = json.loads(TABLE.read_text())
     assert {(r["model"], r["effort"]) for r in table["candidates"]} == ROWS
@@ -67,7 +64,6 @@ def test_models_md_from_table(tmp_path):
     assert select(tmp_path, "check", md, "--table", changed).returncode == 1
 
 
-@pytest.mark.xfail(strict=True, reason="01.2 writes the tier rules and 01.3 the command")
 def test_route_cheapest_tier(tmp_path):
     build = ["--role", "build", "--needs"]
     assert picked(tmp_path, *build, "coding:1,comprehension:1,context:0,thinking:1") == ("sonnet", "high")
@@ -81,7 +77,6 @@ def test_route_cheapest_tier(tmp_path):
     assert picked(tmp_path, "--role", "top", "--premium-cap-usd", 0) == ("opus", "high")
 
 
-@pytest.mark.xfail(strict=True, reason="01.2 writes tier0_fast and 01.3 the week reading")
 def test_tier0_follows_week(tmp_path):
     asked = ["--role", "build", "--needs", "coding:0,comprehension:0,context:0,thinking:0"]
     (tmp_path / "claude").mkdir()
