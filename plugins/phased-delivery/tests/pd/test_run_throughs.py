@@ -136,11 +136,11 @@ def fake_env(repo, steps, stall=None):
             **({"CLAUDE_BUILD_STALL": str(stall)} if stall else {})}
 
 
-def drive(repo, steps, phase=PHASE, stall=None):
+def drive(repo, steps, phase=PHASE, stall=None, table=TABLE):
     """python3 -m pd.cli.run_phase on the phase with the fake claude; the fixture plan's records then pass their
     strict schemas."""
     env = {**os.environ, **fake_env(repo, steps, stall), "PYTHONPATH": str(PLUGIN)}
-    result = subprocess.run([sys.executable, "-m", "pd.cli.run_phase", phase, "--repo", repo, "--table", TABLE,
+    result = subprocess.run([sys.executable, "-m", "pd.cli.run_phase", phase, "--repo", repo, "--table", table,
                              "--work", repo.parent / "work"], cwd=repo, env=env, capture_output=True, text=True)
     assert strict_problems(repo) == [], strict_problems(repo)
     return result
@@ -345,6 +345,33 @@ SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, rev
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
+
+
+@pytest.mark.xfail(strict=True, reason="01.4 routes prepare and stage revise by needs")
+def test_prepare_and_revise_tiers(tmp_path):
+    # 01.1's coding 2 routes to opus high, so prepare takes opus medium; 01.2's thinking 2 routes to sonnet high, and
+    # its builder stops, so the revise takes the tier above it, opus medium
+    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"])
+    two = stage("Write two", "after 01.1", "src/two.txt")
+    one["brief"]["model_basis"].update(P=2, J=2)
+    two["brief"]["model_basis"].update(K=2)
+    repo = make_repo(tmp_path, {"01.1": one, "01.2": two})
+    plan = repo / PLAN_DIR
+    (plan / "models-available.json").write_text(json.dumps(
+        {**AVAILABLE, "models": [{"id": m, "efforts": ["low", "medium", "high"]} for m in ("haiku", "sonnet", "opus")]}))
+    subprocess.run([sys.executable, "-m", "pd.cli.select_models", plan / "models-available.json", "--out",
+                    plan / "models.md"], env={**os.environ, "PYTHONPATH": str(PLUGIN)}, check=True, capture_output=True)
+    git(repo, "commit", "-q", "-am", "tiers")
+    stopped = {"report": "Cannot.\nResult: stopped: cannot"}
+    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
+    built(drive(repo, [REVISED_NOTHING, BUILD_ONE, stopped, revised, BUILD_TWO, REVIEW, *PRACTICE],
+                table=PLUGIN / "models.json"))
+    runs = read(repo, "phase.json")["record"]["runs"]
+    assert [(x["stage"], x["model"], x["effort"]) for x in runs if x["stage"] in ("prepare", "revise")] == [
+        ("prepare", "opus", "medium"), ("revise", "opus", "medium")]
+    assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][0] == ("sonnet", "high")
+    trailers = git(repo, "log", "--grep=Stage: 01.1", "--format=%B")
+    assert "Model: opus" in trailers and "Effort: high" in trailers, trailers
 
 
 def cpu_seconds():

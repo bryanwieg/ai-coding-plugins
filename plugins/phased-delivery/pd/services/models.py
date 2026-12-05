@@ -19,6 +19,7 @@ from pd.services.load import dimensions
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_TABLE = os.path.join(PLUGIN, "routing-table.json")
+MODELS_TABLE = os.path.join(PLUGIN, "models.json")
 STAGE_BUILDER = os.path.join(PLUGIN, "skills", "implement-in-phases", "stage-builder.md")
 # Thinking levels from least to most; thinking is capped at high: higher levels sprawl and loop in real builds.
 EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
@@ -243,3 +244,29 @@ def efforts_of(entry: dict) -> set[str]:
 def effort_allowed(effort: str) -> bool:
     return effort == DEFAULT_EFFORT or (
         effort in EFFORT_ORDER and EFFORT_ORDER.index(effort) <= EFFORT_ORDER.index(THINKING_CAP))
+
+
+def load_models(path: str) -> dict:
+    """The models.json table in path; ValueError naming the file and the first missing key."""
+    del path  # shortcut: mock body, until 01.3 writes the service
+    return {"format": 1, "checked": "", "source": "", "candidates": []}
+
+
+def offered_rows(available_path: str, table_path: str) -> list[dict]:
+    """The table rows the tool offers, each with the tool's model name as tool_model."""
+    del available_path, table_path  # shortcut: mock body, until 01.3 writes the service
+    return [{"model": "haiku", "effort": "high", "tier": 0, "fast": False, "premium": False,
+             "ratings": dict.fromkeys(("coding", "comprehension", "context", "thinking"), 0),
+             "cost": 1, "time": 1, "price_in": 0, "price_out": 0, "tool_model": "haiku"}]
+
+
+def week_reading(streams: list[str]) -> tuple[float | None, float | None]:
+    """The weekly used percent and reset time of the newest usage reading, (None, None) when there is none."""
+    del streams  # shortcut: mock body, until 01.3 writes the service
+    return None, None
+
+
+def fingerprint(table: dict) -> str:
+    """The sha256 of the table's candidates."""
+    del table  # shortcut: mock body, until 01.3 writes the service
+    return "scaffold"

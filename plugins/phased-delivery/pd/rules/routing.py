@@ -9,8 +9,9 @@ import math
 
 from pd.rules.load import needs_arg
 
-ROLES = ("build", "fix", "review", "top", "pass")
+ROLES = ("build", "fix", "review", "top", "pass", "prepare", "revise")
 ROUTED_AS = {"fix": "build"}  # a fix is routed as a build of its stage
+NEEDS_ROLES = ("build", "prepare", "revise")  # the roles routed by their needs
 EFFORTS = ("low", "medium", "high")  # thinking is capped at high: levels above it never qualify
 PICK_CEILING = {"Fable": "medium"}  # premium models are picked at this thinking level at most
 NEEDS = ("coding", "comprehension", "context")
@@ -38,10 +39,12 @@ START_RATES = {"percent_per_usd": 0.10, "fable_weight": 1.4}
 
 def request(role: str, needs: dict, steps: dict, premium_cap: float) -> dict:
     """The route request for role (one of ROLES): the needs of its load (None for review, top and pass), steps up
-    or down the ladder with the prompt tokens and change lines, and the premium dollar cap from the weekly Fable
-    record."""
-    return {"role": ROUTED_AS.get(role, role), "needs": needs if ROUTED_AS.get(role, role) == "build" else None,
-            **{k: steps.get(k, 0) for k in STEP_KEYS}, "premium_cap_usd": premium_cap}
+    or down the ladder with the prompt tokens and change lines, the last builder's row ({model, effort}) when
+    steps hold one, and the premium dollar cap from the weekly Fable record."""
+    routed = ROUTED_AS.get(role, role)
+    return {"role": routed, "needs": needs if routed in NEEDS_ROLES else None,
+            **{k: steps.get(k, 0) for k in STEP_KEYS}, **({"last": steps["last"]} if "last" in steps else {}),
+            "premium_cap_usd": premium_cap}
 
 
 def route_args(role, needs, request):
