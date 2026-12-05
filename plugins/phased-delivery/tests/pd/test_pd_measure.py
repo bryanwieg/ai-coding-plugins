@@ -328,6 +328,13 @@ def test_counting_rules():
     assert [measure.level_of(n / 25) for n in (31, 32, 38)] == ["low", "medium", "high"]
 
 
+def test_returns_own_function():
+    # a return belongs to the function that holds it: a nested function's tuple does not count toward its parent
+    counts = measure.python_counts("def f():\n    def g():\n        return 1, 2, 3, 4, 5, 6\n    return\n")
+    assert counts["functions"]["f"]["returns"] == 0
+    assert measure.python_counts("def g():\n    return 1, 2, 3, 4, 5, 6\n")["functions"]["g"]["returns"] == 6
+
+
 def test_gate_checks_print_and_fail(tmp_path):
     """build-check checks, in this process: each check echoed as it runs, the stage's change measured, each finding
     printed, exit 1 on a high one."""

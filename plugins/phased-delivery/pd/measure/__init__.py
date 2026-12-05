@@ -35,6 +35,7 @@ SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_ret
 SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
 SPLIT_RETURNS = 3  # and hands back fewer values than this
 LEVELS = ["low", "medium", "high"]
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
 BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -145,13 +146,22 @@ def function_counts(f):
              + [(comprehension_rule(n), n.lineno) for n in nodes
                 if isinstance(n, COMPREHENSIONS) and len(n.generators) > 1])
     returns = max((len(n.value.elts) if isinstance(n.value, ast.Tuple) else int(n.value is not None)
-                   for n in nodes if isinstance(n, ast.Return)), default=0)
+                   for n in own_returns(body)), default=0)
     return {"line": f.lineno, "body": ast.dump(module),
             "statements": sum(isinstance(n, ast.stmt) for n in nodes),
             "nesting": block_depth(body, 0),
             "branches": sum(isinstance(n, BRANCHES) for n in nodes),
             "params": len(params) - (params[:1] in (["self"], ["cls"])), "returns": returns,
             "kwargs": a.kwarg is not None, "private": python_items.is_private(f.name), "dense": dense, "defaults": python_items.default_params(f)}
+
+
+def own_returns(nodes):
+    """The return statements among nodes and their children but those a nested function or class holds."""
+    for n in nodes:
+        if isinstance(n, ast.Return):
+            yield n
+        if not isinstance(n, SCOPES):
+            yield from own_returns(ast.iter_child_nodes(n))
 
 
 def body_counts(line, stmts):
