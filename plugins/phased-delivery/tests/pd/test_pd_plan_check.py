@@ -1,8 +1,6 @@
 """O2: python3 -m pd.cli.plan_check checks and renders a plan as plan-check.py does."""
 
 import copy
-import importlib.util
-import inspect
 import json
 import re
 from pathlib import Path
@@ -19,48 +17,8 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "plan"
 # the old plan-check.py body's outputs on these plans, captured before it went; {root} and {base} stand for the
 # temporary repository and its base commit
 OLD = json.loads((Path(__file__).resolve().parent / "fixtures" / "plan_check_old.json").read_text())
-# the packet, pack and relocate modes are phase 02's; their scenarios run against pd there
-OTHER_MODES = ("--packet", "--pack", "--relocate", "packet(", "pack(", "relocate(")
 VARIANTS = [[], ["--outline"], ["--phase", "01"]]
 LOAD_NEEDS = re.compile(r"(?m)^(Load: .*?)span \d+, (.*?); needs \S+$")
-
-
-def old_tests(name):
-    spec = importlib.util.spec_from_file_location(f"old_{name}", TESTS / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def arguments(f):
-    """The keyword arguments of each case of f; shortcut: one parametrize mark, as the old tests have."""
-    marks = [m for m in getattr(f, "pytestmark", []) if m.name == "parametrize"]
-    if not marks:
-        return [{}]
-    names, rows = marks[0].args
-    return [dict(zip([n.strip() for n in names.split(",")], row)) for row in rows]
-
-
-def scenarios(module):
-    """(name, function, arguments) of each check-mode test of module that starts a script as a process."""
-    functions = {n: f for n, f in vars(module).items() if inspect.isfunction(f) and f.__module__ == module.__name__}
-    starters = [f"{n}(" for n, f in functions.items() if "subprocess" in inspect.getsource(f)] + ["subprocess"]
-    for name, f in functions.items():
-        source = inspect.getsource(f)
-        if name.startswith("test_") and any(w in source for w in starters) and not any(w in source for w in OTHER_MODES):
-            yield from ((name, f, args) for args in arguments(f))
-
-
-def failures(module, root):
-    failed = []
-    for i, (name, f, args) in enumerate(scenarios(module)):
-        tmp = root / str(i)
-        tmp.mkdir(parents=True)
-        try:
-            f(tmp, **args)
-        except Exception as e:  # every scenario runs, so the report names each that fails
-            failed.append(f"{name} {sorted(args.items())[:1]}: {e!r}"[:400])
-    return failed
 
 
 def unloaded(text):
