@@ -259,6 +259,5 @@ def test_named_scripts_exist():
     assert {n: f for n, f in found.items() if any(f)} == {}
 
 
-@pytest.mark.xfail(strict=True, reason="README.md still names claude-build.sh and measure.py; the docs phase fixes it")
 def test_readme_names_existing_scripts():
     assert not any(script_problems(ROOT.parents[1] / "README.md"))
