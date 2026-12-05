@@ -258,7 +258,7 @@ recommends keeping the code as it is and says why.
 
 `build-check.py checks` also measures the stage's changed files from the
 commit before the build with `plugins/phased-delivery/scripts/measure.py`
-(standard library only; run-phase and `audit.py` import it too). Python is
+(standard library only; run-phase imports it too; the `audit.py` command measures with `pd.measure`). Python is
 parsed with `ast`; Go with Go's own parser, through `go run` of
 `scripts/measure-go/main.go`, so measuring Go needs `go` on PATH. Test files
 are never measured: plan-check's test-file pattern, or names ending
@@ -602,8 +602,8 @@ report has `## Hotspots`, `## Findings` by file and `## Not measured`; the
 skill saves it to
 `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-DD>.md`.
 It reports only: it never edits, commits or plans in the repository.
-The command runs `pd` (`python3 -m pd.cli.audit`). `audit.py` exits 0 even with high findings, and 2 on an invalid registry or
-an `--out` inside the repository.
+The command runs `pd` (`python3 -m pd.cli.audit`). `audit.py` exits 0 even with high findings, and 2 on an invalid registry, an
+`--out` inside the repository, or a `--repo` not in a git repository.
 
 ## Use
 
