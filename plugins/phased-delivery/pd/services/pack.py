@@ -16,8 +16,10 @@ PACK_CAP = 80000
 
 
 def pack(plan_dir: str, sids: list[str], repo: str, base: str, cap: int = PACK_CAP,
-         function_context: bool = False) -> str:
-    """The context pack of those stages; ValueError for a stage not in the plan or a failing git."""
+         review: tuple[str, ...] | None = None) -> str:
+    """The context pack of those stages; ValueError for a stage not in the plan or a failing git. For a phase review,
+    review names the sections it leaves out (helpers, headroom, definitions), and its changes show whole functions."""
+    omit = review or ()
     plan, phases = read_plan_files(plan_dir)
     stages = dict(itertools.chain.from_iterable(found.items() for _, _, found in phases))
     unknown = [sid for sid in sids if sid not in stages]
@@ -30,7 +32,7 @@ def pack(plan_dir: str, sids: list[str], repo: str, base: str, cap: int = PACK_C
     git = Git(repo, Runner())
     found = {**{c: relocated(git, base, *c, paths) for c in cites}, **_test_helpers(repo, files)}
     cited = {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}
-    option = ["--function-context"] if function_context else []
+    option = ["--function-context"] if review is not None else []
     changes = _changes_since(git, [*option, base, "--", *sorted(set(paths) | cited)], cap)
     extra = sections(plan_dir, git, base, files)
     design, missing = design_sections(repo, plan.get("docs", {}), _context(briefs, "design"))
@@ -38,8 +40,8 @@ def pack(plan_dir: str, sids: list[str], repo: str, base: str, cap: int = PACK_C
     keys = dict.fromkeys(e[::4] for e in found.values() if e)
     shown = list(itertools.chain.from_iterable(_file_blocks(k, found) for k in keys))
     parts = {**extra, "not_found": not_found, "design": design, "changes": [f"Changes since {base}:", changes or "none"],
-             "plan_changes": plan_changes(git, phases, briefs)}
-    return fit_pack(parts, shown, [], extra["definitions"], cap)
+             "plan_changes": plan_changes(git, phases, briefs), **dict.fromkeys(omit)}
+    return fit_pack(parts, shown, [], None if "definitions" in omit else extra["definitions"], cap)
 
 
 def _context(briefs, key):

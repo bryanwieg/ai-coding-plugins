@@ -152,10 +152,10 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
     failed, rejected, stopped = (work / f"0{n}-build-01.1" / "failed.patch" for n in (1, 2, 3))
     assert "new file mode" in failed.read_text() and "+bad" in failed.read_text()  # an untracked file
     assert "+one" in rejected.read_text() and "+one" in stopped.read_text()
-    # each build names it twice: in routing its pair and in its call
-    named = [[], [failed_patch_line(str(failed))], [failed_patch_line(str(rejected))],
-             [failed_patch_line(str(stopped))]]
-    assert [x[2] for x in extras if x[0] == "build"] == [y for x in named for y in (x, x)]
+    # each build builds its inputs once, for routing its pair and for its call
+    assert [x[2] for x in extras if x[0] == "build"] == [[], [failed_patch_line(str(failed))],
+                                                         [failed_patch_line(str(rejected))],
+                                                         [failed_patch_line(str(stopped))]]
     assert not list(work.glob("*.rejected-1/failed.patch")) and (work / "03-build-01.1.rejected-1").is_dir()
     assert git(top, "log", "-1", "--format=%s").strip() == "01.1 Write one"
     record = json.loads((phase / "phase.json").read_text())["record"]

@@ -264,8 +264,9 @@ def _rung(ctx, fix, at):
     """The next step up the ladder above the last try at whose pair the stage may try, or None when the ladder is
     used up: a ladder moved fewer steps than asked repeats its last pair."""
     sid, up, below = fix["stage"], at["up"] + 1, at["pair"]
+    inputs = call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"]))[0]
     while True:
-        pair = _fix_pair(ctx, fix, up, _fix_lines(fix["found"], at["high"], at["patch"]))
+        pair = _fix_pair(ctx, fix, up, inputs)
         if (pair["model"], pair["effort"]) == (below["model"], below["effort"]):
             return None
         # a pair the stage's build already took at this revision is passed over, not the end of the ladder
@@ -280,9 +281,11 @@ def _fix_try(ctx, fix, at):
     rejected one keeps its diff and is undone."""
     sid, found = fix["stage"], fix["found"]
     extra = _fix_lines(found, at["high"], at["patch"])
-    pair = _fix_pair(ctx, fix, at["up"], extra)
+    prepared = call_inputs(ctx, sid, "fix", extra)
+    pair = _fix_pair(ctx, fix, at["up"], prepared[0])
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
-    res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags}, pair)
+    res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
+                     "prepared": prepared}, pair)
     logged = record_charged(ctx, sid, pair, res, flags)
     stopped = _STOPPED.match(res["line"])
     why = ((stopped and (stopped.group(1) or "the builder stopped")) or (res["edited"] and "edited the plan")
@@ -300,8 +303,8 @@ def _fix_try(ctx, fix, at):
                  "stopped": bool(stopped)}
 
 
-def _fix_pair(ctx, fix, up, extra):
-    inputs = call_inputs(ctx, fix["stage"], "fix", extra)[0]
+def _fix_pair(ctx, fix, up, inputs):
+    """The pair a fix of the stage with the prompt inputs takes at step up."""
     return stage_pair(ctx, read_stages(ctx)[fix["stage"]]["brief"], inputs, {"up": up}, fix["found"])
 
 

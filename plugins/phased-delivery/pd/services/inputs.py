@@ -53,16 +53,23 @@ def _revise(ctx, sid, extra):
     guides = render.guides_line(os.path.join(PLUGIN, "skills", "plan-in-phases"), PLUGIN, ctx.top)
     head = [f"- Phase folder: `{ctx.pdir}`", *extra, ctx.instructions, guides]
     if sid is None:
-        return [*head, "", _phase_pack(ctx, False)], None
+        return [*head, "", _phase_pack(ctx, None)], None
     inline, reference = _split(ctx, sid)
     return [*head, "- Stage packet:", "", inline], reference
 
 
 def _review(ctx, kind, extra):
+    """The conformance review gets the phase's phase.md and the handoffs, and no Helpers or Headroom; the structure
+    and reuse passes no handoffs: each gets what its guide uses."""
     rec = phase_record(ctx)
-    preexisting = [render.preexisting_line(rec["preexisting"])] if kind == "conformance" else []
-    return [f"- Phase folder: `{ctx.pdir}`", f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`",
-            *preexisting, ctx.instructions, *extra, "", _phase_pack(ctx, True)], None
+    diff = f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"
+    if kind != "conformance":
+        return [f"- Phase folder: `{ctx.pdir}`", diff, ctx.instructions, *extra, "", _phase_pack(ctx, (), False)], None
+    with open(os.path.join(ctx.pdir, "phase.md")) as f:
+        phase_md = f.read()
+    return [f"- Phase folder: `{ctx.pdir}`", diff, render.preexisting_line(rec["preexisting"]), ctx.instructions,
+            *extra, "- The phase's phase.md:", "", phase_md,
+            _phase_pack(ctx, ("helpers", "headroom"))], None
 
 
 def _split(ctx, sid):
@@ -90,11 +97,13 @@ def _notes(entry, ph):
     return [f"Phase {entry['phase']}: {n}" for n in ph.phase["brief"]["notes"]]
 
 
-def _phase_pack(ctx, function_context):
-    """The context pack of the phase's stages, its diff since the phase's start commit, and every handoff."""
+def _phase_pack(ctx, review, with_handoffs=True):
+    """The context pack of the phase's stages (pack's review: None, or the sections a review leaves out), its diff
+    since the phase's start commit, and, with_handoffs, every handoff."""
     sids = list(read_stages(ctx))
-    pack = ctx.planning.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"], function_context=function_context)
-    return pack + render.join_handoffs([text for _, text in handoffs(ctx)], HANDOFFS_CAP)
+    pack = ctx.planning.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"],
+                             review=review)
+    return pack + (render.join_handoffs([text for _, text in handoffs(ctx)], HANDOFFS_CAP) if with_handoffs else "")
 
 
 def handoffs(ctx) -> list[tuple[str, str]]:

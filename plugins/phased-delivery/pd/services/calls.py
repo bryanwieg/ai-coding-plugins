@@ -35,13 +35,14 @@ COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 
 
 def call(ctx, ask: dict, pair: dict) -> dict:
-    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags) on pair: {exit, tokens, cost,
-    line (the report's last), feedback?, stderr, edited, folder, started, seconds, ...counts}.
+    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, and prepared: call_inputs' result
+    when the caller built it to route the call) on pair: {exit, tokens, cost, line (the report's last), feedback?,
+    stderr, edited, folder, started, seconds, ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
     guide = GUIDES[ask["kind"]]
-    inputs, reference = call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
+    inputs, reference = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
     job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair}
     present = _plan_files(ctx.plan_dir)

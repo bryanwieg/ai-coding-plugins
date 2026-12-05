@@ -50,6 +50,13 @@ of the pack hold what the gate measures against:
   so you know how many statements, levels, branches and parameters each
   can still take.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Put commands that do not need each other's output in
+one turn: join them in one Bash command (`cmd1; cmd2`), read several files
+or ranges in one command, or send several tool calls in one message. Start
+a new turn only for a command whose input depends on output you have not
+seen yet.
+
 ## Before writing code
 
 1. Read the project instructions, the whole stage packet and everything

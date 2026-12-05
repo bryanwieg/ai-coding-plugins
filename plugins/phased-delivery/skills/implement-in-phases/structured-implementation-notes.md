@@ -108,6 +108,10 @@ that loop and the session only runs it and answers its halts.
   excerpts of the code it names, nothing of other stages or of any record.
   Its guide, stage-builder.md, comes through the system prompt
   (`--append-system-prompt-file`), where the prompt cache keeps it across calls.
+  The driver sets the 5-minute cache (`CLAUDE_CODE_PROMPT_CACHE_TTL=5m`)
+  unless the environment names one: a call's turns come seconds apart, and
+  the 1-hour cache a subscription defaults to bills every write at 2x the
+  input rate against 1.25x, which was 18% of plan 4's cost.
   A session-only stage is built from the same packet.
 - **Model calls cannot change what is not theirs.** After each call the
   driver restores every record, and for builders and fixers the briefs

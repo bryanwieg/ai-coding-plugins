@@ -412,11 +412,12 @@ function), and one pass of its own:
 - conformance: [phase-reviewer.md](phase-reviewer.md) at the review pair,
   with the preexisting edits, the stages that have no check commands, a
   line naming the stage kinds present in the phase (each level of a joined
-  kind once, in level order) and, last, the context pack of every stage of
-  the phase, its diff also made with `--function-context`; it writes
-  `review.json`;
-- structure: [structure-reviewer.md](structure-reviewer.md), writing
-  `review-structure.json`;
+  kind once, in level order), the phase's `phase.md` and, last, the context
+  pack of every stage of the phase without Helpers and Headroom, its diff
+  also made with `--function-context`, and the earlier calls' handoffs; it
+  writes `review.json`;
+- structure: [structure-reviewer.md](structure-reviewer.md), with the
+  whole context pack and no handoffs, writing `review-structure.json`;
 - leftovers and reuse: no call; the driver writes `review-reuse.json` with
   only its own measured findings, a `candidate` among them noted.
 

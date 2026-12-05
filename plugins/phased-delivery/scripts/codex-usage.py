@@ -14,7 +14,8 @@ the last Codex request counts as 0% used.
 
 Before reading usage it exits 3 when Codex is off (AI_CODEX=off) or not
 installed, 4 when `codex login status` says it is not signed in, and 5 when
-that check takes over 5 seconds (nothing cached).
+that check takes over 5 seconds, or CODEX_CHECK_TIMEOUT seconds when set (nothing
+cached).
 
 Availability is cached for the local day in codex-availability.json in
 $CLAUDE_CONFIG_DIR (or ~/.claude). While it says off, the script exits 3
@@ -125,10 +126,11 @@ def main(argv):
         print("Codex is not installed")
         return 3
     if not cache:
+        limit = float(os.environ.get("CODEX_CHECK_TIMEOUT") or 5)
         try:
-            status = subprocess.run(["codex", "login", "status"], capture_output=True, timeout=5)
+            status = subprocess.run(["codex", "login", "status"], capture_output=True, timeout=limit)
         except subprocess.TimeoutExpired:
-            print("Codex check timed out: `codex login status` took over 5 seconds")
+            print(f"Codex check timed out: `codex login status` took over {limit:g} seconds")
             return 5
         if status.returncode != 0:
             write_cache(today, False, "not signed in; run codex login --device-auth")

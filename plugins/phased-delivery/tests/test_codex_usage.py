@@ -121,7 +121,7 @@ def test_daily_cache(tmp_path, stub_status, args, code, cause):
 
 
 def test_check_timeout(tmp_path):
-    """A sign-in check that hangs exits 5 within the hook's time and caches nothing."""
+    """A sign-in check that hangs exits 5 at the time limit and caches nothing; the limit is shortened to 0.2 s."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     stub = bin_dir / "codex"
@@ -131,6 +131,7 @@ def test_check_timeout(tmp_path):
     result = subprocess.run([sys.executable, SCRIPT], capture_output=True, text=True, timeout=20,
                             env={k: v for k, v in os.environ.items() if k != "AI_CODEX"}
                             | {"CLAUDE_CONFIG_DIR": str(tmp_path), "CODEX_HOME": str(tmp_path),
-                               "PATH": f"{bin_dir}:/usr/bin:/bin"})
-    assert result.returncode == 5 and time.monotonic() - started < 9
+                               "PATH": f"{bin_dir}:/usr/bin:/bin", "CODEX_CHECK_TIMEOUT": "0.2"})
+    assert result.returncode == 5 and time.monotonic() - started < 5
+    assert "took over 0.2 seconds" in result.stdout
     assert not (tmp_path / "codex-availability.json").exists()

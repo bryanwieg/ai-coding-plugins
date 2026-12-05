@@ -1,13 +1,23 @@
 """call_inputs gives each call the inline items and context.md run-phase.py gives it, over fixture records."""
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
+
+from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
 
 from pd.render.inputs import failed_patch_line
 from pd.services.inputs import INLINE_PACK_CAP, PLUGIN, call_inputs
 from pd.services.run_context import planning
-from test_pd_plan_check import unloaded
-from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
+
+LOAD_NEEDS = re.compile(r"(?m)^(Load: .*?)span \d+, (.*?); needs \S+$")
+
+
+def unloaded(text):
+    """text with each Load line's span and needs, and each comprehension need, left out: pd counts only a stage's
+    own substantive files as its modules."""
+    return re.sub(r"comprehension:\d", "comprehension:_", LOAD_NEEDS.sub(r"\1\2", text))
+
 
 # run-phase.py's and plan-check.py's outputs on fixture(), captured while those scripts held their bodies
 OLD = json.loads((Path(__file__).parent / "fixtures" / "inputs_old.json").read_text())
@@ -110,5 +120,13 @@ def test_inputs_match(tmp_path):
     start = json.loads((tmp_path / "repo" / PLAN_DIR / "02-docs/phase.json").read_text())["record"]["start_commit"]
     review = [f"- Phase folder: `{c.pdir}`", f"- Diff of the phase: `git diff --function-context {start}`"]
     pre = "- Edits that were present before the phase and are not part of it: `src/old.txt`"
-    assert call_inputs(c, None, "conformance", ["- x"]) == ([*review, pre, c.instructions, "- x", "", whole], None)
-    assert call_inputs(c, None, "reuse", ["- y"]) == ([*review, c.instructions, "- y", "", whole], None)
+    # the conformance review gets phase.md and the handoffs, without Helpers and Headroom; the passes no handoffs
+    (Path(c.pdir) / "phase.md").write_text("# Phase 02: docs\n")
+    items, none = call_inputs(c, None, "conformance", ["- x"])
+    assert none is None and items[:-1] == [*review, pre, c.instructions, "- x", "- The phase's phase.md:", "",
+                                           "# Phase 02: docs\n"]
+    assert "Helpers:" in whole and "Headroom:" in whole and "Helpers:" not in items[-1] and "Headroom:" not in items[-1]
+    assert "after the review" in whole and items[-1].endswith(whole[whole.index("Changes since"):])
+    items, none = call_inputs(c, None, "reuse", ["- y"])
+    assert items[:-1] == [*review, c.instructions, "- y", ""] and whole.startswith(items[-1])
+    assert "Headroom:" in items[-1] and "after the review" not in items[-1]
