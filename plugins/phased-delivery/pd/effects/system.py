@@ -205,7 +205,7 @@ class Git:
             if self.runner.run(["git", "-C", self.top, "cat-file", "-e", f"HEAD:{p}"], self.top).code == 0:
                 self._git("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
                 continue
-            self._git("rm", "-q", "--cached", "--ignore-unmatch", "--", p)
+            self._git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)  # -f: staged by git mv, then edited
             if os.path.lexists(os.path.join(self.top, p)):
                 os.remove(os.path.join(self.top, p))
 

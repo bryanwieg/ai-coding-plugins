@@ -52,7 +52,7 @@ BRIEF = {"revision": 1, "title": "t", "order": "first", "goal": "g", "external_i
                   "relies_on": [{"where": "src/covered.py:1-5", "shows": "s", "fact": "f"}],
                   "semantics": [], "after_run": False, "retires": []}}
 # modules covered, new and other; contracts f and g; lines 10 + 3 + 2 at BASE plus 10 + 4 cited elsewhere
-BASE_DIMS = {"reasoning": 0, "span": 5, "modules": 3, "context_lines": 29, "thinking": 0, "change_lines": 120}
+BASE_DIMS = {"reasoning": 0, "span": 5, "modules": 3, "context_lines": 29, "thinking": 0, "change_lines": 135}
 
 
 def varied(**changes):

@@ -54,4 +54,4 @@ def dimensions(brief: dict, git: Git, base: str) -> dict:
     contracts = {p["name"] for p in brief["provides"]} | set(brief["uses"])
     return {"reasoning": reasoning(brief), "span": len(mods) + len(contracts), "modules": len(mods),
             "context_lines": context_lines(brief, git, base), "thinking": thinking(brief, git, base),
-            "change_lines": sum(MIDPOINTS[f["lines"]] for f in brief["files"] if not is_test(f["path"]))}
+            "change_lines": sum(MIDPOINTS[f["lines"]] for f in brief["files"])}  # tests too: a test-only stage still works
