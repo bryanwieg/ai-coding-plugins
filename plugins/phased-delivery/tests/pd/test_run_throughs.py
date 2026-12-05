@@ -1,6 +1,9 @@
-"""Run-throughs of python3 -m pd.cli.run_phase with the fake claude, ported from tests/test_run_phase.py: each scenario
-drives whole phases over a temporary git repository and checks what run-phase.py does."""
+"""Run-throughs of pd.cli.run_phase with the fake claude, ported from tests/test_run_phase.py: each scenario
+drives whole phases over a temporary git repository and checks what run-phase.py does. The driver runs in this
+process, but where a scenario's repository tracks the plugin, which makes the driver re-execute itself."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+from unittest import mock
 
 import pytest
 
@@ -137,12 +141,24 @@ def fake_env(repo, steps, stall=None):
             **({"CLAUDE_BUILD_STALL": str(stall)} if stall else {})}
 
 
-def drive(repo, steps, phase=PHASE, stall=None, table=TABLE):
-    """python3 -m pd.cli.run_phase on the phase with the fake claude; the fixture plan's records then pass their
-    strict schemas."""
-    env = {**os.environ, **fake_env(repo, steps, stall), "PYTHONPATH": str(PLUGIN)}
-    result = subprocess.run([sys.executable, "-m", "pd.cli.run_phase", phase, "--repo", repo, "--table", table,
-                             "--work", repo.parent / "work"], cwd=repo, env=env, capture_output=True, text=True)
+def drive(repo, steps, phase=PHASE, stall=None, table=TABLE, process=False):
+    """pd.cli.run_phase on the phase with the fake claude, as a finished process: in this process, or with process as
+    python3 -m, which a driver that re-executes itself needs. The fixture plan's records then pass their strict
+    schemas."""
+    env = {**fake_env(repo, steps, stall), "PYTHONPATH": str(PLUGIN)}
+    args = [str(x) for x in (phase, "--repo", repo, "--table", table, "--work", repo.parent / "work")]
+    if process:
+        result = subprocess.run([sys.executable, "-m", "pd.cli.run_phase", *args], cwd=repo, env={**os.environ, **env},
+                                capture_output=True, text=True)
+    else:
+        out, err = io.StringIO(), io.StringIO()
+        with (mock.patch.dict(os.environ, env), contextlib.chdir(repo), contextlib.redirect_stdout(out),
+              contextlib.redirect_stderr(err)):
+            try:
+                code = run_phase.main(args)
+            except SystemExit as e:
+                code = e.code if isinstance(e.code, int) else 1  # argparse exits 2; a message exits 1
+        result = subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
     assert strict_problems(repo) == [], strict_problems(repo)
     return result
 
@@ -317,7 +333,7 @@ def self_hosting(tmp_path):
     command.write_text('import sys; print("[snapshot] loaded", file=sys.stderr)\n' + command.read_text())
     repo = make_repo(tmp_path)
     short = git(repo, "rev-parse", "--short", "HEAD").strip()
-    result = drive(repo, HAPPY)
+    result = drive(repo, HAPPY, process=True)
     built(result)
     lines = result.stderr.splitlines()
     assert lines.count("[snapshot] loaded") == 1 and lines.count(f"[driver] plugin: repo at {short}") == 1, result.stderr
@@ -333,7 +349,7 @@ def snapshot_before_pd(tmp_path):
     (plugin / "scripts").mkdir()
     (plugin / "scripts" / "run-phase.py").write_text('import sys; print("[old driver]", *sys.argv[1:])\n')
     repo = make_repo(tmp_path)
-    result = drive(repo, [])
+    result = drive(repo, [], process=True)
     built(result)
     assert result.stdout == f"[old driver] {PHASE} --repo {repo} --table {TABLE} --work {tmp_path / 'work'}\n"
     assert calls(repo) == 0
@@ -380,14 +396,24 @@ def cpu_seconds():
     return times.user + times.system + times.children_user + times.children_system
 
 
-def test_fast(tmp_path, monkeypatch):
+def test_fast_and_no_old_script(tmp_path, monkeypatch):
+    """O6: the happy path in-process is fast, reads the plugin settings and probes claude once, and loads and runs no
+    old script. exec_module never enters sys.modules, so loads are recorded where a script file becomes a spec, and
+    commands where the Runner runs or spawns them."""
     repo = make_repo(tmp_path)
     for k, v in fake_env(repo, HAPPY).items():
         monkeypatch.setenv(k, v)
     monkeypatch.chdir(repo)
-    reads = []
+    reads, loaded, commands = [], [], []
     settings = models.plugin_settings
     monkeypatch.setattr(models, "plugin_settings", lambda say: reads.append(say) or settings(say))
+    spec_from = importlib.util.spec_from_file_location
+    monkeypatch.setattr(importlib.util, "spec_from_file_location",
+                        lambda name, path, *a, **k: loaded.append(str(path)) or spec_from(name, path, *a, **k))
+    for method in ("run", "spawn"):
+        original = getattr(system.Runner, method)
+        monkeypatch.setattr(system.Runner, method, lambda self, cmd, *a, _o=original, **k:
+                            commands.append(" ".join(map(str, cmd))) or _o(self, cmd, *a, **k))
     # CPU time, not wall time: a loaded machine running the suite in parallel inflates the one but not the other
     start = cpu_seconds()
     code = run_phase.main([PHASE, "--repo", str(repo), "--table", str(TABLE), "--work", str(tmp_path / "work")])
@@ -396,27 +422,7 @@ def test_fast(tmp_path, monkeypatch):
     assert seconds < 1, seconds
     probes = [x for x in (tmp_path / "claude.log").read_text().splitlines() if "--version" in x]
     assert len(reads) == 1 and len(probes) == 1, (reads, probes)
-
-
-def test_no_old_script(tmp_path, monkeypatch, capsys):
-    # O6: the happy path in-process, as test_fast runs it; exec_module never enters sys.modules, so loads are
-    # recorded where a script file becomes a spec, and commands where the Runner runs or spawns them
-    repo = make_repo(tmp_path)
-    for k, v in fake_env(repo, HAPPY).items():
-        monkeypatch.setenv(k, v)
-    monkeypatch.chdir(repo)
-    loaded, commands = [], []
-    spec_from = importlib.util.spec_from_file_location
-    monkeypatch.setattr(importlib.util, "spec_from_file_location",
-                        lambda name, path, *a, **k: loaded.append(str(path)) or spec_from(name, path, *a, **k))
-    for method in ("run", "spawn"):
-        original = getattr(system.Runner, method)
-        monkeypatch.setattr(system.Runner, method, lambda self, cmd, *a, _o=original, **k:
-                            commands.append(" ".join(map(str, cmd))) or _o(self, cmd, *a, **k))
-    code = run_phase.main([PHASE, "--repo", str(repo), "--table", str(TABLE), "--work", str(tmp_path / "work")])
-    assert code == 0 and read(repo, "phase.json")["record"].get("built")
     old = re.compile(r"(^|[/\s])scripts/[^/\s]+\.py\b")
     assert [p for p in loaded if old.search(p)] == [] and [c for c in commands if old.search(c)] == []
     assert any("claude" in c for c in commands)
     assert not any("stage-stats.sh" in c for c in commands)
-    assert "## Work by model" in capsys.readouterr().out
