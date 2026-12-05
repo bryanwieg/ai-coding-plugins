@@ -10,10 +10,20 @@ LIMIT = 95.0
 WINDOWS = {"five_hour": "5h window", "seven_day": "weekly"}
 
 
+def _saved_path() -> str:
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.join(config, "claude-usage.json")
+
+
+def saved_usage() -> tuple[dict, float]:
+    """claude-usage.json's object and its modified time; OSError or ValueError when unreadable."""
+    with open(_saved_path(), encoding="utf-8") as saved:
+        return json.load(saved), os.fstat(saved.fileno()).st_mtime
+
+
 def status_line_reading():
     """(written, {window: (percent used, resets_at)}) from claude-usage.json, or None."""
-    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    path = os.path.join(config, "claude-usage.json")
+    path = _saved_path()
     try:
         with open(path, encoding="utf-8") as f:
             limits = json.load(f).get("rate_limits") or {}

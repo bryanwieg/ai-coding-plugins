@@ -8,8 +8,6 @@ import subprocess
 import sys
 import time
 
-import pytest
-
 from test_claude_usage import DAY, HOUR
 from test_usage_gate import stream, status_line
 
@@ -51,7 +49,6 @@ def saved(config, text):
         os.utime(path, (time.time() - HOUR,) * 2)
 
 
-@pytest.mark.xfail(strict=True, reason="03.3 writes the usage internals")
 def test_usage_commands_match(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     now = time.time()

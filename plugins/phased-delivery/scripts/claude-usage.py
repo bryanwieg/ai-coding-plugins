@@ -93,5 +93,6 @@ def main(argv):
     return 3
 
 
-if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+if __name__ == "__main__":  # the command runs pd; old scripts and the parity tests still load the module body
+    import pd_command
+    sys.exit(pd_command.run("claude_usage", sys.argv[1:]))

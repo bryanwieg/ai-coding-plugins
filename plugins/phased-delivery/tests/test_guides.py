@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from pd.render import assess as assess_render, audit as audit_render, stats as stats_render
+
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "skills" / "plan-in-phases" / "model-selection.md"
 DRIVER = ROOT / "scripts" / "run-phase.py"
@@ -186,6 +188,19 @@ def test_assess_skill():
     implement = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
     after_last = implement[implement.index("After the last phase is committed"):]
     assert "assess-delivery" in after_last
+
+
+def test_report_keywords():
+    skills = ROOT / "skills"
+    assess, implement, audit = (" ".join((skills / d / "SKILL.md").read_text().split())
+                                for d in ("assess-delivery", "implement-in-phases", "audit-practice"))
+    sections = re.search(r"Read every section: ([^.]+)\.", assess).group(1).split(", ")
+    columns = set(re.findall(r"`([A-Z][A-Za-z /]*)`", assess + implement))
+    audit_sections = re.findall(r"`## ([^`]+)`", audit)
+    assert "Work by model" in sections and "Clean" in columns and audit_sections == ["Not measured"]
+    assert set(sections) <= set(assess_render.SECTIONS)
+    assert columns <= set(stats_render.COLUMNS)
+    assert set(audit_sections) <= set(audit_render.SECTIONS)
 
 
 def test_out_of_reach_is_plan_gap():

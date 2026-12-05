@@ -7,8 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pytest
-
 from test_audit import git
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -57,7 +55,6 @@ def load(name, file):
     return module
 
 
-@pytest.mark.xfail(strict=True, reason="03.3 switches audit.py, claude-usage.py and usage_gate.py")
 def test_commands_run_pd(tmp_path, monkeypatch):
     assert "--fable-rates" in (PLUGIN / "skills" / "assess-delivery" / "SKILL.md").read_text()
     monkeypatch.syspath_prepend(str(SCRIPTS))
