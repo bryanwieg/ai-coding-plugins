@@ -60,21 +60,26 @@ thinking 1.
 ### Concept span: modules plus contracts
 
 Span is the number of modules plus the number of contracts. The modules
-are the paths of the brief's files and of its context citations, docs left
-out: a source file is its path without the last extension, and a test
-file counts as the source file whose name it tests (`test_ratelimit.py`
-counts as `app/ratelimit`), or as its own name when the brief names no
-such source file. The contracts are the names in `provides` and `uses`,
-each once.
+are the paths of the brief's substantive files, docs left out: a file it
+creates, or edits with `lines` of `30-150` or `over 150`. A deleted file
+and an edit `under 30` (a rename, a changed call, an import) are not
+modules: they ask little comprehension however many files they span, and
+what a deletion risks is a thinking item. Context citations are not
+modules either. A source file is its path without the last extension, and
+a test file counts as the source file whose name it tests
+(`test_ratelimit.py` counts as `app/ratelimit`), or as its own name when
+the brief names no such source file. The contracts are the names in
+`provides` and `uses`, each once.
 
-Example: `app/ratelimit`, `app/views/login`, plus the cited
-`app/throttle` and `app/auth` are 4 modules; `provides` names
-`check_rate` and `RateLimited`: span 6, modules 4.
+Example: `app/ratelimit` is created and its test counts as the same
+module; the `under 30` edit of `app/views/login.py` is not a module, nor
+are the cited files; `provides` names `check_rate` and `RateLimited`:
+span 3, modules 1.
 
 ### Context volume: lines the builder must hold
 
-Context lines are the length at the base of each file the stage edits or
-deletes, docs included, plus the lines of each range cited in `context`
+Context lines are the length at the base of each file the stage edits,
+docs included (a deleted file is not held), plus the lines of each range cited in `context`
 and `relies_on` in a file outside the stage's files, each range once. A
 created file adds nothing. At dispatch the driver also estimates the
 call's prompt: the characters of its guide and inputs over 4, in tokens.
@@ -105,8 +110,8 @@ summed or averaged.
 Context is at least 1 when the prompt estimate is 20000 tokens or more.
 Thinking is the thinking-item count.
 
-Example: reasoning 2, modules 4, context lines 172 and thinking 1 give
-`coding:2,comprehension:2,context:0,thinking:1`; with a 24000-token prompt,
+Example: reasoning 2, span 3, modules 1, context lines 172 and thinking 1
+give `coding:2,comprehension:0,context:0,thinking:1`; with a 24000-token prompt,
 context 1.
 
 `plan-check.py` reports an error for a brief with neither `load` nor the
