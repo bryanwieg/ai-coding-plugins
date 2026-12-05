@@ -93,7 +93,7 @@ def _one(ctx, job):
     watcher.start()
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     try:
-        result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, _limits())
+        result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, call_limits())
     finally:
         done.set()
         watcher.join()
@@ -111,7 +111,7 @@ def _stall_halt(job, verdict, stalls):
     raise Halt("stalled", f"the {job['label']} call stalled{twice}: {why}; see {path}")
 
 
-def _limits():
+def call_limits() -> dict:
     """Seconds without progress per watchdog state, from claude-build.sh's variables and their defaults."""
     stall = float(os.environ.get("CLAUDE_BUILD_STALL", "300"))
     task = float(os.environ.get("CLAUDE_BUILD_TASK_STALL", "1800"))

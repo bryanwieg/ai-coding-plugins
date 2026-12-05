@@ -1,0 +1,79 @@
+"""Measure a whole repository against the practice limits and rank its hotspots.
+
+Usage:
+  python3 -m pd.cli.audit --repo DIR [--hotspots N] [--review --available PATH [--table PATH]] [--out PATH]
+
+Prints a Markdown report: ## Hotspots (the N files and functions with the
+highest score, default 10), ## Findings (every finding, by file) and
+## Not measured. Every listed non-test .py and .go file is measured as new,
+so no finding compares with a base. A score sums 1 per low, 3 per medium
+and 9 per high finding. --out also writes the report to PATH, which must be
+outside DIR. --review runs the structure and reuse reviewer guides headless,
+on the pass role's pick of the models table (--table, default the plugin's
+models.json) for the --available models, on each of the top N hotspots, in a
+temporary copy of DIR's listed files, and adds their findings under each
+hotspot as refactor suggestions; a pass that exits non-zero or writes no
+valid review file is noted as not reviewed. Settings come from DIR's
+.phased-delivery/helpers.json. Never writes in DIR. Exit 2 on an invalid
+settings file, an --out inside DIR or --review without --available.
+"""
+
+import argparse
+import os
+import sys
+
+from pd.data.settings import load_settings
+from pd.effects.system import Git, Runner
+from pd.render.audit import audit_report
+from pd.rules import routing
+from pd.services.audit import audit
+from pd.services.models import MODELS_TABLE, offered_rows, pair_for
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--repo", required=True)
+    p.add_argument("--hotspots", type=int, default=10)
+    p.add_argument("--review", action="store_true")
+    p.add_argument("--available")
+    p.add_argument("--table", default=MODELS_TABLE)
+    p.add_argument("--out")
+    a = p.parse_args(argv)
+    if a.review and not a.available:
+        p.error("--review needs --available")
+    return a
+
+
+def pass_pair(available: str, table: str) -> dict:
+    """The pass role's pair of the models table for the available models, as select_models route picks it."""
+    asked = routing.request("pass", None, {}, 0.0)
+    return pair_for(offered_rows(available, table), asked["role"], asked["needs"], asked, [])
+
+
+def main(argv: list[str]) -> int:
+    prog = os.path.basename(sys.argv[0])
+    a = parse_args(argv)
+    found = Git(a.repo, Runner()).toplevel()
+    if found is None:
+        print(f"{prog}: --repo {a.repo} is not in a git repository", file=sys.stderr)
+        return 2
+    top = os.path.realpath(found)
+    if a.out and os.path.commonpath([os.path.realpath(a.out), top]) == top:
+        print(f"{prog}: --out {a.out} is inside {top}; the audit never writes in the repository", file=sys.stderr)
+        return 2
+    try:
+        settings = load_settings(top, None)
+    except ValueError as e:
+        print(f"{prog}: {e}", file=sys.stderr)
+        return 2
+    text = audit_report(audit(top, settings, a.hotspots, pass_pair(a.available, a.table) if a.review else None),
+                        a.hotspots)
+    print(text, end="")
+    if a.out:
+        with open(a.out, "w") as out:
+            out.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
