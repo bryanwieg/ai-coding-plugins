@@ -65,3 +65,8 @@ def test_commands_run_pd(tmp_path, monkeypatch):
     assert stage_stats_args(tmp_path)[:3] == ["-P", "-m", "pd.cli.stage_stats"]
     runs = {script: imported(tmp_path, script) for script in COMMANDS}
     assert runs == {script: [f"pd.cli.{name}"] for script, name in COMMANDS.items()}
+
+
+def test_last_commands_run_pd(tmp_path):
+    assert imported(tmp_path, "build-check.py") == ["pd.cli.build_check"]
+    assert imported(tmp_path, "plan-mode.py") == ["pd.cli.plan_mode"]

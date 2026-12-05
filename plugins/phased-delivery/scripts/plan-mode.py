@@ -356,5 +356,6 @@ def main(argv):
     return 1 if errors else 0
 
 
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":  # the command runs pd; old scripts still load the module body
+    import pd_command
+    sys.exit(pd_command.run("plan_mode", sys.argv[1:]))
