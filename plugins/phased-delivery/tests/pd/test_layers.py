@@ -137,8 +137,12 @@ def script_loads(source):
     """The loader calls in source, as 'name:line', with an argument whose text, or whose bare name's module-level
     assignment, holds 'scripts'; sys.path.insert counts, other .insert calls do not."""
     tree = ast.parse(source)
-    assigned = {t.id: ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
-                for t in n.targets if isinstance(t, ast.Name)}
+    assigned = {}
+    for n in tree.body:
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Name):
+                    assigned[t.id] = ast.unparse(n.value)
     found = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -146,8 +150,9 @@ def script_loads(source):
         name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
         if name not in LOADERS or (name == "insert" and ast.unparse(node.func) != "sys.path.insert"):
             continue
-        parts = [ast.unparse(a) for a in node.args + [k.value for k in node.keywords]]
-        names = [n.id for a in node.args + [k.value for k in node.keywords] for n in ast.walk(a) if isinstance(n, ast.Name)]
+        args = node.args + [k.value for k in node.keywords]
+        parts = [ast.unparse(a) for a in args]
+        names = [n.id for n in ast.walk(ast.Tuple(elts=args)) if isinstance(n, ast.Name)]
         if any("scripts" in text.lower() for text in parts + [assigned.get(n, "") for n in names]):
             found.append(f"{name}:{node.lineno}")
     return found
