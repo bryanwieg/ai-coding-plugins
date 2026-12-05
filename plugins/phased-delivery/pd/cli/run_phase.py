@@ -78,6 +78,8 @@ def _read_build(path):
             raise ValueError(f"{path}: missing key {key}")
         if not isinstance(build[key], kind) or (kind is list and not all(isinstance(x, str) for x in build[key])):
             raise ValueError(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
+    if not isinstance(build.get("review_pair", ""), str):
+        raise ValueError(f"{path}: review_pair must be a string")
     return build
 
 

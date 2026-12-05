@@ -189,6 +189,10 @@ hand. The shared files are `models.md`, the plan's model table, and the
    candidates: the old code a rewrite keeps beside the new until it is
    removed. `fail_level: "medium"` makes a medium measured finding fail
    the stage gate as a high one does; the default is `high`.
+   `review_pair: "<model> <effort>"`, a row of the plan's `models.md`,
+   pins the phase review (conformance) to that row instead of the
+   `review` or `top` pick, for a trial of a cheaper reviewer; the driver
+   halts when no offered row has that name.
    When plan-check warns `over-limit` for a stage's edited file, add a stage
    before it that refactors that code with behaviour unchanged, or, when a
    contract forces the value, an `allow` entry in the brief citing that

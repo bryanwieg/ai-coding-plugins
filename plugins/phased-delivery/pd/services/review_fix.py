@@ -111,6 +111,9 @@ def _conformance(ctx, stages, path):
              "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
              f"- {suite}"]
+    pinned = ctx.settings.get("review_pair")
+    if pinned:
+        return lines, route(ctx, "review", {}, {"pinned": pinned})
     return lines, route(ctx, "top" if is_top(loads) else "review", {}, {})
 
 

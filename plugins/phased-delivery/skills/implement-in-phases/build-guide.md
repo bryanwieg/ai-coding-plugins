@@ -409,7 +409,8 @@ a new call, on the phase's diff from `start_commit` (every stage and fix
 commit, `git diff --function-context`, so each change shows its whole
 function), and one pass of its own:
 
-- conformance: [phase-reviewer.md](phase-reviewer.md) at the review pair,
+- conformance: [phase-reviewer.md](phase-reviewer.md) at the review pair
+  (build.json's `review_pair` when set),
   with the preexisting edits, the stages that have no check commands, a
   line naming the stage kinds present in the phase (each level of a joined
   kind once, in level order), the phase's `phase.md` and, last, the context

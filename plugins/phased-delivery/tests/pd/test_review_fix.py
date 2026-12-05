@@ -105,6 +105,20 @@ def measured_finding(kind, level, file, line, edited=True):
             "limit": 6, "detail": "d", "edited": edited}
 
 
+def test_review_pair_pins_the_conformance_review(tmp_path, monkeypatch):
+    script = [("review", "done", writes("review.json")), ("review-structure", "done", writes("review-structure.json"))]
+    ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
+    ctx.settings = {**ctx.settings, "review_pair": "opus medium"}
+    asked = []
+    ctx.routing.route = lambda role, needs, request: asked.append((role, request.get("pinned"))) or {
+        "model": role, "effort": "high", "premium": False}
+    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [], "not_measured": []})
+    review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure", "reuse"]}))
+    # the conformance review takes the pinned row; the structure pass keeps its own pick
+    assert asked[0] == ("review", "opus medium") and all(pin is None for _, pin in asked[1:])
+    assert [c[0]["label"] for c in log.calls] == ["review", "review-structure"]
+
+
 def test_review_and_fix(tmp_path, monkeypatch):
     dup = {"type": "reuse", "kind": "duplicate", "level": "high"}
     script = [("review", "done", writes("review.json", finding("01.1", "a.py", 1),
