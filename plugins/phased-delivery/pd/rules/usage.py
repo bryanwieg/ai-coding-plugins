@@ -1,6 +1,7 @@
 """claude_usage's verdict on the saved status line's usage windows."""
 
 import datetime
+import re
 
 NEARLY_OUT = 90.0
 AHEAD_POINTS = 10.0
@@ -8,6 +9,9 @@ FIVE_HOUR_AHEAD = 80.0
 # rate_limits key: (name, length in seconds), in the line's order
 WINDOWS = {"five_hour": ("5h window", 5 * 60 * 60), "seven_day": ("weekly", 7 * 24 * 60 * 60)}
 STATUS = ("on pace", "ahead of pace", "nearly out")
+# `claude -p /usage` lines: "Current week (all models): 36% used · resets Dec 10, 12pm (UTC)"
+SCREEN_LINE = re.compile(r"^Current week \((all models|Fable)\): (\d+(?:\.\d+)?)% used(?: · resets (.+) \(UTC\))?$")
+SCREEN_KEYS = {"all models": "seven_day", "Fable": "fable_week"}
 
 
 def _utc(stamp: float) -> str:
@@ -48,3 +52,30 @@ def usage_lines(limits: dict, written: float, now: float) -> tuple[str, int]:
         raise ValueError("no active Claude usage windows")
     result = max(level for _, level in windows)
     return "; ".join([*(text for text, _ in windows), f"as of {_utc(written)}", STATUS[result]]), result
+
+
+def _reset_time(text: str, now: float) -> float | None:
+    """The UTC time of a /usage reset like 'Dec 10, 12pm' or 'Dec 10, 12:30pm', in the year that puts it at or after
+    a day before now; None when it does not parse."""
+    year = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).year
+    for shape in ("%Y %b %d, %I%p", "%Y %b %d, %I:%M%p"):
+        for y in (year, year + 1):
+            try:
+                at = datetime.datetime.strptime(f"{y} {text}", shape).replace(tzinfo=datetime.timezone.utc)
+            except ValueError:
+                break
+            if at.timestamp() >= now - 86400:
+                return at.timestamp()
+    return None
+
+
+def usage_screen(text: str, now: float) -> dict:
+    """{'seven_day' and/or 'fable_week': (percent used, resets_at or None)} from `claude -p /usage`'s text; {} when it
+    holds no week line (an old CLI, nonessential traffic off, a failed load)."""
+    found = {}
+    for line in text.splitlines():
+        match = SCREEN_LINE.match(line.strip())
+        if match:
+            meter, used, resets = match.groups()
+            found[SCREEN_KEYS[meter]] = (float(used), _reset_time(resets, now) if resets else None)
+    return found

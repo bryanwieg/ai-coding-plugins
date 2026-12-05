@@ -609,8 +609,10 @@ def test_fable_week_gates_premium(repo):
     import fable_week
     five_models(repo, TOP_BASIS)
     path = Path(os.environ["XDG_CONFIG_HOME"]) / "phased-delivery" / "fable-week.json"
-    spent = {**fable_week.new_week(None, fable_week.START_RATES), "used": 50.0}
-    fable_week.save(path, spent)
+    # the week is spent by recorded calls; a stored total alone no longer counts
+    other = {"plan": "/plans/other", "phase": "01-x", "stage": "01.1", "model": "gpt-9-nova", "effort": "medium",
+             "cost": 1.0, "percent": 50.0}
+    fable_week.save(path, {**fable_week.new_week(None, fable_week.START_RATES), "used": 50.0, "calls": [other]})
     steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
     result = drive(repo, steps)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1395,3 +1397,15 @@ def test_stale_measured_finding_is_not_fixed(tmp_path, monkeypatch):
              ("structure", 1, 1): {"file": "src/b.py", "kind": "growth", "by": "driver"},
              ("reuse", 1, 0): {"file": "src/b.py", "kind": "duplicate"}}
     assert rp.resolved(SimpleNamespace(pdir=str(tmp_path)), {}, found) == [("structure", 1, 1)]
+
+
+def test_usage_screen_gates_fable(repo, monkeypatch):
+    """The driver reads `claude -p /usage`: a Fable week at its limit turns Fable off, without taking a step."""
+    five_models(repo, TOP_BASIS)
+    monkeypatch.setenv("FAKE_CLAUDE_USAGE", "Current week (all models): 1% used · resets Dec 10, 12pm (UTC)\n"
+                                            "Current week (Fable): 50% used · resets Dec 10, 12pm (UTC)")
+    steps = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+    result = drive(repo, steps)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Fable off: Fable week 50% used" in result.stderr
+    assert all(model != "gpt-9-nova" for model, _ in made_pairs(repo))

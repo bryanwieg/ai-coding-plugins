@@ -19,6 +19,8 @@
 # driver's live feed) and the result event claude-build.sh parses. A call past the last step
 # exits 1 with a message on stderr and nothing printed.
 # claude-build.sh's probe for --thinking-display: answer as a claude that knows it, without taking a step
+# The driver's /usage reading: answer with FAKE_CLAUDE_USAGE (no week line by default), without taking a step
+case " $* " in *" /usage "*) printf '%s\n' "${FAKE_CLAUDE_USAGE:-}"; exit 0;; esac
 case " $* " in *" --version "*) echo "error: option '--thinking-display <display>' argument is invalid" >&2; exit 1;; esac
 FAKE_CLAUDE_STDIN=$(cat) && export FAKE_CLAUDE_STDIN  # the prompt; the heredoc below takes stdin next
 exec python3 - "$@" <<'PY'

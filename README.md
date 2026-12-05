@@ -131,11 +131,19 @@ is retried one tier up. A review fix whose fixer stops is not retried up: its
 findings go to the reviser in round 1 and are noted in round 2. The caps and
 cutoffs are not yet calibrated.
 
-Premium rows (fable) draw on a weekly budget, the Fable week. Their use is
-capped at 50% of the week's usage. A plan gets 4.1% of the week (50% over 12.25
-plans a week), split across its phases, and a phase's room is what is left of
-the plan's share and of the week. A premium call's cap is that room at the
-learned rate, and is 0 (Fable off) below $3.50. Each premium call's dollar
+Premium rows (fable) draw on a weekly budget. Fable drains the whole week's
+usage fast, so before each call the driver reads the plan's meters from
+`claude -p /usage` (run without `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`,
+read again every 5 minutes), which count Fable used anywhere: other sessions
+and other tools too. Fable runs only while the whole week is on pace: its
+percent used at most 5 points over the share of the week elapsed. It is off
+once the Fable week itself is 50% used. Without a `/usage` reading the pace
+comes from the status line or the build streams, and with none at all only
+the shares below apply. A plan gets 4.1% of the week (50% over 12.25 plans a
+week), split across its phases, and a phase's room is the least of what is
+left of the plan's share, of the plugin's 50% of the week and of the pace
+room. A premium call's cap is that room at the learned rate, and is 0 (Fable
+off) below $3.50. Each premium call's dollar
 cost times that rate is added to the week's record, `fable-week.json` under
 `$XDG_CONFIG_HOME/phased-delivery` (`~/.config` when unset). When Fable is
 off, `run-phase.py` routes no premium call and says why in its feed;

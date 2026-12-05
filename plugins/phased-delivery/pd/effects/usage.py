@@ -3,10 +3,13 @@
 import datetime
 import json
 import os
+import subprocess
 
 from pd.effects.system import Clock
+from pd.rules.usage import usage_screen
 
 LIMIT = 95.0
+SCREEN_TIMEOUT = 60  # seconds; /usage answered in about 3
 WINDOWS = {"five_hour": "5h window", "seven_day": "weekly"}
 
 
@@ -30,6 +33,19 @@ def status_line_reading():
                          for k in WINDOWS if isinstance(limits.get(k), dict)}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+
+
+def screen_reading(now: float) -> dict:
+    """The plan's week meters from `claude -p /usage` (see pd.rules.usage.usage_screen); {} when it cannot be run or
+    shows none. Its limits load only with nonessential traffic allowed, so that setting is left out of its
+    environment."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}
+    try:
+        done = subprocess.run(["claude", "-p", "/usage"], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=SCREEN_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return usage_screen(done.stdout, now) if done.returncode == 0 else {}
 
 
 def last_event(stream: str) -> dict | None:

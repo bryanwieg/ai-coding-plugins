@@ -27,6 +27,7 @@ DEFAULT_EFFORT = "default"
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
 MODEL_ROW_KEYS = ("model", "effort", "tier", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
+SCREEN_KEEP = 300  # seconds a /usage reading is used before it is read again
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
 
@@ -40,6 +41,7 @@ class Routing:
         self.table = table or MODELS_TABLE
         self.allow_fable = allow_fable
         self.work = work
+        self.screen = (-math.inf, {})  # (read at, the /usage reading)
 
     def stale(self) -> str | None:
         """Why models.md no longer matches the table's fingerprint, or None when it does."""
@@ -56,14 +58,26 @@ class Routing:
         """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off."""
         if self.allow_fable:
             return math.inf
-        _, resets_at = week_reading(recent_streams(self.work))
+        now = Clock().now()
+        screen = self._screen(now)
+        used, resets_at = screen.get("seven_day") or week_reading(recent_streams(self.work))
+        fable = screen.get("fable_week", (None, None))[0]
         record = load_week(fable_path(), resets_at)
         phases = len(load_json(os.path.join(self.plan_dir, "plan.json"))["phases"])
         here = self._where()
-        cap, why = rules.premium_cap(record, rules.room(record, here["plan"], phases, here["phase"]), False)
+        pace = rules.pace_room(used, resets_at, now)
+        room = rules.room(record, here["plan"], phases, here["phase"], pace)
+        cap, why = rules.premium_cap(record, room, False, pace, fable)
         if why:
             print(f"[driver] {why}", file=sys.stderr, flush=True)
         return cap
+
+    def _screen(self, now: float) -> dict:
+        """The /usage week meters, read again once SCREEN_KEEP seconds old: Fable used anywhere, by any session or
+        tool, counts."""
+        if now - self.screen[0] >= SCREEN_KEEP:
+            self.screen = (now, usage.screen_reading(now))
+        return self.screen[1]
 
     def route(self, role: str, needs: dict, request: dict) -> dict:
         """The pair for role with needs and request, as pd.cli.select_models route prints it; request's last names

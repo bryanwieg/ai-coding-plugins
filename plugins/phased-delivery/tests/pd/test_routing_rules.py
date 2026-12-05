@@ -3,7 +3,8 @@ import math
 import pytest
 
 from pd.rules.routing import (NO_NEEDS, PLAN_PERCENT, START_RATES, build_cap, charged, current, is_top,
-                              new_week, premium_cap, request, room, route_args)
+                              new_week, pace_room, premium_cap, request, room, route_args)
+from pd.rules.tiers import WEEK
 
 HARD = {"coding": 2, "comprehension": 1, "context": 1, "thinking": 0}
 PLAN = "/plans/one"
@@ -22,9 +23,12 @@ def phase_call(percent, plan=PLAN):
     return {"plan": plan, "phase": "01-demo", "stage": "01.1", "cost": 1.0, "percent": percent}
 
 
-def gate(record, allow=False):
+def gate(record, allow=False, pace=None, fable=None):
     """The premium cap and Fable-off line of the record for phase 01-demo of a two-phase plan."""
-    return premium_cap(record, room(record, PLAN, 2, "01-demo"), allow)
+    return premium_cap(record, room(record, PLAN, 2, "01-demo", pace), allow, pace, fable)
+
+
+HALF_WEEK = 0.5 * WEEK  # seconds to the reset at half the week elapsed
 
 
 ROWS = [  # old test, the decision, what it decides
@@ -39,7 +43,8 @@ ROWS = [  # old test, the decision, what it decides
       "--premium-cap-usd", "2.5", "--prompt-tokens", "9", "--change-lines", "30"]),
     ("routes_by_load: review arguments",
      lambda: args("review", HARD, {}, 0.0), ["--role", "review", "--premium-cap-usd", "0.0"]),
-    ("fable_week_gates_premium: week share spent", lambda: gate(week(50.0)), (0.0, "Fable off: week share spent")),
+    ("fable_week_gates_premium: week share spent", lambda: gate(week(50.0, [phase_call(50.0, "/plans/two")])),
+     (0.0, "Fable off: week share spent")),
     ("fable_week_gates_premium: phase share spent",
      lambda: gate(week(PLAN_PERCENT / 2, [phase_call(PLAN_PERCENT / 2)])), (0.0, "Fable off: phase share spent")),
     ("fable_week_gates_premium: another plan's share",
@@ -49,7 +54,8 @@ ROWS = [  # old test, the decision, what it decides
      (0.0, "Fable off: room under one useful call")),
     ("fable_week_gates_premium: fresh week",
      lambda: gate(week())[0], pytest.approx(PLAN_PERCENT / 2 / (0.10 * 1.4))),
-    ("fable_week_gates_premium: --allow-fable", lambda: gate(week(50.0), allow=True), (math.inf, "")),
+    ("fable_week_gates_premium: --allow-fable", lambda: gate(week(50.0, [phase_call(50.0)]), allow=True),
+     (math.inf, "")),
     ("fable_week_gates_premium: charged",
      lambda: charged(week(1.0), {"cost": 2.0})["calls"][0]["percent"], pytest.approx(2.0 * 0.10 * 1.4)),
     ("fable_week_gates_premium: week reset keeps rates",
@@ -59,6 +65,16 @@ ROWS = [  # old test, the decision, what it decides
      lambda: current({**week(9.0), "resets_at": 100}, 200, now=50)["used"], 9.0),
     ("fable_week_gates_premium: reset time first known",
      lambda: current(week(9.0), 200, now=50), {**week(9.0), "resets_at": 200}),
+    ("pace: half the week elapsed, 40% used", lambda: pace_room(40.0, HALF_WEEK, 0), 15.0),
+    ("pace: no reading", lambda: pace_room(None, None, 0), None),
+    ("pace: on pace leaves the plan's share", lambda: gate(week(), pace=15.0)[0],
+     pytest.approx(PLAN_PERCENT / 2 / (0.10 * 1.4))),
+    ("pace: ahead of pace", lambda: gate(week(), pace=pace_room(60.0, HALF_WEEK, 0)),
+     (0.0, "Fable off: week ahead of pace")),
+    ("pace: little pace room caps the call", lambda: gate(week(), pace=0.7)[0], pytest.approx(0.7 / (0.10 * 1.4))),
+    ("Fable meter at its limit", lambda: gate(week(), pace=15.0, fable=50.0), (0.0, "Fable off: Fable week 50% used")),
+    ("Fable meter under its limit", lambda: gate(week(), fable=49.0)[1], ""),
+    ("a stored total without calls blocks nothing", lambda: gate(week(50.0))[1], ""),
     ("fable_week_gates_premium: no record", lambda: current(None, 200, now=50), new_week(200, START_RATES)),
 ]
 
