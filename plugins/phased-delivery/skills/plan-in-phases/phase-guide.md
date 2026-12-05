@@ -287,9 +287,12 @@ applies.
   changing it.
 - `semantics`: each of `concurrency`, `ordering`, `format`,
   `trust_boundary`, `secrets` and `permissions` the change touches:
-  threads or async work; the order of events or writes; a persisted, file
-  or wire format; input from outside the program; keys, tokens or
-  passwords; who may do what.
+  threads or async work; the order of events or writes; a format code or
+  a schema reads (JSON, a file another program parses, a wire protocol,
+  or the declared key words of a text output a skill names); input from
+  outside the program; keys, tokens or passwords; who may do what. Text
+  only people or models read is not `format`, even when a test compares
+  it exactly.
 - `after_run`: `true` when a step depends on what a run shows (run, read
   the result, then act), else `false`.
 - `retires`: each code path, option or format the stage removes, `[]` when
