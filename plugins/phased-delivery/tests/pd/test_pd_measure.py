@@ -81,8 +81,6 @@ RATE = {"kind": "function", "name": "rates.set_rates", "shape": "set_rates(path:
 SCAFFOLD = {"src/mock.py": "def scaffold(path, size):\n    return None\n"}
 OLD_CODE = {"src/old.py": chain("tally", "t", 12) + "\n\ndef read_config(path):\n    return open(path).read()\n"}
 REWRITE = {"src/b.py": chain("count", "u", 12, 100) + "\n\ndef load_config(path):\n    return path.strip()\n"}
-# module and class bodies are counted from 01.6
-LATER = pytest.mark.xfail(strict=True, reason="returns and bodies are not counted yet")
 RETURNS = {"src/r.py": "def five(a):\n    return a, a, a, a, a\n\n\ndef four(a):\n    return a, a, a, a\n"}
 SPREAD = ("def _triple(a):\n    return a, a, a\n\n\ndef _shared(a):\n    return a, a, a\n\n\n"
           "def main(a):\n    return _triple(a), _shared(a), _shared(a)\n")
@@ -233,10 +231,10 @@ CASES = [
     ("go returns", {}, {"src/r.go": GO_RETURNS}, {"marks": GO}, False, ("limit", "growth", "split"),
      [f("limit", "src/r.go:3", "Five", "returns", 5, "low"),
       f("split", "src/r.go:7", "three", "private_returns", 1, "medium")]),
-    ("module body", {}, {"src/script.py": SCRIPT, "src/constants.py": CONSTANTS}, {"marks": LATER}, False, STATEMENTS,
+    ("module body", {}, {"src/script.py": SCRIPT, "src/constants.py": CONSTANTS}, {}, False, STATEMENTS,
      [f("limit", "src/script.py:1", "<module>", "statements", 26, "low")]),
     # the class body's branches leave out its method's, which is measured as before
-    ("class body", {}, {"src/modes.py": MODES}, {"marks": LATER}, False, STATEMENTS,
+    ("class body", {}, {"src/modes.py": MODES}, {}, False, STATEMENTS,
      [f("limit", "src/modes.py:4", "Modes", "branches", 11, "low")]),
 ]
 

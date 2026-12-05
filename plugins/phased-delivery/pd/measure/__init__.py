@@ -28,6 +28,7 @@ from . import go_counts, python_items, text
 
 LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "returns": 4, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params", "returns")
+BODY_METRICS = ("statements", "nesting", "branches")  # a module or class body is measured for these alone
 # the rules of new code beside the limits; the builder's and the structure reviewer's guides name each (test_guides)
 DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
 SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_returns")
@@ -108,11 +109,9 @@ def python_counts(text):
     of referenced names, lines, residue, calls} of a Python source."""
     tree = ast.parse(text)
     names = bindings(tree)
-    classes = [(q, c.lineno) for q, c in python_items.defs(tree.body, "") if isinstance(c, ast.ClassDef)]
     return {"functions": {q: function_counts(f) for q, f in python_items.defs(tree.body, "")
                           if not isinstance(f, ast.ClassDef)},
-            "bodies": {q: {"line": line, "statements": 0, "nesting": 0, "branches": 0}
-                       for q, line in [("<module>", 1), *classes]},
+            "bodies": {q: body_counts(line, stmts) for q, line, stmts in python_items.bodies(tree)},
             "names": names, "residue": python_items.residue(tree, text, names),
             "boundary": python_items.boundary(tree),
             "calls": [call_shape(n) for n in ast.walk(tree) if isinstance(n, ast.Call)],
@@ -153,6 +152,16 @@ def function_counts(f):
             "branches": sum(isinstance(n, BRANCHES) for n in nodes),
             "params": len(params) - (params[:1] in (["self"], ["cls"])), "returns": returns,
             "kwargs": a.kwarg is not None, "private": python_items.is_private(f.name), "dense": dense, "defaults": python_items.default_params(f)}
+
+
+def body_counts(line, stmts):
+    """A module or class body's counts; an assignment directly in it is not a statement, its branches are."""
+    nodes = list(itertools.chain.from_iterable(ast.walk(s) for s in stmts))
+    return {"line": line,
+            "statements": sum(isinstance(n, ast.stmt) for n in nodes)
+            - sum(isinstance(s, python_items.ASSIGNMENTS) for s in stmts),
+            "nesting": block_depth(stmts, 0),
+            "branches": sum(isinstance(n, BRANCHES) for n in nodes)}
 
 
 def call_shape(call):
@@ -204,7 +213,19 @@ def python_findings(olds, news, limits):
                  for (p, q), c in now_at.items()]
     files = [size_finding({"file": p, "line": 1, "name": "", "edited": p in olds}, "file_lines",
                           news[p]["lines"], olds[p]["lines"] if p in olds else None, limits["file_lines"]) for p in news]
-    return list(itertools.chain.from_iterable(functions)) + [f for f in files if f]
+    bodies = [body_findings(p, news[p], olds.get(p), limits) for p in news]
+    return list(itertools.chain.from_iterable(functions + bodies)) + [f for f in files if f]
+
+
+def body_findings(path, now, was, limits):
+    """Limit and growth findings of a file's module and class bodies, now and was its counts; Go counts have no
+    bodies."""
+    before = (was or {}).get("bodies", {})
+    sites = [({"file": path, "line": c["line"], "name": q, "edited": q in before}, c, before.get(q, {}))
+             for q, c in now.get("bodies", {}).items()]
+    found = [size_finding(site, m, c[m], old.get(m), limits[m])
+             for (site, c, old), m in itertools.product(sites, BODY_METRICS)]
+    return [f for f in found if f]
 
 
 def function_findings(path, qual, now, was, context):
