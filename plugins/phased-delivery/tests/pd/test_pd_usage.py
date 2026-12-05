@@ -1,14 +1,13 @@
-"""O5: python3 -m pd.cli.claude_usage and python3 -m pd.cli.usage_gate print the line and exit with the code of
+"""O5: pd.cli.claude_usage and pd.cli.usage_gate, run in this process, print the line and exit with the code of
 claude-usage.py and usage_gate.py, whose lines are captured. A time of the run is named by plain()."""
+import contextlib
+import importlib
+import io
 import json
 import os
-from pathlib import Path
 import re
-import subprocess
-import sys
 import time
 
-PLUGIN = Path(__file__).resolve().parents[2]
 HOUR = 60 * 60
 DAY = 24 * HOUR
 FUTURE = 4102444800  # 2100-01-01
@@ -25,9 +24,11 @@ WINDOWS = [{"seven_day": (20, 3.5 * DAY)}, {"seven_day": (50, 5 * DAY)}, {"five_
 
 
 def pd_main(module, *argv):
-    result = subprocess.run([sys.executable, "-m", module, *argv], capture_output=True, text=True,
-                            env={**os.environ, "PYTHONPATH": str(PLUGIN)})
-    return result.stdout, result.returncode
+    """module's main(argv) run in this process: (stdout, exit)."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        code = importlib.import_module(module).main(list(argv))
+    return out.getvalue(), code
 
 
 def saved(config, text):

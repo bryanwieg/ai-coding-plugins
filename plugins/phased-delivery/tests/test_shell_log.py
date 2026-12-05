@@ -98,9 +98,10 @@ def test_log_cap(tmp_path):
     commands = tmp_path / "commands"
     commands.mkdir()
     out = tmp_path / "out"
-    go = tmp_path / "go"
+    go, done = tmp_path / "go", tmp_path / "done"
+    # each flag holds the command until the test has looked: at the cap, then while it still runs
     command = (f"yes 0123456789 | head -c 204800; while [ ! -e {go} ]; do sleep 0.05; done; "
-               "echo more; sleep 1; exit 7")
+               f"echo more; while [ ! -e {done} ]; do sleep 0.05; done; exit 7")
     with out.open("w") as sink:
         proc = subprocess.Popen([str(SCRIPT), bash_tool(command)], stdout=sink,
                                 env={**os.environ, "CLAUDE_BUILD_COMMANDS": str(commands),
@@ -111,11 +112,13 @@ def test_log_cap(tmp_path):
         go.touch()
         wait_for(lambda: log.stat().st_mtime_ns > before)
         assert proc.poll() is None
+        done.touch()
         assert proc.wait(timeout=20) == 7
     assert out.read_text() == "0123456789\n" * 18618 + "01more\n"
     text = log.read_text()
     *_, truncated, end = text.splitlines()
-    assert len(text) < 400 and truncated == "-- truncated at the cap"
+    # the header repeats the command; past it, the 100-byte cap leaves little
+    assert len(text) - len(command) < 160 and truncated == "-- truncated at the cap"
     assert end.startswith("-- end 20") and end.endswith(" exit 7")
     assert list(commands.glob("*.log")) == [log]
 
