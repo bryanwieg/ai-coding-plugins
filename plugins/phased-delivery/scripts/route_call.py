@@ -1,7 +1,6 @@
 """Pure helpers run-phase routes calls and charges Fable with: the prompt estimate, a stage's needs, a fix's
-change lines, the top-phase test, the Fable dollar cap, the route arguments, the routed record and the charge."""
+change lines, the top-phase test, the Fable dollar cap, and the charge."""
 
-import json
 import math
 import os
 
@@ -11,10 +10,6 @@ import usage_gate
 
 # A fix's finding of size 'local' changes about this many lines.
 LOCAL_FIX_LINES = 15
-# Route options taken from a request, in this order; those not in KEEP_ZERO are left out when 0.
-REQUEST_OPTIONS = (("up", "--up"), ("down", "--down"), ("premium_cap_usd", "--premium-cap-usd"),
-                   ("prompt_tokens", "--prompt-tokens"), ("change_lines", "--change-lines"))
-KEEP_ZERO = {"premium_cap_usd"}
 
 
 def prompt_tokens(guide, inputs):
@@ -63,22 +58,6 @@ def premium_cap(where, streams, allow):
 def where(plan_dir, pdir):
     """The plan and phase a Fable call is charged to: plans are told apart by the plan folder's absolute path."""
     return {"plan": os.path.realpath(plan_dir), "phase": os.path.basename(os.path.realpath(pdir))}
-
-
-def premium_cap_for(plan_dir, pdir, work, allow):
-    with open(os.path.join(plan_dir, "plan.json"), encoding="utf-8") as f:
-        phases = len(json.load(f)["phases"])
-    return premium_cap({**where(plan_dir, pdir), "plan_phases": phases}, usage_gate.recent_streams(work), allow)
-
-
-def route_args(role, needs, request):
-    head = ["--role", role] + ([] if needs is None else ["--needs", load.needs_arg(needs)])
-    return sum(([option, str(request[key])] for key, option in REQUEST_OPTIONS
-                if key in request and (request[key] or key in KEEP_ZERO)), head)
-
-
-def routed_json(pair, stage_load):
-    return json.dumps({"name": pair["name"], "needs": stage_load["needs"], "dims": stage_load["dims"]})
 
 
 def charge(pair, cost, call):
