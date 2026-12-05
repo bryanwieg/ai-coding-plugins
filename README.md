@@ -57,8 +57,9 @@ The skills never name models. Each stage's brief records its load, and the
 router reads its needs from it: `reasoning` (the judgment facts the brief
 holds: no pattern to follow, a choice to make, a target with three or more
 behaviours, a cited file no check covers, a subtle semantic, a step after
-the run), `span` (the modules and contracts it touches), `context lines` (the
-lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
+the run), `span` (the contracts it touches and the modules it works in: files it
+creates or edits by 30 lines or more, not deletions or small edits), `context
+lines` (the lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
 untested edited module, a deletion or retired contract, a security semantic,
 no checks, five or more behaviours) and `change lines` (the midpoints of its
 files' line bands). Size never raises the model: change lines set the build's

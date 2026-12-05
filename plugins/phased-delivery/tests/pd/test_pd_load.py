@@ -64,7 +64,11 @@ def test_load_matches(tmp_path):
                 service.dimensions(brief, git, base)
             continue
         dims = service.dimensions(brief, git, base)
-        # pd counts only the brief's own files' modules, the old script its cited files' too
+        # pd counts only the brief's own substantive files' modules, the old script every file's and its cited
+        # files' too; pd holds no deleted file in context
+        deleted = sum(len((tmp_path / f["path"]).read_text().splitlines()) for f in brief["files"]
+                      if f["action"] == "delete")
+        assert dims["context_lines"] == expected["context_lines"] - deleted, brief["title"]
         assert without(dims) == without(expected), brief["title"]
         assert dims["span"] - dims["modules"] == expected["span"] - expected["modules"], brief["title"]
         assert dims["modules"] <= expected["modules"], brief["title"]
@@ -74,4 +78,16 @@ def test_load_matches(tmp_path):
 
 
 def without(dims):
-    return {k: v for k, v in dims.items() if k not in ("modules", "span")}
+    return {k: v for k, v in dims.items() if k not in ("modules", "span", "context_lines")}
+
+
+def test_modules_count_substantive_files():
+    def brief(*files):
+        return {"files": [{"path": p, "action": a, "lines": n} for p, a, n in files]}
+    # a rename across many files, or deletions with one-line caller fixes, asks little comprehension
+    assert rules.modules(brief(*[(f"app/m{i}.py", "edit", "under 30") for i in range(6)])) == set()
+    assert rules.modules(brief(("app/old.py", "delete", "over 150"), ("app/user.py", "edit", "under 30"),
+                               ("tests/test_old.py", "delete", "over 150"))) == set()
+    assert rules.modules(brief(("app/new.py", "create", "under 30"), ("app/core.py", "edit", "30-150"),
+                               ("app/big.py", "edit", "over 150"), ("tests/test_core.py", "edit", "30-150"),
+                               ("README.md", "edit", "over 150"))) == {"app/new", "app/core", "app/big"}

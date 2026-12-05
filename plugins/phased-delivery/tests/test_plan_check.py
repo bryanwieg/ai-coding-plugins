@@ -101,10 +101,10 @@ def test_renders_layout(tmp_path):
     md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "# Phase 01: rate limit" in md
     assert "## 01.1 limiter" in md and "## 01.2 wire it in" in md
-    assert "| 01.2 | g | coding:0,comprehension:1,context:0,thinking:1 | after 01.1 | planned |" in md
+    assert "| 01.2 | g | coding:0,comprehension:0,context:0,thinking:1 | after 01.1 | planned |" in md
     assert "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429" in md
     assert "- Counts live in memory. Reason: single process" in md
-    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md
+    assert "Load: reasoning 0, span 3, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:0,context:0,thinking:1" in md
     assert [p.name for p in decoy.parent.iterdir()] == ["plan.json"] and decoy.read_text() == "not json"
 
 
@@ -114,7 +114,7 @@ def test_format_two_renders(tmp_path):
     md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "- `app/ratelimit.py` (create, 30-150): holds check_rate" in md
     assert "- `app/views.py` (edit, under 30): login calls check_rate" in md
-    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md
+    assert "Load: reasoning 0, span 3, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:0,context:0,thinking:1" in md
 
 
 def test_old_format_one_error(tmp_path):
@@ -298,7 +298,7 @@ def test_load_rendered_and_checked(tmp_path):
     assert "Load: reasoning 1, span 2, context lines 0, thinking 0, change lines 90; " \
            "needs coding:1,comprehension:0,context:0,thinking:0" in md
     assert "| 01.1 | g | coding:1,comprehension:0,context:0,thinking:0 | first | planned |" in md
-    assert "Load: reasoning 0, span 4, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:1,context:0,thinking:1" in md and "Model basis" not in md and "tier" not in md
+    assert "Load: reasoning 0, span 3, context lines 0, thinking 1, change lines 15; needs coding:0,comprehension:0,context:0,thinking:1" in md and "Model basis" not in md and "tier" not in md
     code, rows, _ = run(tmp_path, changed(broken))
     assert code == 1
     assert sorted((x["where"], x["kind"]) for x in rows if x["level"] == "error") == [

@@ -67,8 +67,9 @@ def test_old_check_scenarios(tmp_path, monkeypatch):
 
 
 def unloaded(text):
-    """text with each Load line's span and needs left out: pd counts only a stage's own files as its modules."""
-    return LOAD_NEEDS.sub(r"\1\2", text)
+    """text with each Load line's span and needs, and each comprehension need, left out: pd counts only a stage's
+    own substantive files as its modules."""
+    return re.sub(r"comprehension:\d", "comprehension:_", LOAD_NEEDS.sub(r"\1\2", text))
 
 
 def unloaded_files(files):
@@ -141,7 +142,10 @@ def test_tier_lines(tmp_path, monkeypatch):
     plan_tests = old_tests("test_plan_check")
     monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
     offered = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
-    files = {**plan_tests.FILES, "models-available.json": {"tool": "claude", "subagent_model_choice": "allowed",
+    files = copy.deepcopy(plan_tests.FILES)
+    for f in plan_tests.brief(files, "01.2")["files"]:  # a substantive edit, so 01.2 needs comprehension 1
+        f["lines"] = "30-150" if f["action"] == "edit" else f["lines"]
+    files = {**files, "models-available.json": {"tool": "claude", "subagent_model_choice": "allowed",
                                                            "models": offered}}
     code, rows, _ = plan_tests.run(tmp_path, files)
     phase_md = (tmp_path / "plan" / plan_tests.P1 / "phase.md").read_text()

@@ -42,7 +42,7 @@ def thinking(brief: dict, git: Git, base: str) -> int:
 def context_lines(brief: dict, git: Git, base: str) -> int:
     own = {f["path"] for f in brief["files"]}
     held = sum(len(_read(git, "show", f"{base}:{f['path']}").splitlines())
-               for f in brief["files"] if f["action"] != "create")
+               for f in brief["files"] if f["action"] == "edit")  # a deleted file need not be held
     citations = brief["context"]["code_read"] + brief.get("load", {}).get("relies_on", [])
     ranges = {(c["where"], cited(c["where"])) for c in citations if cited(c["where"])}
     return held + sum(n for _, (path, n) in ranges if path not in own)
