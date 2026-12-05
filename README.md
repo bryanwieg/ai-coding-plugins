@@ -70,78 +70,74 @@ the count of `thinking` facts. A brief that holds the old seven scores in
 `model_basis` and no `load` is converted when read. The planner lists the
 models and thinking levels the running tool offers in the plan's
 `models-available.json`, and `plugins/phased-delivery/scripts/select-models.py`
-writes the plan's `models.md` from the routing table.
+writes the plan's `models.md` from `models.json`.
 
-`plugins/phased-delivery/scripts/routing-table.py` writes `routing-table.json`
-from two sources, joined by model and thinking level (low, medium, high): the
-free [Artificial Analysis](https://artificialanalysis.ai) API
-(`model-report.json`, with `model-report.md` for people), which gives each
-model's intelligence index, list prices and output speed, and Cognition's
-[FrontierCode](https://cognition.com/frontiercode) page, whose per-level
-results `fetch-frontiercode.py` reads from the data embedded in it. Each
-candidate in the table keeps its name, a premium flag (output price of $30 or
-more per million tokens), its prices, its coding and intelligence levels, its
-ranks, and its cost and time relative to the best. No source score, cost per
-rollout or token count is kept. The script writes only when the table's
-fingerprint changes. `.github/workflows/model-report.yml` fetches both sources
-weekly and commits the table when it changed. The workflow needs the
-repository secret `ARTIFICIAL_ANALYSIS_API_KEY`; run it by hand from the
-Actions tab to create the first table. The selector writes the table's
-fingerprint and a hash of the observed levels into `models.md`; at the start of each phase the implementer runs
-`select-models.py check` and reruns the selector only when the table or the observed levels changed.
-When the table is missing or Python is unavailable, the planner uses the
-fallback in
-[model-selection.md](plugins/phased-delivery/skills/plan-in-phases/model-selection.md).
-The scripts use only the Python standard library.
+`plugins/phased-delivery/models.json` is the routing table, kept by hand: one
+row per model and thinking level (haiku high, sonnet medium and high, opus
+medium and high, fable low and medium). Each row holds its tier, four
+one-sided ratings (`coding`, `comprehension`, `context`, `thinking`; a rating
+meets every need at or below it), its cost and time relative to the cheapest
+and fastest row, its list prices per million tokens and a premium flag. Cost
+and time come from the Artificial Analysis cost and time per task; the ratings
+are ours. The router matches a row to the tool's model by name and leaves out
+a row the tool does not offer. The selector writes the table's fingerprint
+into `models.md` as its `Table:` line; at the start of each phase the
+implementer runs `select-models.py check` and reruns the selector only when
+the table changed. The scripts use only the Python standard library and run
+the `pd` package.
 
-At each dispatch, `select-models.py route --role ROLE --needs ...` picks one
-candidate the tool offers: `build` for a stage's build and its fixes, `review`
-for the phase review and its prepare and revise steps, `top` for the phase
-review when any of its stages needs 2 on coding, comprehension and context, or
-coding 2 with thinking 2 or more, and for the premium reviser, and `pass` for
-the structure pass and the audit, which need coding, comprehension and context at 1 and
-no thinking. Only candidates at `high` thinking or below count (Fable at
-`medium` at most). A candidate qualifies when each of its levels meets the
-need (a null level meets none), and its coding level is 1 or more unless
-every need is 0. Comprehension and context are the table's intelligence level
-until `assess-run.py --observed` writes observed levels for a candidate, which
-route then uses. A build takes, among the standard (not premium) qualifying
-candidates whose expected time is within 1.5 times the fastest, the lowest
-expected cost: its own cost plus the failure share (0.25, 0.4 or 0.6, by the
-highest need) of the cheapest qualifying candidate with a higher coding level.
-A thinking need of 1 or more moves the pick one thinking level up on the same
-model when that qualifies. When nothing qualifies, the candidate with the
-highest levels on the unmet needs is taken. `--up N` moves the pick to the
-cheapest qualifying candidate with a higher coding level, N times; a premium
-candidate only with `--up 2` or more and a Fable cap above 0; `--down N`
-moves it to the next cheaper candidate. The `review` role takes the cheapest
-standard candidate with intelligence level 2. `top` takes the best
-intelligence rank, and a premium candidate only while the Fable cap is above 0.
+Standard rows carry a tier, dearer and stronger as it rises: tier 0 (haiku
+high, sonnet medium), tier 1 (sonnet high), tier 2 (opus medium) and tier 3
+(opus high). Premium rows (fable) carry none. At each dispatch,
+`select-models.py route --role ROLE --needs ...` picks one row the tool
+offers:
+
+- `build` (a stage's build and its fixes) takes the lowest tier with a row
+  meeting every need, or the top standard tier when none does. `--up N` and
+  `--down N` move that many tiers; a second step up past the top standard tier
+  takes the cheapest premium row meeting the needs, when the weekly premium
+  budget has room.
+- `review` (the phase review) takes the top standard tier; `pass` (the
+  structure pass and the audit) routes as a build at needs of 1 on coding,
+  comprehension and context.
+- `top` (the premium reviser and the review of a phase with a demanding stage)
+  takes the highest-rated premium row while the premium budget has room, else
+  the review pick.
+- `prepare` takes one tier below the stage's build tier, and never below tier
+  1; `revise` takes one tier above the tier of the stage's last builder
+  (`--last`).
+
+Tier 0 holds a cheap slow row (haiku high) and a faster, dearer one (sonnet
+medium). It takes the fast row while the week's usage leaves room: the weekly
+percent left, from the status-line reading in `claude-usage.json`, must be at
+least 40 times the part of the week still to run, so the room asked for falls
+to 0 at the reset. With no reading it takes the cheap row.
+
+`plan-check` writes a Tier column in each phase file's stage table, a line
+with the phase's tier mix and estimated build cost, and a `tier-near` warning
+for a stage one need level short of a cheaper tier. A stage's comprehension
+counts the modules it changes, not the ones it only cites.
 
 Each call has a dollar cap: its token cap at the pair's input price, and at
-least $0.25, since a cheap model's cap at its input price alone would round
-to a cent. A build's token cap is 15 tokens per prompt token times 1 plus its
+least $0.25. A build's token cap is 15 tokens per prompt token times 1 plus its
 change lines over 50, between 150k and 1.5M; a pass's is 400k, and a review's
 or the top pair's is 1M. Claude stages and phase reviews are built headless by
 `plugins/phased-delivery/scripts/claude-build.sh` (`claude -p`). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
-is retried on the next cheaper candidate (`--down 1`). A stage that fails its checks is
-retried one step up. A review fix whose fixer stops is not retried up: its
-findings go to the reviser in round 1 and are noted in round 2. The caps and cutoffs are not yet calibrated.
+is retried on the next cheaper tier (`--down 1`). A stage that fails its checks
+is retried one tier up. A review fix whose fixer stops is not retried up: its
+findings go to the reviser in round 1 and are noted in round 2. The caps and
+cutoffs are not yet calibrated.
 
-Premium candidates (output price of $30 or more per million tokens; among
-Claude models only Fable) draw on a weekly budget, the Fable week. Their use is
-capped at 50% of the week's usage. A plan gets 4.1% of the week (50% over 12.25 plans a
-week), split across its phases, and a phase's room is what is left of the
-plan's share and of the week. A premium call's cap is that room at the learned
-rate, which starts at 0.10% per dollar times a Fable weight of 1.4, and is 0
-(Fable off) below $3.50. Each premium call's dollar cost times that rate is
-added to the week's record, `fable-week.json` under
-`$XDG_CONFIG_HOME/phased-delivery` (`~/.config` when unset). `assess-run.py
---observed` relearns the rate and weight from the plans' own records. When
-Fable is off, `run-phase.py` routes no premium call and says why in its feed
-(`week share spent`, `phase share spent` or `room under one useful call`);
+Premium rows (fable) draw on a weekly budget, the Fable week. Their use is
+capped at 50% of the week's usage. A plan gets 4.1% of the week (50% over 12.25
+plans a week), split across its phases, and a phase's room is what is left of
+the plan's share and of the week. A premium call's cap is that room at the
+learned rate, and is 0 (Fable off) below $3.50. Each premium call's dollar
+cost times that rate is added to the week's record, `fable-week.json` under
+`$XDG_CONFIG_HOME/phased-delivery` (`~/.config` when unset). When Fable is
+off, `run-phase.py` routes no premium call and says why in its feed;
 `--allow-fable` lifts the check for one run.
 
 The builder may edit files and runs only the commands your project's
