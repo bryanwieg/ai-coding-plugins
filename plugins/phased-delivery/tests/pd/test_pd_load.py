@@ -64,21 +64,10 @@ def test_load_matches(tmp_path):
                 service.dimensions(brief, git, base)
             continue
         dims = service.dimensions(brief, git, base)
-        # pd counts only the brief's own substantive files' modules, the old script every file's and its cited
-        # files' too; pd holds no deleted file in context
-        deleted = sum(len((tmp_path / f["path"]).read_text().splitlines()) for f in brief["files"]
-                      if f["action"] == "delete")
-        assert dims["context_lines"] == expected["context_lines"] - deleted, brief["title"]
-        assert without(dims) == without(expected), brief["title"]
-        assert dims["span"] - dims["modules"] == expected["span"] - expected["modules"], brief["title"]
-        assert dims["modules"] <= expected["modules"], brief["title"]
+        assert dims == expected, brief["title"]
         for tokens in (None, 25000):
             assert rules.needs(expected, tokens) == old.needs(expected, tokens)
             assert rules.needs_arg(rules.needs(expected, tokens)) == old.needs_arg(old.needs(expected, tokens))
-
-
-def without(dims):
-    return {k: v for k, v in dims.items() if k not in ("modules", "span", "context_lines")}
 
 
 def test_modules_count_substantive_files():
@@ -91,3 +80,6 @@ def test_modules_count_substantive_files():
     assert rules.modules(brief(("app/new.py", "create", "under 30"), ("app/core.py", "edit", "30-150"),
                                ("app/big.py", "edit", "over 150"), ("tests/test_core.py", "edit", "30-150"),
                                ("README.md", "edit", "over 150"))) == {"app/new", "app/core", "app/big"}
+    # a move, a file created under the name of one the brief deletes, is no more work than the deletion
+    assert rules.modules(brief(("tests/test_a.py", "delete", "over 150"), ("tests/pd/test_a.py", "create", "over 150"),
+                               ("app/b.py", "delete", "30-150"), ("lib/b.py", "create", "30-150"))) == set()

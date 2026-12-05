@@ -10,7 +10,7 @@ import sys
 from pd.effects.system import Git, Runner
 from pd.rules import routing as rules
 from pd.services import models
-from test_pd_load import briefs, repository, without
+from test_pd_load import briefs, repository
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
@@ -96,12 +96,11 @@ def check_load(old, tmp_path):
     tokens = old.prompt_tokens(str(models.STAGE_BUILDER), inputs)
     for brief in given:
         want = old.stage_load(brief, str(tmp_path / "repo"), base, tokens)
-        # pd counts only the brief's own files as its modules, so modules, span and the needs from them differ
-        assert without(models.stage_load(brief, git, base, "\n".join(inputs))["dims"]) == without(want["dims"])
+        assert models.stage_load(brief, git, base, "\n".join(inputs))["dims"] == want["dims"]
         for found in ([{"size": "local"}] * 2, [{"size": "local"}, {"size": "wide"}]):
             lines = old.fix_change_lines(want["dims"], found)
-            assert without(models.stage_load(brief, git, base, "\n".join(inputs), found)["dims"]) == \
-                {**without(want["dims"]), "change_lines": lines}
+            assert models.stage_load(brief, git, base, "\n".join(inputs), found)["dims"] == \
+                {**want["dims"], "change_lines": lines}
 
 
 def test_route_check_charge(tmp_path, monkeypatch, capsys):
