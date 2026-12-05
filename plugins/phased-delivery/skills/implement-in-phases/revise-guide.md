@@ -99,6 +99,17 @@ follows it, and delete the original's stage file; a built stage is not
 split but reopened as above. This is the one exception to adding a stage
 only for new work.
 
+## A failing test
+
+Before blaming a failing test on code that was already broken, and before
+dropping it from a stage's `checks`, run it at the phase's start commit
+(`record.start_commit` in `phase.json`), in a temporary `git worktree`
+removed afterwards. When it fails there too, say so in `notes` with the
+command and its result. When it passes there, a stage of this phase broke
+it: run it at each stage commit since (`git bisect run` or one by one),
+and revise the first stage it fails at, adding the test to that stage's
+`files` or `checks`. Never drop it from a later stage's checks.
+
 ## A practice problem
 
 A problem `practice: stage NN.n` lists findings the stage's builders could

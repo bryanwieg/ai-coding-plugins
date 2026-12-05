@@ -346,14 +346,15 @@ def test_written_test_run_by_a_check(tmp_path):
 
 
 def test_script_tests_warned(tmp_path):
-    def warned(*files, checks=(), done=False):
+    def warned(*files, checks=(), done=False, kind="script-tests", lines="under 30"):
         def change(f):
-            brief(f, "01.2").update(files=[{"path": p, "action": a, "role": "r", "lines": "under 30"} for p, a in files])
+            brief(f, "01.2").update(files=[{"path": p, "action": a, "role": "r", "lines": lines} for p, a in files])
             brief(f, "01.2")["checks"] += list(checks)
             f[P1 + "01.2.json"]["record"].update({"commit": "abc1234"} if done else {})
         code, rows, _ = run(tmp_path, changed(change))
-        assert code == 0, rows
-        return [x["msg"] for x in rows if x["kind"] == "script-tests"]
+        found = [x["msg"] for x in rows if x["kind"] == kind]
+        assert code == (kind != "script-tests" and bool(found)), rows
+        return found
     for name, text in {"scripts/tool.py": "", "tests/test_tool.py": "import tool.py", "tests/test_more.py": "tool.py",
                        "tests/test_none.py": "", "tests/test_ignored.py": "tool.py", ".gitignore": "test_ignored.py"}.items():
         (tmp_path / name).parent.mkdir(exist_ok=True)
@@ -368,6 +369,27 @@ def test_script_tests_warned(tmp_path):
     assert warned(("lib/tool.py", "create")) == []
     assert warned(("tests/test_tool.py", "edit")) == []
     assert warned(("scripts/tool.py", "edit"), done=True) == []
+    # a stage that deletes or rewrites a module breaks the tests reading it: an error, not a warning
+    removed = ["tests/test_more.py, tests/test_tool.py mention a file it deletes or rewrites; add them to files or checks"]
+    assert warned(("scripts/tool.py", "delete"), kind="script-tests-removed") == removed
+    assert warned(("scripts/tool.py", "edit"), kind="script-tests-removed", lines="over 150") == removed
+
+
+def test_unlisted_fixture(tmp_path):
+    def found(text, *files):
+        def change(f):
+            brief(f, "01.2")["goal"] += " " + text
+            brief(f, "01.2")["files"] += [{"path": p, "action": "create", "role": "r", "lines": "under 30"} for p in files]
+        code, rows, _ = run(tmp_path, changed(change))
+        return code, [x["msg"] for x in rows if x["kind"] == "fixture"]
+    assert found("compare with tests/fixtures/old.json.") == (
+        1, ["tests/fixtures/old.json is named but in no stage's files; list it where it is created"])
+    assert found("compare with tests/fixtures/old.json", "tests/fixtures/old.json") == (0, [])
+    assert found("compare with fixtures/old", "pkg/tests/fixtures/old")[1] == []
+    (tmp_path / "tests" / "fixtures" / "old").mkdir(parents=True)
+    (tmp_path / "tests" / "fixtures" / "old" / "a.json").write_text("{}")
+    commit_base(tmp_path)
+    assert found("read tests/fixtures/old") == (0, [])
 
 
 def test_spec_numbers_warned(tmp_path):
