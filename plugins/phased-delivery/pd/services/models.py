@@ -70,9 +70,7 @@ class Routing:
         the tool's model, read back as its row's."""
         rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table)
         asked = {**request, **({"last": row_of(rows, request["last"])} if "last" in request else {})}
-        used, resets_at = week_reading(recent_streams(self.work))
-        pick, why = choose(rows, role, needs, asked, tier0_fast(used, resets_at, Clock().now()))
-        return routed(pick, why, asked)
+        return pair_for(rows, role, needs, asked, recent_streams(self.work))
 
     def charge(self, pair: dict, cost: float | None, stage: str) -> None:
         """Charges a premium pair's cost for stage to the weekly Fable record; a cost unknown (None, a stall) is
@@ -230,6 +228,13 @@ def row_of(rows: list[dict], last: dict) -> dict:
     """The {model, effort} of the offered row the tool's model and effort name; last itself when none does."""
     row = next((r for r in rows if (r["tool_model"], r["effort"]) == (last["model"], last["effort"])), last)
     return {"model": row["model"], "effort": row["effort"]}
+
+
+def pair_for(rows: list[dict], role: str, needs: dict | None, asked: dict, streams: list[str]) -> dict:
+    """The pair of the row choose picks for role, needs and asked, tier 0 fast while the streams' week has room."""
+    used, resets_at = week_reading(streams)
+    pick, why = choose(rows, role, needs, asked, tier0_fast(used, resets_at, Clock().now()))
+    return routed(pick, why, asked)
 
 
 def routed(pick: dict, why: str, asked: dict) -> dict:
