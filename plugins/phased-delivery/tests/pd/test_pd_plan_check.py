@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import inspect
+import json
 import re
 from pathlib import Path
 import shutil
@@ -10,11 +11,14 @@ import subprocess
 import sys
 
 from pd.services.plan_check import check, render_plan
+import test_plan_check as plan_tests
 
 TESTS = Path(__file__).resolve().parents[1]
-OLD_SCRIPT = TESTS.parent / "scripts" / "plan-check.py"
-SHIMS = Path(__file__).resolve().parent / "fixtures" / "old_scripts"
+SCRIPT = TESTS.parent / "scripts" / "plan-check.py"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "plan"
+# the old plan-check.py body's outputs on these plans, captured before it went; {root} and {base} stand for the
+# temporary repository and its base commit
+OLD = json.loads((Path(__file__).resolve().parent / "fixtures" / "plan_check_old.json").read_text())
 # the packet, pack and relocate modes are phase 02's; their scenarios run against pd there
 OTHER_MODES = ("--packet", "--pack", "--relocate", "packet(", "pack(", "relocate(")
 VARIANTS = [[], ["--outline"], ["--phase", "01"]]
@@ -59,51 +63,56 @@ def failures(module, root):
     return failed
 
 
-def test_old_check_scenarios(tmp_path, monkeypatch):
-    plan_tests, shape_tests = old_tests("test_plan_check"), old_tests("test_stage_shape")
-    monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
-    monkeypatch.setattr(shape_tests, "SCRIPTS", SHIMS)
-    assert failures(plan_tests, tmp_path / "plan_check") + failures(shape_tests, tmp_path / "stage_shape") == []
-
-
 def unloaded(text):
     """text with each Load line's span and needs, and each comprehension need, left out: pd counts only a stage's
     own substantive files as its modules."""
     return re.sub(r"comprehension:\d", "comprehension:_", LOAD_NEEDS.sub(r"\1\2", text))
 
 
-def unloaded_files(files):
-    return {name: unloaded(data.decode()) for name, data in files.items()}
+def unloaded_all(value):
+    """value with each string in it unloaded."""
+    if isinstance(value, str):
+        return unloaded(value)
+    if isinstance(value, dict):
+        return {k: unloaded_all(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unloaded_all(v) for v in value]
+    return value
 
 
 def rendered(root):
     return {f.relative_to(root).as_posix(): f.read_bytes() for f in sorted(root.glob("plan/**/*.md"))}
 
 
-def fixture_outputs(script, root, args):
+def old(name, root, base=""):
+    """The captured old output name, unloaded, with the temporary root and base commit put back in."""
+    text = json.dumps(OLD[name]).replace("{root}", json.dumps(str(root))[1:-1]).replace("{base}", base)
+    return unloaded_all(json.loads(text))
+
+
+def texts(files):
+    return {name: data.decode() for name, data in files.items()}
+
+
+def fixture_outputs(root, args):
     shutil.copytree(FIXTURE, root / "plan")
-    p = subprocess.run([sys.executable, str(script), str(root / "plan"), "--repo", str(root), *args],
+    p = subprocess.run([sys.executable, str(SCRIPT), str(root / "plan"), "--repo", str(root), *args],
                        capture_output=True, text=True)
-    return p.stdout, p.returncode, rendered(root)
+    return [p.stdout, p.returncode, texts(rendered(root))]
 
 
-def old_plan_outputs(module, script, root, args):
+def plan_outputs(root, args):
     root.mkdir(parents=True)
-    module.SCRIPT = script
-    return module.run(root, module.FILES, *args), rendered(root)
+    return [list(plan_tests.run(root, plan_tests.FILES, *args)), texts(rendered(root))]
 
 
-def test_same_check_output(tmp_path, monkeypatch):
-    plan_tests = old_tests("test_plan_check")
-    monkeypatch.setattr(plan_tests, "SCRIPT", OLD_SCRIPT)
+def test_same_check_output(tmp_path):
     for k, args in enumerate(VARIANTS):
-        assert fixture_outputs(SHIMS / "plan-check.py", tmp_path / f"f{k}-pd", args) == \
-            fixture_outputs(OLD_SCRIPT, tmp_path / f"f{k}-old", args), args
-        assert old_plan_outputs(plan_tests, SHIMS / "plan-check.py", tmp_path / f"p{k}-pd", args) == \
-            old_plan_outputs(plan_tests, OLD_SCRIPT, tmp_path / f"p{k}-old", args), args
+        assert unloaded_all(fixture_outputs(tmp_path / f"f{k}", args)) == old("fixture", tmp_path / f"f{k}")[k], args
+        assert unloaded_all(plan_outputs(tmp_path / f"p{k}", args)) == old("plan", tmp_path / f"p{k}")[k], args
 
 
-def two_phases(plan_tests):
+def two_phases():
     """The old tests' plan with a docs phase 02 whose stage cites a missing file: a check renders phase 01 only."""
     f = copy.deepcopy(plan_tests.FILES)
     f["plan.json"]["phases"] = [{**f["plan.json"]["phases"][0], "kind": "work"},
@@ -125,22 +134,19 @@ def cleared(root):
 
 
 def test_render_matches(tmp_path):
-    plan_tests = old_tests("test_plan_check")
     plan = tmp_path / "plan"
-    _, _, summary = plan_tests.run(tmp_path, two_phases(plan_tests))
-    old_checked = cleared(tmp_path)
+    _, _, summary = plan_tests.run(tmp_path, two_phases())
+    captured = old("render", tmp_path)
+    assert unloaded_all(texts(cleared(tmp_path))) == captured["checked"]
     checked = check(str(plan), str(tmp_path), {"spec": str(tmp_path / "spec.md"), "design": None}, False, None)
     assert summary["rendered"] == ["01-rate-limit/phase.md", "plan.md"]
-    assert (checked.rendered, cleared(tmp_path)) == (summary["rendered"], old_checked)
-    old_paths = plan_tests.plan_check.render_plan(str(plan))
-    old_rendered = cleared(tmp_path)
-    assert (render_plan(str(plan)), unloaded_files(rendered(tmp_path))) == (old_paths, unloaded_files(old_rendered))
-    assert "02-more/phase.md" in "".join(old_rendered)
+    assert (checked.rendered, unloaded_all(texts(cleared(tmp_path)))) == (summary["rendered"], captured["checked"])
+    assert render_plan(str(plan)) == captured["paths"]
+    assert unloaded_all(texts(rendered(tmp_path))) == captured["rendered"]
+    assert "02-more/phase.md" in "".join(captured["rendered"])
 
 
-def test_tier_lines(tmp_path, monkeypatch):
-    plan_tests = old_tests("test_plan_check")
-    monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
+def test_tier_lines(tmp_path):
     offered = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
     files = copy.deepcopy(plan_tests.FILES)
     for f in plan_tests.brief(files, "01.2")["files"]:  # a substantive edit, so 01.2 needs comprehension 1
