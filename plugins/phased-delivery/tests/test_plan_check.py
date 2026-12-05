@@ -325,9 +325,23 @@ def test_whole_file_check_warned(tmp_path):
         return [x["msg"] for x in rows if x["kind"] == "checks-scope"]
     assert warned("python -m pytest -q tests/test_limit.py") == [
         "check runs all of tests/test_limit.py; select the stage's tests with ::name or -k"]
-    assert warned("python -m pytest -q tests/test_limit.py::test_a tests/test_b.py::test_c") == []
+    assert warned("python -m pytest -q tests/test_limit.py::test_sixth tests/test_b.py::test_c") == []
     assert warned("python -m pytest -q tests/test_limit.py -k 'limit'") == []
     assert warned("python3 scripts/check.py", "test -f src/a.py") == []
+
+
+def test_written_test_run_by_a_check(tmp_path):
+    """A test the stage writes (01.2 writes tests/test_limit.py::test_sixth) must be run by one of its pytest
+    checks."""
+    def unrun(*checks):
+        code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2").update(checks=list(checks))))
+        return code, [x["msg"] for x in rows if "run by none" in x["msg"]]
+    assert unrun("python -m pytest -q tests/test_limit.py::test_other") == (
+        1, ["tests/test_limit.py::test_sixth (writes) is run by none of the checks"])
+    assert unrun("python -m pytest -q tests/test_other.py")[1] != []
+    for covered in ("python -m pytest -q tests/test_limit.py::test_sixth", "python -m pytest -q tests/test_limit.py",
+                    "python -m pytest -q tests/test_limit.py -k limit", "python3 scripts/check.py"):
+        assert unrun(covered)[1] == [], covered
 
 
 def test_script_tests_warned(tmp_path):

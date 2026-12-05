@@ -7,6 +7,7 @@ from pd.rules.citations import norm
 
 WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests", "spec-numbers",
             "tier-near"}
+RUN_ACTIONS = ("writes", "turns on")  # the test actions whose test the stage's checks must run
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
@@ -57,8 +58,27 @@ def _lengths(sid, file, b):
 
 
 def _unit_tests(sid, file, b):
-    return [problem(file, sid, "tests", f"unit test {t['test']} needs why_unit")
-            for t in b["tests"] if t["kind"] == "unit" and not t.get("why_unit")]
+    why = [problem(file, sid, "tests", f"unit test {t['test']} needs why_unit")
+           for t in b["tests"] if t["kind"] == "unit" and not t.get("why_unit")]
+    # a test the stage writes or turns on that no check runs passes the gate unseen; only pytest checks name
+    # their tests, so checks through another runner or a project script are not judged
+    pytest = [cmd for cmd in b["checks"] if "pytest" in cmd]
+    unrun = [problem(file, sid, "tests", f"{t['test']} ({t['action']}) is run by none of the checks")
+             for t in b["tests"] if pytest and t["action"] in RUN_ACTIONS
+             and not any(selects(cmd, t["test"].strip("`")) for cmd in pytest)]
+    return why + unrun
+
+
+def selects(cmd: str, test: str) -> bool:
+    """Whether the check command cmd runs test (a path or path::name): it names the path, and when it selects
+    that file's tests by ::name, this test's name. A -k expression also matches module and class names, so a
+    check with -k counts as running its file's tests."""
+    path, _, name = test.partition("::")
+    if path not in cmd:
+        return False
+    if name and f"{path}::" in cmd:
+        return f"{path}::{name.split('[')[0]}" in cmd
+    return True
 
 
 def _quote_found(q, text):
