@@ -29,7 +29,8 @@ from pd.render.models import render_models
 from pd.rules import routing
 from pd.rules.load import NEEDS, needs_arg
 from pd.rules.tiers import choose
-from pd.services.models import MODELS_TABLE, fingerprint, load_models, offered_rows, pair_for
+from pd.services.models import (MODELS_TABLE, fingerprint, load_models, offered_rows, pair_for,
+                                week_reading)
 
 PROG = "python3 -m pd.cli.select_models"
 SUBCOMMANDS = ("check", "route")
@@ -103,7 +104,8 @@ def check(args: argparse.Namespace) -> int:
 def route(args: argparse.Namespace) -> int:
     steps = {**{k: getattr(args, k) for k in routing.STEP_KEYS}, **({"last": args.last} if args.last else {})}
     asked = routing.request(args.role, args.needs, steps, args.premium_cap_usd)
-    print(json.dumps(pair_for(offered_rows(args.path, args.table), asked["role"], asked["needs"], asked, [])))
+    rows = offered_rows(args.path, args.table)
+    print(json.dumps(pair_for(rows, asked["role"], asked["needs"], asked, week_reading([]))))
     return 0
 
 

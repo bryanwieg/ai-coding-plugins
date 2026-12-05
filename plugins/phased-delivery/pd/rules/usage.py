@@ -3,11 +3,13 @@
 import datetime
 import re
 
+from pd.rules.tiers import week_left
+
 NEARLY_OUT = 90.0
 AHEAD_POINTS = 10.0
 FIVE_HOUR_AHEAD = 80.0
-# rate_limits key: (name, length in seconds), in the line's order
-WINDOWS = {"five_hour": ("5h window", 5 * 60 * 60), "seven_day": ("weekly", 7 * 24 * 60 * 60)}
+# rate_limits key: name, in the line's order
+WINDOWS = {"five_hour": "5h window", "seven_day": "weekly"}
 STATUS = ("on pace", "ahead of pace", "nearly out")
 # `claude -p /usage` lines: "Current week (all models): 36% used · resets Dec 10, 12pm (UTC)"
 SCREEN_LINE = re.compile(r"^Current week \((all models|Fable)\): (\d+(?:\.\d+)?)% used(?: · resets (.+) \(UTC\))?$")
@@ -25,7 +27,7 @@ def _valid(used, resets) -> bool:
 
 def _window(key: str, window, now: float) -> tuple[str, int] | None:
     """(description, level) of one window, None once it has reset by now; ValueError naming it when invalid."""
-    name, length = WINDOWS[key]
+    name = WINDOWS[key]
     fields = window if isinstance(window, dict) else {}
     used, resets = fields.get("used_percentage"), fields.get("resets_at")
     if not _valid(used, resets):
@@ -34,7 +36,7 @@ def _window(key: str, window, now: float) -> tuple[str, int] | None:
         return None
     pace, ahead = "", used >= FIVE_HOUR_AHEAD
     if key == "seven_day":
-        elapsed = min(100, max(0, 100 * (1 - (resets - now) / length)))
+        elapsed = 100 * (1 - week_left(resets, now))
         pace, ahead = f", {elapsed:.0f}% of window elapsed", used - elapsed >= AHEAD_POINTS
     level = 2 if used >= NEARLY_OUT else int(ahead)
     return f"{name} {used:g}% used{pace} (resets {_utc(resets)})", level

@@ -104,12 +104,17 @@ def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast:
     return ROLE_RULES[role](rows, needs, request, fast)
 
 
+def week_left(resets_at: float, now: float) -> float:
+    """The share of the week still to run at now, 0 to 1, for a week that resets at resets_at; every pace rule (the
+    fast row, the Fable gate, claude_usage's verdict) measures from it."""
+    return min(max((resets_at - now) / WEEK, 0.0), 1.0)
+
+
 def tier0_fast(used: float | None, resets_at: float | None, now: float) -> bool:
     """Whether tier 0 may take its fast row: the week's weekly used percent and reset time at now."""
     if used is None or resets_at is None:
         return False
-    left = min(max((resets_at - now) / WEEK, 0.0), 1.0)
-    return 100 - used >= FAST_ROOM * left
+    return 100 - used >= FAST_ROOM * week_left(resets_at, now)
 
 
 def highest(needs: list[dict]) -> dict:

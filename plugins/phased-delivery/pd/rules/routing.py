@@ -6,7 +6,7 @@ Pure: no file, process or clock access.
 import math
 
 from pd.rules.load import needs_arg
-from pd.rules.tiers import WEEK
+from pd.rules.tiers import week_left
 
 ROLES = ("build", "fix", "review", "top", "pass", "prepare", "revise")
 ROUTED_AS = {"fix": "build"}  # a fix is routed as a build of its stage
@@ -84,8 +84,7 @@ def pace_room(week_used, resets_at, now):
     reading. Fable drains the whole week fast, so it runs only while the week is on pace."""
     if week_used is None or resets_at is None:
         return None
-    elapsed = 100 * (1 - min(max((resets_at - now) / WEEK, 0.0), 1.0))
-    return elapsed + PACE_POINTS - week_used
+    return 100 * (1 - week_left(resets_at, now)) + PACE_POINTS - week_used
 
 
 def room(record, plan, plan_phases, phase, pace=None):

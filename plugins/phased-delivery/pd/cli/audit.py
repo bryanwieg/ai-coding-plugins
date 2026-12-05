@@ -28,7 +28,7 @@ from pd.effects.system import Git, Runner
 from pd.render.audit import audit_report
 from pd.rules import routing
 from pd.services.audit import audit
-from pd.services.models import MODELS_TABLE, offered_rows, pair_for
+from pd.services.models import MODELS_TABLE, offered_rows, pair_for, week_reading
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -48,7 +48,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def pass_pair(available: str, table: str) -> dict:
     """The pass role's pair of the models table for the available models, as select_models route picks it."""
     asked = routing.request("pass", None, {}, 0.0)
-    return pair_for(offered_rows(available, table), asked["role"], asked["needs"], asked, [])
+    return pair_for(offered_rows(available, table), asked["role"], asked["needs"], asked, week_reading([]))
 
 
 def main(argv: list[str]) -> int:
