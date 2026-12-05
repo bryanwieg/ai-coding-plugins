@@ -103,13 +103,14 @@ offers:
 - `top` (the premium reviser and the review of a phase with a demanding stage)
   takes the highest-rated premium row while the premium budget has room, else
   the review pick.
-- `prepare` takes one tier below the stage's build tier, and never below tier
-  1; `revise` takes one tier above the tier of the stage's last builder
+- `prepare` takes one tier below the build tier for the highest of each need
+  across the phase's stages, and never below tier 1; `revise` takes one tier above the tier of the stage's last builder
   (`--last`).
 
 Tier 0 holds a cheap slow row (haiku high) and a faster, dearer one (sonnet
 medium). It takes the fast row while the week's usage leaves room: the weekly
-percent left, from the status-line reading in `claude-usage.json`, must be at
+percent left, from the newest usage reading (the status line's
+`claude-usage.json` or a recent call's rate-limit event), must be at
 least 40 times the part of the week still to run, so the room asked for falls
 to 0 at the reset. With no reading it takes the cheap row.
 
