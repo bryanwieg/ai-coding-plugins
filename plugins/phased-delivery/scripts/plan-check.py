@@ -955,4 +955,4 @@ def main(argv):
 
 
 if __name__ == "__main__":  # the command runs pd; old scripts still load the module body
-    sys.exit(importlib.import_module("pd_command").run("plan_check", sys.argv[1:]))
+    sys.exit(sibling("pd_command").run("plan_check", sys.argv[1:]))
