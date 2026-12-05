@@ -15,7 +15,8 @@ temporary copy of DIR's listed files, and adds their findings under each
 hotspot as refactor suggestions; a pass that exits non-zero or writes no
 valid review file is noted as not reviewed. Settings come from DIR's
 .phased-delivery/helpers.json. Never writes in DIR. Exit 2 on an invalid
-settings file, an --out inside DIR or --review without --available.
+settings file, an --out inside DIR, a DIR not in a git repository or
+--review without --available.
 """
 
 import argparse

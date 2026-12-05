@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from pd.cli import audit as audit_cli
 from test_audit import FILES, TESTS, git
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -78,3 +79,11 @@ def test_matches_audit(tmp_path, monkeypatch, capsys):
         assert pd_audit("--repo", str(repo), *args) == old, args
     assert "structure suggestion: medium split line 4" in old[1] and old[1].count("not reviewed") == 2
     assert git(repo, "status", "--porcelain", "--ignored") == status
+
+
+def test_not_a_repository(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    monkeypatch.setattr(sys, "argv", ["audit.py"])
+    assert audit_cli.main(["--repo", str(tmp_path)]) == 2
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == ("", f"audit.py: --repo {tmp_path} is not in a git repository\n")
