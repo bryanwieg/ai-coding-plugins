@@ -135,13 +135,14 @@ def _build(ctx, action):
     patches = args["run"].get("patches", {})
     extra = [failed_patch_line(patches[sid])] if sid in patches else []
     brief = load_json(os.path.join(ctx.pdir, f"{sid}.json"))["brief"]
-    pair = stage_pair(ctx, brief, call_inputs(ctx, sid, "build", extra)[0], {"up": args["up"], "down": args["down"]})
+    prepared = call_inputs(ctx, sid, "build", extra)
+    pair = stage_pair(ctx, brief, prepared[0], {"up": args["up"], "down": args["down"]})
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}
     say(f"stage {sid}: build")
     ask = {"label": f"build-{sid}", "kind": "build", "sid": sid, "extra": extra, "keep_briefs": True, "what": sid,
-           "flags": {"fix": args["fix"]}}
+           "flags": {"fix": args["fix"]}, "prepared": prepared}
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
     flags = {"fix": args["fix"], "fix_tests": args["fix"]}
