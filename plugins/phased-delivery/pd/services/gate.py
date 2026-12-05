@@ -81,10 +81,10 @@ class Gate:
             raise Refused(dirty, 1)
         self._save_phase(pj, start_commit=self.git.head(), preexisting=now)
 
-    def record(self, args, on_checks=None) -> dict:
+    def record(self, args, on_checks) -> dict:
         """Log an attempt, or a review, prepare or revise run, from args (record's options); gate an attempt,
-        calling on_checks just before its checks run or are reused. The printed line: {stage, attempt, result,
-        outside, checks, measured}."""
+        calling on_checks, when not None, just before its checks run or are reused. The printed line: {stage,
+        attempt, result, outside, checks, measured}."""
         a = args
         pj, stages = self._started()
         base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort, "exit": a.exit_code,

@@ -5,7 +5,7 @@ from pd.render import assess as assess_render, audit as audit_render, stats as s
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "skills" / "plan-in-phases" / "model-selection.md"
-DRIVER = ROOT / "scripts" / "run-phase.py"
+DRIVER = ROOT / "pd" / "rules" / "driver.py"
 
 
 def test_model_selection_leaves_the_loop_to_the_driver():
