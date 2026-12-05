@@ -1,5 +1,5 @@
-"""O4: python3 -m pd.cli.audit prints the report audit.py prints, reviews included, and exits as it does."""
-import importlib.util
+"""O4: python3 -m pd.cli.audit prints the report audit.py printed, reviews included, and exits as it did; the old
+reports are captured."""
 import json
 import os
 from pathlib import Path
@@ -7,10 +7,18 @@ import subprocess
 import sys
 
 from pd.cli import audit as audit_cli
-from test_audit import FILES, TESTS, git
 
-PLUGIN = Path(__file__).resolve().parents[2]
-SCRIPTS = PLUGIN / "scripts"
+TESTS = Path(__file__).resolve().parents[1]
+PLUGIN = TESTS.parent
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+LONG = "def build_report(rows):\n" + "".join(f"    rows.step{i}()\n" for i in range(60))
+FILES = {"src/report.py": "import requests\n\n\n" + LONG + "\n\nbuild_report(requests.get('x'))\n",
+         "src/tools.py": "def alpha():\n    return 1\n\n\ndef beta():\n    return 2\n\n\ndef gamma():\n    return 3\n",
+         "src/main.py": "from tools import alpha, beta, gamma\n\nprint(alpha(), beta(), gamma())\n",
+         "tests/test_report.py": LONG.replace("build_report", "test_long"),
+         "README.md": "notes\n"}
 REVIEW = {"findings": [{"type": "structure", "kind": "split", "level": "medium", "severity": "should-fix",
                         "stage": "phase", "file": "src/report.py", "line": 4, "action": "fix", "size": "stage",
                         "evidence": "statements 60; moving steps 30-59 out reaches 30"}], "verdict": "ready"}
@@ -21,17 +29,9 @@ STEPS = [{"files": {".audit-reviews/01-structure.json": json.dumps(REVIEW)}}, {"
          {"files": {".audit-reviews/02-reuse.json": json.dumps({"findings": [], "verdict": "ready"})}}]
 
 
-def old_audit(monkeypatch, capsys, *argv):
-    """(exit code, stdout) of audit.py's main, loaded from its file, run with argv."""
-    spec = importlib.util.spec_from_file_location("old_audit", SCRIPTS / "audit.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    monkeypatch.setattr(sys, "argv", ["audit.py", *argv])
-    try:
-        code = module.main(list(argv))
-    except SystemExit as e:
-        code = e.code
-    return code, capsys.readouterr().out
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], env={**os.environ, **GIT_ENV}, capture_output=True,
+                          text=True, check=True).stdout
 
 
 def pd_audit(*argv):
@@ -56,7 +56,21 @@ def fake_claude(tmp_path, monkeypatch):
     return reset
 
 
-def test_matches_audit(tmp_path, monkeypatch, capsys):
+# audit.py's reports of the repository below: the report.py hotspot, the nine many.py hotspots after it, the findings
+HEAD = ("# Audit\n\n## Hotspots\n\n1. `src/report.py:4` build_report score 9\n"
+        "   - high limit line 4 build_report: statements 60/25\n")
+LISTED = "".join(f"{i + 2}. `src/many.py:{4 * i + 1}` f{i:02d} score 1\n"
+                 f"   - low unreferenced line {4 * i + 1} f{i:02d}: references 0/1\n" for i in range(9))
+FINDINGS = ("\n## Findings\n\n### src/many.py\n\n"
+            + "".join(f"- low unreferenced line {4 * i + 1} f{i:02d}: references 0/1\n" for i in range(12))
+            + "\n### src/report.py\n\n- high limit line 4 build_report: statements 60/25\n\n## Not measured\n\nnone\n")
+REVIEWED = ("   - structure suggestion: medium split line 4: statements 60; moving steps 30-59 out reaches 30\n"
+            "   - reuse: not reviewed (exit 1)\n2. `src/many.py:1` f00 score 1\n"
+            "   - low unreferenced line 1 f00: references 0/1\n   - structure: not reviewed (no valid review file: "
+            "JSONDecodeError Expecting value: line 1 column 1 (char 0))\n")
+
+
+def test_matches_audit(tmp_path, monkeypatch):
     repo = tmp_path / "r"
     for path, text in {**FILES, **MANY}.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
@@ -70,14 +84,13 @@ def test_matches_audit(tmp_path, monkeypatch, capsys):
                                      "models": [{"id": "gpt-9-sol", "efforts": ["high"], "match": "Model C"}]}))
     reset = fake_claude(tmp_path, monkeypatch)
     review = ("--review", "--available", str(available), "--table", str(TESTS / "fixtures" / "models.json"))
-    cases = [(), ("--hotspots", "1"), ("--out", str(tmp_path / "report.md")), ("--out", str(repo / "report.md")),
-             ("--review",), ("--hotspots", "2", *review)]
-    for args in cases:
+    cases = [((), (0, HEAD + LISTED + FINDINGS)), (("--hotspots", "1"), (0, HEAD + FINDINGS)),
+             (("--out", str(tmp_path / "report.md")), (0, HEAD + LISTED + FINDINGS)),
+             (("--out", str(repo / "report.md")), (2, "")), (("--review",), (2, "")),
+             (("--hotspots", "2", *review), (0, HEAD + REVIEWED + FINDINGS))]
+    for args, expected in cases:
         reset()
-        old = old_audit(monkeypatch, capsys, "--repo", str(repo), *args)
-        reset()
-        assert pd_audit("--repo", str(repo), *args) == old, args
-    assert "structure suggestion: medium split line 4" in old[1] and old[1].count("not reviewed") == 2
+        assert pd_audit("--repo", str(repo), *args) == expected, args
     assert git(repo, "status", "--porcelain", "--ignored") == status
 
 

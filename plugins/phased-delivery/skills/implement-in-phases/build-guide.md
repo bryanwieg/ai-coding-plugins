@@ -55,9 +55,10 @@ command, output and exit code, which it gets from `build-check.py record
   (`<phase dir>/NN.n.json`) and resumes from the records alone: a rerun
   clears the halt and continues with the first step not yet recorded. A
   phase already built is only reported.
-- Every model call is a headless `claude` through `scripts/claude-build.sh`,
-  at the model, thinking level and cost cap `select-models.py route`
-  prints. Version 1 builds with Claude only, as if Codex were off.
+- Every model call is a headless `claude` that the driver itself starts (see
+  "Model calls"), at the model, thinking level and cost cap
+  `select-models.py route` prints. Version 1 builds with Claude only; the
+  Codex path is deprecated.
 - `scripts/build-check.py` keeps the attempts, gates each build, records
   the needs each attempt was routed with and makes the commits, so nothing is counted or written by
   hand.
@@ -191,15 +192,15 @@ parallel. For each:
      the brief unchanged the stage is routed again one tier down, and if it
      revises it the new revision is built. A later budget stop at the same
      revision is restored and routed again;
-   - stalled (`claude-build.sh` exit 7: no progress for
+   - stalled (exit 7: no progress for
      `CLAUDE_BUILD_STALL` seconds while the model worked or a command ran):
      the call's folder is kept as `NN-label.stalled-K`, its edits are
      undone and it runs once more in a new folder, not as a try of the
-     pair; a second stall halts `stalled`. `claude-build.sh` exit 10 (no
+     pair; a second stall halts `stalled`. Exit 10 (no
      progress for `CLAUDE_BUILD_TASK_STALL` seconds while a background task
      was listed, or the call's third hung command) halts `stalled` at once,
      with the verdict and the `stall.md` path. This exit 10 is
-     `claude-build.sh`'s, kept apart from `run-phase.py`'s own exit 10
+     the call's, kept apart from `run-phase.py`'s own exit 10
      (halted). Each stalled call is recorded with its exit (for a stage, as
      an error attempt), so a premium call's cap is charged to the Fable week; a stalled
      prepare, exit 7 or 10, does not count as the phase's prepare. This
@@ -303,10 +304,10 @@ of `pd/rules/routing.py`.
   gets 400000, `review`, `top`, `prepare` and `revise` 1000000. `cap_usd` is that many tokens
   at the pick's input price, rounded to cents, and never below $0.25
   (`MIN_CAP_USD`); for a premium pick, never above `--premium-cap-usd`.
-  `claude-build.sh` stops the call there. There is no time limit per
+  `claude` stops the call there (`--max-budget-usd`). There is no time limit per
   attempt; the stall watchdog stays as it is.
 - **Budget stop:** the first build of a stage's revision that
-  `claude-build.sh` stops at its cap (exit 8) runs the reviser, which may
+  stops at its cap (`--max-budget-usd`; the call's exit 8) runs the reviser, which may
   split an `internals` stage. Unchanged, the stage is retried one tier
   down; revised, the new revision is built. Later budget stops of that
   revision step down a tier without the reviser (see "Build each stage" above).
@@ -320,7 +321,7 @@ of `pd/rules/routing.py`.
   of the week, at 1.75 plans a day: a plan's share is 50 / 12.25 percent of the week and a
   phase's that over its plan's phase count. The record is
   `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/fable-week.json`, outside
-  any repository, kept by `scripts/fable_week.py` and started over at the
+  any repository, kept by the driver (`pd.services.models`) and started over at the
   weekly reset; plans are told apart by the plan folder's absolute path.
   Each premium call is charged its cost (its `cap_usd` when the cost is
   unknown, as for a stall) times the weekly percent per dollar times the
@@ -336,52 +337,43 @@ of `pd/rules/routing.py`.
   review stopped at its cap is charged, then run once more on the `review`
   pick; a second stop at the cap, or a standard review's, halts
   `review-capped`.
-- **Codex runs** charge nothing to the Fable week: Codex runs on its own
-  quota.
-- **Codex builds** have no cap: `codex exec` has no budget option, and
-  Codex runs on its own quota (see "Builders in another tool" in
+- **Codex runs** (a deprecated path, unused in version 1) charge nothing to
+  the Fable week: Codex runs on its own quota.
+- **Codex builds** (deprecated) have no cap: `codex exec` has no budget
+  option, and Codex runs on its own quota (see "Builders in another tool" in
   [codex.md](../plan-in-phases/codex.md)).
 
-### claude-build.sh
+### Model calls
 
-Claude stages and reviews are built headless, so a runaway is stopped, not
-just counted:
+The driver runs every stage, fix, review and revise call as a headless
+`claude -p` in the repository, with the phased-delivery plugin off:
 
-```
-scripts/claude-build.sh REPO PROMPT MODEL EFFORT BUDGET_USD OUTDIR [GUIDE]
-```
+- `--model`, `--effort` and `--max-budget-usd` are route's `model`,
+  `effort` and `cap_usd`.
+- The fixed guide, stage-builder.md (or phase-reviewer.md and the other
+  guides), goes in with `--append-system-prompt-file`, where the prompt
+  cache keeps it across calls; `--exclude-dynamic-system-prompt-sections` is
+  always passed so that prefix stays the same. The call's inputs are sent as
+  the prompt.
+- The call's folder keeps `prompt.md` (guide and inputs together, for
+  reading), `report.md` (the final message), `stream.jsonl`, `stderr.txt`,
+  `live.log` (`tail -f` it to watch the call), `progress.log` (one line per
+  event), `commands/NN.log` (each command's output, capped by
+  `CLAUDE_BUILD_LOG_CAP`, default 50 MB) and, when the call stalls,
+  `stall.md`; every file is kept.
+- The driver commits; a call never does.
 
-PROMPT is a file outside REPO holding the call's inputs; its text is passed
-to `claude -p`. GUIDE is the fixed guide, stage-builder.md (or
-phase-reviewer.md), passed with `--append-system-prompt-file`, where the
-prompt cache keeps it across calls; `--exclude-dynamic-system-prompt-sections`
-is always passed so that prefix stays the same. With no GUIDE, PROMPT holds
-the guide too. The driver passes GUIDE and keeps `prompt.md`, guide and
-inputs together, in the call's folder for reading. Claude works in REPO with the phased-delivery plugin off and
-`--max-budget-usd BUDGET_USD`. MODEL, EFFORT and BUDGET_USD are route's
-`model`, `effort` and `cap_usd`. OUTDIR receives `report.md` (the final
-message), `stream.jsonl`, `stderr.txt`, `live.log` (`tail -f` it to watch
-the call), `progress.log` (one line per event), `commands/NN.log` (each
-command's output, capped by `CLAUDE_BUILD_LOG_CAP`, default 50 MB) and,
-when the call stalls, `stall.md`; every file is kept. It prints
-`Tokens: N` and `Cost: X.XX` (each `unknown` when claude reports none).
-Exit: 0 built; 2 usage; 7 stalled while the model worked or a command ran
-(`CLAUDE_BUILD_STALL`, default 300 s); 10 stalled while a background task
-was listed (`CLAUDE_BUILD_TASK_STALL`, default 1800 s) or on the call's
-third hung command (a hung command alone is stopped with exit 124); 8 the
-budget was reached; other non-zero: claude's exit status. Never commits.
-See "When a call stalls" below.
-
-`CLAUDE_BUILD_PERMISSIONS` sets the permission mode. Unset:
-`acceptEdits`, so file edits work and commands follow the project's own
-allow rules (a command they do not allow cannot run). `bypassPermissions`:
-only for a session already in a sandbox container (the ai-coding sandbox
-sets it already). Any other value exits 2.
+`CLAUDE_BUILD_PERMISSIONS` sets the permission mode. Unset: `acceptEdits`,
+so file edits work and commands follow the project's own allow rules (a
+command they do not allow cannot run). `bypassPermissions`: only for a
+session already in a sandbox container (the ai-coding sandbox sets it
+already).
 
 ## When a call stalls
 
-`claude-build.sh` watches each call in one of three states and stops it
-after too long without progress. The stopped try's folder (kept as
+The driver's watchdog watches each call in one of three states and stops
+it after too long without progress (`CLAUDE_BUILD_STALL` and
+`CLAUDE_BUILD_TASK_STALL` set the limits). The stopped try's folder (kept as
 `NN-label.stalled-K`) holds `stall.md`: line 1 says how long there was no
 progress, in which state and under which variable; then the timeline
 (start, state changes, last progress per kind), the open tasks, the
@@ -398,7 +390,7 @@ stopped on its own: it exits 124 with a `[build watchdog] stopped` line on
 its stderr and the call goes on. The call's third hung command stops the
 call with exit 10.
 
-To watch a call as it runs, `tail -f OUTDIR/live.log`; `progress.log` has
+To watch a call as it runs, `tail -f` the call folder's `live.log` (the folder named in "Model calls"); `progress.log` has
 one line per event.
 
 ## Review and fix

@@ -1,46 +1,331 @@
-"""O2, O3: python3 -m pd.cli.assess_run prints the fact sheet assess-run.py prints, and --fable-rates relearns the
-Fable week's rates as its --observed did, writing no observed levels."""
+"""O2, O3: python3 -m pd.cli.assess_run prints the fact sheet assess-run.py printed, and --fable-rates relearns the
+Fable week's rates as its --observed did, writing no observed levels. The old values are captured: what differs from
+run to run (times, commits, wall-clock spans) is named by plain()."""
 import copy
 import dataclasses
-import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
 
 import pytest
 
-from pd.data.plan import RecordedPhase
-from pd.render.assess import record_sections, seconds_of, sheet
+from pd.render.assess import record_sections, seconds_of
 from pd.services.assess import planning_lines, read_recorded, work_text
-from test_assess_run import answer, at, call, limits, said, tried, write_jsonl, write_plan
 from test_run_throughs import BUILD_ONE, HAPPY, PHASE, PLAN_DIR, REVISED_NOTHING, drive, git, make_repo, read
 
 PLUGIN = Path(__file__).resolve().parents[2]
-SCRIPTS = PLUGIN / "scripts"
+# assess-run.py's sheets of the demo phase: not built, halted in its first build, built
+SHEETS = (
+"""# Assessment facts: Demo
+
+## Plan
+
+- Description: Demo
+- Size: full
+- Phases built: 0 of 1
+- Stages committed: 0 of 2
+- 01 Demo: not built
+
+## Time
+
+None.
+
+## Tokens by role
+
+None.
+
+## Failures
+
+None.
+
+## Halts
+
+None.
+
+## Revisions
+
+None.
+
+## Review findings
+
+None.
+
+## Process feedback
+
+None.
+
+## Planning sessions
+
+### Planning
+
+- Sessions: 1, subagent files: 0
+- From <time> to <time>
+
+| Source | Model | Effort | Tokens |
+|---|---|---|---|
+| session | m-a | high | 100 |
+
+### Build session
+
+None.
+
+Plan reviews: 0 rounds
+
+## Load and routing
+
+None.
+
+## Work by model
+
+None.
+""",
+"""# Assessment facts: Demo
+
+## Plan
+
+- Description: Demo
+- Size: full
+- Phases built: 0 of 1
+- Stages committed: 0 of 2
+- 01 Demo: not built
+
+## Time
+
+- 01 Demo: elapsed <span>, model 0m 4s, checks none, suite none, halt wait none (1 open)
+
+## Tokens by role
+
+| Role | Calls | Tokens | Cost | Unknown tokens | Unknown cost |
+|---|---|---|---|---|---|
+| build | 1 | 1125 | $0.01 | 0 | 0 |
+| prepare | 1 | 1125 | $0.01 | 0 | 0 |
+
+| Model | Effort | Calls | Tokens | Cost | Unknown tokens | Unknown cost |
+|---|---|---|---|---|---|---|
+| gpt-9-sol | high | 2 | 2250 | $0.02 | 0 | 0 |
+
+## Failures
+
+Attempts by result: error 1
+- 01.1 revision 1 attempt 0 (gpt-9-sol high): error: build exit 3
+
+## Halts
+
+- 01 build 01.1: build-error, wait open
+
+## Revisions
+
+- 01 prepare (gpt-9-sol high): unchanged
+
+## Review findings
+
+None.
+
+## Process feedback
+
+None.
+
+## Planning sessions
+
+### Planning
+
+- Sessions: 1, subagent files: 0
+- From <time> to <time>
+
+| Source | Model | Effort | Tokens |
+|---|---|---|---|
+| session | m-a | high | 100 |
+
+### Build session
+
+None.
+
+Plan reviews: 0 rounds
+
+## Load and routing
+
+### model-c high
+
+- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; first turn unknown; inputs unknown; context.md read: no file
+
+Clean first builds by highest need: 0 0 of 1
+Clean first builds by routed name: model-c high 0 of 1
+
+- Fable weekly percent, phase 01: 0.00 of its share 4.08
+- Fable weekly percent, plan: 0.00 of its share 4.08
+
+## Work by model
+
+Range `<commit>..<commit>`: 0 accepted stages, 0 later fixes.
+
+| Model | Effort | Tool | Stages | First try | Clean | Failed tries | Fixes needed | Tokens spent | Time | Beyond pack | Test runs | Wasted | Per stage | Out tok/s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **All** | | | 0 | 0/0 | 0/0 | 0 | 0 | 0 | 0.0 | 0 | 0 | 0 | | n/a |
+
+### Reruns
+
+None.
+
+### Fixes after acceptance
+
+None.
+""",
+"""# Assessment facts: Demo
+
+## Plan
+
+- Description: Demo
+- Size: full
+- Phases built: 1 of 1
+- Stages committed: 2 of 2
+- 01 Demo: built at <short>
+
+## Time
+
+- 01 Demo: elapsed <span>, model 0m 12s, checks <span>, suite none, halt wait <span>
+
+## Tokens by role
+
+| Role | Calls | Tokens | Cost | Unknown tokens | Unknown cost |
+|---|---|---|---|---|---|
+| build | 3 | 3375 | $0.03 | 0 | 0 |
+| prepare | 1 | 1125 | $0.01 | 0 | 0 |
+| review | 2 | 2250 | $0.02 | 0 | 0 |
+
+| Model | Effort | Calls | Tokens | Cost | Unknown tokens | Unknown cost |
+|---|---|---|---|---|---|---|
+| gpt-9-sol | high | 6 | 6750 | $0.06 | 0 | 0 |
+
+## Failures
+
+Attempts by result: accepted 2, error 1
+- 01.1 revision 1 attempt 0 (gpt-9-sol high): error: build exit 3
+
+## Halts
+
+- 01 build 01.1: build-error, wait <span>
+
+## Revisions
+
+- 01 prepare (gpt-9-sol high): unchanged
+
+## Review findings
+
+None.
+
+## Process feedback
+
+None.
+
+## Planning sessions
+
+### Planning
+
+- Sessions: 1, subagent files: 0
+- From <time> to <time>
+
+| Source | Model | Effort | Tokens |
+|---|---|---|---|
+| session | m-a | high | 100 |
+
+### Build session
+
+None.
+
+Plan reviews: 0 rounds
+
+## Load and routing
+
+### model-c high
+
+- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; first turn unknown; inputs unknown; context.md read: no file
+- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; first turn unknown; inputs unknown; context.md read: no file
+
+Clean first builds by highest need: 0 1 of 2
+Clean first builds by routed name: model-c high 1 of 2
+
+- Fable weekly percent, phase 01: 0.00 of its share 4.08
+- Fable weekly percent, plan: 0.00 of its share 4.08
+
+## Work by model
+
+Range `<commit>..<commit>`: 2 accepted stages, 0 later fixes.
+
+| Model | Effort | Tool | Stages | First try | Clean | Failed tries | Fixes needed | Tokens spent | Time | Beyond pack | Test runs | Wasted | Per stage | Out tok/s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| gpt-9-sol | high | claude-code | 2 | 2/2 | 2/2 | 0 | 0 | 2250 | 0.0 | 0 | 0 | 0 | 1125 | 2 |
+| **All** | | | 2 | 2/2 | 2/2 | 0 | 0 | 2250 | 0.0 | 0 | 0 | 0 | | 2 |
+
+### Reruns
+
+None.
+
+### Fixes after acceptance
+
+None.
+""",
+)
 
 
-def old_module(monkeypatch, name, file):
-    """The old script file loaded as a module, its sibling scripts importable."""
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    spec = importlib.util.spec_from_file_location(f"old_{name}", SCRIPTS / file)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def plain(text):
+    """text with what differs from run to run named: times, commits and the spans of wall-clock waits."""
+    text = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z", "<time>", text)
+    text = re.sub(r"[0-9a-f]{40}", "<commit>", text)
+    text = re.sub(r"built at [0-9a-f]{7}", "built at <short>", text)
+    return re.sub(r"\b(elapsed|checks|wait) \d+m \d+s", r"\1 <span>", text)
 
 
-def old_assess(monkeypatch, capsys, *argv):
-    """(exit code, stdout, stderr) of assess-run.py's main run with argv."""
-    module = old_module(monkeypatch, "assess_run", "assess-run.py")
-    monkeypatch.setattr(sys, "argv", ["assess-run.py", *map(str, argv)])
-    try:
-        code = module.main() or 0
-    except SystemExit as e:
-        code = e.code
-    out = capsys.readouterr()
-    return code, out.out, out.err
+def at(t, ms=0):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{ms:03d}Z"
+
+
+def said(t, text, ms=0):
+    return {"type": "user", "timestamp": at(t, ms), "message": {"role": "user", "content": text}}
+
+
+def answer(t, request, model, tokens, effort="high", text="ok", ms=0):
+    """One assistant entry of REQUEST whose usage sums to TOKENS."""
+    usage = {"input_tokens": tokens - 3, "output_tokens": 1, "cache_read_input_tokens": 1,
+             "cache_creation_input_tokens": 1}
+    entry = {"type": "assistant", "timestamp": at(t, ms), "requestId": request,
+             "message": {"model": model, "usage": usage, "content": [{"type": "text", "text": text}]}}
+    return {**entry, "effort": effort} if effort else entry
+
+
+def write_jsonl(path, entries):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in entries))
+
+
+def tried(model, premium=False):
+    return {"revision": 1, "n": 1, "fix": False, "model": model, "effort": "high", "result": "accepted", "why": "",
+            "tokens": 10, "cost": 1.0, "premium": premium, "commit": ""}
+
+
+def write_plan(folder, stages):
+    """A plan of one phase 01 holding STAGES ({id: attempts})."""
+    plan = {"description": folder.name, "size": {"verdict": "full"},
+            "phases": [{"phase": "01", "dir": "01-a", "name": "A"}]}
+    files = {"plan.json": plan, "01-a/phase.json": {"brief": {}, "record": {"runs": []}},
+             **{f"01-a/{sid}.json": {"brief": {"revision": 1}, "record": {"attempts": a}} for sid, a in stages.items()}}
+    for name, doc in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(json.dumps(doc))
+
+
+def limits(week, hour, resets=1796299200):
+    windows = {"seven_day": {"utilization": week, "resetsAt": resets},
+               "five_hour": {"utilization": hour, "resetsAt": resets - 1}}
+    return {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": windows}}
+
+
+def call(model, cost, *events):
+    return [{"type": "system", "subtype": "init", "model": model}, *events,
+            {"type": "result", "total_cost_usd": cost}]
 
 
 def pd_assess(*argv):
@@ -48,7 +333,7 @@ def pd_assess(*argv):
                           env={**os.environ, "PYTHONPATH": str(PLUGIN)})
 
 
-def test_matches_assess_run(tmp_path, monkeypatch, capsys):
+def test_matches_assess_run(tmp_path):
     repo = make_repo(tmp_path)
     plan_dir = repo / PLAN_DIR
     now = int(time.time())
@@ -56,30 +341,25 @@ def test_matches_assess_run(tmp_path, monkeypatch, capsys):
                 [said(now - 3600, f"plan {plan_dir}"), answer(now - 3500, "r1", "m-a", 100)])
     args = (plan_dir, "--repo", repo, "--transcripts", tmp_path / "transcripts")
 
-    def same():
-        code, out, err = old_assess(monkeypatch, capsys, *args)
+    def same(expected):
         new = pd_assess(*args)
-        assert (code, err) == (0, "") and (new.returncode, new.stdout) == (0, out), new.stderr
-        return out
+        assert (new.returncode, new.stderr, plain(new.stdout)) == (0, "", expected)
 
-    assert "- 01 Demo: not built" in same()
+    same(SHEETS[0])
     assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
-    assert "build-error" in same()
+    same(SHEETS[1])
     result = drive(repo, HAPPY[1:])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "2 accepted stages" in same()
+    same(SHEETS[2])
     missing = tmp_path / "none"
-    code, _, err = old_assess(monkeypatch, capsys, missing)
     new = pd_assess(missing)
-    named = str(missing / "plan.json")
-    assert code == new.returncode == 2 and named in err and named in new.stderr
+    assert new.returncode == 2 and str(missing / "plan.json") in new.stderr
 
 
-def old_bodies(old, plan, phases):
-    """The eight record sections as the old module writes them."""
-    return [old.plan_section(plan, phases), old.time_section(phases), old.tokens_section(phases),
-            old.failures_section(phases), old.halts_section(phases), old.revisions_section(phases),
-            old.findings_section(phases), old.feedback_section(phases)]
+def sections_of(sheet):
+    """The eight record sections of a captured sheet, as record_sections returns them: lines, none for "None."."""
+    bodies = [part.split("\n\n", 1)[1].rstrip("\n") for part in sheet.split("\n## ")[1:9]]
+    return [[] if body == "None." else body.split("\n") for body in bodies]
 
 
 def untimed(phases, keys, count=None):
@@ -93,41 +373,40 @@ def untimed(phases, keys, count=None):
     return edited
 
 
-def test_record_sections(tmp_path, monkeypatch, capsys):
-    old = old_module(monkeypatch, "assess_run", "assess-run.py")
+def test_record_sections(tmp_path):
     repo = make_repo(tmp_path)
     plan_dir = repo / PLAN_DIR
 
-    def read():
-        plan = json.loads((plan_dir / "plan.json").read_text())
-        return plan, [RecordedPhase(**vars(ph)) for ph in old.plan_phases(str(plan_dir))]
+    def same(phases, expected):
+        found = [[plain(line) for line in lines] for lines in record_sections(plan, phases)]
+        assert found == expected
+        return phases
 
-    def same(plan, phases):
-        found = record_sections(plan, phases)
-        assert found == old_bodies(old, plan, phases)
-        return found
+    def with_lines(sections, index, lines):
+        return [lines if i == index else old for i, old in enumerate(sections)]
 
-    assert same(*read())[0][-1] == "- 01 Demo: not built"
+    plan, phases = read_recorded(str(plan_dir))
+    same(phases, sections_of(SHEETS[0]))
     assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
-    plan, phases = read()
-    assert "build-error" in "\n".join(sum(same(plan, phases), []))
+    plan, phases = read_recorded(str(plan_dir))
+    halted = sections_of(SHEETS[1])
+    same(phases, halted)
     before = [dataclasses.replace(ph, rec={k: v for k, v in ph.rec.items() if k != "halts"}) for ph in phases]
-    assert ", wait unknown" in same(plan, before)[4][0]
+    no_halts = with_lines(halted, 1, ["- 01 Demo: elapsed <span>, model 0m 4s, checks none, suite none, halt wait none"])
+    same(before, with_lines(no_halts, 4, ["- 01 build 01.1: build-error, wait unknown"]))
     result = drive(repo, HAPPY[1:])
     assert result.returncode == 0, result.stdout + result.stderr
-    plan, phases = read()
-    same(plan, phases)
-    assert "unknown), checks" in same(plan, untimed(phases, ["model_seconds", "check_seconds"], 1))[1][0]
-    assert "model unknown" in same(plan, untimed(phases, ["model_seconds"]))[1][0]
-    args = (plan_dir, "--repo", repo, "--transcripts", tmp_path / "none")
-    code, out, _ = old_assess(monkeypatch, capsys, *args)
-    bodies = [*old_bodies(old, plan, phases), old.planning_section(phases, str(plan_dir), str(repo), str(args[-1])),
-              old.assess_load.load_section(str(plan_dir), phases, str(repo))]
-    assert (code, sheet(plan["description"], bodies, old.work_section(phases, str(repo)))) == (0, out)
+    plan, phases = read_recorded(str(plan_dir))
+    built = sections_of(SHEETS[2])
+    same(phases, built)
+    same(untimed(phases, ["model_seconds", "check_seconds"], 1), with_lines(built, 1, [
+        "- 01 Demo: elapsed <span>, model 0m 6s (3 unknown), checks <span>, suite none, halt wait <span>"]))
+    same(untimed(phases, ["model_seconds"]), with_lines(built, 1, [
+        "- 01 Demo: elapsed <span>, model unknown, checks <span>, suite none, halt wait <span>"]))
 
 
 def review_transcripts(folder, start, end, plan_dir):
-    """The old transcripts scenario: a planning session with plan reviews, a later session in the build, one session
+    """The transcripts scenario: a planning session with plan reviews, a later session in the build, one session
     naming another plan."""
     main = folder / "s1.jsonl"
     write_jsonl(main, [answer(start - 7200, "r0", "m-early", 1000), said(start - 3600, "plan docs/plan."),
@@ -149,21 +428,61 @@ def review_transcripts(folder, start, end, plan_dir):
                                       answer(start + 3, "y1", "m-c", 13)])
 
 
-def test_planning_lines(tmp_path, monkeypatch):
-    old = old_module(monkeypatch, "assess_run", "assess-run.py")
+# assess-run.py's Planning sessions lines and work report for the transcripts review_transcripts writes
+PLANNING = """### Planning
+
+- Sessions: 1, subagent files: 3
+- From <time> to <time>
+
+| Source | Model | Effort | Tokens |
+|---|---|---|---|
+| session | m-a | high | 100 |
+| session | m-a | default | 5 |
+| subagent agent-other | m-r | high | 70 |
+| subagent agent-r1 | m-r | high | 50 |
+| subagent agent-r2 | m-r | high | 60 |
+
+### Build session
+
+- Sessions: 2, subagent files: 0
+- From <time> to <time>
+
+| Source | Model | Effort | Tokens |
+|---|---|---|---|
+| session | m-b | high | 7 |
+| session | m-c | high | 13 |
+
+Plan reviews: 2 rounds
+1. {T}/-proj/s1/subagents/agent-r1.jsonl: Plan review 1, opus high, tokens 50, Verdict: revise
+2. {T}/-proj/s1/subagents/agent-r2.jsonl: unknown, m-r high, tokens 60, Verdict: approve
+skipped lines: 1"""
+WORK = """## Work by model
+
+Range `<commit>..<commit>`: 0 accepted stages, 0 later fixes.
+
+| Model | Effort | Tool | Stages | First try | Clean | Failed tries | Fixes needed | Tokens spent | Time | Beyond pack | Test runs | Wasted | Per stage | Out tok/s |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **All** | | | 0 | 0/0 | 0/0 | 0 | 0 | 0 | 0.0 | 0 | 0 | 0 | | n/a |
+
+### Reruns
+
+None.
+
+### Fixes after acceptance
+
+None."""
+
+
+def test_planning_lines(tmp_path):
     repo = make_repo(tmp_path)
     plan_dir, transcripts = str(repo / PLAN_DIR), tmp_path / "transcripts"
 
-    def same():
+    def lines():
         _, phases = read_recorded(plan_dir)
-        assert phases == [RecordedPhase(**vars(ph)) for ph in old.plan_phases(plan_dir)]
         found = planning_lines(phases, plan_dir, str(repo), str(transcripts))
-        assert found == old.planning_section(phases, plan_dir, str(repo), str(transcripts))
-        work = work_text(phases, str(repo))
-        assert work == old.work_section(phases, str(repo))
-        return found, work
+        return found, work_text(phases, str(repo))
 
-    assert same() == ([f"unknown: no transcript under {transcripts} names {plan_dir}"], None)
+    assert lines() == ([f"unknown: no transcript under {transcripts} names {plan_dir}"], None)
     assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
     phase = read(repo, "phase.json")
     phase["record"]["runs"][0]["seconds"] += 600  # a build session long enough to place entries in
@@ -173,11 +492,8 @@ def test_planning_lines(tmp_path, monkeypatch):
     review_transcripts(transcripts / "-proj", start, max(seconds_of(x["started"]) + x["seconds"] for x in timed),
                        plan_dir)
     git(repo, "commit", "--allow-empty", "-m", "a later plan's work")
-    found, work = same()
-    assert found[-3:] == ["1. " + str(transcripts / "-proj/s1/subagents/agent-r1.jsonl") +
-                          ": Plan review 1, opus high, tokens 50, Verdict: revise",
-                          "2. " + str(transcripts / "-proj/s1/subagents/agent-r2.jsonl") +
-                          ": unknown, m-r high, tokens 60, Verdict: approve", "skipped lines: 1"]
+    found, work = lines()
+    assert plain("\n".join(found).replace(str(transcripts), "{T}")) == PLANNING and plain(work) == WORK
     assert f"- From {at(start - 3000)} to {at(start - 490)}" in found
     began = phase["record"]["start_commit"]
     assert f"Range `{began}..{began}`" in work and git(repo, "rev-parse", "HEAD").strip() not in work
@@ -197,18 +513,16 @@ def rate_plans(plans):
                 call("claude-fable-5-2", 100.0, limits(0.5, 0.5), limits(0.01, 0.9, resets=1796904000)))
 
 
-def test_fable_rates(tmp_path, monkeypatch):
+def test_fable_rates(tmp_path):
     plans = tmp_path / "plans"
     rate_plans(plans)
     config = Path(os.environ["XDG_CONFIG_HOME"]) / "phased-delivery"
-    old_module(monkeypatch, "assess_load", "assess_load.py").relearn([str(plans / "one"), str(plans / "two")])
-    old = json.loads((config / "fable-week.json").read_text())["rates"]
-    assert old["fable_weight"] == pytest.approx(3.0)
-    (config / "fable-week.json").unlink()
     args = (plans / "one", "--repo", tmp_path, "--transcripts", tmp_path / "none")
     result = pd_assess(*args, "--fable-rates", "--plans", plans)
     assert result.returncode == 0, result.stderr
-    assert json.loads((config / "fable-week.json").read_text())["rates"] == pytest.approx(old)
+    # the week moved 3 points on 2 + 2 x 1.4 dollars; assess-run.py's --observed learned these rates from the same plans
+    rates = json.loads((config / "fable-week.json").read_text())["rates"]
+    assert rates == {"percent_per_usd": pytest.approx(3 / 4.8), "fable_weight": pytest.approx(3.0)}
     assert not list(config.rglob("observed-levels.json"))
     assert [pd_assess(*args, *gone).returncode for gone in (["--observed"], ["--table", "t.json"])] == [2, 2]
 

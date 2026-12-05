@@ -1,11 +1,13 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from pd.render import assess as assess_render, audit as audit_render, stats as stats_render
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "skills" / "plan-in-phases" / "model-selection.md"
-DRIVER = ROOT / "scripts" / "run-phase.py"
+DRIVER = ROOT / "pd" / "rules" / "driver.py"
 
 
 def test_model_selection_leaves_the_loop_to_the_driver():
@@ -135,7 +137,7 @@ def headings(path):
 
 def test_model_guide_split():
     skills = ROOT / "skills"
-    routing, codex = {"Route each stage", "Limits", "claude-build.sh"}, {"Builders in another tool", "Codex availability", "The routing rule"}
+    routing, codex = {"Route each stage", "Limits", "Model calls"}, {"Builders in another tool", "Codex availability", "The routing rule"}
     assert not (routing | codex) & headings(GUIDE)
     assert routing <= headings(skills / "implement-in-phases" / "build-guide.md")
     assert codex <= headings(skills / "plan-in-phases" / "codex.md")
@@ -232,3 +234,30 @@ def test_measure_rules_in_guides():
             if f"`{r}`" not in text] == []
     assert f"at most {measure.SPLIT_PARAMS - 1} parameters" in builder
     assert f"at most {measure.SPLIT_PARAMS - 1} parameters" in reviewer
+
+
+DELETED = ["load.py", "measure.py", "duplicates.py", "forbidden.py", "go_counts.py", "python_items.py",
+           "pack_sections.py", "plan_render.py", "practice_settings.py", "claude-build.sh", "claude-stream.py",
+           "fetch-model-report.py", "fetch-frontiercode.py", "routing-table.py", "fable_week.py",
+           "routing-table.json"]
+CODEX_SCRIPTS = ("codex-build.sh", "codex-usage.py")
+
+
+def script_problems(page):
+    """The scripts and deleted names the page names, and its Codex-script paragraphs without a deprecation."""
+    text = page.read_text()
+    missing = [n for n in re.findall(r"scripts/([\w.-]+\.(?:py|sh|json))", text) if not (ROOT / "scripts" / n).exists()]
+    gone = [n for n in DELETED if re.search(r"(?<![\w.-])" + re.escape(n) + r"(?![\w-])", text)]
+    unmarked = [para.split("\n")[0] for para in re.split(r"\n\s*\n", text)
+                if any(c in para for c in CODEX_SCRIPTS) and "deprecated" not in para and "codex.md" not in para]
+    return missing, gone, unmarked
+
+
+def test_named_scripts_exist():
+    codex_page = ROOT / "skills" / "plan-in-phases" / "codex.md"  # its own opening paragraph marks it deprecated
+    found = {str(p.relative_to(ROOT)): script_problems(p) for p in (ROOT / "skills").rglob("*.md") if p != codex_page}
+    assert {n: f for n, f in found.items() if any(f)} == {}
+
+
+def test_readme_names_existing_scripts():
+    assert not any(script_problems(ROOT.parents[1] / "README.md"))

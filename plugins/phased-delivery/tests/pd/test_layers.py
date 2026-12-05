@@ -1,7 +1,9 @@
 import ast
-import importlib.util
 from pathlib import Path
 import subprocess
+
+from pd.data.settings import load_settings
+from pd.services import audit as audit_service
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
@@ -112,25 +114,64 @@ def test_layers_and_legacy(tmp_path):
     ]
 
 
-def load_audit():
-    spec = importlib.util.spec_from_file_location("audit", SCRIPTS / "audit.py")
-    audit = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(audit)
-    return audit
-
-
 def test_audit_clean(monkeypatch):
-    audit = load_audit()
     top = subprocess.run(["git", "-C", str(PLUGIN), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                          check=True).stdout.strip()
     prefix = (PLUGIN / "pd").relative_to(Path(top).resolve()).as_posix() + "/"
-    every = audit.listed
+    every = audit_service._listed
     # Measuring the whole repository takes seconds; pd's own files are what this test holds to the audit.
-    monkeypatch.setattr(audit, "listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
-    result = audit.measure_all(top, audit.practice_settings.load_settings(top, None))
+    monkeypatch.setattr(audit_service, "_listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
+    result = audit_service.audit(top, load_settings(top, None), 0, None)
     assert result["not_measured"] == []
-    old = (PLUGIN / "scripts").relative_to(Path(top).resolve()).as_posix() + "/"
-    # pd ports parts of the old scripts on purpose; the cutover deletes them and this exception with them
-    ported = lambda f: f["kind"] == "duplicate" and f["detail"].startswith(f"same as {old}")
-    assert [f for f in result["findings"]
-            if f["level"] in ("high", "medium") and not ported(f)] == []
+    assert [f for f in result["findings"] if f["level"] in ("high", "medium")] == []
+
+
+def test_scripts_hold_entry_points_only():
+    entry = {f"{n}.py" for n in ("run-phase", "build-check", "plan-check", "select-models", "plan-mode", "assess-run",
+                                 "audit", "usage_gate", "claude-usage")}
+    kept = {"pd_command.py", "shell-log.sh", "stage-stats.sh", "codex-build.sh", "codex-usage.py"}
+    held = {p.name for p in SCRIPTS.iterdir() if p.name != "__pycache__"}
+    assert held - entry - kept == set()
+    assert (entry | kept) - held == set()
+    assert not (PLUGIN / "routing-table.json").exists()
+    assert not (PLUGIN.parents[1] / ".github" / "workflows" / "model-report.yml").exists()
+
+
+LOADERS = {"spec_from_file_location", "run_path", "syspath_prepend", "insert"}
+
+
+def script_loads(source):
+    """The loader calls in source, as 'name:line', with an argument whose text, or whose bare name's module-level
+    assignment, holds 'scripts'; sys.path.insert counts, other .insert calls do not."""
+    tree = ast.parse(source)
+    assigned = {}
+    for n in tree.body:
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Name):
+                    assigned[t.id] = ast.unparse(n.value)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+        if name not in LOADERS or (name == "insert" and ast.unparse(node.func) != "sys.path.insert"):
+            continue
+        args = node.args + [k.value for k in node.keywords]
+        parts = [ast.unparse(a) for a in args]
+        names = [n.id for n in ast.walk(ast.Tuple(elts=args)) if isinstance(n, ast.Name)]
+        if any("scripts" in text.lower() for text in parts + [assigned.get(n, "") for n in names]):
+            found.append(f"{name}:{node.lineno}")
+    return found
+
+
+def test_tests_load_no_old_script():
+    bare = "import importlib.util as u\nOLD = SCRIPTS / 'x.py'\nu.spec_from_file_location('x', OLD)\n"
+    assert script_loads(bare) == ["spec_from_file_location:3"]
+    assert script_loads("import sys\nsys.path.insert(0, 'a/Scripts')\nxs.insert(0, 'scripts')\n") == ["insert:2"]
+    listed = subprocess.run(["git", "-C", str(PLUGIN), "ls-files", "--cached", "--others", "--exclude-standard",
+                             "--", "tests"], capture_output=True, text=True, check=True).stdout.split()
+    files = [f for f in listed if f.endswith(".py")]
+    assert files
+    loading = {f: found for f in files if (found := script_loads((PLUGIN / f).read_text()))}
+    assert loading == {}

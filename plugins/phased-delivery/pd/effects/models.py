@@ -7,6 +7,7 @@ import sys
 from functools import partial
 from typing import NamedTuple
 
+from pd.data.files import json_object
 from pd.effects import stream_reads
 from pd.effects.commands import Watch, blocks, short, stop_commands, write
 from pd.effects.system import Clock, Proc, Runner
@@ -281,15 +282,6 @@ def live(event: dict, prefix: str) -> list[tuple]:
     return said + calls
 
 
-def _event(line: str) -> dict | None:
-    """The stream event a line holds; None for any other line."""
-    try:
-        parsed = json.loads(line)
-    except ValueError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
-
-
 class _Stream:
     """The call folder's stream files, each line written as it arrives."""
 
@@ -304,7 +296,7 @@ class _Stream:
             f.close()
 
     def take(self, line: str) -> dict | None:
-        event = _event(line)
+        event = json_object(line)
         if event is None:
             self._put("stderr.txt", line)  # Runner.spawn merges claude's stderr into its output
             return None

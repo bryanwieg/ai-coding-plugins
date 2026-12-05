@@ -8,7 +8,7 @@ HOOK = Path(__file__).resolve().parents[1] / "hooks" / "session-start.sh"
 
 
 def hook_context(tmp_path):
-    """Run the hook outside any git repository with a stub `codex` that reports signed in."""
+    """Run the hook outside any git repository with a stub `codex` on the path."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "codex"
@@ -23,16 +23,9 @@ def hook_context(tmp_path):
     return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
 
-def test_codex_off_line(tmp_path):
-    today = datetime.date.today().isoformat()
+def test_no_codex_check(tmp_path):
     cache = tmp_path / "codex-availability.json"
-    cache.write_text(json.dumps({"date": today, "on": False, "cause": "not signed in"}))
-    off = hook_context(tmp_path)
-    assert "Codex is off today" in off
-    assert "do not consider Codex this session" in off
-    assert "codex-usage.py --recheck" in off
-
-    cache.write_text(json.dumps({"date": today, "on": True}))
+    cache.write_text(json.dumps({"date": datetime.date.today().isoformat(), "on": False, "cause": "not signed in"}))
     assert "Codex" not in hook_context(tmp_path)
 
 

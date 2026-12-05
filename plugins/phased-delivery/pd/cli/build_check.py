@@ -122,7 +122,7 @@ def cmd_can_try(a):
 
 
 def cmd_record(a):
-    line = gate_of(a).record(a)
+    line = gate_of(a).record(a, None)
     print(json.dumps(line))
     return EXITS.get(line["result"], 0)
 

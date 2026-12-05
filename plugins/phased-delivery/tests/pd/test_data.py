@@ -1,4 +1,4 @@
-import importlib.util
+import hashlib
 import itertools
 import json
 from pathlib import Path
@@ -21,13 +21,6 @@ FIXTURES = {
     "01-data/01.1.json": {"brief": {"title": "t", "order": 1}, "record": {"status": "committed", "tries": []}},
     "runs/01-data/review.json": {"findings": [], "verdict": "ready"},
 }
-
-
-def old_validate():
-    spec = importlib.util.spec_from_file_location("plan_check", PLUGIN / "scripts" / "plan-check.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.validate
 
 
 def real_files():
@@ -84,10 +77,9 @@ def check_real_plans(tmp_path):
     """Every real plan file round-trips; every real plan today's schema accepts reads with read_plan."""
     for path in real_files():
         assert round_trips(path, tmp_path), path
-    validate = old_validate()
     for plan_dir in sorted(p.parent for p in PLANS.glob("*/plan.json")):
         plan_json = json.loads((plan_dir / "plan.json").read_text())
-        if not validate(plan_json, json.loads(SCHEMAS[0].read_text())):
+        if not files.validate(plan_json, json.loads(SCHEMAS[0].read_text())):
             read = plan.read_plan(str(plan_dir))
             assert read.plan == plan_json and read.phases, plan_dir
 
@@ -97,24 +89,21 @@ DEEP = {"outcomes": [{"id": "X", "sources": [{"doc": 1}]}], "phases": [], "brief
         "findings": [{"stage": "1", "severity": "huge"}]}
 
 
-def schema_of(path):
-    """The schema plan-check validates a real plan file against; None for build.json, which has none."""
-    kinds = {"plan.json": 0, "phase.json": 1, "build.json": None}
-    index = 3 if path.name.startswith("review") else kinds.get(path.name, 2)
-    return None if index is None else json.loads(SCHEMAS[index].read_text())
+def digest(problems):
+    return f"{len(problems)}:" + hashlib.sha256(json.dumps(problems).encode()).hexdigest()[:12]
 
 
 def check_validate_parity():
-    """validate gives plan-check's (path, problem) pairs against each schema and on every real plan file."""
-    validate = old_validate()
-    for schema_path in SCHEMAS:
+    """validate gives the (path, problem) pairs plan-check.py gave against each schema, as their count and digest."""
+    captured = [["9:c9273a7fbe9c", "12:4984c4581b8c", "11:01e59fa0d552", "17:4e172027a6db"],
+                ["2:a8adf06c5afe", "11:10b8ab933a62", "4:394dc056e973", "13:fc12a62aafa5"],
+                ["2:a8adf06c5afe", "16:e54f643b0576", "4:394dc056e973", "18:af997fabe7c4"],
+                ["2:b20e7ceb9b89", "5:7edc070177ef", "8:4df4a3621859", "11:5256ee6b0c6b"]]
+    for schema_path, want in zip(SCHEMAS, captured, strict=True):
         schema = json.loads(schema_path.read_text())
-        for data in ({}, {"brief": {"title": 3}, "record": [], "extra": 1}, {"findings": [{"line": -1}], "verdict": 2},
-                     DEEP):
-            assert files.validate(data, schema) == validate(data, schema), (schema_path.name, data)
-    for path in real_files():
-        schema, data = schema_of(path), json.loads(path.read_text())
-        assert schema is None or files.validate(data, schema) == validate(data, schema), path
+        found = [digest(files.validate(data, schema)) for data in (
+            {}, {"brief": {"title": 3}, "record": [], "extra": 1}, {"findings": [{"line": -1}], "verdict": 2}, DEEP)]
+        assert found == want, schema_path.name
 
 
 def check_paths(tmp_path):
@@ -158,6 +147,12 @@ def check_errors(tmp_path):
         files.load_json(str(broken))
     with pytest.raises(ValueError, match=r"missing\.json"):
         files.load_json(str(tmp_path / "missing.json"))
+
+
+@pytest.mark.parametrize("line, expected", [('{"a": 1}', {"a": 1}), ("[1]", None), ('"s"', None), ("3", None),
+                                             ("not json", None), ("", None)])
+def test_json_object(line, expected):
+    assert files.json_object(line) == expected
 
 
 def test_round_trip_and_errors(tmp_path):

@@ -5,7 +5,6 @@ Pure: no file, process or clock access.
 
 import math
 
-from pd.rules.load import needs_arg
 from pd.rules.tiers import week_left
 
 ROLES = ("build", "fix", "review", "top", "pass", "prepare", "revise")
@@ -16,10 +15,6 @@ CAP_TOKENS = {"pass": 400000, "review": 1000000, "top": 1000000}
 BUILD_CAP = (150000, 1500000)
 TOKENS_PER_PROMPT = 15  # 95th percentile of build tokens per prompt token and change size was 12.9
 MIN_CAP_USD = 0.25
-# Route options taken from a request, in this order; those not in KEEP_ZERO are left out when 0.
-REQUEST_OPTIONS = (("up", "--up"), ("down", "--down"), ("premium_cap_usd", "--premium-cap-usd"),
-                   ("prompt_tokens", "--prompt-tokens"), ("change_lines", "--change-lines"))
-KEEP_ZERO = {"premium_cap_usd"}
 STEP_KEYS = ("up", "down", "prompt_tokens", "change_lines")
 
 WEEK_PERCENT = 50.0  # the plugin's own Fable calls may take at most half the week, as its record estimates them
@@ -39,13 +34,6 @@ def request(role: str, needs: dict, steps: dict, premium_cap: float) -> dict:
     return {"role": routed, "needs": needs if routed in NEEDS_ROLES else None,
             **{k: steps.get(k, 0) for k in STEP_KEYS}, **({"last": steps["last"]} if "last" in steps else {}),
             "premium_cap_usd": premium_cap}
-
-
-def route_args(role, needs, request):
-    """select-models.py route's arguments for role, needs (None to leave them out) and request."""
-    head = ["--role", role] + ([] if needs is None else ["--needs", needs_arg(needs)])
-    return sum(([option, str(request[key])] for key, option in REQUEST_OPTIONS
-                if key in request and (request[key] or key in KEEP_ZERO)), head)
 
 
 def is_top(needs):

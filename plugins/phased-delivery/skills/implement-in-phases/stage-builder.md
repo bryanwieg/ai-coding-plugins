@@ -2,7 +2,7 @@
 
 Give this file, unchanged, to each builder of a stage, followed by the
 inputs below (for a fix of review findings, the inputs under "Fixing
-review findings" instead): through `scripts/claude-build.sh` or `scripts/codex-build.sh`,
+review findings" instead): in a headless `claude` call by the driver,
 at the model and thinking level `select-models.py route` prints (see "Route
 each stage" in [build-guide.md](build-guide.md)). The session
 follows these rules too for a `session_only` stage.

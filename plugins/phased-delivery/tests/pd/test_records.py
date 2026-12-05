@@ -1,4 +1,3 @@
-import importlib.util
 import json
 from pathlib import Path
 
@@ -6,23 +5,7 @@ import pytest
 
 from pd.data import plan, records, settings
 
-PLUGIN = Path(__file__).resolve().parents[2]
-PLANS = PLUGIN.parents[1] / ".ai-scratchpad" / "plans"
 FIXTURE = Path(__file__).parent / "fixtures" / "plan"
-
-
-def old_script(name):
-    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), PLUGIN / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def stage_files():
-    """The fixture plan's stage files and those of the repository's plans, when it holds any."""
-    found = list(FIXTURE.glob("[0-9][0-9]-*/[0-9][0-9].*.json"))
-    found += [p for p in PLANS.glob("*/[0-9][0-9]-*/[0-9][0-9].*.json") if "plugin-" not in str(p)]
-    return sorted(found)
 
 
 def attempt(fix, result, commit="", **extra):
@@ -77,12 +60,16 @@ def check_settings(tmp_path):
         "helpers": [helper, {"name": "b", "rules": "use b", "forbid": []}], "limits": {"statements": 20, "nesting": 2}})
     write(tmp_path / "plan" / "build.json", {"helpers": [{"name": "a", "rules": "use a2", "forbid": []}],
                                              "limits": {"statements": 30}, "premium_reviser": False})
-    old = old_script("practice_settings")
     loaded = settings.load_settings(str(tmp_path), str(tmp_path / "plan"))
-    assert loaded == old.load_settings(str(tmp_path), str(tmp_path / "plan"))
+    assert loaded == {"helpers": [{"name": "a", "rules": "use a2", "forbid": [], "interface": {"where": "w", "shows": "s"}},
+                                  {"name": "b", "rules": "use b", "forbid": []}],
+                      "limits": {"statements": 30, "nesting": 2}, "reference": [], "premium_reviser": False,
+                      "fail_level": "high"}
     assert loaded["helpers"][0] == {**helper, "rules": "use a2", "forbid": []}
     assert loaded["limits"] == {"statements": 30, "nesting": 2} and loaded["premium_reviser"] is False
-    assert settings.load_settings(str(tmp_path), None) == old.load_settings(str(tmp_path), None)
+    assert settings.load_settings(str(tmp_path), None) == {
+        "helpers": [helper, {"name": "b", "rules": "use b", "forbid": []}], "limits": {"statements": 20, "nesting": 2},
+        "reference": [], "premium_reviser": True, "fail_level": "high"}
     assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high"}
     write(tmp_path / "plan" / "build.json", {"limits": {"lines": 3}})
     with pytest.raises(ValueError, match=r"build\.json: limits\.lines"):
@@ -93,15 +80,14 @@ def check_settings(tmp_path):
 
 
 def check_parity():
-    plan_check, load = old_script("plan-check"), old_script("load")
-    paths = ["tests/a.py", "src/test_b.py", "x_test.go", "y.test.ts", "conftest.py", "src/a.py", "testing/a.py"]
-    for path in stage_files():
-        stage = json.loads(path.read_text())
-        assert records.brief_hash(stage["brief"]) == plan_check.brief_hash(stage["brief"]), path
-        assert records.stage_status(stage) == plan_check.stage_status(stage), path
-        paths += [f["path"] for f in stage["brief"].get("files", [])]
-    for p in paths:
-        assert plan.is_test(p) == load.is_test(p), p
+    """The fixture stage's hash and status, and which paths are test files, as plan-check.py and load.py gave."""
+    stage = json.loads(next(FIXTURE.glob("[0-9][0-9]-*/[0-9][0-9].*.json")).read_text())
+    assert records.brief_hash(stage["brief"]) == "917e4f05c721c7e5418d53e07e85a922faeaec01c4bdfa013b679bf51abafc82"
+    assert records.stage_status(stage) == "done"
+    paths = {"tests/a.py": True, "src/test_b.py": True, "x_test.go": True, "y.test.ts": True, "conftest.py": True,
+             "src/a.py": False, "testing/a.py": False, "plugins/phased-delivery/pd/__init__.py": False}
+    for path, want in paths.items():
+        assert plan.is_test(path) == want, path
 
 
 def test_records_and_settings(tmp_path):

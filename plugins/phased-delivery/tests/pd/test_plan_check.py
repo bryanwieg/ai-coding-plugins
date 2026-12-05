@@ -1,5 +1,4 @@
 import copy
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -8,11 +7,13 @@ import sys
 
 import pytest
 
+from pd.data.files import validate
+from pd.data.plan import schema
+from pd.data.records import brief_hash
+from pd.services.pack import PACK_CAP, pack
+from pd.services.packet import packet
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "plan-check.py"
-spec = importlib.util.spec_from_file_location("plan_check", SCRIPT)
-plan_check = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(plan_check)
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "plan-check.py"
 
 SPEC = "Users must log in. Five failed logins from one address within a minute get 429."
 BASIS = {"J": 1, "R": 1, "C": 1, "K": 1, "P": 1, "V": 0, "S": 0}
@@ -158,7 +159,7 @@ def test_unknown_record_field_ignored(tmp_path):
                "why": "", "commit": "abc", "newer_field": 1}
     newer = changed(lambda f: f[P1 + "01.1.json"]["record"].update(attempts=[attempt]))
     stage_file = newer[P1 + "01.1.json"]
-    assert plan_check.validate(stage_file, plan_check.schema_for("stage.schema.json")) == \
+    assert validate(stage_file, schema("stage")) == \
         [("/record/attempts/0", "unknown field 'newer_field'")]
     code, rows, _ = run(tmp_path, newer)
     assert code == 0 and not [x for x in rows if x["level"] == "error"], rows
@@ -213,7 +214,7 @@ def test_quick_plan_renders_size(tmp_path):
 def test_brief_change_needs_revision(tmp_path):
     # build-check.py writes `revisions` only from phase 03, so the record is written by hand here
     built = changed(lambda f: f[P1 + "01.1.json"]["record"].update(
-        revisions={"1": plan_check.brief_hash(brief(f, "01.1"))}))
+        revisions={"1": brief_hash(brief(f, "01.1"))}))
     assert run(tmp_path, built)[0] == 0
     edited = copy.deepcopy(built)
     brief(edited, "01.1")["goal"] = "g2"
@@ -223,7 +224,7 @@ def test_brief_change_needs_revision(tmp_path):
     brief(raised, "01.1")["revision"] = 2
     assert run(tmp_path, raised)[0] == 0
     lowered = copy.deepcopy(raised)
-    lowered[P1 + "01.1.json"]["record"]["revisions"]["2"] = plan_check.brief_hash(brief(raised, "01.1"))
+    lowered[P1 + "01.1.json"]["record"]["revisions"]["2"] = brief_hash(brief(raised, "01.1"))
     brief(lowered, "01.1")["revision"] = 1
     assert "revision" in kinds(run(tmp_path, lowered)[1])
 
@@ -469,8 +470,8 @@ def test_kind_rendered(tmp_path):
     table = {line.split("|")[1].strip(): line
              for line in (tmp_path / "plan" / P1 / "phase.md").read_text().splitlines() if line.startswith("| 01.")}
     assert "| skeleton+interfaces |" in table["01.1"] and "| integration |" in table["01.2"]
-    assert "skeleton+interfaces" in plan_check.packet(str(tmp_path / "plan"), "01.1")
-    assert "integration" in plan_check.packet(str(tmp_path / "plan"), "01.2")
+    assert "skeleton+interfaces" in packet(str(tmp_path / "plan"), "01.1")
+    assert "integration" in packet(str(tmp_path / "plan"), "01.2")
 
 
 def test_packet_carries_plan_text(tmp_path):
@@ -514,15 +515,15 @@ def test_docs_stage_context(tmp_path):
     (tmp_path / "app" / "views.py").write_text("changed\n")
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "new.md").write_text("new\n")
-    two, one = plan_check.packet(str(plan), "02.1"), plan_check.packet(str(plan), "01.2")
+    two, one = packet(str(plan), "02.1"), packet(str(plan), "01.2")
     assert "\nOutcomes:\n- O1 " in two and "\n- O2 o2 Check: " in two
     assert "\nOutcomes:\n- O1 " in one and "- O2 " not in one
     assert "\nPlan changes:\n- app/views.py\n- docs/new.md\n- plan/01-rate-limit/phase.json\n" \
-        in plan_check.pack(str(plan), ["02.1"], repo, base)
-    assert "Plan changes:" not in plan_check.pack(str(plan), ["01.2"], repo, base)
+        in pack(str(plan), ["02.1"], repo, base)
+    assert "Plan changes:" not in pack(str(plan), ["01.2"], repo, base)
     (plan / P1 / "phase.json").write_text(json.dumps({**PHASE, "record": {"start_commit": "0" * 40}}))
     with pytest.raises(ValueError, match=f"^git diff {'0' * 40}:"):
-        plan_check.pack(str(plan), ["02.1"], repo, base)
+        pack(str(plan), ["02.1"], repo, base)
 
 
 def test_packet_shows_check_times(tmp_path):
@@ -538,7 +539,7 @@ def test_packet_shows_check_times(tmp_path):
         p = subprocess.run(build_check + args + ["--repo", str(tmp_path)], capture_output=True, text=True)
         assert p.returncode == 0, p.stdout + p.stderr
     recorded = json.loads((tmp_path / "plan" / P1 / "01.1.json").read_text())["record"]["attempts"][-1]["checks"]
-    text = plan_check.packet(str(tmp_path / "plan"), "01.2")
+    text = packet(str(tmp_path / "plan"), "01.2")
     assert f"\nCheck times:\n- true: {recorded[0]['seconds']} s\n- false: not yet run\n" in text
 
 
@@ -709,19 +710,19 @@ def test_pack_diff_since_base(tmp_path):
     code, rows, _ = run(tmp_path, files)
     assert code == 0, rows
     git, base = commit_base(tmp_path)
-    pack = lambda: plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
-    assert f"Changes since {base}:\nnone\n" in pack()
+    packed = lambda: pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
+    assert f"Changes since {base}:\nnone\n" in packed()
     # the stage's file changes in a commit, the cited file in the work tree, an unrelated file in both
     (tmp_path / "app" / "views.py").write_text("def login():\n    return check_rate() and render()\n")
     (tmp_path / "app" / "other.py").write_text("X = 2\n")
     subprocess.run(git + ["commit", "-qam", "later"], check=True)
     (tmp_path / "app" / "limit.py").write_text("def check_rate(addr):\n    return False\n")
     (tmp_path / "app" / "other.py").write_text("X = 3\n")
-    changes = pack().split(f"Changes since {base}:\n")[1].split("\nLeft out")[0]
+    changes = packed().split(f"Changes since {base}:\n")[1].split("\nLeft out")[0]
     assert "+    return check_rate() and render()\n" in changes and "+    return False\n" in changes
     assert "other.py" not in changes
     with pytest.raises(ValueError, match="nosuchcommit"):
-        plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), "nosuchcommit")
+        pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), "nosuchcommit")
 
 
 def test_pack_over_cap_lists_left_out(tmp_path):
@@ -736,18 +737,18 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     git, base = commit_base(tmp_path)
     (tmp_path / "app" / "views.py").write_text("def login():\n    return 1\n")
     plan, repo = str(tmp_path / "plan"), str(tmp_path)
-    full = plan_check.pack(plan, ["01.2"], repo, base)
+    full = pack(plan, ["01.2"], repo, base)
     assert "Left out (over the cap):\nnone\n" in full
     # the largest excerpt is left out first; Definitions, the contracts code is checked against, go last
     definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
-    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - 1)
+    cut = pack(plan, ["01.2"], repo, base, cap=len(full) - 1)
     assert len(cut) < len(full) and f"\nDefinitions:\n{definitions}\n\nHeadroom:" in cut
     assert "### app/big.py" not in cut and "### app/small.py:1-1\n1: S = 1\n" in cut
     assert "Left out (over the cap):\n- `app/big.py:1-40`\n" in cut and "+    return 1\n" in cut
-    tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50)
+    tiny = pack(plan, ["01.2"], repo, base, cap=50)
     assert f"over the cap; run: git diff {base} -- " in tiny and "diff --git" not in tiny
     assert "- `app/big.py:1-40`\n- `app/small.py:1`\n" in tiny
-    assert plan_check.PACK_CAP == 80000
+    assert PACK_CAP == 80000
 
 
 def test_pack_holds_quoted_sections(tmp_path):
@@ -766,12 +767,12 @@ def test_pack_holds_quoted_sections(tmp_path):
     assert code == 0, rows
     _, base = commit_base(tmp_path)
     plan, repo = str(tmp_path / "plan"), str(tmp_path)
-    full = plan_check.pack(plan, ["01.2"], repo, base)
+    full = pack(plan, ["01.2"], repo, base)
     assert f"\nDesign text:\n{measurer}\nExcerpts:\n" in full and full.count("### design: Measurer") == 1
     assert "Not found:\n- design: Nowhere\n" in full and "Not this one" not in full
     # over the cap Definitions go first, then the design section, while the code excerpt stays
     definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
-    cut = plan_check.pack(plan, ["01.2"], repo, base, cap=len(full) - len(definitions) - 20)
+    cut = pack(plan, ["01.2"], repo, base, cap=len(full) - len(definitions) - 20)
     assert "\nDesign text:\nnone\n" in cut and "### app/views.py:1-2\n" in cut
     assert "Left out (over the cap):\n- `design: Measurer`\n" in cut
 
@@ -789,7 +790,7 @@ def test_pack_holds_test_helpers(tmp_path):
     code, rows, _ = run(tmp_path, files)
     assert code == 0, rows
     _, base = commit_base(tmp_path)
-    excerpts = plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base).split("\nExcerpts:\n")[1]
+    excerpts = pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base).split("\nExcerpts:\n")[1]
     assert excerpts.startswith("### tests/test_x.py:4-6\n4: @pytest.fixture\n5: def repo():\n6:     return 1\n"
                                "### tests/test_x.py:9-10\n9: def make(x):\n10:     return x\n\nChanges since")
     assert "test_one" not in excerpts and "def long" not in excerpts and "test_bad" not in excerpts
@@ -810,7 +811,7 @@ def test_pack_shows_helpers_and_definitions(tmp_path):
         {"name": "logger", "rules": "log through lib.log", "forbid": []}]}))
     _, base = commit_base(tmp_path)
     plan, repo = str(tmp_path / "plan"), str(tmp_path)
-    text = plan_check.pack(plan, ["01.2"], repo, base)
+    text = pack(plan, ["01.2"], repo, base)
     assert "\nHelpers:\n- finder: look users up with find\n  app/models.py:2:     pass\n" in text
     assert "  app/models.py:5: def find(name: str) -> User:\n  app/models.py:6:     pass\n" in text
     assert "\n- logger: log through lib.log\n\nDefinitions:\n" in text
@@ -818,10 +819,10 @@ def test_pack_shows_helpers_and_definitions(tmp_path):
             "- app/views.py:4: def login(a, b=1)\n- lib/util.py:1: def shared(x, *rest)\n\nHeadroom:\n"
             "- app/views.py: file_lines 28/500\n"
             "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/10, params 2/5\n\nDesign text:\n") in text
-    small = plan_check.pack(plan, ["01.2"], repo, base, cap=len(text) - 1)
+    small = pack(plan, ["01.2"], repo, base, cap=len(text) - 1)
     assert "\nDefinitions:\nomitted (over the cap)\n" in small and "- finder: look users up with find\n" in small
     (tmp_path / ".phased-delivery" / "helpers.json").unlink()
-    assert "\nHelpers:\nnone\n" in plan_check.pack(plan, ["01.2"], repo, base)
+    assert "\nHelpers:\nnone\n" in pack(plan, ["01.2"], repo, base)
 
 
 def test_over_limit_reported(tmp_path):
@@ -845,7 +846,7 @@ def test_over_limit_reported(tmp_path):
     assert code == 1 and [(x["where"], x["level"]) for x in rows if x["kind"] == "cite"] == [
         ("01.2/allow/1", "error")], rows
     _, base = commit_base(tmp_path)
-    text = plan_check.pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
+    text = pack(str(tmp_path / "plan"), ["01.2"], str(tmp_path), base)
     assert "\nHeadroom:\n- app/legacy.py: file_lines 620/500\n" in text
     assert "- app/legacy.py:1 slow: statements 40/25, nesting 0/3, branches 0/10, params 0/5\n" in text
     (tmp_path / ".phased-delivery").mkdir()
@@ -865,11 +866,11 @@ def test_pack_function_context_over_cap(tmp_path):
     changed_body = body.replace("x8 = 8", "x8 = 80")
     (tmp_path / "app" / "views.py").write_text(f"def login():\n{changed_body}    return render()\n")
     plan, repo = str(tmp_path / "plan"), str(tmp_path)
-    plain = plan_check.pack(plan, ["01.2"], repo, base)
-    whole = plan_check.pack(plan, ["01.2"], repo, base, function_context=True)
+    plain = pack(plan, ["01.2"], repo, base)
+    whole = pack(plan, ["01.2"], repo, base, function_context=True)
     assert "+    x8 = 80\n" in plain and "\n def login():\n" not in plain
     assert "\n def login():\n     x0 = 0\n" in whole and "+    x8 = 80\n" in whole
-    tiny = plan_check.pack(plan, ["01.2"], repo, base, cap=50, function_context=True)
+    tiny = pack(plan, ["01.2"], repo, base, cap=50, function_context=True)
     assert f"over the cap; run: git diff --function-context {base} -- " in tiny and "diff --git" not in tiny
 
 

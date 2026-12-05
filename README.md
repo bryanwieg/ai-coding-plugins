@@ -123,8 +123,8 @@ counts the modules it changes, not the ones it only cites.
 Each call has a dollar cap: its token cap at the pair's input price, and at
 least $0.25. A build's token cap is 15 tokens per prompt token times 1 plus its
 change lines over 50, between 150k and 1.5M; a pass's is 400k, and a review's
-or the top pair's is 1M. Claude stages and phase reviews are built headless by
-`plugins/phased-delivery/scripts/claude-build.sh` (`claude -p`). The first
+or the top pair's is 1M. Claude stages and phase reviews are built headless: the driver
+runs each call as `claude -p` through `pd` (build-guide.md, "Model calls"). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
 is retried on the next cheaper tier (`--down 1`). A stage that fails its checks
@@ -266,19 +266,15 @@ recommends keeping the code as it is and says why.
 ### Measuring practice
 
 `build-check.py checks` also measures the stage's changed files from the
-commit before the build with `plugins/phased-delivery/scripts/measure.py`
-(standard library only; run-phase imports it too; the `audit.py` command measures with `pd.measure`). Python is
+commit before the build, and `audit.py` measures a whole repository, both
+through the `pd.measure` package (standard library only). Python is
 parsed with `ast`; Go with Go's own parser, through `go run` of
-`scripts/measure-go/main.go`, so measuring Go needs `go` on PATH. Test files
+`plugins/phased-delivery/pd/measure/measure-go/main.go`, so measuring Go needs `go` on PATH. Test files
 are never measured: plan-check's test-file pattern, or names ending
 `_test.go`, `_test.py` or `conftest.py`. A file that cannot be parsed is
-listed as not measured with the reason. It can also be run by hand:
+listed as not measured with the reason.
 
-```
-python3 plugins/phased-delivery/scripts/measure.py --repo DIR --base COMMIT [--stage PHASE_DIR NN.n] [PATH...]
-```
-
-It prints `{findings, not_measured}` as JSON and exits 1 on a high finding.
+The measurer yields `{findings, not_measured}` and `checks` exits 1 on a high finding.
 A finding has a `kind`: `limit` (a value the change took past its limit),
 `growth` (a value already past its limit at the base that the change
 raised; one not raised gives no finding), `split`, `dense` (comprehensions
@@ -439,8 +435,8 @@ practice revision, halts `practice-unresolved`: the session then revises
 the whole plan once for those findings and reruns, and a second such halt on
 the stage stops for you to review the run and the skill.
 The session itself builds only a stage
-marked `session_only`. Version 1 builds with Claude only: Codex routing
-(below) is not used by the driver yet.
+marked `session_only`. Version 1 builds with Claude only: Codex building
+(below) is deprecated and unwired.
 
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `feed.log` and a folder per model call. `runs/` holds its own `.gitignore`,
@@ -491,12 +487,13 @@ misreport their own actions, so the implementer checks that work itself.
 
 ### Building with Codex from Claude Code
 
-Stages can be built with `codex exec` through `scripts/codex-build.sh`, on
-your Codex plan instead of your Claude quota. Codex is used only when it is
+This path is deprecated and unwired: the driver builds with Claude only, and
+the Codex scripts stay in the repository, unchanged, for possible later use.
+Stages could be built with `codex exec` through `scripts/codex-build.sh`, on
+your Codex plan instead of your Claude quota. Codex was used only when it is
 installed, signed in and not turned off with `AI_CODEX=off`. Codex is
 checked at most once a day: `scripts/codex-usage.py` caches the answer in
-`~/.claude/codex-availability.json`, and every session started that day is
-told at once when Codex is off. Off (not installed, not signed in, or a
+`~/.claude/codex-availability.json`. Off (not installed, not signed in, or a
 build that cannot run: Codex's sandbox cannot start, a subscription or
 account problem, or a lapsed sign-in) lasts the rest of the day, with no
 prompt. After fixing it (for example `codex login --device-auth`), run
@@ -505,7 +502,7 @@ Codex also loads your installed Codex plugins, which can change how it
 builds. [codex.md](plugins/phased-delivery/skills/plan-in-phases/codex.md)
 holds Codex availability and the Codex routing rule.
 
-While Codex is on, how much goes there depends on both tools' usage, checked
+While Codex was on (deprecated), how much goes there depends on both tools' usage, checked
 before every stage and before the phase review:
 
 - Claude on pace (or no usage data): narrow stages only (stage weight 2 or
@@ -515,7 +512,7 @@ before every stage and before the phase review:
 
 Until Claude is nearly out, refactors and stages that must make sense of
 large data stay in Claude. `scripts/claude-usage.py` (which runs `pd`) reads Claude's level;
-`scripts/codex-usage.py` reads Codex's remaining limits from its local
+`scripts/codex-usage.py` (deprecated) reads Codex's remaining limits from its local
 session logs (as of the last Codex request). When Codex has no room, stages
 are built in Claude; when both are nearly out, the phase stops after the
 stage in progress and reports both tools' usage and reset times, so you can

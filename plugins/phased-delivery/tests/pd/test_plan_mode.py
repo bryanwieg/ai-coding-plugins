@@ -1,4 +1,3 @@
-import importlib.util
 import json
 from pathlib import Path
 import shutil
@@ -7,17 +6,16 @@ import sys
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "plan-mode.py"
-spec = importlib.util.spec_from_file_location("plan_mode", SCRIPT)
-plan_mode = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(plan_mode)
-CASES = json.loads((Path(__file__).parent / "mode_cases.json").read_text())
+from pd.rules.mode import score
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "plan-mode.py"
+CASES = json.loads((Path(__file__).resolve().parents[1] / "mode_cases.json").read_text())
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c["request"][:40] for c in CASES])
 def test_calibration_cases(case):
     f = case["form"]
-    mode, total, _, _ = plan_mode.score(f["parts"], f["open_questions"], f["unresolved"])
+    mode, total, _, _ = score(f["parts"], f["open_questions"], f["unresolved"])
     assert mode == case["expected"], total
 
 

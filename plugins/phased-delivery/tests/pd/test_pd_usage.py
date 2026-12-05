@@ -1,19 +1,18 @@
 """O5: python3 -m pd.cli.claude_usage and python3 -m pd.cli.usage_gate print the line and exit with the code of
-claude-usage.py and usage_gate.py."""
-import importlib.util
+claude-usage.py and usage_gate.py, whose lines are captured. A time of the run is named by plain()."""
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
 
-from test_claude_usage import DAY, HOUR
-from test_usage_gate import stream, status_line
-
 PLUGIN = Path(__file__).resolve().parents[2]
-SCRIPTS = PLUGIN / "scripts"
-# test_claude_usage's saved status lines: file texts, then windows {key: (percent used, seconds to reset)}
+HOUR = 60 * 60
+DAY = 24 * HOUR
+FUTURE = 4102444800  # 2100-01-01
+# the saved status lines: file texts, then windows {key: (percent used, seconds to reset)}
 TEXTS = [None, "invalid JSON", "{}", "null", '{"rate_limits": []}', '{"rate_limits": {"seven_day": null}}',
          '{"rate_limits": {"seven_day": {"resets_at": 0}}}',
          '{"rate_limits": {"seven_day": {"used_percentage": "20", "resets_at": 0}}}',
@@ -23,16 +22,6 @@ WINDOWS = [{"seven_day": (20, 3.5 * DAY)}, {"seven_day": (50, 5 * DAY)}, {"five_
            {"seven_day": (92, 5 * DAY)}, {"five_hour": (95, HOUR)}, {"five_hour": (100.5, HOUR)},
            {"seven_day": (90, 8 * DAY), "five_hour": (80, HOUR)},
            {"five_hour": (12, HOUR), "seven_day": (99, -HOUR)}, {"seven_day": (99, -HOUR)}]
-
-
-def old_main(monkeypatch, capsys, file, argv):
-    """(stdout, exit code) of an old script's main, loaded from its file and run with argv."""
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    spec = importlib.util.spec_from_file_location(f"old_{Path(file).stem.replace('-', '_')}", SCRIPTS / file)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    code = module.main(argv)
-    return capsys.readouterr().out, code
 
 
 def pd_main(module, *argv):
@@ -55,23 +44,71 @@ def status_text(windows, now):
     return json.dumps({"rate_limits": limits})
 
 
-def test_usage_commands_match(tmp_path, monkeypatch, capsys):
+def plain(text):
+    """text with the times of the run named; the gate's 2100 reset is fixed."""
+    return re.sub(r"\b(?!2100-01-01 00:00)\d{4}-\d\d-\d\d \d\d:\d\d UTC", "<time>", text)
+
+
+def stream(path, utilization_5h, utilization_week, written, status="allowed"):
+    event = {"type": "rate_limit_event", "written_at": written,
+             "rate_limit_info": {"status": status, "unifiedWindows": {
+                 "five_hour": {"utilization": utilization_5h, "resetsAt": FUTURE},
+                 "seven_day": {"utilization": utilization_week, "resetsAt": FUTURE}}}}
+    path.write_text(json.dumps({"type": "system"}) + "\n" + json.dumps(event) + "\n")
+    return str(path)
+
+
+def status_line(config, five_hour, week, mtime):
+    path = config / "claude-usage.json"
+    path.write_text(json.dumps({"rate_limits": {
+        "five_hour": {"used_percentage": five_hour, "resets_at": FUTURE},
+        "seven_day": {"used_percentage": week, "resets_at": FUTURE}}}))
+    os.utime(path, (mtime, mtime))
+
+
+SETUP = "; run any Claude Code request with a status line set up\n"
+# claude-usage.py's (line, exit code) for each of TEXTS, then each of WINDOWS
+LINES = [("no saved Claude usage file" + SETUP, 3), ("saved Claude usage file contains invalid JSON" + SETUP, 3),
+         *[("missing or invalid rate_limits" + SETUP, 3)] * 3, *[("invalid weekly data" + SETUP, 3)] * 4,
+         ("unable to read Claude usage data" + SETUP, 3),
+         ("weekly 20% used, 50% of window elapsed (resets <time>); as of <time>; on pace\n", 0),
+         ("weekly 50% used, 29% of window elapsed (resets <time>); as of <time>; ahead of pace\n", 1),
+         ("5h window 85% used (resets <time>); as of <time>; ahead of pace\n", 1),
+         ("weekly 92% used, 29% of window elapsed (resets <time>); as of <time>; nearly out\n", 2),
+         ("5h window 95% used (resets <time>); as of <time>; nearly out\n", 2),
+         ("5h window 100.5% used (resets <time>); as of <time>; nearly out\n", 2),
+         ("5h window 80% used (resets <time>); weekly 90% used, 0% of window elapsed (resets <time>); as of <time>; "
+          "nearly out\n", 2),
+         ("5h window 12% used (resets <time>); as of <time>; on pace\n", 0),
+         ("no active Claude usage windows" + SETUP, 3)]
+NONE = ("no Claude usage reading\n", 3)
+FIVE96 = ("5h window 96% used, at or over 95%; resets 2100-01-01 00:00 UTC\n", 5)
+WEEK96 = ("weekly 96% used, at or over 95%; resets 2100-01-01 00:00 UTC\n", 5)
+WEEK95 = ("weekly 95% used, at or over 95%; resets 2100-01-01 00:00 UTC\n", 5)
+UNDER95, UNDER97 = ("under 95% in both windows\n", 0), ("under 97% in both windows\n", 0)
+# usage_gate.py's (line, exit code) for the saved lines (none, 96/50, 20/96), each with the five argument lists
+GATE = [(NONE, UNDER95, WEEK95, NONE, UNDER97), (FIVE96, UNDER95, WEEK95, UNDER97, UNDER97),
+        (WEEK96, UNDER95, WEEK95, UNDER97, UNDER97)]
+
+
+def test_usage_commands_match(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     now = time.time()
-    lines = [status_text(w, now) for w in WINDOWS]
-    for text in [*TEXTS, *lines]:
+    texts = [*TEXTS, *[status_text(w, now) for w in WINDOWS]]
+    assert len(texts) == len(LINES)
+    for text, (line, code) in zip(texts, LINES):
         saved(tmp_path, text)
-        assert pd_main("pd.cli.claude_usage") == old_main(monkeypatch, capsys, "claude-usage.py",
-                                                          ["claude-usage.py"]), text
+        out, got = pd_main("pd.cli.claude_usage")
+        assert (plain(out), got) == (line, code), text
     assert pd_main("pd.cli.claude_usage", "--help") == ("", 4)
     later = stream(tmp_path / "s.jsonl", 0.40, 0.50, "2026-12-02T23:30:00Z")
     older = stream(tmp_path / "o.jsonl", 0.10, 0.95, "2026-12-03T00:00:00Z")
-    for five_hour, week in [(None, None), (96, 50), (20, 96)]:
+    for (five_hour, week), expected in zip([(None, None), (96, 50), (20, 96)], GATE):
         saved(tmp_path, None)
         if five_hour is not None:
             status_line(tmp_path, five_hour, week, 1796252400)
-        for args in [[], [later], [older], ["--limit", "97"], ["--limit", "97", older]]:
-            assert pd_main("pd.cli.usage_gate", *args) == old_main(monkeypatch, capsys, "usage_gate.py", args), args
+        for args, line in zip([[], [later], [older], ["--limit", "97"], ["--limit", "97", older]], expected):
+            assert pd_main("pd.cli.usage_gate", *args) == line, args
 
 
 SCREEN = """You are currently using your subscription to power your Claude Code usage
