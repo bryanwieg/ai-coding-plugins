@@ -199,6 +199,9 @@ def test_residue_findings(tmp_path):
     assert {"unused_local", "after_return", "commented", "fetch", "load_old"} <= residue
 
 
+CLEAR = ": list its contract in the stage's uses or in plan.json existing"
+
+
 def test_boundary_findings(tmp_path):
     base = {"lib/store.py": "def _secret():\n    return 1\n\n\ndef load():\n    return _secret()\n",
             "lib/contract.py": "def api():\n    return 1\n", "lib/helper.py": "def fmt(x):\n    return str(x)\n"}
@@ -208,14 +211,14 @@ def test_boundary_findings(tmp_path):
     code, findings, _ = gate(tmp_path, base, {"src/app.py": app})
     assert code == 1
     assert sorted((f["metric"], f["detail"], f["level"]) for f in findings if f["kind"] == "boundary") == [
-        ("outside_import", "contract", "medium"), ("outside_import", "helper", "medium"),
-        ("outside_import", "store", "medium"), ("private_attribute", "store._cache", "high"),
+        ("outside_import", "contract" + CLEAR, "medium"), ("outside_import", "helper" + CLEAR, "medium"),
+        ("outside_import", "store" + CLEAR, "medium"), ("private_attribute", "store._cache", "high"),
         ("private_import", "store._secret", "high")]
     declared = measure.measure(str(tmp_path), "HEAD", ["src/app.py"],
                                {"helpers": [{"name": "fmt", "rules": "r", "forbid": [], "interface": {"where": "lib/helper.py:1"}}],
                                 "limits": {}},
                                {"allow": [], "contract_paths": ["lib/contract.py"]})
-    assert [f["detail"] for f in declared["findings"] if f["metric"] == "outside_import"] == ["store"]
+    assert [f["detail"] for f in declared["findings"] if f["metric"] == "outside_import"] == ["store" + CLEAR]
 
 
 def test_plan_contracts_are_importable(tmp_path):
