@@ -178,6 +178,7 @@ def test_assess_skill():
     text = " ".join(skill.split())
     assert re.search(r"^---\nname: assess-delivery\n", skill)
     assert "scripts/assess-run.py" in text and (ROOT / "scripts" / "assess-run.py").exists()
+    assert "--fable-rates" in text and "relearns the Fable rates only" in text and "--observed" not in text
     assert "${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/<plan>-<YYYY-MM-DD>.md" in text
     readings = ("Effectiveness", "Efficiency", "Time", "Failures", "Agent concerns", "Revisions", "Improvements")
     assert all(f"### {h}" in text for h in readings)

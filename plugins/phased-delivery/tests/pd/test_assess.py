@@ -48,7 +48,6 @@ def pd_assess(*argv):
                           env={**os.environ, "PYTHONPATH": str(PLUGIN)})
 
 
-@pytest.mark.xfail(strict=True, reason="02.1 mock bodies; the internals stages fill them")
 def test_matches_assess_run(tmp_path, monkeypatch, capsys):
     repo = make_repo(tmp_path)
     plan_dir = repo / PLAN_DIR
@@ -198,7 +197,6 @@ def rate_plans(plans):
                 call("claude-fable-5-2", 100.0, limits(0.5, 0.5), limits(0.01, 0.9, resets=1796904000)))
 
 
-@pytest.mark.xfail(strict=True, reason="02.1 mock bodies; the internals stages fill them")
 def test_fable_rates(tmp_path, monkeypatch):
     plans = tmp_path / "plans"
     rate_plans(plans)
