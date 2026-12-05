@@ -37,6 +37,13 @@ the code; open the files. Report only the finding type `structure` with the
 kinds in the table below. Anything else is not a finding of this pass: the
 conformance and reuse passes cover the rest.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Put commands that do not need each other's output in
+one turn: join them in one Bash command (`cmd1; cmd2`), read several files
+or ranges in one command, or send several tool calls in one message. Start
+a new turn only for a command whose input depends on output you have not
+seen yet.
+
 ## Critical default
 
 Start from the position that the phase's code can be improved. For each

@@ -34,6 +34,13 @@ and the driver's measured reuse findings; do not report those here, not
 even duplication the measurer cannot see, and do not report again a kind
 the measurer reports.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Put commands that do not need each other's output in
+one turn: join them in one Bash command (`cmd1; cmd2`), read several files
+or ranges in one command, or send several tool calls in one message. Start
+a new turn only for a command whose input depends on output you have not
+seen yet.
+
 ## Critical default
 
 Start from the position that the phase's code can be improved. For each

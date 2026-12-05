@@ -21,6 +21,13 @@ with a `brief` and a `record`. The revision rules are plan-in-phases'
 [revising.md](../plan-in-phases/revising.md); apply them, within the limits
 below. The field guides beside it say what goes in each field.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Put commands that do not need each other's output in
+one turn: join them in one Bash command (`cmd1; cmd2`), read several files
+or ranges in one command, or send several tool calls in one message. Start
+a new turn only for a command whose input depends on output you have not
+seen yet.
+
 ## What you may change
 
 - The `brief` of this phase's stage files, and in this phase's `phase.json`
