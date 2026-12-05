@@ -1,14 +1,16 @@
 """call_inputs gives each call the inline items and context.md run-phase.py gives it, over fixture records."""
-import importlib.util
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from pd.render.inputs import failed_patch_line
-from pd.services.inputs import PLUGIN, call_inputs
+from pd.services.inputs import INLINE_PACK_CAP, PLUGIN, call_inputs
 from pd.services.run_context import planning
 from test_pd_plan_check import unloaded
-from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, SCRIPTS, STAGES, git, stage
+from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
 
+# run-phase.py's and plan-check.py's outputs on fixture(), captured while those scripts held their bodies
+OLD = json.loads((Path(__file__).parent / "fixtures" / "inputs_old.json").read_text())
 DECISIONS = [{"id": "D1", "text": "Of one.", "reason": "r", "phases": ["01"]},
              {"id": "D2", "text": "Of two.", "reason": "r", "phases": ["02"]}]
 FINDING = {"level": "high", "kind": "limit", "file": "src/two.txt", "line": 1, "name": "f", "metric": "statements",
@@ -19,18 +21,6 @@ HANDOFFS = {"01-demo/20260101T000000Z": {"01-build-01.1": "before the review", "
                                          "03-fix-01.1": "after the review"},
             "02-docs/20260102T000000Z": {"01-build-02.1": "an earlier run's build"},
             "02-docs/20260103T000000Z": {"01-build-02.1 (failed try)": "two is missing"}}
-
-
-def old_script(name, file):
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / file)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def old_driver(monkeypatch):
-    monkeypatch.syspath_prepend(str(SCRIPTS))  # run-phase.py imports its sibling modules, as when run as a script
-    return old_script("run_phase_inputs", "run-phase.py")
 
 
 def fixture(tmp_path):
@@ -73,45 +63,52 @@ def unloaded_call(found):
     return [unloaded(line) for line in lines], reference and unloaded(reference)
 
 
-def test_inputs_match(tmp_path, monkeypatch):
-    c, old = fixture(tmp_path), old_driver(monkeypatch)
-    split, patch = old.stage_split(c, "02.1"), failed_patch_line("/w/03-build-02.1/failed.patch")
+def captured(c, key, base, check=""):
+    """The old output stored under key, with the fixture's repository, the plugin, its base commit and check filled in."""
+    text = json.dumps(OLD[key])
+    for token, value in (("{top}", c.top), ("{plugin}", str(PLUGIN)), ("{base}", base), ("{check}", check)):
+        text = text.replace(token, json.dumps(value)[1:-1])
+    return json.loads(text)
+
+
+def test_inputs_match(tmp_path):
+    c = fixture(tmp_path)
+    base = git(tmp_path / "repo", "rev-parse", "HEAD").strip()
     check = f"- Check command: `PYTHONPATH={PLUGIN} python3 -m pd.cli.build_check checks {c.pdir} 02.1`"
+    split, reference = captured(c, "split", base), captured(c, "reference", base)
+    patch = failed_patch_line("/w/03-build-02.1/failed.patch")
     assert patch == "- Failed try's diff: `/w/03-build-02.1/failed.patch`"
     # the inline pack is the capped one; pd's pack gives plan-check.py's text, capped or at its default
-    pack, old_check = c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD"), old_script("plan_check_inputs", "plan-check.py")
-    assert len(pack) > old.stage_inputs.INLINE_PACK_CAP and "Left out (over the cap)" in split
-    assert c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD", cap=30000) == old_check.pack(
-        c.plan_dir, ["02.1"], c.top, "HEAD", 30000)
-    assert pack == old_check.pack(c.plan_dir, ["02.1"], c.top, "HEAD")
-    assert "D2: Of two." in split and "D1: Of one." not in split and "D1: Of one." in split.reference
+    pack = c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD")
+    assert len(pack) > INLINE_PACK_CAP and "Left out (over the cap)" in split
+    assert c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD", cap=30000) == captured(c, "pack30", base)
+    assert pack == captured(c, "pack", base)
+    assert "D2: Of two." in split and "D1: Of one." not in split and "D1: Of one." in reference
     assert "an earlier run's build" in split and "after the review" not in split
-    assert "after the review" in split.reference and "before the review" not in split.reference
+    assert "after the review" in reference and "before the review" not in reference
 
-    tried = [FAILED]
     built = [c.instructions, "- Anything else the brief links to: none",
              f"- Earlier commit: `{'0' * 40}` built this stage from an earlier brief; rebuild it against the brief "
-             "in the packet", *old.previous_lines([FINDING], tried), patch, check, "- Stage packet:", "", str(split)]
-    assert unloaded_call(call_inputs(c, "02.1", "build", [patch])) == unloaded_call((built, split.reference))
+             "in the packet", *captured(c, "previous", base), patch, check, "- Stage packet:", "", split]
+    assert unloaded_call(call_inputs(c, "02.1", "build", [patch])) == unloaded_call((built, reference))
     assert built[3:5] == ["- Previous try failed: check failed", "  - test -f src/two.txt\n    no two\n    at all"]
 
-    found = [{"type": "bug", "file": "src/two.txt", "line": 1, "evidence": "e", "action": "a"}]
-    fixed = old.fix_inputs(c, "02.1", found, [FINDING])
-    at = fixed.index(old.check_command(c, "02.1"))
+    fixed = captured(c, "fixed", base, check)
+    at = fixed.index(check)
     assert unloaded_call(call_inputs(c, "02.1", "fix", [*fixed[1:at], patch])) == unloaded_call(
-        ([*fixed[:at], patch, check, *fixed[at + 1:]], split.reference))
+        ([*fixed[:at], patch, check, *fixed[at + 1:]], reference))
 
-    guides = (f"- The plugin's guides (absolute paths): `{old.SKILLS}/plan-in-phases` holds revising.md and the field "
-              f"guides; the plan check is `PYTHONPATH={PLUGIN} python3 -m pd.cli.plan_check`; the repository is "
+    guides = (f"- The plugin's guides (absolute paths): `{PLUGIN}/skills/plan-in-phases` holds revising.md and the "
+              f"field guides; the plan check is `PYTHONPATH={PLUGIN} python3 -m pd.cli.plan_check`; the repository is "
               f"`{c.top}`")
     head = [f"- Phase folder: `{c.pdir}`", "- Problem: p", c.instructions, guides]
     assert unloaded_call(call_inputs(c, "02.1", "revise", ["- Problem: p"])) == unloaded_call(
-        ([*head, "- Stage packet:", "", str(split)], split.reference))
-    assert call_inputs(c, None, "prepare", ["- Problem: p"]) == ([*head, "", old.context_pack(c, ["02.1"])], None)
+        ([*head, "- Stage packet:", "", split], reference))
+    whole = captured(c, "context", base)
+    assert call_inputs(c, None, "prepare", ["- Problem: p"]) == ([*head, "", whole], None)
 
     start = json.loads((tmp_path / "repo" / PLAN_DIR / "02-docs/phase.json").read_text())["record"]["start_commit"]
     review = [f"- Phase folder: `{c.pdir}`", f"- Diff of the phase: `git diff --function-context {start}`"]
     pre = "- Edits that were present before the phase and are not part of it: `src/old.txt`"
-    whole = old.context_pack(c, ["02.1"], function_context=True)
     assert call_inputs(c, None, "conformance", ["- x"]) == ([*review, pre, c.instructions, "- x", "", whole], None)
     assert call_inputs(c, None, "reuse", ["- y"]) == ([*review, c.instructions, "- y", "", whole], None)

@@ -1,37 +1,37 @@
-"""pd's load (pd.rules.load and pd.services.load) against today's scripts/load.py, on the briefs of the fixture
-plan and of the real plans found in the repository, at a base on a temporary repository."""
-import importlib.util
+"""pd's load (pd.rules.load and pd.services.load) against the values scripts/load.py gave, on the fixture plan's
+brief and two more, at a base on a temporary repository."""
 import json
 import os
 from pathlib import Path
 import subprocess
 
-import pytest
-
 from pd.effects.system import Git, Runner
 from pd.rules import load as rules
 from pd.services import load as service
 
-PLUGIN = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures" / "plan"
-# the real plans are local working folders; the test uses those present
-REAL = PLUGIN.parents[1] / ".ai-scratchpad"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
-def old_load():
-    spec = importlib.util.spec_from_file_location("load", PLUGIN / "scripts" / "load.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def briefs():
-    paths = sorted(FIXTURE.glob("*/[0-9][0-9].*.json")) + sorted(REAL.glob("**/[0-9][0-9].[0-9]*.json"))
-    found = [json.loads(p.read_text()).get("brief") for p in paths if "runs" not in p.parts]
-    return [b for b in found if isinstance(b, dict) and "files" in b]
+    """The fixture plan's brief and two more: edits with and without tests, a delete, a create and citations."""
+    fixture = json.loads((FIXTURE / "01-one" / "01.1.json").read_text())["brief"]
+    load = {"pattern": "a", "choices": [], "relies_on": [{"where": "`app/other.py:5-14`", "why": "w"}],
+            "semantics": ["secrets"], "after_run": False, "retires": []}
+    files = [("app/core.py", "edit", "30-150"), ("app/big.py", "edit", "over 150"), ("app/tests_x.py", "edit", "under 30"),
+             ("tests/test_core.py", "edit", "30-150"), ("app/new.py", "create", "under 30"), ("README.md", "edit", "over 150")]
+    wide = {"title": "Wide", "files": [{"path": p, "action": a, "lines": n} for p, a, n in files],
+            "provides": [{"name": "f"}], "uses": ["g", "h"], "checks": ["pytest tests/test_core.py"], "load": load,
+            "context": {"code_read": [{"where": "app/helper.py:1-40"}, {"where": "app/core.py:3-9"}]},
+            "behaviour": [{"target": "app/core.py"}] * 3 + [{"target": None}] * 2}
+    gone = {"title": "Gone", "files": [{"path": "app/old.py", "action": "delete", "lines": "over 150"},
+                                       {"path": "app/user.py", "action": "edit", "lines": "under 30"}],
+            "provides": [], "uses": [], "checks": [], "behaviour": [{"target": "app/user.py"}],
+            "load": {**load, "relies_on": [], "semantics": [], "retires": ["x"]},
+            "context": {"code_read": [{"where": "app/user.py:1-20"}]}}
+    return [fixture, wide, gone]
 
 
 def repository(root, briefs):
@@ -51,18 +51,26 @@ def repository(root, briefs):
                           check=True).stdout.strip()
 
 
+# scripts/load.py's dimensions, then its needs at no prompt estimate and at 25000 tokens and their arguments, for each
+# of briefs() on repository(), captured while that script held its body
+OLD = [
+    ({"reasoning": 1, "span": 1, "modules": 1, "context_lines": 4, "thinking": 1, "change_lines": 15},
+     [{"coding": 1, "comprehension": 0, "context": 0, "thinking": 1}, {"coding": 1, "comprehension": 0, "context": 1, "thinking": 1}],
+     ["coding:1,comprehension:0,context:0,thinking:1", "coding:1,comprehension:0,context:1,thinking:1"]),
+    ({"reasoning": 2, "span": 8, "modules": 5, "context_lines": 68, "thinking": 3, "change_lines": 610},
+     [{"coding": 2, "comprehension": 2, "context": 0, "thinking": 3}, {"coding": 2, "comprehension": 2, "context": 1, "thinking": 3}],
+     ["coding:2,comprehension:2,context:0,thinking:3", "coding:2,comprehension:2,context:1,thinking:3"]),
+    ({"reasoning": 0, "span": 2, "modules": 2, "context_lines": 9, "thinking": 3, "change_lines": 215},
+     [{"coding": 0, "comprehension": 0, "context": 0, "thinking": 3}, {"coding": 0, "comprehension": 0, "context": 1, "thinking": 3}],
+     ["coding:0,comprehension:0,context:0,thinking:3", "coding:0,comprehension:0,context:1,thinking:3"]),
+]
+
+
 def test_load_matches(tmp_path):
-    old, given = old_load(), briefs()
+    given = briefs()
     base = repository(tmp_path, given)
     git = Git(str(tmp_path), Runner())
-    assert given
-    for brief in given:
-        try:
-            expected = old.dimensions(brief, str(tmp_path), base)
-        except (KeyError, TypeError) as e:  # a brief of a format neither reads
-            with pytest.raises(type(e)):
-                service.dimensions(brief, git, base)
-            continue
+    for brief, (expected, needs, args) in zip(given, OLD, strict=True):
         dims = service.dimensions(brief, git, base)
         # pd counts only the brief's own substantive files' modules, the old script every file's and its cited
         # files' too; pd holds no deleted file in context
@@ -72,9 +80,9 @@ def test_load_matches(tmp_path):
         assert without(dims) == without(expected), brief["title"]
         assert dims["span"] - dims["modules"] == expected["span"] - expected["modules"], brief["title"]
         assert dims["modules"] <= expected["modules"], brief["title"]
-        for tokens in (None, 25000):
-            assert rules.needs(expected, tokens) == old.needs(expected, tokens)
-            assert rules.needs_arg(rules.needs(expected, tokens)) == old.needs_arg(old.needs(expected, tokens))
+        for tokens, want, arg in zip((None, 25000), needs, args):
+            assert rules.needs(expected, tokens) == want
+            assert rules.needs_arg(want) == arg
 
 
 def without(dims):

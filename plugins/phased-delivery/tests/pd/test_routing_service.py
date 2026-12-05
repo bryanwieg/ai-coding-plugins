@@ -1,6 +1,5 @@
 """pd's routing service (pd.services.models) against python3 -m pd.cli.select_models, route_call.py and fable_week.py,
 over a tmp plan with the fixture models.json and a tmp config folder."""
-import importlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +12,6 @@ from pd.services import models
 from test_pd_load import briefs, repository, without
 
 PLUGIN = Path(__file__).resolve().parents[2]
-SCRIPTS = PLUGIN / "scripts"
 TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": m, "efforts": ["low", "medium", "high", "max"]}
@@ -61,13 +59,26 @@ def check_stale(routing, env, tmp_path):
         assert routing.stale() == (None if current else printed.stderr.strip())
 
 
-def check_charge(routing, old, monkeypatch, capsys):
+# fable-week.json after route_call.py charged 4.0 for plan /elsewhere, and the cap it gave after a second 4.0 charge
+CHARGED = {"resets_at": None, "used": 0.5599999999999999, "rates": {"percent_per_usd": 0.1, "fable_weight": 1.4},
+           "calls": [{"plan": "/elsewhere", "phase": "02-two", "stage": "02.1", "model": "claude-fable-5-2",
+                      "effort": "medium", "cost": 4.0, "percent": 0.5599999999999999}]}
+CAP = 5.718172983479106
+# stage_load's dimensions of route_call.py for the first three briefs() on repository(), and its change lines after
+# the two sets of fix findings
+LOADS = [({"reasoning": 1, "span": 1, "modules": 1, "context_lines": 4, "thinking": 1, "change_lines": 15}, [30, 30]),
+         ({"reasoning": 2, "span": 8, "modules": 5, "context_lines": 68, "thinking": 3, "change_lines": 610}, [30, 625]),
+         ({"reasoning": 0, "span": 2, "modules": 2, "context_lines": 9, "thinking": 3, "change_lines": 215}, [30, 230])]
+
+
+def check_charge(routing, monkeypatch, capsys):
     path = Path(models.fable_path())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(CHARGED, indent=1) + "\n")
     renames = []
     replace = os.replace
     monkeypatch.setattr(models.os, "replace", lambda a, b: renames.append((a, b)) or replace(a, b))
     pair = {"premium": True, "model": "claude-fable-5-2", "effort": "medium", "cap_usd": 9.0}
-    old.charge(pair, 4.0, {"plan": "/elsewhere", "phase": "02-two", "stage": "02.1"})
     routing.charge({**pair, "premium": False}, 4.0, "02.1")
     routing.charge(pair, 4.0, "02.1")
     record = json.loads(path.read_text())
@@ -77,46 +88,39 @@ def check_charge(routing, old, monkeypatch, capsys):
                                    "model": "claude-fable-5-2", "effort": "medium", "cost": 4.0,
                                    "percent": record["calls"][0]["percent"]}
     assert len(record["calls"]) == 2
-    want = old.premium_cap_for(routing.plan_dir, routing.phase_dir, routing.work, False)
-    assert want[0] > 0 and routing.premium_cap() == want[0]
+    assert routing.premium_cap() == CAP
     routing.charge(pair, None, "02.2")
     routing.charge(pair, 40.0, "02.2")
-    want = old.premium_cap_for(routing.plan_dir, routing.phase_dir, routing.work, False)
     capsys.readouterr()
-    assert want == (0.0, "Fable off: phase share spent") and routing.premium_cap() == 0.0
+    assert routing.premium_cap() == 0.0
     assert capsys.readouterr().err == "[driver] Fable off: phase share spent\n"
     assert json.loads(path.read_text())["calls"][2]["cost"] == 9.0
 
 
-def check_load(old, tmp_path):
+def check_load(tmp_path):
     given = [b for b in briefs() if "context" in b and all("lines" in f for f in b["files"])][:3]
     base = repository(tmp_path / "repo", given)
     git = Git(str(tmp_path / "repo"), Runner())
     inputs = ["Stage packet:", "x" * 90000]
-    tokens = old.prompt_tokens(str(models.STAGE_BUILDER), inputs)
-    for brief in given:
-        want = old.stage_load(brief, str(tmp_path / "repo"), base, tokens)
+    for brief, (dims, change_lines) in zip(given, LOADS, strict=True):
         # pd counts only the brief's own files as its modules, so modules, span and the needs from them differ
-        assert without(models.stage_load(brief, git, base, "\n".join(inputs))["dims"]) == without(want["dims"])
-        for found in ([{"size": "local"}] * 2, [{"size": "local"}, {"size": "wide"}]):
-            lines = old.fix_change_lines(want["dims"], found)
+        assert without(models.stage_load(brief, git, base, "\n".join(inputs))["dims"]) == without(dims)
+        for found, lines in zip(([{"size": "local"}] * 2, [{"size": "local"}, {"size": "wide"}]), change_lines):
             assert without(models.stage_load(brief, git, base, "\n".join(inputs), found)["dims"]) == \
-                {**without(want["dims"]), "change_lines": lines}
+                {**without(dims), "change_lines": lines}
 
 
 def test_route_check_charge(tmp_path, monkeypatch, capsys):
     (tmp_path / "repo").mkdir()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-    monkeypatch.syspath_prepend(str(SCRIPTS))
-    old = importlib.import_module("route_call")
     p = plan(tmp_path)
     routing = models.Routing(str(p), str(p / "02-two"), str(TABLE), False, str(tmp_path / "work"))
     env = dict(os.environ)
     check_routes(routing, env)
     check_stale(routing, env, tmp_path)
-    check_charge(routing, old, monkeypatch, capsys)
-    check_load(old, tmp_path)
+    check_charge(routing, monkeypatch, capsys)
+    check_load(tmp_path)
 
 
 def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
