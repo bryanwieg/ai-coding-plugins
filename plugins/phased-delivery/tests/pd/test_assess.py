@@ -1,5 +1,7 @@
 """O2, O3: python3 -m pd.cli.assess_run prints the fact sheet assess-run.py prints, and --fable-rates relearns the
 Fable week's rates as its --observed did, writing no observed levels."""
+import copy
+import dataclasses
 import importlib.util
 import json
 import os
@@ -10,6 +12,8 @@ import time
 
 import pytest
 
+from pd.data.plan import RecordedPhase
+from pd.render.assess import record_sections, sheet
 from test_assess_run import answer, call, limits, said, tried, write_jsonl, write_plan
 from test_run_throughs import BUILD_ONE, HAPPY, PLAN_DIR, REVISED_NOTHING, drive, make_repo
 
@@ -69,6 +73,57 @@ def test_matches_assess_run(tmp_path, monkeypatch, capsys):
     new = pd_assess(missing)
     named = str(missing / "plan.json")
     assert code == new.returncode == 2 and named in err and named in new.stderr
+
+
+def old_bodies(old, plan, phases):
+    """The eight record sections as the old module writes them."""
+    return [old.plan_section(plan, phases), old.time_section(phases), old.tokens_section(phases),
+            old.failures_section(phases), old.halts_section(phases), old.revisions_section(phases),
+            old.findings_section(phases), old.feedback_section(phases)]
+
+
+def untimed(phases, keys, count=None):
+    """The phases with keys dropped from the first count attempts of each stage and of the runs, all on None."""
+    edited = copy.deepcopy(phases)
+    for ph in edited:
+        attempts = [s["record"]["attempts"][:count] for s in ph.stages.values()]
+        for x in sum(attempts, ph.rec.get("runs", [])[:count]):
+            for key in keys:
+                x.pop(key, None)
+    return edited
+
+
+def test_record_sections(tmp_path, monkeypatch, capsys):
+    old = old_module(monkeypatch, "assess_run", "assess-run.py")
+    repo = make_repo(tmp_path)
+    plan_dir = repo / PLAN_DIR
+
+    def read():
+        plan = json.loads((plan_dir / "plan.json").read_text())
+        return plan, [RecordedPhase(**vars(ph)) for ph in old.plan_phases(str(plan_dir))]
+
+    def same(plan, phases):
+        found = record_sections(plan, phases)
+        assert found == old_bodies(old, plan, phases)
+        return found
+
+    assert same(*read())[0][-1] == "- 01 Demo: not built"
+    assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
+    plan, phases = read()
+    assert "build-error" in "\n".join(sum(same(plan, phases), []))
+    before = [dataclasses.replace(ph, rec={k: v for k, v in ph.rec.items() if k != "halts"}) for ph in phases]
+    assert ", wait unknown" in same(plan, before)[4][0]
+    result = drive(repo, HAPPY[1:])
+    assert result.returncode == 0, result.stdout + result.stderr
+    plan, phases = read()
+    same(plan, phases)
+    assert "unknown), checks" in same(plan, untimed(phases, ["model_seconds", "check_seconds"], 1))[1][0]
+    assert "model unknown" in same(plan, untimed(phases, ["model_seconds"]))[1][0]
+    args = (plan_dir, "--repo", repo, "--transcripts", tmp_path / "none")
+    code, out, _ = old_assess(monkeypatch, capsys, *args)
+    bodies = [*old_bodies(old, plan, phases), old.planning_section(phases, str(plan_dir), str(repo), str(args[-1])),
+              old.assess_load.load_section(str(plan_dir), phases, str(repo))]
+    assert (code, sheet(plan["description"], bodies, old.work_section(phases, str(repo)))) == (0, out)
 
 
 def rate_plans(plans):
