@@ -260,8 +260,8 @@ version 1, routes to Claude only, as if Codex were off. It prints one JSON
 line: `model`, `effort`, `name`, `premium`, `tier` (null for a premium row), `levels` (the pick's ratings),
 `needs` (the needs it was routed with), `cap_tokens`, `cap_usd` and `why`
 (the rules that shaped the pick). Exit codes: 0 printed; 2 bad input (fix
-it from the message); 3 model table missing; 4 no candidate (the table
-offers none, or only premium candidates with no premium cap). The driver
+it from the message; an offer with no standard row is bad input, since
+premium-only sessions are not supported); 3 model table missing. The driver
 halts `build-error` on any exit but 0, with route's message; it never falls
 back to a pair of its own, which would get around the Fable budget and the
 cap.
@@ -279,7 +279,7 @@ What each role picks:
 | --- | --- | --- |
 | `build`, `fix` | stage builds and review fixes | The lowest tier whose ratings meet all four needs; when none does, the top standard tier. |
 | `pass` | the structure pass and the audit | As `build` with needs coding 1, comprehension 1, context 1 and thinking 0. |
-| `review` | the phase review | The top standard tier. |
+| `review` | the phase review, and a practice revise before its premium try | The top standard tier. |
 | `top` | the premium reviser, and the phase review when a stage has coding, comprehension and context needs all 2, or coding 2 with thinking 2 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one tier lower, at least tier 1. |
 | `revise` | a stage's revise after failed builds | One tier above the tier of `--last`, at most the top standard tier. |
@@ -289,7 +289,7 @@ Other rules of `route`:
 | Rule | Pick |
 | --- | --- |
 | `--up N`, `--down N` | Move N tiers from the `build` pick. From the top standard tier, a second step up (the second failure, with a premium cap above 0) takes the cheapest premium row meeting the needs, else the highest. N is 0 or more; not both at once. |
-| Tier 0 | The fast row (sonnet medium) while the week's remaining percent is at least 40% times the share of the week still to run, from the status-line reading in `claude-usage.json`; the cheap row (haiku high) otherwise, and with no reading. |
+| Tier 0 | The fast row (sonnet medium) while the week's remaining percent is at least 40% times the share of the week still to run, from the newest usage reading (the status line's `claude-usage.json`, or for the driver a recent call's rate-limit event); the cheap row (haiku high) otherwise, and with no reading. |
 | Thinking | A rating, not a step: the needs' thinking count is met by a row's thinking rating like the other three. |
 
 The constants (token caps, `TOKENS_PER_PROMPT`, `MIN_CAP_USD`) are at the top
@@ -300,7 +300,7 @@ of `pd/rules/routing.py`.
 - **Caps:** a `build` call's `cap_tokens` is 15 times the prompt tokens
   times one plus its change lines over 50, held between 150000 and
   1500000, so it grows with the change and the starting context; `pass`
-  gets 400000, `review` and `top` 1000000. `cap_usd` is that many tokens
+  gets 400000, `review`, `top`, `prepare` and `revise` 1000000. `cap_usd` is that many tokens
   at the pick's input price, rounded to cents, and never below $0.25
   (`MIN_CAP_USD`); for a premium pick, never above `--premium-cap-usd`.
   `claude-build.sh` stops the call there. There is no time limit per
