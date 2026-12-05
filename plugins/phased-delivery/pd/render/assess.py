@@ -97,9 +97,10 @@ def _phase_time(ph):
     started = [x for x in timed + suite if "started" in x]
     if not started:
         return None
-    ends = [seconds_of(x["started"]) + x["seconds"] for x in started if "seconds" in x] + \
-           [seconds_of(x["check_started"]) + x["check_seconds"] for x in tries
-            if "check_started" in x and "check_seconds" in x]
+    starts = [seconds_of(x["started"]) + x["seconds"] for x in started if "seconds" in x]
+    checks = [seconds_of(x["check_started"]) + x["check_seconds"] for x in tries
+              if "check_started" in x and "check_seconds" in x]
+    ends = starts + checks
     elapsed = _span(max(ends) - min(seconds_of(x["started"]) for x in started)) if ends else "unknown"
     # an attempt timed by its call without check_seconds ran no checks (as the driver's time_line)
     checked = [x for x in tries if "check_seconds" in x or "seconds" not in x]
