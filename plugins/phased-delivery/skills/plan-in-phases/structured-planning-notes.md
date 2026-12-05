@@ -78,6 +78,15 @@ what to do and why, and not lose the spec's goals. Do not keep reviewing for
 wording or style once that bar is met. If rounds keep finding new problems in
 the same area, the design there is likely unsettled: stop and ask the user.
 
+Later rounds are scoped and small fixes end them (user, 2026-12-05). In the
+rewrite-3-measure plan, round 1 cost 7.4M tokens and found the plan's one
+serious problem; rounds 2 to 5 cost 5.2M more for one `now` finding each,
+each fixed inside one stage's brief, while planning as a whole (about 40M)
+cost more than twice the build (17.6M). So a later round gets only the
+changed phases and their dependents, and from round 3 a fix confined to one
+brief is recorded in the phase's notes for prepare to check instead of
+buying another round.
+
 The opening of plan-reviewer.md's directions:
 
 The goal is a plan that a competent agent can build stage by stage, knowing
