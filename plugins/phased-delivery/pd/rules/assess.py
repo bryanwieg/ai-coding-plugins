@@ -131,5 +131,6 @@ def _ratio(pairs):
 
 def _run_week(run, weight):
     """(seven_day change, charged dollars) of one run's calls, a Fable call's cost times weight."""
-    return (_change(list(itertools.chain.from_iterable(c["readings"] for c in run)), "seven_day"),
-            sum(c["cost"] * (weight if c["fable"] else 1) for c in run))
+    change = _change(list(itertools.chain.from_iterable(c["readings"] for c in run)), "seven_day")
+    dollars = sum(c["cost"] * (weight if c["fable"] else 1) for c in run)
+    return change, dollars
