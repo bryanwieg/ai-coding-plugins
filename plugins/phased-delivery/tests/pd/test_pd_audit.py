@@ -6,8 +6,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pytest
-
 from test_audit import FILES, TESTS, git
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -57,7 +55,6 @@ def fake_claude(tmp_path, monkeypatch):
     return reset
 
 
-@pytest.mark.xfail(strict=True, reason="03.2 writes the audit")
 def test_matches_audit(tmp_path, monkeypatch, capsys):
     repo = tmp_path / "r"
     for path, text in {**FILES, **MANY}.items():
