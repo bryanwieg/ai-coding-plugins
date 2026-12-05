@@ -3,11 +3,23 @@ import math
 import pytest
 
 from pd.rules.routing import (NO_NEEDS, PLAN_PERCENT, START_RATES, build_cap, charged, current, is_top,
-                              new_week, pace_room, premium_cap, request, room, route_args)
+                              new_week, pace_room, premium_cap, request, room)
+from pd.rules.load import needs_arg
 from pd.rules.tiers import WEEK
 
+# Route options taken from a request, in this order; those not in KEEP_ZERO are left out when 0.
+REQUEST_OPTIONS = (("up", "--up"), ("down", "--down"), ("premium_cap_usd", "--premium-cap-usd"),
+                   ("prompt_tokens", "--prompt-tokens"), ("change_lines", "--change-lines"))
+KEEP_ZERO = {"premium_cap_usd"}
 HARD = {"coding": 2, "comprehension": 1, "context": 1, "thinking": 0}
 PLAN = "/plans/one"
+
+
+def route_args(role, needs, request):
+    """select-models.py route's arguments for role, needs (None to leave them out) and request."""
+    head = ["--role", role] + ([] if needs is None else ["--needs", needs_arg(needs)])
+    return sum(([option, str(request[key])] for key, option in REQUEST_OPTIONS
+                if key in request and (request[key] or key in KEEP_ZERO)), head)
 
 
 def args(role, needs, steps, cap):

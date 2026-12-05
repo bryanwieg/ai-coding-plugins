@@ -10,6 +10,7 @@ from pd.effects.system import Git, Runner
 from pd.rules import routing as rules
 from pd.services import models
 from test_pd_load import briefs, repository, without
+from test_routing_rules import route_args
 
 PLUGIN = Path(__file__).resolve().parents[2]
 TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
@@ -39,7 +40,7 @@ def check_routes(routing, env):
     for role, needs, steps in STEPS:
         for cap in (0.0, 20.0):
             asked = rules.request(role, needs, steps, cap)
-            argv = rules.route_args(asked["role"], asked["needs"], asked)
+            argv = route_args(asked["role"], asked["needs"], asked)
             printed = selector(env, "route", routing.plan_dir + "/models-available.json", *argv, "--table", TABLE)
             want = json.loads(printed.stdout)
             assert routing.route(asked["role"], asked["needs"], asked) == want, (role, cap)
