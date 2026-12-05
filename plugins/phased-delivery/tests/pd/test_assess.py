@@ -13,9 +13,10 @@ import time
 import pytest
 
 from pd.data.plan import RecordedPhase
-from pd.render.assess import record_sections, sheet
-from test_assess_run import answer, call, limits, said, tried, write_jsonl, write_plan
-from test_run_throughs import BUILD_ONE, HAPPY, PLAN_DIR, REVISED_NOTHING, drive, make_repo
+from pd.render.assess import record_sections, seconds_of, sheet
+from pd.services.assess import planning_lines, read_recorded, work_text
+from test_assess_run import answer, at, call, limits, said, tried, write_jsonl, write_plan
+from test_run_throughs import BUILD_ONE, HAPPY, PHASE, PLAN_DIR, REVISED_NOTHING, drive, git, make_repo, read
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
@@ -124,6 +125,63 @@ def test_record_sections(tmp_path, monkeypatch, capsys):
     bodies = [*old_bodies(old, plan, phases), old.planning_section(phases, str(plan_dir), str(repo), str(args[-1])),
               old.assess_load.load_section(str(plan_dir), phases, str(repo))]
     assert (code, sheet(plan["description"], bodies, old.work_section(phases, str(repo)))) == (0, out)
+
+
+def review_transcripts(folder, start, end, plan_dir):
+    """The old transcripts scenario: a planning session with plan reviews, a later session in the build, one session
+    naming another plan."""
+    main = folder / "s1.jsonl"
+    write_jsonl(main, [answer(start - 7200, "r0", "m-early", 1000), said(start - 3600, "plan docs/plan."),
+                       answer(start - 3000, "r1", "m-a", 100), answer(start - 3000, "r1", "m-a", 100),
+                       answer(start - 2900, "r2", "m-a", 5, effort=None), "not json",
+                       answer(start, "r3", "m-b", 7, ms=500), answer(end + 3600, "r4", "m-a", 9)])
+    subs = main.with_suffix("") / "subagents"
+    write_jsonl(subs / "agent-r1.jsonl", [said(start - 2000, "Read /x/plan-in-phases/plan-reviewer.md; plan docs/plan"),
+                                          answer(start - 1990, "q1", "m-r", 50, text="Found two.\nVerdict: revise")])
+    (subs / "agent-r1.meta.json").write_text(json.dumps({"description": "Plan review 1", "model": "opus",
+                                                         "effort": "high"}))
+    write_jsonl(subs / "agent-r2.jsonl", [said(start - 1000, f"# Plan reviewer directions\nPlan: {plan_dir}"),
+                                          answer(start - 990, "q2", "m-r", 60, text="Fine.\nVerdict: approve")])
+    write_jsonl(subs / "agent-other.jsonl", [said(start - 500, "# Plan reviewer directions\nPlan: docs/other"),
+                                             answer(start - 490, "q3", "m-r", 70, text="Verdict: approve")])
+    write_jsonl(subs / "agent-early.jsonl", [said(start - 7000, "look around"), answer(start - 6990, "q4", "m-early", 80)])
+    write_jsonl(folder / "s2.jsonl", [said(start - 100, "plan docs/plan-other"), answer(start - 90, "x", "m-x", 3)])
+    write_jsonl(folder / "s3.jsonl", [answer(start + 1, "y0", "m-c", 11), said(start + 2, "now docs/plan/plan.json"),
+                                      answer(start + 3, "y1", "m-c", 13)])
+
+
+def test_planning_lines(tmp_path, monkeypatch):
+    old = old_module(monkeypatch, "assess_run", "assess-run.py")
+    repo = make_repo(tmp_path)
+    plan_dir, transcripts = str(repo / PLAN_DIR), tmp_path / "transcripts"
+
+    def same():
+        _, phases = read_recorded(plan_dir)
+        assert phases == [RecordedPhase(**vars(ph)) for ph in old.plan_phases(plan_dir)]
+        found = planning_lines(phases, plan_dir, str(repo), str(transcripts))
+        assert found == old.planning_section(phases, plan_dir, str(repo), str(transcripts))
+        work = work_text(phases, str(repo))
+        assert work == old.work_section(phases, str(repo))
+        return found, work
+
+    assert same() == ([f"unknown: no transcript under {transcripts} names {plan_dir}"], None)
+    assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
+    phase = read(repo, "phase.json")
+    phase["record"]["runs"][0]["seconds"] += 600  # a build session long enough to place entries in
+    (repo / PHASE / "phase.json").write_text(json.dumps(phase))
+    timed = phase["record"]["runs"] + read(repo, "01.1.json")["record"]["attempts"]
+    start = min(seconds_of(x["started"]) for x in timed)
+    review_transcripts(transcripts / "-proj", start, max(seconds_of(x["started"]) + x["seconds"] for x in timed),
+                       plan_dir)
+    git(repo, "commit", "--allow-empty", "-m", "a later plan's work")
+    found, work = same()
+    assert found[-3:] == ["1. " + str(transcripts / "-proj/s1/subagents/agent-r1.jsonl") +
+                          ": Plan review 1, opus high, tokens 50, Verdict: revise",
+                          "2. " + str(transcripts / "-proj/s1/subagents/agent-r2.jsonl") +
+                          ": unknown, m-r high, tokens 60, Verdict: approve", "skipped lines: 1"]
+    assert f"- From {at(start - 3000)} to {at(start - 490)}" in found
+    began = phase["record"]["start_commit"]
+    assert f"Range `{began}..{began}`" in work and git(repo, "rev-parse", "HEAD").strip() not in work
 
 
 def rate_plans(plans):
