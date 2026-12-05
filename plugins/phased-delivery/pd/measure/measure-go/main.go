@@ -1,5 +1,5 @@
 // Command measure-go prints what measure.py reads of Go files: each function's counted statements, nesting,
-// branches and parameters, and each file's definitions, identifier counts, line count and residue items.
+// branches, parameters and returns, and each file's definitions, identifier counts, line count and residue items.
 //
 // Usage, from this directory so no measured repository's go.mod applies: go run main.go -- FILE...
 // Exit 1 on a parse error.
@@ -67,10 +67,9 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		functions, defs, idents := measureFile(fset, path, file)
+		functions := measureFunctions(fset, path, file)
 		out.Functions = append(out.Functions, functions...)
-		out.Definitions[path] = defs
-		out.Identifiers[path] = idents
+		out.Definitions[path], out.Identifiers[path] = measureFile(fset, file)
 		out.Lines[path] = fset.File(file.Pos()).LineCount()
 		out.Residue[path] = append(commentedCode(src, functions), residue(fset, file)...)
 	}
@@ -90,10 +89,20 @@ func parse(fset *token.FileSet, path string) (*ast.File, []byte, error) {
 	return file, src, err
 }
 
-// measureFile gives the file's functions, its functions, methods and types, and the count of each identifier
-// that is not the name of one of those definitions.
-func measureFile(fset *token.FileSet, path string, file *ast.File) ([]function, []definition, map[string]int) {
+// measureFunctions gives the counts of the file's functions and methods that have a body.
+func measureFunctions(fset *token.FileSet, path string, file *ast.File) []function {
 	functions := []function{}
+	for _, decl := range file.Decls {
+		if d, ok := decl.(*ast.FuncDecl); ok && d.Body != nil {
+			functions = append(functions, count(fset, path, d))
+		}
+	}
+	return functions
+}
+
+// measureFile gives the file's functions, methods and types, and the count of each identifier that is not the
+// name of one of those definitions.
+func measureFile(fset *token.FileSet, file *ast.File) ([]definition, map[string]int) {
 	defs := []definition{}
 	defined := map[*ast.Ident]bool{}
 	for _, decl := range file.Decls {
@@ -101,9 +110,6 @@ func measureFile(fset *token.FileSet, path string, file *ast.File) ([]function, 
 		case *ast.FuncDecl:
 			defined[d.Name] = true
 			defs = append(defs, definition{qualname(d), fset.Position(d.Pos()).Line, d.Recv != nil})
-			if d.Body != nil {
-				functions = append(functions, count(fset, path, d))
-			}
 		case *ast.GenDecl:
 			defs = append(defs, typeDefinitions(fset, d, defined)...)
 		}
@@ -115,7 +121,7 @@ func measureFile(fset *token.FileSet, path string, file *ast.File) ([]function, 
 		}
 		return true
 	})
-	return functions, defs, idents
+	return defs, idents
 }
 
 // typeDefinitions gives the types a declaration defines and marks each one's name defined.
@@ -148,7 +154,8 @@ func qualname(d *ast.FuncDecl) string {
 	return fmt.Sprintf("%v.%s", t, d.Name.Name)
 }
 
-// count gives a function's counts; function literals count toward it and an error return counts nothing.
+// count gives a function's counts; function literals count toward it, an error return counts nothing and a
+// trailing error result is not one of its returns.
 func count(fset *token.FileSet, path string, d *ast.FuncDecl) function {
 	statements, branches := 0, 0
 	ast.Inspect(d.Body, func(n ast.Node) bool {
@@ -166,14 +173,27 @@ func count(fset *token.FileSet, path string, d *ast.FuncDecl) function {
 		}
 		return true
 	})
-	params := 0
-	for _, field := range d.Type.Params.List {
-		params += max(1, len(field.Names))
+	results := d.Type.Results
+	returns := arity(results)
+	if returns > 0 && isIdent(results.List[len(results.List)-1].Type, "error") {
+		returns--
 	}
 	signature := *d
 	signature.Doc, signature.Body = nil, nil
 	return function{path, qualname(d), fset.Position(d.Pos()).Line, fset.Position(d.End()).Line,
-		statements, depth(d.Body, 0), branches, params, 0, render(fset, &signature), render(fset, d.Body)}
+		statements, depth(d.Body, 0), branches, arity(d.Type.Params), returns, render(fset, &signature), render(fset, d.Body)}
+}
+
+// arity counts a field list's entries, each name or unnamed type one; nil has none.
+func arity(fields *ast.FieldList) int {
+	n := 0
+	if fields == nil {
+		return n
+	}
+	for _, field := range fields.List {
+		n += max(1, len(field.Names))
+	}
+	return n
 }
 
 // render is the node's source as gofmt prints it.

@@ -81,7 +81,7 @@ RATE = {"kind": "function", "name": "rates.set_rates", "shape": "set_rates(path:
 SCAFFOLD = {"src/mock.py": "def scaffold(path, size):\n    return None\n"}
 OLD_CODE = {"src/old.py": chain("tally", "t", 12) + "\n\ndef read_config(path):\n    return open(path).read()\n"}
 REWRITE = {"src/b.py": chain("count", "u", 12, 100) + "\n\ndef load_config(path):\n    return path.strip()\n"}
-# returns are counted from 01.5, module and class bodies from 01.6
+# module and class bodies are counted from 01.6
 LATER = pytest.mark.xfail(strict=True, reason="returns and bodies are not counted yet")
 RETURNS = {"src/r.py": "def five(a):\n    return a, a, a, a, a\n\n\ndef four(a):\n    return a, a, a, a\n"}
 SPREAD = ("def _triple(a):\n    return a, a, a\n\n\ndef _shared(a):\n    return a, a, a\n\n\n"
@@ -224,13 +224,13 @@ CASES = [
     ("fail level medium", {"docs/plan/build.json": json.dumps({"fail_level": "medium"})},
      {"src/d.py": "def pick(a, b):\n    return 1 if a else 2 if b else 3\n"}, {}, True, ("dense",),
      [f("dense", "src/d.py:2", "pick", "nested_conditional", 1, "high")]),
-    ("returns limit", {}, RETURNS, {"marks": LATER}, False, STATEMENTS,
+    ("returns limit", {}, RETURNS, {}, False, STATEMENTS,
      [f("limit", "src/r.py:1", "five", "returns", 5, "low")]),
     ("returns limit raised", {"docs/plan/build.json": json.dumps({"limits": {"returns": 6}})}, RETURNS, {}, False,
      STATEMENTS, []),
-    ("private_returns", {}, {"src/p.py": SPREAD}, {"marks": LATER}, False, ("split",),
+    ("private_returns", {}, {"src/p.py": SPREAD}, {}, False, ("split",),
      [f("split", "src/p.py:1", "_triple", "private_returns", 1, "medium")]),
-    ("go returns", {}, {"src/r.go": GO_RETURNS}, {"marks": (GO, LATER)}, False, ("limit", "growth", "split"),
+    ("go returns", {}, {"src/r.go": GO_RETURNS}, {"marks": GO}, False, ("limit", "growth", "split"),
      [f("limit", "src/r.go:3", "Five", "returns", 5, "low"),
       f("split", "src/r.go:7", "three", "private_returns", 1, "medium")]),
     ("module body", {}, {"src/script.py": SCRIPT, "src/constants.py": CONSTANTS}, {"marks": LATER}, False, STATEMENTS,

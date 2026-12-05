@@ -32,6 +32,7 @@ METRICS = ("statements", "nesting", "branches", "params", "returns")
 DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
 SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_returns")
 SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
+SPLIT_RETURNS = 3  # and hands back fewer values than this
 LEVELS = ["low", "medium", "high"]
 NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
 BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
@@ -144,11 +145,13 @@ def function_counts(f):
               if isinstance(n, ast.IfExp) and sum(isinstance(m, ast.IfExp) for m in ast.walk(n)) > 1]
              + [(comprehension_rule(n), n.lineno) for n in nodes
                 if isinstance(n, COMPREHENSIONS) and len(n.generators) > 1])
+    returns = max((len(n.value.elts) if isinstance(n.value, ast.Tuple) else int(n.value is not None)
+                   for n in nodes if isinstance(n, ast.Return)), default=0)
     return {"line": f.lineno, "body": ast.dump(module),
             "statements": sum(isinstance(n, ast.stmt) for n in nodes),
             "nesting": block_depth(body, 0),
             "branches": sum(isinstance(n, BRANCHES) for n in nodes),
-            "params": len(params) - (params[:1] in (["self"], ["cls"])), "returns": 0,
+            "params": len(params) - (params[:1] in (["self"], ["cls"])), "returns": returns,
             "kwargs": a.kwarg is not None, "private": python_items.is_private(f.name), "dense": dense, "defaults": python_items.default_params(f)}
 
 
@@ -220,7 +223,8 @@ def split_rules(qual, now, refs):
     if not now["private"] or refs[name] != 1:
         return []
     return [rule for rule, hit in (("private_params", now["params"] >= SPLIT_PARAMS), ("private_kwargs", now["kwargs"]),
-                                   ("numbered_name", re.search(r"\d$", name) is not None)) if hit]
+                                   ("numbered_name", re.search(r"\d$", name) is not None),
+                                   ("private_returns", now["returns"] >= SPLIT_RETURNS)) if hit]
 
 
 def reference_findings(top, olds, news):
