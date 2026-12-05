@@ -398,7 +398,7 @@ def test_fast(tmp_path, monkeypatch):
     assert len(reads) == 1 and len(probes) == 1, (reads, probes)
 
 
-def test_no_old_script(tmp_path, monkeypatch):
+def test_no_old_script(tmp_path, monkeypatch, capsys):
     # O6: the happy path in-process, as test_fast runs it; exec_module never enters sys.modules, so loads are
     # recorded where a script file becomes a spec, and commands where the Runner runs or spawns them
     repo = make_repo(tmp_path)
@@ -418,3 +418,5 @@ def test_no_old_script(tmp_path, monkeypatch):
     old = re.compile(r"(^|[/\s])scripts/[^/\s]+\.py\b")
     assert [p for p in loaded if old.search(p)] == [] and [c for c in commands if old.search(c)] == []
     assert any("claude" in c for c in commands)
+    assert not any("stage-stats.sh" in c for c in commands)
+    assert "## Work by model" in capsys.readouterr().out
