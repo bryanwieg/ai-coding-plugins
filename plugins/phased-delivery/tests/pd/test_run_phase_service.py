@@ -187,3 +187,14 @@ def test_relocates_before_start(tmp_path, monkeypatch):
     ctx.planning.relocate = lambda *a: (_ for _ in ()).throw(AssertionError("relocated"))
     monkeypatch.setattr(ctx.gate, "start", lambda: None)  # the fake attempt is not a whole record
     assert run_phase._prepare(ctx, start) == {}
+
+
+def test_build_json_review_pair_checked(tmp_path):
+    from pd.cli.run_phase import _read_build
+    base = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""}
+    path = tmp_path / "build.json"
+    path.write_text(json.dumps({**base, "review_pair": "opus medium"}))
+    assert _read_build(str(path))["review_pair"] == "opus medium"
+    path.write_text(json.dumps({**base, "review_pair": 3}))
+    with pytest.raises(ValueError, match="review_pair must be a string"):
+        _read_build(str(path))

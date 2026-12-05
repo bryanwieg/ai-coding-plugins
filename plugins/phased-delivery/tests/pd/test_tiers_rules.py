@@ -44,6 +44,7 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
     (ROWS, "build", needs(0, 0, 0, 0), asked(), False, ("haiku", "high")),
     (ROWS, "pass", None, asked(), True, ("sonnet", "high")),
     (ROWS, "review", None, asked(cap=20.0), True, ("opus", "high")),
+    (ROWS, "review", None, {**asked(cap=20.0), "pinned": "opus medium"}, True, ("opus", "medium")),
     (ROWS, "top", None, asked(cap=20.0), False, ("fable", "medium")),
     (ROWS, "top", None, asked(), False, ("opus", "high")),
     (STANDARD, "top", None, asked(cap=20.0), False, ("opus", "high")),
@@ -64,6 +65,11 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
 def test_choose_table(rows, role, given, asking, fast, want):
     pick, why = tiers.choose(rows, role, given, asking, fast)
     assert (pick["model"], pick["effort"]) == want and why
+
+
+def test_review_pair_not_offered():
+    with pytest.raises(ValueError, match="review_pair 'opus low' is not an offered row"):
+        tiers.choose(ROWS, "review", None, {**asked(), "pinned": "opus low"}, False)
 
 
 @pytest.mark.parametrize("used, resets_at, want", [

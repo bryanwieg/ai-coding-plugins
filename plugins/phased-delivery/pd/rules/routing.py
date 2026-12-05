@@ -29,10 +29,11 @@ START_RATES = {"percent_per_usd": 0.10, "fable_weight": 1.4}
 def request(role: str, needs: dict, steps: dict, premium_cap: float) -> dict:
     """The route request for role (one of ROLES): the needs of its load (None for review, top and pass), steps up
     or down the ladder with the prompt tokens and change lines, the last builder's row ({model, effort}) when
-    steps hold one, and the premium dollar cap from the weekly Fable record."""
+    steps hold one, the row steps pin ("model effort", build.json's review_pair), and the premium dollar cap from the
+    weekly Fable record."""
     routed = ROUTED_AS.get(role, role)
     return {"role": routed, "needs": needs if routed in NEEDS_ROLES else None,
-            **{k: steps.get(k, 0) for k in STEP_KEYS}, **({"last": steps["last"]} if "last" in steps else {}),
+            **{k: steps.get(k, 0) for k in STEP_KEYS}, **{k: steps[k] for k in ("last", "pinned") if k in steps},
             "premium_cap_usd": premium_cap}
 
 

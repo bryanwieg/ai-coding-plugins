@@ -64,8 +64,15 @@ def passed(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
 
 
 def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    del needs, request  # the review takes the top standard tier whatever the stage
-    return row_at(rows, ladder(rows)[-1], fast), "review: the top standard tier"
+    """The top standard tier whatever the stage, or the offered row the request pins; ValueError for a pinned name
+    no row has."""
+    del needs
+    if "pinned" not in request:
+        return row_at(rows, ladder(rows)[-1], fast), "review: the top standard tier"
+    pick = next((r for r in rows if f"{r['model']} {r['effort']}" == request["pinned"]), None)
+    if pick is None:
+        raise ValueError(f"review_pair {request['pinned']!r} is not an offered row")
+    return pick, "review: pinned by build.json's review_pair"
 
 
 def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
