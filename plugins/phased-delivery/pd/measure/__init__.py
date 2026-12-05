@@ -227,7 +227,7 @@ def reference_findings(top, olds, news):
         ((p, q) for q in c["names"] if p not in olds or q not in olds[p]["names"]) for p, c in news.items()))
     dropped = set().union(*(c["refs"] - news.get(p, {"refs": collections.Counter()})["refs"] for p, c in olds.items()))
     languages = {os.path.splitext(p)[1] for p in {**olds, **news}}
-    now_files = {**mentioning(top, dropped | {news[p]["names"][q]["name"] for p, q in added}, languages), **news}
+    now_files = {**mentioning(top, dropped | {news[p]["names"][q]["name"] for p, q in added}, languages, news), **news}
     base_files = {**{p: c for p, c in now_files.items() if p not in news}, **olds}
     # a binding counts references only from files of its own language
     totals = {x: [sum((c["refs"] for p, c in files.items() if p.endswith(x)), collections.Counter())
@@ -250,7 +250,7 @@ def residue_findings(top, olds, news):
         ((p, r) for r in c["residue"] if r[:3] not in was) for p, c in news.items()))
     defaulted = {r[1].rsplit(".", 1)[-1] for _, r in added if r[0] == "unused_default"}
     calls = list(itertools.chain.from_iterable(
-        c["calls"] for c in {**mentioning(top, defaulted, {".py"}), **news}.values()))
+        c["calls"] for c in {**mentioning(top, defaulted, {".py"}, news), **news}.values()))
     kept = [(p, r) for p, r in added if r[0] != "unused_default"
             or not passed(calls, r[1], r[2], news[p]["functions"][r[1]]["defaults"][r[2]])]
     return [{**rule_finding("residue", {"file": p, "line": r[3], "name": r[1],
@@ -334,16 +334,16 @@ def passed(calls, qual, param, index):
                for callee, count, keys in calls)
 
 
-def mentioning(top, names, languages):
+def mentioning(top, names, languages, parsed):
     """{path: counts} of the working tree's non-test files of the languages (".py", ".go") holding any of names as
-    a word."""
+    a word, but for the paths parsed already holds."""
     if not names:
         return {}
     run = subprocess.run(["git", "-C", top, "grep", "--untracked", "-lzwFf", "-", "--", *("*" + x for x in languages)],
                          input="\n".join(names), capture_output=True, text=True)
     if run.returncode > 1:  # 1 is no match
         raise subprocess.CalledProcessError(run.returncode, run.args, run.stdout, run.stderr)
-    found = [p for p in run.stdout.split("\0") if p and not is_test(p)]
+    found = [p for p in run.stdout.split("\0") if p and not is_test(p) and p not in parsed]
     go = go_counts.counts({p: read_text(os.path.join(top, p)) for p in found if p.endswith(".go")})[0]
     python = python_parsed([p for p in found if p.endswith(".py")], lambda p: read_text(os.path.join(top, p)))[0]
     return {**go, **python}
