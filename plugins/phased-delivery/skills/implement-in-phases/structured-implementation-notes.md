@@ -93,7 +93,7 @@ the phase loop itself from SKILL.md and build-guide.md: revise, route,
 dispatch, gate, commit, review, finish. `scripts/run-phase.py` now owns
 that loop and the session only runs it and answers its halts.
 
-- **Every step is a headless `claude`** through `claude-build.sh`: the
+- **Every step is a headless `claude`** through the driver's own `claude` call: the
   reviser (revise-guide.md), each builder and fixer (stage-builder.md) and
   the reviewer (phase-reviewer.md), at the pair and cap `route` prints.
   The session spends no tokens on the loop, and no step can be skipped.
@@ -107,7 +107,7 @@ that loop and the session only runs it and answers its halts.
   and its context pack: the phase's role and the stage's brief, with the current
   excerpts of the code it names, nothing of other stages or of any record.
   Its guide, stage-builder.md, comes through the system prompt
-  (claude-build.sh's GUIDE), where the prompt cache keeps it across calls.
+  (`--append-system-prompt-file`), where the prompt cache keeps it across calls.
   A session-only stage is built from the same packet.
 - **Model calls cannot change what is not theirs.** After each call the
   driver restores every record, and for builders and fixers the briefs
@@ -224,7 +224,7 @@ when the offered models changed. The model-selector plan replaced both:
 
 - **Briefs carry `load` facts.** Reasoning items, span, context lines,
   thinking items and change lines are counted from the brief and the
-  repository, so a reviewer can check them; load.py turns them into needs
+  repository, so a reviewer can check them; `pd.rules.load` turns them into needs
   per dimension, and an old-form brief is converted when read.
 - **Calls route by role.** `build` (builds and fixes, by the stage's
   needs), `pass` (the structure and reuse passes and the audit), `review`

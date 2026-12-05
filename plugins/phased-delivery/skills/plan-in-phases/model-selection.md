@@ -3,7 +3,7 @@
 Used by plan-in-phases, which records each stage's load facts in its
 brief, and by `run-phase.py`, the driver, which routes every call to a
 model and thinking level with `select-models.py route`. The planner records
-facts; `scripts/load.py` computes the five dimensions from them, from the
+facts; `pd.rules.load` computes the five dimensions from them, from the
 brief's other fields and from the repository at the phase's start commit
 (HEAD before the phase starts), and the needs from the dimensions. No
 dimension and no need is a judgment: each rule below is one a reviewer can

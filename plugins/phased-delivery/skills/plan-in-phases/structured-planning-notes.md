@@ -261,10 +261,10 @@ and the scores drifted from the code as the plan was revised. Decisions:
 
 - **Facts, not scores.** A brief's `load` records facts (pattern,
   choices, relies_on, semantics, after_run, retires) and each behaviour
-  item a `target`; load.py counts the reasoning and thinking items, span,
+  item a `target`; `pd.rules.load` counts the reasoning and thinking items, span,
   context lines and change lines from them, the files and citations. A
   plan reviewer reports a wrong fact as `load-fact-wrong`.
-- **Needs are levels per dimension.** load.py maps the facts to coding,
+- **Needs are levels per dimension.** `pd.rules.load` maps the facts to coding,
   comprehension and context needs from 0 to 2, and a thinking need equal to
   the thinking-item count; the router matches them to each row's ratings
   in `models.json`, so no guide names a model.
@@ -277,7 +277,7 @@ and the scores drifted from the code as the plan was revised. Decisions:
 ## Tiers replaced benchmark levels (2026-12-04)
 
 Routing compared candidates by levels from benchmark floors in a weekly
-`routing-table.json`, refined by levels observed over past builds. The
+routing table, refined by levels observed over past builds. The
 floors moved with every new top score, the observed levels needed 15
 first builds per candidate before they counted, and a planner could not
 see where a stage would route. Decisions:
