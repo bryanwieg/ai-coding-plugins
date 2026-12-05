@@ -107,7 +107,7 @@ def _plan_checked(plan_dir, plan, opts):
     stage_schema = _outline_schema() if outline else schema("stage")
     schemas = (None if outline else schema("phase"), stage_schema)
     loads = [_load_phase(plan_dir, ph, schemas) for ph in plan["phases"]]
-    phases = [(ph, pj, found) for ph, (pj, found, _) in zip(plan["phases"], loads)]
+    phases = [(ph, pj, found) for ph, ((pj, found), _) in zip(plan["phases"], loads)]
     stages = flatten(phases)
     limits, settings = _limits(repo, plan_dir)
     ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, "limits": limits,
@@ -117,7 +117,7 @@ def _plan_checked(plan_dir, plan, opts):
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], ctx["ids"]) for ph, pj, _ in phases if pj]
-    return phases, (sum((found for _, _, found in loads), []) + planned
+    return phases, (sum((found for _, found in loads), []) + planned
                     + spec_number_problems(opts["raw"].get("spec", ""), stages, outline) + settings + list(staged)
                     + sum(phased, []))
 
@@ -129,10 +129,10 @@ def _outline_schema():
 
 
 def _load_phase(plan_dir, ph, schemas):
-    """(phase.json or None, {stage id: stage file}, problems); with no phase schema, the stage files only."""
+    """((phase.json or None, {stage id: stage file}), problems); with no phase schema, the stage files only."""
     pdir, num, name = os.path.join(plan_dir, ph["dir"]), ph["phase"], ph["dir"]
     if not os.path.isdir(pdir):
-        return None, {}, [problem(f"{name}/phase.json", "-", "missing", f"phase folder {name} not written yet")]
+        return (None, {}), [problem(f"{name}/phase.json", "-", "missing", f"phase folder {name} not written yet")]
     phase_schema, stage_schema = schemas
     pj, problems = load_checked(os.path.join(pdir, "phase.json"), phase_schema, f"{name}/phase.json") \
         if phase_schema else (None, [])
@@ -143,7 +143,7 @@ def _load_phase(plan_dir, ph, schemas):
     loaded = {n[:-5]: load_checked(os.path.join(pdir, n), stage_schema, f"{name}/{n}")
               for n in names if n.startswith(num + ".")}
     stage_found = sum((found for _, found in loaded.values()), [])
-    return pj, {sid: s for sid, (s, _) in loaded.items() if s is not None}, problems + empty + strays + stage_found
+    return (pj, {sid: s for sid, (s, _) in loaded.items() if s is not None}), problems + empty + strays + stage_found
 
 
 def _limits(repo, plan_dir):
