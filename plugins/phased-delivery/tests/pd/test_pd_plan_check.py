@@ -135,3 +135,19 @@ def test_render_matches(tmp_path):
     old_rendered = cleared(tmp_path)
     assert (render_plan(str(plan)), unloaded_files(rendered(tmp_path))) == (old_paths, unloaded_files(old_rendered))
     assert "02-more/phase.md" in "".join(old_rendered)
+
+
+def test_tier_lines(tmp_path, monkeypatch):
+    plan_tests = old_tests("test_plan_check")
+    monkeypatch.setattr(plan_tests, "SCRIPT", SHIMS / "plan-check.py")
+    offered = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
+    files = {**plan_tests.FILES, "models-available.json": {"tool": "claude", "subagent_model_choice": "allowed",
+                                                           "models": offered}}
+    code, rows, _ = plan_tests.run(tmp_path, files)
+    phase_md = (tmp_path / "plan" / plan_tests.P1 / "phase.md").read_text()
+    assert code == 0, rows
+    assert "| Stage | Goal | Needs | Tier | Order | Status | Kind |" in phase_md
+    assert "| coding:0,comprehension:1,context:0,thinking:1 | sonnet high | after 01.1 |" in phase_md
+    assert "\nTiers: 0: 1, 1: 1; estimated build cost: 11\n" in phase_md
+    assert [(x["where"], x["level"], x["msg"]) for x in rows if x["kind"] == "tier-near"] == [
+        ("01.2", "warning", "stage 01.2 routes to tier 1; tier 0 meets its needs but for comprehension, one level short")]

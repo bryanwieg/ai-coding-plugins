@@ -5,7 +5,8 @@ import re
 from pd.data.records import brief_hash
 from pd.rules.citations import norm
 
-WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests", "spec-numbers"}
+WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests", "spec-numbers",
+            "tier-near"}
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")

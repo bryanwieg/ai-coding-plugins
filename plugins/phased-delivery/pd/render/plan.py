@@ -1,6 +1,7 @@
 """plan.md and phase.md of a plan."""
 
 import itertools
+from collections import Counter
 
 from pd.render.inputs import bullets
 from pd.rules.load import needs, needs_arg
@@ -85,7 +86,23 @@ def _decision_note(x):
 
 def _stage_row(sid, s):
     b = s["brief"]
-    return f"| {sid} | {b['goal']} | {_needs_cell(s)} | {b['order']} | {stage_status(s)} | {b.get('kind', '-')} |"
+    tier = f" {s['tier']['model']} {s['tier']['effort']} |" if "tier" in s else ""
+    return (f"| {sid} | {b['goal']} | {_needs_cell(s)} |{tier} {b['order']} | {stage_status(s)} | "
+            f"{b.get('kind', '-')} |")
+
+
+def _stage_table(found):
+    """The Stages section: the stage table, with a Tier column and the phase's tier line when the stages have tiers."""
+    rows = [s["tier"] for s in found.values() if "tier" in s]
+    cols = ["Stage", "Goal", "Needs"] + (["Tier"] if rows else []) + ["Order", "Status", "Kind"]
+    table = ["", "## Stages", "", f"| {' | '.join(cols)} |", "| --- " * len(cols) + "|"]
+    return table + [_stage_row(sid, s) for sid, s in found.items()] + (_tier_line(rows) if rows else [])
+
+
+def _tier_line(rows):
+    mix = Counter(r["tier"] for r in rows)
+    counts = ", ".join(f"{t}: {mix[t]}" for t in sorted(mix))
+    return ["", f"Tiers: {counts}; estimated build cost: {sum(r['cost'] for r in rows):g}"]
 
 
 def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> str:
@@ -105,8 +122,7 @@ def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> s
     tests = ["", "## Outcome tests", f"Budget: {d['test_budget']}", "",
              "| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"]
     tests += [f"| {proves[t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
-    table = ["", "## Stages", "", "| Stage | Goal | Needs | Order | Status | Kind |",
-             "| --- | --- | --- | --- | --- | --- |"] + [_stage_row(sid, s) for sid, s in found.items()]
+    table = _stage_table(found)
     sections = itertools.chain.from_iterable(render_stage(sid, s, plan, stages, proves) for sid, s in found.items())
     notes = list(d["notes"]) + [_decision_note(x) for x in plan["decisions"]
                                 if "all" in x["phases"] or num in x["phases"]]
