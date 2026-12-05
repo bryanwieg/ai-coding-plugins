@@ -59,11 +59,20 @@ def reasoning(brief):
                 bool(SUBTLE & set(load["semantics"])), load["after_run"]])
 
 
+def substantive(f, moved):
+    """A file the stage works in, not just touches: created, or edited by 30 lines or more (an old brief's edit
+    without lines included). A deletion, an edit under 30 lines (a rename, a changed call, an import) or a move (a
+    file created under the name of one the brief deletes) asks little comprehension, however many files it spans."""
+    if f["action"] == "create":
+        return os.path.basename(f["path"]) not in moved
+    return f["action"] == "edit" and f.get("lines") != "under 30"
+
+
 def modules(brief):
-    """A source file is its path without the extension; a test file is the source file whose stem it names, else that stem."""
-    cites = [cited(c["where"]) for c in brief["context"]["code_read"]]
-    named = [f["path"] for f in brief["files"]] + [c[0] for c in cites if c]
-    paths = [p for p in named if not p.endswith(DOCS)]
+    """The modules of the brief's own substantive files, not of the files its context cites: a source file is its
+    path without the extension; a test file is the source file whose stem it names, else that stem."""
+    moved = {os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"}
+    paths = [f["path"] for f in brief["files"] if not f["path"].endswith(DOCS) and substantive(f, moved)]
     sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
     return {sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
 
@@ -93,7 +102,7 @@ def thinking(brief, repo, base):
 def context_lines(brief, repo, base):
     own = {f["path"] for f in brief["files"]}
     held = sum(len(git(repo, "show", f"{base}:{f['path']}").splitlines())
-               for f in brief["files"] if f["action"] != "create")
+               for f in brief["files"] if f["action"] == "edit")  # a deleted file need not be held
     citations = brief["context"]["code_read"] + brief.get("load", {}).get("relies_on", [])
     ranges = {(c["where"], cited(c["where"])) for c in citations if cited(c["where"])}
     return held + sum(n for _, (path, n) in ranges if path not in own)

@@ -50,17 +50,20 @@ def reasoning(brief: dict) -> int:
                 bool(SUBTLE & set(load["semantics"])), load["after_run"]])
 
 
-def substantive(f: dict) -> bool:
+def substantive(f: dict, moved: set[str]) -> bool:
     """A file the stage works in, not just touches: created, or edited by 30 lines or more (an old brief's edit
-    without lines included). A deletion or an edit under 30 lines (a rename, a changed call, an import) asks little
-    comprehension, however many files it spans."""
-    return f["action"] == "create" or (f["action"] == "edit" and f.get("lines") != "under 30")
+    without lines included). A deletion, an edit under 30 lines (a rename, a changed call, an import) or a move (a
+    file created under the name of one the brief deletes) asks little comprehension, however many files it spans."""
+    if f["action"] == "create":
+        return os.path.basename(f["path"]) not in moved
+    return f["action"] == "edit" and f.get("lines") != "under 30"
 
 
 def modules(brief: dict) -> set[str]:
     """The modules of the brief's own substantive files, not of the files its context cites: a source file is its
     path without the extension; a test file is the source file whose stem it names, else that stem."""
-    paths = [f["path"] for f in brief["files"] if not f["path"].endswith(DOCS) and substantive(f)]
+    moved = {os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"}
+    paths = [f["path"] for f in brief["files"] if not f["path"].endswith(DOCS) and substantive(f, moved)]
     sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
     return {sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
 
