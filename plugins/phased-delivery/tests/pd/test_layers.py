@@ -128,3 +128,38 @@ def test_audit_clean(monkeypatch):
     ported = lambda f: f["kind"] == "duplicate" and f["detail"].startswith(f"same as {old}")
     assert [f for f in result["findings"]
             if f["level"] in ("high", "medium") and not ported(f)] == []
+
+
+LOADERS = {"spec_from_file_location", "run_path", "syspath_prepend", "insert"}
+
+
+def script_loads(source):
+    """The loader calls in source, as 'name:line', with an argument whose text, or whose bare name's module-level
+    assignment, holds 'scripts'; sys.path.insert counts, other .insert calls do not."""
+    tree = ast.parse(source)
+    assigned = {t.id: ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                for t in n.targets if isinstance(t, ast.Name)}
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+        if name not in LOADERS or (name == "insert" and ast.unparse(node.func) != "sys.path.insert"):
+            continue
+        parts = [ast.unparse(a) for a in node.args + [k.value for k in node.keywords]]
+        names = [n.id for a in node.args + [k.value for k in node.keywords] for n in ast.walk(a) if isinstance(n, ast.Name)]
+        if any("scripts" in text.lower() for text in parts + [assigned.get(n, "") for n in names]):
+            found.append(f"{name}:{node.lineno}")
+    return found
+
+
+def test_tests_load_no_old_script():
+    bare = "import importlib.util as u\nOLD = SCRIPTS / 'x.py'\nu.spec_from_file_location('x', OLD)\n"
+    assert script_loads(bare) == ["spec_from_file_location:3"]
+    assert script_loads("import sys\nsys.path.insert(0, 'a/Scripts')\nxs.insert(0, 'scripts')\n") == ["insert:2"]
+    listed = subprocess.run(["git", "-C", str(PLUGIN), "ls-files", "--cached", "--others", "--exclude-standard",
+                             "--", "tests"], capture_output=True, text=True, check=True).stdout.split()
+    files = [f for f in listed if f.endswith(".py")]
+    assert files
+    loading = {f: found for f in files if (found := script_loads((PLUGIN / f).read_text()))}
+    assert loading == {}

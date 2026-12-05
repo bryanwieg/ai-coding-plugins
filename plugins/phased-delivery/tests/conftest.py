@@ -27,7 +27,7 @@ def no_usage_screen(monkeypatch):
 
 
 def pytest_configure(config):
-    # Inside a build call claude-stream.py sets these for the builder; a stub call would see the prefix
+    # Inside a build call the driver sets these for the builder; a stub call would see the prefix
     # as the user's and log nothing, so the suite runs as it does outside one.
     for name in ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS"):
         os.environ.pop(name, None)
