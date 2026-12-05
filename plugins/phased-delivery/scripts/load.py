@@ -104,7 +104,7 @@ def dimensions(brief, repo, base):
     contracts = {p["name"] for p in brief["provides"]} | set(brief["uses"])
     return {"reasoning": reasoning(brief), "span": len(mods) + len(contracts), "modules": len(mods),
             "context_lines": context_lines(brief, repo, base), "thinking": thinking(brief, repo, base),
-            "change_lines": sum(MIDPOINTS[f["lines"]] for f in brief["files"] if not is_test(f["path"]))}
+            "change_lines": sum(MIDPOINTS[f["lines"]] for f in brief["files"])}
 
 
 def band(value, low, high):

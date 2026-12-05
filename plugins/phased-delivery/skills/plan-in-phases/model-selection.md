@@ -89,12 +89,13 @@ the cited ranges add 29 and 23 lines: context lines 172.
 
 ### Change size: the planned lines
 
-Change lines are the sum over the stage's files that are not tests of the
+Change lines are the sum over the stage's files, tests included, of the
 `lines` bucket's midpoint: 15 for `under 30`, 90 for `30-150`, 200 for
-`over 150`. Change size sets the build's token cap, not the model.
+`over 150`. Change size sets the build's token cap, not the model; a
+stage that only moves or rewrites tests still needs the tokens to do it.
 
-Example: `app/ratelimit.py` 90 and `app/views/login.py` 15: change lines
-105; the test file adds nothing.
+Example: `app/ratelimit.py` 90, `app/views/login.py` 15 and a created
+test file of `30-150` 90: change lines 195.
 
 ## Needs
 
