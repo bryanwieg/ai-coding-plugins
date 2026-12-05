@@ -10,7 +10,7 @@ to Codex. It must not be an agent that built any stage of the phase.
 
 Inputs the orchestrator fills in:
 
-- Phase folder: `<plan>/NN-name` (read its `phase.md`; the stage files `NN.n.json` hold each brief's `files` and `checks`)
+- Phase folder: `<plan>/NN-name` (the stage files `NN.n.json` hold each brief's `files` and `checks`)
 - Diff of the phase: `<command or base commit, for example git diff <base>>`
 - Edits that were present before the phase and are not part of it: `<list or "none">`
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
@@ -18,7 +18,8 @@ Inputs the orchestrator fills in:
 - Stages with no check commands, which only this review checks: `<stage ids or "none">`
 - Stage kinds in this phase: `<levels, such as interfaces, internals, or "none">`
 - Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (build.json's suite, which the driver ran once on the built phase)
-- The context pack of every stage of the phase, each excerpt once, with the changes since the phase began
+- The phase's `phase.md`: the phase and every stage brief, as rendered for this review; do not read it again
+- The context pack of every stage of the phase, each excerpt once, with the changes since the phase began, without Helpers and Headroom, and the handoffs of earlier calls
 
 ---
 

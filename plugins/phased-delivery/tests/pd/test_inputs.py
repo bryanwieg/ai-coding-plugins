@@ -120,5 +120,13 @@ def test_inputs_match(tmp_path):
     start = json.loads((tmp_path / "repo" / PLAN_DIR / "02-docs/phase.json").read_text())["record"]["start_commit"]
     review = [f"- Phase folder: `{c.pdir}`", f"- Diff of the phase: `git diff --function-context {start}`"]
     pre = "- Edits that were present before the phase and are not part of it: `src/old.txt`"
-    assert call_inputs(c, None, "conformance", ["- x"]) == ([*review, pre, c.instructions, "- x", "", whole], None)
-    assert call_inputs(c, None, "reuse", ["- y"]) == ([*review, c.instructions, "- y", "", whole], None)
+    # the conformance review gets phase.md and the handoffs, without Helpers and Headroom; the passes no handoffs
+    (Path(c.pdir) / "phase.md").write_text("# Phase 02: docs\n")
+    items, none = call_inputs(c, None, "conformance", ["- x"])
+    assert none is None and items[:-1] == [*review, pre, c.instructions, "- x", "- The phase's phase.md:", "",
+                                           "# Phase 02: docs\n"]
+    assert "Helpers:" in whole and "Headroom:" in whole and "Helpers:" not in items[-1] and "Headroom:" not in items[-1]
+    assert "after the review" in whole and items[-1].endswith(whole[whole.index("Changes since"):])
+    items, none = call_inputs(c, None, "reuse", ["- y"])
+    assert items[:-1] == [*review, c.instructions, "- y", ""] and whole.startswith(items[-1])
+    assert "Headroom:" in items[-1] and "after the review" not in items[-1]

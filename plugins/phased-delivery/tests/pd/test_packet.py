@@ -189,10 +189,14 @@ def test_pack_function_context(tmp_path):
     body = "".join(f"    x{i} = {i}\n" for i in range(10))
     _, base = planned(tmp_path, texts={"app/views.py": f"def login():\n{body}    return render()\n"})
     (tmp_path / "app" / "views.py").write_text(f"def login():\n{body.replace('x8 = 8', 'x8 = 80')}    return render()\n")
-    plain, whole = packed(tmp_path, base), packed(tmp_path, base, function_context=True)
+    plain, whole = packed(tmp_path, base), packed(tmp_path, base, review=())
     assert "+    x8 = 80\n" in plain and "\n def login():\n" not in plain
     assert "\n def login():\n     x0 = 0\n" in whole and "+    x8 = 80\n" in whole
-    tiny = packed(tmp_path, base, cap=50, function_context=True)
+    # a review leaves out the sections its guide does not use, headings and all
+    lean = packed(tmp_path, base, review=("helpers", "headroom"))
+    assert "Helpers:" in whole and "Headroom:" in whole and "Helpers:" not in lean and "Headroom:" not in lean
+    assert "Definitions:" in lean and "Excerpts:" in lean
+    tiny = packed(tmp_path, base, cap=50, review=())
     assert f"over the cap; run: git diff --function-context {base} -- " in tiny and "diff --git" not in tiny
 
 
