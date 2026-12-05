@@ -44,6 +44,19 @@ class Plan:
         return dirs[phase]
 
 
+@dataclass(frozen=True)
+class RecordedPhase:
+    """One phase of plan.json with its records as they are, unchecked; reviews keyed by (pass, round)."""
+
+    id: str
+    name: str
+    dir: str
+    rec: dict
+    notes: list[str]
+    stages: dict[str, dict]
+    reviews: dict[tuple, dict]
+
+
 def is_test(path: str) -> bool:
     """True when path is a test file or lies in a test folder."""
     return TEST.search(path) is not None
