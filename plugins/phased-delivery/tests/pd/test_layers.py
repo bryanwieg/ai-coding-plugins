@@ -1,7 +1,9 @@
 import ast
-import importlib.util
 from pathlib import Path
 import subprocess
+
+from pd.data.settings import load_settings
+from pd.services import audit as audit_service
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
@@ -112,22 +114,14 @@ def test_layers_and_legacy(tmp_path):
     ]
 
 
-def load_audit():
-    spec = importlib.util.spec_from_file_location("audit", SCRIPTS / "audit.py")
-    audit = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(audit)
-    return audit
-
-
 def test_audit_clean(monkeypatch):
-    audit = load_audit()
     top = subprocess.run(["git", "-C", str(PLUGIN), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                          check=True).stdout.strip()
     prefix = (PLUGIN / "pd").relative_to(Path(top).resolve()).as_posix() + "/"
-    every = audit.listed
+    every = audit_service._listed
     # Measuring the whole repository takes seconds; pd's own files are what this test holds to the audit.
-    monkeypatch.setattr(audit, "listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
-    result = audit.measure_all(top, audit.practice_settings.load_settings(top, None))
+    monkeypatch.setattr(audit_service, "_listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
+    result = audit_service.audit(top, load_settings(top, None), 0, None)
     assert result["not_measured"] == []
     old = (PLUGIN / "scripts").relative_to(Path(top).resolve()).as_posix() + "/"
     # pd ports parts of the old scripts on purpose; the cutover deletes them and this exception with them
