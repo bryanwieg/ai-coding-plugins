@@ -177,7 +177,9 @@ def _window_lines(units, w):
     if not group:
         return [*head, "None."]
     requested = list(itertools.chain.from_iterable(u.kept for u in group))
-    stamps = sorted([e["timestamp"] for e in requested] + [_first_stamp(u.lines) for u in group if u.sub])
+    taken = [e["timestamp"] for e in requested]
+    started = [_first_stamp(u.lines) for u in group if u.sub]
+    stamps = sorted(taken + started)
     rows = Counter()
     for u in group:
         source = "session" if u.sub is None else "subagent " + os.path.basename(u.sub)[:-len(".jsonl")]
@@ -240,7 +242,9 @@ def _commits(phases):
     for ph in phases:
         stages = [s["record"] for s in ph.stages.values()]
         tried = itertools.chain.from_iterable(r.get("attempts", []) for r in stages)
-        found += [ph.rec.get("built"), *(a["commit"] for a in tried), *(r.get("commit") for r in stages)]
+        found += [ph.rec.get("built")]
+        found += [a["commit"] for a in tried]
+        found += [r.get("commit") for r in stages]
     return [c for c in found if c]
 
 
