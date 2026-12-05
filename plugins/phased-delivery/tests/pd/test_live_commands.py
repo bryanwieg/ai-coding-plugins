@@ -11,6 +11,8 @@ PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
 COMMANDS = {"assess-run.py": "assess_run", "audit.py": "audit", "claude-usage.py": "claude_usage",
             "usage_gate.py": "usage_gate"}
+CONTRACTS = {**COMMANDS, "run-phase.py": "run_phase", "build-check.py": "build_check", "plan-check.py": "plan_check",
+             "select-models.py": "select_models", "plan-mode.py": "plan_mode"}
 # runs the script as a command, its folder first on sys.path, with an audit hook that names each pd.cli import
 HOOKED = ("import os, runpy, sys\n"
           "def hook(event, args):\n"
@@ -51,6 +53,9 @@ def test_commands_run_pd(tmp_path):
     assert runs == {script: [f"pd.cli.{name}"] for script, name in COMMANDS.items()}
 
 
-def test_last_commands_run_pd(tmp_path):
-    assert imported(tmp_path, "build-check.py") == ["pd.cli.build_check"]
-    assert imported(tmp_path, "plan-mode.py") == ["pd.cli.plan_mode"]
+def test_entry_points_are_thin(tmp_path):
+    for script, name in CONTRACTS.items():
+        lines = (SCRIPTS / script).read_text().splitlines()
+        imports = [line for line in lines if line.startswith(("import ", "from "))]
+        assert len(lines) <= 10 and imports == ["import sys", "import pd_command"], script
+        assert imported(tmp_path, script) == [f"pd.cli.{name}"], script
