@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "checked": "2026-12-04",
+  "source": "The plugin's models.json rows, which the routing tests' AVAILABLE names, and model-c high, the one row the run-throughs' AVAILABLE offers (Model C)",
+  "candidates": [
+    {"model": "haiku", "effort": "high", "tier": 0, "fast": false, "premium": false, "ratings": {"coding": 1, "comprehension": 0, "context": 0, "thinking": 1}, "cost": 1, "time": 1.7, "price_in": 0.1, "price_out": 0.5},
+    {"model": "sonnet", "effort": "medium", "tier": 0, "fast": true, "premium": false, "ratings": {"coding": 1, "comprehension": 0, "context": 0, "thinking": 1}, "cost": 4.9, "time": 1, "price_in": 2, "price_out": 10},
+    {"model": "sonnet", "effort": "high", "tier": 1, "fast": false, "premium": false, "ratings": {"coding": 1, "comprehension": 1, "context": 1, "thinking": 2}, "cost": 10, "time": 1.9, "price_in": 2, "price_out": 10},
+    {"model": "opus", "effort": "medium", "tier": 2, "fast": false, "premium": false, "ratings": {"coding": 1, "comprehension": 2, "context": 2, "thinking": 2}, "cost": 15, "time": 1.8, "price_in": 4, "price_out": 20},
+    {"model": "opus", "effort": "high", "tier": 3, "fast": false, "premium": false, "ratings": {"coding": 2, "comprehension": 2, "context": 2, "thinking": 3}, "cost": 22, "time": 2.5, "price_in": 4, "price_out": 20},
+    {"model": "fable", "effort": "low", "tier": null, "fast": false, "premium": true, "ratings": {"coding": 1, "comprehension": 2, "context": 2, "thinking": 1}, "cost": 19, "time": 1.4, "price_in": 8, "price_out": 40},
+    {"model": "fable", "effort": "medium", "tier": null, "fast": false, "premium": true, "ratings": {"coding": 2, "comprehension": 2, "context": 2, "thinking": 2}, "cost": 24, "time": 1.7, "price_in": 8, "price_out": 40},
+    {"model": "model-c", "effort": "high", "tier": 1, "fast": false, "premium": false, "ratings": {"coding": 2, "comprehension": 2, "context": 2, "thinking": 3}, "cost": 10, "time": 2, "price_in": 2, "price_out": 10}
+  ]
+}

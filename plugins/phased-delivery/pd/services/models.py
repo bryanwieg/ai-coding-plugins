@@ -1,6 +1,7 @@
-"""Model routing for the driver: the pair of each call, the Fable cap and the weekly Fable record.
+"""Model routing for the driver: the pair of each call by tier from models.json, the Fable cap and the weekly Fable
+record.
 
-Copied from select-models.py's route and check, route_call.py and fable_week.py, reading the files in-process.
+The Fable cap and record are copied from route_call.py and fable_week.py, reading the files in-process.
 """
 import glob
 import hashlib
@@ -15,20 +16,14 @@ from pd.effects import usage
 from pd.effects.system import Clock, Git
 from pd.rules import routing as rules
 from pd.rules.load import needs
+from pd.rules.tiers import PASS_NEEDS, choose, tier0_fast
 from pd.services.load import dimensions
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_TABLE = os.path.join(PLUGIN, "routing-table.json")
 MODELS_TABLE = os.path.join(PLUGIN, "models.json")
+SELECTOR = "python3 -m pd.cli.select_models"
 STAGE_BUILDER = os.path.join(PLUGIN, "skills", "implement-in-phases", "stage-builder.md")
-# Thinking levels from least to most; thinking is capped at high: higher levels sprawl and loop in real builds.
-EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
-THINKING_CAP = "high"
 DEFAULT_EFFORT = "default"
-TABLE_KEYS = ("format", "fingerprint", "checked", "floors", "candidates")
-CANDIDATE_KEYS = ("creator", "model", "effort", "name", "premium", "price_in", "levels", "ranks",
-                  "cost_rel", "time_rel")
-ROUTED_KEYS = ("name", "premium", "levels", "needs", "cap_tokens", "cap_usd", "why")
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
 MODEL_ROW_KEYS = ("model", "effort", "tier", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
@@ -36,28 +31,26 @@ LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many 
 
 
 class Routing:
-    """Routes the calls of one run over plan_dir's models-available.json, with the routing table at table (None
+    """Routes the calls of one run over plan_dir's models-available.json, with the models table at table (None
     for the plugin's), the Fable checks lifted when allow_fable, and the feed's notes in the work folder."""
 
     def __init__(self, plan_dir: str, phase_dir: str, table: str | None, allow_fable: bool, work: str):
         self.plan_dir = plan_dir
         self.phase_dir = phase_dir
-        self.table = table or DEFAULT_TABLE
+        self.table = table or MODELS_TABLE
         self.allow_fable = allow_fable
         self.work = work
 
     def stale(self) -> str | None:
-        """Why models.md no longer matches models-available.json and the table, or None when it does."""
+        """Why models.md no longer matches the table's fingerprint, or None when it does."""
         path = os.path.join(self.plan_dir, "models.md")
         try:
-            current = table_line(load_table(self.table), load_observed())
+            current = f"Table: {fingerprint(load_models(self.table))}"
             with open(path, encoding="utf-8") as source:
-                recorded = re.search(r"^Table: \S+ observed \S+", source.read(), re.MULTILINE)
+                lines = source.read().splitlines()
         except (OSError, ValueError) as error:
             return str(error)
-        if recorded and recorded.group(0) == current:
-            return None
-        return f"{path} does not match {current}; rerun the selector"
+        return None if current in lines else f"{path} does not match {current}; rerun {SELECTOR}"
 
     def premium_cap(self) -> float:
         """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off."""
@@ -74,12 +67,13 @@ class Routing:
         return cap
 
     def route(self, role: str, needs: dict, request: dict) -> dict:
-        """The pair for role with needs and request, as select-models.py route prints it."""
-        candidates = offered(os.path.join(self.plan_dir, "models-available.json"), self.table)
-        picked = rules.route([c["row"] for c in candidates], role, needs, request, load_observed())
-        tool = next(c for c in candidates
-                    if c["row"]["model"] == picked["model"] and c["row"]["effort"] == picked["effort"])
-        return {**{k: picked[k] for k in ROUTED_KEYS}, "model": tool["tool_model"], "effort": picked["effort"]}
+        """The pair for role with needs and request, as pd.cli.select_models route prints it; request's last names
+        the tool's model, read back as its row's."""
+        rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table)
+        asked = {**request, **({"last": row_of(rows, request["last"])} if "last" in request else {})}
+        used, resets_at = week_reading(recent_streams(self.work))
+        pick, why = choose(rows, role, needs, asked, tier0_fast(used, resets_at, Clock().now()))
+        return routed(pick, why, asked)
 
     def charge(self, pair: dict, cost: float | None, stage: str) -> None:
         """Charges a premium pair's cost for stage to the weekly Fable record; a cost unknown (None, a stall) is
@@ -159,38 +153,6 @@ def save_week(path: str, record: dict) -> None:
     os.replace(temp, path)
 
 
-def load_table(path: str) -> dict:
-    if not os.path.exists(path):
-        raise ValueError(f"routing table not found: {path}; use the fallback in model-selection.md")
-    try:
-        table = load_json(path)
-    except ValueError as error:
-        raise ValueError(f"bad routing table: {error}") from error
-    missing = [k for k in TABLE_KEYS if k not in table]
-    for i, c in enumerate(table.get("candidates", [])):
-        missing += [f"candidates[{i}].{k}" for k in CANDIDATE_KEYS if k not in c]
-    if missing:
-        raise ValueError(f"bad routing table: {path}: the routing table has no key {missing[0]}")
-    return table
-
-
-def load_observed() -> dict:
-    path = config_path("assessments", "observed-levels.json")
-    return load_json(path) if os.path.exists(path) else {}
-
-
-def table_line(table: dict, observed: dict) -> str:
-    part = hashlib.sha256(json.dumps(observed.get("candidates", {}), sort_keys=True).encode()).hexdigest() \
-        if observed else "none"
-    return f"Table: {table['fingerprint']} observed {part}"
-
-
-def offered(available_path: str, table_path: str) -> list[dict]:
-    """The candidates the tool offers after matching, the thinking cap and the model lock."""
-    available = load_available(available_path)
-    return session_rows(available, build_candidates(available, load_table(table_path)))
-
-
 def load_available(path: str) -> dict:
     """The models-available.json in path; ValueError when it lacks 'tool' or a non-empty 'models' list."""
     try:
@@ -214,37 +176,6 @@ def session_rows(available: dict, rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["tool_model"] == session]
 
 
-def build_candidates(available: dict, table: dict) -> list[dict]:
-    rows_by_base = {}
-    for row in table["candidates"]:
-        rows_by_base.setdefault(row["model"], []).append(row)
-    bases = {name: max((r["released"] or "") for r in rows) for name, rows in rows_by_base.items()}
-    candidates = []
-    for entry in available["models"]:
-        rows = rows_by_base.get(match_model(entry, bases), [])
-        candidates += [{"tool_model": entry["id"], "effort": row["effort"], "row": row} for row in rows
-                       if row["effort"] in efforts_of(entry) and effort_allowed(row["effort"])]
-    return candidates
-
-
-def match_model(entry: dict, released: dict) -> str | None:
-    """The table model the tool's entry names, or None when none or several match; released: each table model's
-    newest release date."""
-    if entry.get("match"):
-        return entry["match"] if entry["match"] in released else None
-    wanted = normalize(entry["id"])
-    exact = [b for b in released if normalize(b) == wanted]
-    if len(exact) == 1:
-        return exact[0]
-    tokens = set(wanted.split("-"))
-    partial = [b for b in released if tokens <= set(normalize(b).split("-"))]
-    # A short name may only pick the newest version of one model family ("opus" -> newest Opus).
-    families = {tuple(t for t in normalize(b).split("-") if not t.isdigit()) for b in partial}
-    newest = max((released[b] for b in partial), default="")
-    latest = [b for b in partial if released[b] == newest]
-    return latest[0] if len(families) == 1 and len(latest) == 1 else None
-
-
 def normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
@@ -252,11 +183,6 @@ def normalize(text: str) -> str:
 def efforts_of(entry: dict) -> set[str]:
     return {re.sub(r"[^a-z0-9]+", "", e.lower()) if e else DEFAULT_EFFORT
             for e in entry.get("efforts", [])} | {DEFAULT_EFFORT}
-
-
-def effort_allowed(effort: str) -> bool:
-    return effort == DEFAULT_EFFORT or (
-        effort in EFFORT_ORDER and EFFORT_ORDER.index(effort) <= EFFORT_ORDER.index(THINKING_CAP))
 
 
 def load_models(path: str) -> dict:
@@ -299,3 +225,23 @@ def week_reading(streams: list[str]) -> tuple[float | None, float | None]:
 def fingerprint(table: dict) -> str:
     """The sha256 of the table's candidates."""
     return hashlib.sha256(json.dumps(table["candidates"], sort_keys=True).encode()).hexdigest()
+
+
+def row_of(rows: list[dict], last: dict) -> dict:
+    """The {model, effort} of the offered row the tool's model and effort name; last itself when none does."""
+    row = next((r for r in rows if (r["tool_model"], r["effort"]) == (last["model"], last["effort"])), last)
+    return {"model": row["model"], "effort": row["effort"]}
+
+
+def routed(pick: dict, why: str, asked: dict) -> dict:
+    """The pair route prints: the pick with its needs and its token and dollar caps."""
+    role = asked["role"]
+    # prepare and revise keep the review's caps they had on the review pick
+    review_cap = rules.CAP_TOKENS["review"]
+    cap_tokens = rules.build_cap(asked) if role == "build" else rules.CAP_TOKENS.get(role, review_cap)
+    cap_usd = max(rules.MIN_CAP_USD, round(cap_tokens * pick["price_in"] / 1000000, 2))
+    return {"name": f"{pick['model']} {pick['effort']}", "model": pick["tool_model"], "effort": pick["effort"],
+            "tier": pick["tier"], "premium": pick["premium"], "levels": pick["ratings"],
+            "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,
+            "cap_usd": min(cap_usd, asked["premium_cap_usd"]) if pick["premium"] else cap_usd,
+            "why": f"role {role}; {why}"}

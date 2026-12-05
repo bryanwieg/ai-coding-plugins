@@ -1,5 +1,5 @@
-"""pd's routing service (pd.services.models) against today's select-models.py, route_call.py and fable_week.py, over a
-tmp plan with the plugin's routing table and a tmp config folder."""
+"""pd's routing service (pd.services.models) against python3 -m pd.cli.select_models, route_call.py and fable_week.py,
+over a tmp plan with the fixture models.json and a tmp config folder."""
 import importlib
 import json
 import os
@@ -14,7 +14,7 @@ from test_pd_load import briefs, repository, without
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
-TABLE = PLUGIN / "routing-table.json"
+TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": m, "efforts": ["low", "medium", "high", "max"]}
                         for m in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "haiku")]}
@@ -25,8 +25,8 @@ STEPS = [("build", {"coding": 2, "comprehension": 1, "context": 1, "thinking": 1
 
 
 def selector(env, *args):
-    return subprocess.run([sys.executable, SCRIPTS / "select-models.py", *map(str, args)], env=env,
-                          capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-m", "pd.cli.select_models", *map(str, args)],
+                          env={**env, "PYTHONPATH": str(PLUGIN)}, capture_output=True, text=True)
 
 
 def plan(tmp_path):
@@ -42,20 +42,23 @@ def check_routes(routing, env):
         for cap in (0.0, 20.0):
             asked = rules.request(role, needs, steps, cap)
             argv = rules.route_args(asked["role"], asked["needs"], asked)
-            want = json.loads(selector(env, "route", routing.plan_dir + "/models-available.json", *argv).stdout)
+            printed = selector(env, "route", routing.plan_dir + "/models-available.json", *argv, "--table", TABLE)
+            want = json.loads(printed.stdout)
             assert routing.route(asked["role"], asked["needs"], asked) == want, (role, cap)
 
 
 def check_stale(routing, env, tmp_path):
-    other = {**json.loads(TABLE.read_text()), "fingerprint": "other"}
+    # the fingerprint is of the candidates, so the other table changes a row
+    table = json.loads(TABLE.read_text())
+    other = {**table, "candidates": [{**table["candidates"][0], "cost": 2}, *table["candidates"][1:]]}
     (tmp_path / "other.json").write_text(json.dumps(other))
     md = Path(routing.plan_dir) / "models.md"
     available = Path(routing.plan_dir) / "models-available.json"
     for table, current in ((TABLE, True), (tmp_path / "other.json", False)):
         selector(env, available, "--table", table, "--out", md)
-        printed = selector(env, "check", md)
+        printed = selector(env, "check", md, "--table", TABLE)
         assert printed.returncode == (0 if current else 1)
-        assert routing.stale() == (None if current else printed.stdout.strip())
+        assert routing.stale() == (None if current else printed.stderr.strip())
 
 
 def check_charge(routing, old, monkeypatch, capsys):
@@ -108,7 +111,7 @@ def test_route_check_charge(tmp_path, monkeypatch, capsys):
     monkeypatch.syspath_prepend(str(SCRIPTS))
     old = importlib.import_module("route_call")
     p = plan(tmp_path)
-    routing = models.Routing(str(p), str(p / "02-two"), None, False, str(tmp_path / "work"))
+    routing = models.Routing(str(p), str(p / "02-two"), str(TABLE), False, str(tmp_path / "work"))
     env = dict(os.environ)
     check_routes(routing, env)
     check_stale(routing, env, tmp_path)

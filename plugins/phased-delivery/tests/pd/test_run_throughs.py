@@ -18,7 +18,7 @@ from test_gate import strict_problems
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
 FAKE_CLAUDE = PLUGIN / "tests" / "fake-claude.sh"
-TABLE = PLUGIN / "tests" / "fixtures" / "routing-table.json"
+TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -113,9 +113,10 @@ def make_repo(tmp_path, stages=STAGES):
     for name, data in files.items():
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     plan = r / PLAN_DIR
-    for cmd in ([SCRIPTS / "select-models.py", plan / "models-available.json", "--table", TABLE,
+    for cmd in (["-m", "pd.cli.select_models", plan / "models-available.json", "--table", TABLE,
                  "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", r]):
-        subprocess.run([sys.executable, *cmd], check=True, capture_output=True)
+        subprocess.run([sys.executable, *cmd], env={**os.environ, "PYTHONPATH": str(PLUGIN)}, check=True,
+                       capture_output=True)
     git(r, "init", "-q")
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "base")
@@ -347,7 +348,6 @@ def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 
 
-@pytest.mark.xfail(strict=True, reason="01.4 routes prepare and stage revise by needs")
 def test_prepare_and_revise_tiers(tmp_path):
     # 01.1's coding 2 routes to opus high, so prepare takes opus medium; 01.2's thinking 2 routes to sonnet high, and
     # its builder stops, so the revise takes the tier above it, opus medium

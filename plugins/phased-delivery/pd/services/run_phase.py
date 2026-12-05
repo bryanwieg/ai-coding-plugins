@@ -9,7 +9,8 @@ from pd.render.inputs import failed_patch_line
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.review import entry_key
-from pd.services.calls import call, keep_handoff, keep_patch, premium_pair, record_charged, route, stage_pair
+from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
+                               stage_pair)
 from pd.services.gate import Refused
 from pd.services.inputs import PLUGIN, call_inputs
 from pd.services.review_fix import NAMES, carry, revise, shelve
@@ -105,11 +106,22 @@ def _relocate(ctx):
 def _revise(ctx, action):
     """The reviser on the phase, scoped to the action's stage, then the plan checked: {word, line, plan_check}."""
     args, sid = action.args, action.stage
-    pair = (args.get("premium") and premium_pair(ctx)) or route(ctx, "review", {}, {})
+    pair = (args.get("premium") and premium_pair(ctx)) or _revise_pair(ctx, action)
     ask = {"label": args["what"], "kind": args["what"], "sid": sid, "extra": [f"- Problem: {args['problem']}"],
            "keep_briefs": False, "what": args["what"], "flags": {}}
     word, line = revise(ctx, ask, pair)
     return {"word": word, "line": line, "plan_check": word and plan_check(ctx)}
+
+
+def _revise_pair(ctx, action):
+    """Prepare on the phase's highest needs; a stage revise one tier above its last builder; a practice revise on
+    the review pick."""
+    if action.args["what"] == "prepare":
+        return route(ctx, "prepare", prepare_needs(ctx), {})
+    if action.args.get("practice"):
+        return route(ctx, "review", {}, {})
+    last = read_stages(ctx)[action.stage]["record"]["attempts"][-1]
+    return route(ctx, "revise", {}, {"last": {"model": last["model"], "effort": last["effort"]}})
 
 
 # ---- build, gate and commit

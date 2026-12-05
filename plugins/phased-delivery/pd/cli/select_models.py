@@ -29,8 +29,8 @@ import time
 from pd.render.models import render_models
 from pd.rules import routing
 from pd.rules.load import NEEDS, needs_arg
-from pd.rules.tiers import PASS_NEEDS, choose, tier0_fast
-from pd.services.models import MODELS_TABLE, fingerprint, load_models, offered_rows, week_reading
+from pd.rules.tiers import choose, tier0_fast
+from pd.services.models import MODELS_TABLE, fingerprint, load_models, offered_rows, routed, week_reading
 
 PROG = "python3 -m pd.cli.select_models"
 SUBCOMMANDS = ("check", "route")
@@ -109,20 +109,6 @@ def route(args: argparse.Namespace) -> int:
                        tier0_fast(used, resets_at, time.time()))
     print(json.dumps(routed(pick, why, asked)))
     return 0
-
-
-def routed(pick: dict, why: str, asked: dict) -> dict:
-    """The pair route prints: the pick with its needs and its token and dollar caps."""
-    role = asked["role"]
-    # prepare and revise keep the review's caps they had on the review pick
-    review_cap = routing.CAP_TOKENS["review"]
-    cap_tokens = routing.build_cap(asked) if role == "build" else routing.CAP_TOKENS.get(role, review_cap)
-    cap_usd = max(routing.MIN_CAP_USD, round(cap_tokens * pick["price_in"] / 1000000, 2))
-    return {"name": f"{pick['model']} {pick['effort']}", "model": pick["tool_model"], "effort": pick["effort"],
-            "tier": pick["tier"], "premium": pick["premium"], "levels": pick["ratings"],
-            "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,
-            "cap_usd": min(cap_usd, asked["premium_cap_usd"]) if pick["premium"] else cap_usd,
-            "why": f"role {role}; {why}"}
 
 
 COMMANDS = {"": write, "check": check, "route": route}
