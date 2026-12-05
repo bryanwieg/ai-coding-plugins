@@ -15,12 +15,11 @@ from unittest import mock
 
 import pytest
 
-from pd.cli import run_phase
+from pd.cli import plan_check, run_phase, select_models
 from pd.effects import models, system
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
-SCRIPTS = PLUGIN / "scripts"
 FAKE_CLAUDE = PLUGIN / "tests" / "fake-claude.sh"
 TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
 PLAN_DIR = "docs/plan"
@@ -117,10 +116,10 @@ def make_repo(tmp_path, stages=STAGES):
     for name, data in files.items():
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     plan = r / PLAN_DIR
-    for cmd in (["-m", "pd.cli.select_models", plan / "models-available.json", "--table", TABLE,
-                 "--out", plan / "models.md"], [SCRIPTS / "plan-check.py", plan, "--repo", r]):
-        subprocess.run([sys.executable, *cmd], env={**os.environ, "PYTHONPATH": str(PLUGIN)}, check=True,
-                       capture_output=True)
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        assert select_models.main([str(plan / "models-available.json"), "--table", str(TABLE),
+                                   "--out", str(plan / "models.md")]) == 0
+        assert plan_check.main([str(plan), "--repo", str(r)]) == 0  # and renders phase.md
     git(r, "init", "-q")
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "base")
