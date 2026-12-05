@@ -17,7 +17,8 @@ WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 SUBTLE = {"concurrency", "ordering", "format", "trust_boundary"}
 SECURITY = {"secrets", "permissions"}
 NEEDS = ("coding", "comprehension", "context", "thinking")
-PROMPT_TOKENS = 20000  # a prompt estimate this large needs context handling of at least 1
+PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of at least 1; 224 build tries showed
+# no drop in acceptance up to 25000 (about 17000 of setup comes on top of the estimate)
 
 
 def module_of(path: str) -> str:
