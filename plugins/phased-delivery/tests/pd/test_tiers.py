@@ -94,7 +94,6 @@ def test_tier0_follows_week(tmp_path):
     assert picked(tmp_path, *asked) == ("haiku", "high")
 
 
-@pytest.mark.xfail(strict=True, reason="01.2 counts only the changed modules")
 def test_needs_count_changed_modules(tmp_path):
     cited = ["src/a.py", "src/b.py", "src/c.py", "src/d.py"]
     (tmp_path / "repo" / "src").mkdir(parents=True)

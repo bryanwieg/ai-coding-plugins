@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from pd.render.inputs import failed_patch_line
 from pd.services.inputs import PLUGIN, call_inputs
 from pd.services.run_context import planning
+from test_pd_plan_check import unloaded
 from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, SCRIPTS, STAGES, git, stage
 
 DECISIONS = [{"id": "D1", "text": "Of one.", "reason": "r", "phases": ["01"]},
@@ -65,6 +66,13 @@ def fixture(tmp_path):
                            work=str(plan / "runs/02-docs/20260103T000000Z"), instructions="- Project instructions: none")
 
 
+def unloaded_call(found):
+    """call_inputs' lines and reference with each stage packet's span and needs left out, as pd counts only a
+    stage's own files as its modules."""
+    lines, reference = found
+    return [unloaded(line) for line in lines], reference and unloaded(reference)
+
+
 def test_inputs_match(tmp_path, monkeypatch):
     c, old = fixture(tmp_path), old_driver(monkeypatch)
     split, patch = old.stage_split(c, "02.1"), failed_patch_line("/w/03-build-02.1/failed.patch")
@@ -84,21 +92,21 @@ def test_inputs_match(tmp_path, monkeypatch):
     built = [c.instructions, "- Anything else the brief links to: none",
              f"- Earlier commit: `{'0' * 40}` built this stage from an earlier brief; rebuild it against the brief "
              "in the packet", *old.previous_lines([FINDING], tried), patch, check, "- Stage packet:", "", str(split)]
-    assert call_inputs(c, "02.1", "build", [patch]) == (built, split.reference)
+    assert unloaded_call(call_inputs(c, "02.1", "build", [patch])) == unloaded_call((built, split.reference))
     assert built[3:5] == ["- Previous try failed: check failed", "  - test -f src/two.txt\n    no two\n    at all"]
 
     found = [{"type": "bug", "file": "src/two.txt", "line": 1, "evidence": "e", "action": "a"}]
     fixed = old.fix_inputs(c, "02.1", found, [FINDING])
     at = fixed.index(old.check_command(c, "02.1"))
-    assert call_inputs(c, "02.1", "fix", [*fixed[1:at], patch]) == (
-        [*fixed[:at], patch, check, *fixed[at + 1:]], split.reference)
+    assert unloaded_call(call_inputs(c, "02.1", "fix", [*fixed[1:at], patch])) == unloaded_call(
+        ([*fixed[:at], patch, check, *fixed[at + 1:]], split.reference))
 
     guides = (f"- The plugin's guides (absolute paths): `{old.SKILLS}/plan-in-phases` holds revising.md and the field "
               f"guides; the plan check is `PYTHONPATH={PLUGIN} python3 -m pd.cli.plan_check`; the repository is "
               f"`{c.top}`")
     head = [f"- Phase folder: `{c.pdir}`", "- Problem: p", c.instructions, guides]
-    assert call_inputs(c, "02.1", "revise", ["- Problem: p"]) == (
-        [*head, "- Stage packet:", "", str(split)], split.reference)
+    assert unloaded_call(call_inputs(c, "02.1", "revise", ["- Problem: p"])) == unloaded_call(
+        ([*head, "- Stage packet:", "", str(split)], split.reference))
     assert call_inputs(c, None, "prepare", ["- Problem: p"]) == ([*head, "", old.context_pack(c, ["02.1"])], None)
 
     start = json.loads((tmp_path / "repo" / PLAN_DIR / "02-docs/phase.json").read_text())["record"]["start_commit"]
