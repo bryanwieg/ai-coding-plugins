@@ -1,7 +1,6 @@
 """One planning call: a claude -p call with the planning guides as its system prompt and the layer's JSON schema,
 on read-only tools, its repository changes outside the plan folder undone."""
 
-import json
 import os
 
 from pd.data.plan import SKILLS, layer_schema
@@ -12,6 +11,7 @@ from pd.rules.gate import scope
 from pd.services.calls import call_limits
 from pd.services.models import recent_streams
 from pd.services.run_context import Halt, plan_rel, say, utc
+from pd.services.run_phase import load_json, save_json
 
 # D9: the same prefix in the same order for every planning call, so the calls share the prompt cache
 PLANNING_GUIDES = tuple(os.path.join(SKILLS, "plan-in-phases", name) for name in (
@@ -135,10 +135,7 @@ def _record(ctx, job, result, outcome):
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
            "findings": None, "outside": outcome["outside"]}
     path = os.path.join(ctx.plan_dir, "planning.json")
-    doc = EMPTY_PLANNING
-    if os.path.exists(path):
-        with open(path) as f:
-            doc = json.load(f)
-    write(path, json.dumps({**doc, "runs": [*doc["runs"], run]}, indent=1) + "\n")
+    doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
+    save_json(path, {**doc, "runs": [*doc["runs"], run]})
     cost = result.cost if isinstance(result.cost, (int, float)) else None
     ctx.routing.charge(pair, cost, ask.get("stage") or ask.get("phase") or ask["layer"])

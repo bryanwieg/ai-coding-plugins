@@ -56,27 +56,28 @@ def pinned_row(rows: list[dict], pinned: str, key: str) -> dict:
     return pick
 
 
-def _start(rows: list[dict], needs: dict, request: dict) -> tuple[dict | None, int]:
-    """The row a build pins, or None, and the tier its ladder starts at: the pinned row's, the top standard tier for
-    a pinned premium row (kept only while the premium cap has room), else the needs'."""
+def _start(rows: list[dict], needs: dict, request: dict, key: str) -> tuple[dict | None, int]:
+    """The row a build pins under build.json's key, or None, and the tier its ladder starts at: the pinned row's,
+    the top standard tier for a pinned premium row (kept only while the premium cap has room), else the needs'."""
     if "pinned" not in request:
         return None, build_tier(rows, needs)
-    pin = pinned_row(rows, request["pinned"], "stage_pairs")
+    pin = pinned_row(rows, request["pinned"], key)
     if pin["premium"]:
         return (pin if request["premium_cap_usd"] > 0 else None), ladder(rows)[-1]
     return pin, pin["tier"]
 
 
-def build(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
+def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "stage_pairs") -> tuple[dict, str]:
+    """The build pick; key is the build.json setting a pin in request comes from, named when it fails."""
     tiers = ladder(rows)
-    pin, base = _start(rows, needs, request)
+    pin, base = _start(rows, needs, request, key)
     index = tiers.index(base) + request["up"] - request["down"]
     premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
     if index >= len(tiers) and premium is not None:
         return premium, f"up {request['up']} past the top standard tier: the premium step"
     steps = f"up {request['up']}, down {request['down']}"
     if pin is not None and index == tiers.index(base):
-        return pin, f"pinned by build.json's stage_pairs, {steps}"
+        return pin, f"pinned by build.json's {key}, {steps}"
     tier = tiers[min(max(index, 0), len(tiers) - 1)]
     return row_at(rows, tier, fast), f"{'pinned' if pin else 'needs met'} at tier {base}, {steps}"
 
@@ -117,12 +118,12 @@ def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[d
 
 def plan(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
     del needs  # level 1 has fixed needs: the top standard tier, the premium step only at up 2
-    pick, why = build(rows, PLAN_NEEDS, request, fast)
+    pick, why = build(rows, PLAN_NEEDS, request, fast, "plan_pair")
     return pick, f"plan, routed as a build: {why}"
 
 
 def outline(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
-    pick, why = build(rows, needs, request, fast)
+    pick, why = build(rows, needs, request, fast, "outline_pair")
     return pick, f"outline, routed as a build: {why}"
 
 

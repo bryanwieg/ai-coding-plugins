@@ -217,22 +217,21 @@ def _result(status: int, results: list, folder: str) -> CallResult:
 def _tokens(result: dict) -> tuple:
     """(all tokens, output tokens): modelUsage covers every model and is filled even when a budget stop leaves
     usage at zero; usage is the fallback."""
-    models, usage = result.get("modelUsage"), result.get("usage")
-    if isinstance(models, dict) and models:
-        rows = [m for m in models.values() if isinstance(m, dict)]
-        return sum(_total(m, MODEL_KEYS) for m in rows), sum(m.get("outputTokens") or 0 for m in rows)
-    if isinstance(usage, dict):
-        return _total(usage, USAGE_KEYS), usage.get("output_tokens") or 0
-    return UNKNOWN, UNKNOWN
+    return _counted(result, MODEL_KEYS, USAGE_KEYS), _counted(result, ("outputTokens",), ("output_tokens",))
 
 
 def _cache_read(result: dict) -> int | str:
-    """The cache read tokens of every model, from modelUsage as _tokens counts them, usage the fallback."""
+    """The cache read tokens of every model, counted as _tokens counts."""
+    return _counted(result, ("cacheReadInputTokens",), ("cache_read_input_tokens",))
+
+
+def _counted(result: dict, model_keys: tuple, usage_keys: tuple) -> int | str:
+    """The keys summed over the modelUsage rows, else usage's usage_keys, else UNKNOWN."""
     models, usage = result.get("modelUsage"), result.get("usage")
     if isinstance(models, dict) and models:
-        return sum(m.get("cacheReadInputTokens") or 0 for m in models.values() if isinstance(m, dict))
+        return sum(_total(m, model_keys) for m in models.values() if isinstance(m, dict))
     if isinstance(usage, dict):
-        return usage.get("cache_read_input_tokens") or 0
+        return _total(usage, usage_keys)
     return UNKNOWN
 
 

@@ -86,6 +86,13 @@ def test_review_pair_not_offered():
         tiers.choose(ROWS, "review", None, {**asked(), "pinned": "opus low"}, False)
 
 
+@pytest.mark.parametrize("role,key", [("plan", "plan_pair"), ("outline", "outline_pair"), ("build", "stage_pairs")])
+def test_pin_names_its_key(role, key):
+    assert key in tiers.choose(ROWS, role, MID, {**asked(), "pinned": "sonnet high"}, False)[1]
+    with pytest.raises(ValueError, match=f"^{key} 'opus low' is not an offered row"):
+        tiers.choose(ROWS, role, MID, {**asked(), "pinned": "opus low"}, False)
+
+
 @pytest.mark.parametrize("used, resets_at, want", [
     (59.0, NOW + 7 * DAY, True), (60.0, NOW + 7 * DAY, True), (60.1, NOW + 7 * DAY, False),
     (80.0, NOW + 3.5 * DAY, True), (80.1, NOW + 3.5 * DAY, False),
