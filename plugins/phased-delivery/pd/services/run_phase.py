@@ -18,7 +18,7 @@ from pd.services.run_context import (Halt, changed, gated, last_line, phase_numb
                                      read_stages, restore, say, utc)
 from pd.services.stats import work_report
 
-CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}  # build-check.py record's exit for its result
+CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
 def run(ctx) -> int:
@@ -164,7 +164,7 @@ def _gate(ctx, action):
     if not committable:
         keep_handoff(res, True)
     run = {**args["run"], "try": {"folder": res["folder"]}}
-    return {"code": code, "attempt": logged, "run": _with_patch(ctx, run, sid, res) if code == 1 else run}
+    return {"code": code, "attempt": logged, "run": _with_patch(ctx, run, sid, res) if code in (1, 6) else run}
 
 
 def _commit(ctx, action):

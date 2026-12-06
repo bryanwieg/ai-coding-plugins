@@ -761,11 +761,9 @@ SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_
              invalid_stage_file_after_start, commit_staged_deletion,
              git_failure_is_usage, not_a_repository_is_usage, check_broken_earlier_blocks,
              check_failing_at_start_fails]
-UNTIL = {check_broken_earlier_blocks: "01.2"}
 
 
-@pytest.mark.parametrize("scenario", [pytest.param(s, id=s.__name__, marks=[
-    pytest.mark.xfail(strict=True, reason=f"until {UNTIL[s]}")] if s in UNTIL else []) for s in SCENARIOS])
+@pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.__name__ for s in SCENARIOS])
 def test_gate_scenarios(scenario, repo, tmp_path, monkeypatch):
     scenario(repo, tmp_path, monkeypatch)
 

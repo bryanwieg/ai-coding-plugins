@@ -85,19 +85,43 @@ def _pass(ctx, stages, kind, rnd, standard=False):
                      else _practice(ctx, stages, (kind, rnd)))
     pair = route(ctx, "review", {}, {}) if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
-    res = call(ctx, _ask(name[:-5], kind, None, lines, "review"), pair)
-    keep_handoff(res)
-    if res["exit"] and os.path.isfile(path):
-        os.remove(path)  # a review cut short is not a review; the rerun reviews again
-    if res["exit"] not in (0, 8):
-        raise Halt("build-error", res["stderr"])
-    record_charged(ctx, "review", pair, res, {})
+    ask = _ask(name[:-5], kind, None, lines, "review")
+    res = _review_call(ctx, ask, pair)
+    invalid = "" if res["exit"] else _invalid(path, name)
+    if invalid:
+        say(f"{name[:-5]}: invalid file; again, told its problems")
+        if os.path.isfile(path):
+            os.remove(path)
+        res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last file's problems: {invalid}"]}, pair)
+        again = "" if res["exit"] else _invalid(path, name)
+        if again:
+            raise Halt("review-invalid", again)
     if res["exit"] == 8 and pair["premium"] and not standard:
         say(f"{name[:-5]}: the premium call reached its cost cap; again on the standard review pick")
         return _pass(ctx, stages, kind, rnd, True)
     if res["exit"] == 8:
         raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
     return None
+
+
+def _review_call(ctx, ask, pair):
+    """One review call, charged: its result; a call that failed to run halts."""
+    path = os.path.join(ctx.pdir, ask["label"] + ".json")  # a pass's label names its file
+    res = call(ctx, ask, pair)
+    keep_handoff(res)
+    if res["exit"] and os.path.isfile(path):
+        os.remove(path)  # a review cut short is not a review; the rerun reviews again
+    if res["exit"] not in (0, 8):
+        raise Halt("build-error", res["stderr"])
+    record_charged(ctx, "review", pair, res, {})
+    return res
+
+
+def _invalid(path, name):
+    """Why the review file at path is not valid, or "": missing or its problems."""
+    if not os.path.isfile(path):
+        return f"the review wrote no {name}"
+    return "; ".join(f"{p['where']}: {p['msg']}" for p in review_problems(path))
 
 
 def _conformance(ctx, stages, path):
@@ -153,11 +177,9 @@ def _checked(ctx, key, old):
     kind, rnd = key
     name = NAMES[key]
     path = os.path.join(ctx.pdir, name)
-    if not os.path.isfile(path):
-        raise Halt("review-invalid", f"the review wrote no {name}")
-    problems = review_problems(path)
-    if problems:
-        raise Halt("review-invalid", "; ".join(f"{p['where']}: {p['msg']}" for p in problems))
+    invalid = _invalid(path, name)
+    if invalid:
+        raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]
     if (kind == "conformance" or not _recorded(old, kind, rnd)) and any("by" in f for f in findings):
         raise Halt("review-invalid", f"{name} has `by` entries: only the driver writes `by`")

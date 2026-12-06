@@ -393,11 +393,9 @@ def invalid_review_twice_halts(tmp_path):
 SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, review_rounds, review_restart,
              suite_reuse, plan_outside, self_hosting, snapshot_before_pd, blocked_by_earlier_stage,
              invalid_review_retried, invalid_review_twice_halts]
-UNTIL = dict.fromkeys([blocked_by_earlier_stage, invalid_review_retried, invalid_review_twice_halts], "01.2")
 
 
-@pytest.mark.parametrize("scenario", [pytest.param(f, id=f.__name__, marks=[
-    pytest.mark.xfail(strict=True, reason=f"until {UNTIL[f]}")] if f in UNTIL else []) for f in SCENARIOS])
+@pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 
