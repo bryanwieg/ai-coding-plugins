@@ -19,7 +19,8 @@ from pd.services.review_fix import NAMES
 from pd.services.stats import work_report
 
 WINDOWS = ("Planning", "Build session")
-REVIEWER = ("Plan reviewer directions", "plan-reviewer.md")  # a plan review's first user message names one
+REVIEWER = ("Architecture reviewer directions", "Outline reviewer directions", "architecture-reviewer.md",
+            "outline-reviewer.md")  # a plan review's first user message names one
 
 
 class _Unit(NamedTuple):

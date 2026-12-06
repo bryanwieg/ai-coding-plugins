@@ -414,13 +414,13 @@ def review_transcripts(folder, start, end, plan_dir):
                        answer(start - 2900, "r2", "m-a", 5, effort=None), "not json",
                        answer(start, "r3", "m-b", 7, ms=500), answer(end + 3600, "r4", "m-a", 9)])
     subs = main.with_suffix("") / "subagents"
-    write_jsonl(subs / "agent-r1.jsonl", [said(start - 2000, "Read /x/plan-in-phases/plan-reviewer.md; plan docs/plan"),
+    write_jsonl(subs / "agent-r1.jsonl", [said(start - 2000, "Read /x/plan-in-phases/architecture-reviewer.md; plan docs/plan"),
                                           answer(start - 1990, "q1", "m-r", 50, text="Found two.\nVerdict: revise")])
     (subs / "agent-r1.meta.json").write_text(json.dumps({"description": "Plan review 1", "model": "opus",
                                                          "effort": "high"}))
-    write_jsonl(subs / "agent-r2.jsonl", [said(start - 1000, f"# Plan reviewer directions\nPlan: {plan_dir}"),
+    write_jsonl(subs / "agent-r2.jsonl", [said(start - 1000, f"# Outline reviewer directions\nPlan: {plan_dir}"),
                                           answer(start - 990, "q2", "m-r", 60, text="Fine.\nVerdict: approve")])
-    write_jsonl(subs / "agent-other.jsonl", [said(start - 500, "# Plan reviewer directions\nPlan: docs/other"),
+    write_jsonl(subs / "agent-other.jsonl", [said(start - 500, "# Architecture reviewer directions\nPlan: docs/other"),
                                              answer(start - 490, "q3", "m-r", 70, text="Verdict: approve")])
     write_jsonl(subs / "agent-early.jsonl", [said(start - 7000, "look around"), answer(start - 6990, "q4", "m-early", 80)])
     write_jsonl(folder / "s2.jsonl", [said(start - 100, "plan docs/plan-other"), answer(start - 90, "x", "m-x", 3)])

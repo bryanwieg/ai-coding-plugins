@@ -18,7 +18,7 @@ The examples follow one stage: login rate limiting, which creates
 (under 30 lines, 120 lines long), and whose context cites
 `app/throttle.py:12-40`, the sliding window it copies (`pattern`), and
 `app/auth.py:30-52`, which it relies on (`relies_on`). The `load` fields
-are in phase-guide.md, "load".
+are in [layer-outline.md](layer-outline.md) (see "What to settle" there).
 
 ### Reasoning: the coding items that hold
 
@@ -126,8 +126,9 @@ prompt, context 1.
 
 `plan-check.py` reports an error for a brief with neither `load` nor the
 seven old scores, and for a behaviour item with no `target`. A stage over
-the weight budget is split, not given a stronger model (phase-guide.md,
-"Budget").
+the weight budget is split, not given a stronger model: a stage weighs 0.5,
+2 or 5 per edited file by its `lines` (half that for a created or deleted
+file) and may not pass 12.
 
 ## Roles
 

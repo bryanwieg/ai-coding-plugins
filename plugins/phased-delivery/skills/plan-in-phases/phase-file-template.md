@@ -3,7 +3,8 @@
 `scripts/plan-check.py` renders both files below from the plan's JSON:
 `<plan>/plan.md` from `plan.json` and the stage files, and
 `<plan>/NN-name/phase.md` from that folder's `phase.json` and stage files
-(see [plan-guide.md](plan-guide.md) and [phase-guide.md](phase-guide.md),
+(see [layer-plan.md](layer-plan.md), [layer-outline.md](layer-outline.md) and
+[layer-brief.md](layer-brief.md),
 which say what goes in each field). Neither is edited by hand: change the
 JSON and run the script again.
 
@@ -115,7 +116,7 @@ holds independent responsibilities.
 
 ```
 Goal:            one sentence: what is true when done
-Kind:            the stage's level (stage-kinds.md), or - when it has none
+Kind:            the stage's level (layer-outline.md), or - when it has none
 Context:         what earlier phases and stages built that this uses, the
                  existing code it relies on (files and lines read while
                  planning), and the spec and design words that apply, quoted

@@ -30,7 +30,10 @@ def test_levels_are_stage_kinds():
             if ph in " ".join(p.read_text().lower().split())]
     assert hits == []
     plan_dir = ROOT / "skills" / "plan-in-phases"
-    assert (plan_dir / "stage-kinds.md").exists() and not (plan_dir / "phase-kinds.md").exists()
+    retired = ["plan-guide.md", "phase-guide.md", "stage-kinds.md", "test-planning.md", "plan-reviewer.md",
+               "phase-kinds.md"]
+    assert [n for n in retired if (plan_dir / n).exists()] == []
+    assert all((plan_dir / f"{n}.md").exists() for n in PLANNING)
 
 
 PLANNING = ["layer-plan", "layer-outline", "layer-brief", "architecture-reviewer", "outline-reviewer"]
@@ -57,8 +60,7 @@ def test_coding_direction_only_for_builders():
     assert "Reuse:" not in report
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
                                                            "structure-reviewer.md", "reuse-reviewer.md")] + \
-             [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
-                                                      "stage-kinds.md", "plan-reviewer.md")]
+             [skills / "plan-in-phases" / f"{n}.md" for n in PLANNING]
     coding = ["within the measured limits", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
     hits = [(p.name, c) for p in others for c in coding if c in " ".join(p.read_text().lower().split())]
@@ -118,12 +120,14 @@ def test_reviser_practice_rules():
 
 def test_reviewer_stance():
     phase = " ".join((ROOT / "skills" / "implement-in-phases" / "phase-reviewer.md").read_text().split())
-    plan = " ".join((ROOT / "skills" / "plan-in-phases" / "plan-reviewer.md").read_text().split())
+    plan_dir = ROOT / "skills" / "plan-in-phases"
+    architecture, outline = (" ".join((plan_dir / n).read_text().split())
+                             for n in ("architecture-reviewer.md", "outline-reviewer.md"))
     stance = ["can be improved", "better alternative", "Do not argue that"]
-    assert [(n, s) for n, g in (("phase", phase), ("plan", plan)) for s in stance if s not in g] == []
+    assert [(n, s) for n, g in (("phase", phase), ("architecture", architecture), ("outline", outline)) for s in stance if s not in g] == []
     removed = ["a structure you would have chosen differently", "does not need to be perfect",
                "code nothing calls, an option or wrapper", "plainly needs"]
-    assert [r for r in removed if r in phase + plan] == []
+    assert [r for r in removed if r in phase + architecture + outline] == []
     assert "(collapsing it into its caller)" in phase
 
 def test_driver_command_not_redirected():

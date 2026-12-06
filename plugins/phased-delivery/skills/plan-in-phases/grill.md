@@ -36,7 +36,7 @@ and what no longer goes wrong ("running X on Y writes Z", "a lapsed plan no
 longer hangs the build"). Each outcome must be checkable by running the
 program. One that cannot be turned into a test means the goal is not yet
 understood: keep asking. These outcomes drive the tests (see
-[test-planning.md](test-planning.md)).
+[layer-brief.md](layer-brief.md)).
 
 Stop when no question or concern is left whose answer would change the plan.
 A change to 1 or 2 files may need only a few questions; ask none just to fill the step.
