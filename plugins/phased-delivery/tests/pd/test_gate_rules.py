@@ -25,7 +25,7 @@ SCOPE = [  # changed, fix, fix_tests, plan_rel, outside, tests_outside
 VERDICT = [  # exit, checks, measured, outside, (result, why)
     (8, [], [], [], ("stopped", "budget reached")),
     (2, [], [], [], ("error", "build exit 2")),
-    (0, [], [], ["x.py"], ("failed", "changed files outside the stage")),
+    (0, [], [], ["x.py"], ("failed", "changed files outside the stage: x.py")),
     (0, [PASS, FAIL], [HIGH], [], ("failed", "check failed")),
     (0, [PASS], [LOW, HIGH], [], ("failed", "measured")),
     (0, [PASS], [LOW], [], ("accepted", "")),

@@ -100,6 +100,10 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
                                                        "step": "build", "next": NEXT["build-error"]})})),
     ("refused_commit_rejects_attempt: then halted", state(last=did("gate", "01.2", op="reject", then=Action(
         "halt", "01.2", {"reason": "build-error"}))), ("halt", "01.2", {"reason": "build-error"})),
+    ("builder stopped: the reason names its report",
+     state(last=did("gate", "01.2", op="record", code=0, attempt=ATTEMPT,
+                    **{**STOPPED, "call": {**STOPPED["call"], "folder": "w/03-build"}})),
+     ("gate", "01.2", {"op": "reject", "why": "the brief is wrong (the builder's report: `w/03-build/report.md`)"})),
     ("edited the plan: rejected, then built again", state(last=did("gate", "01.2", op="record", code=0, **EDITED)),
      ("gate", "01.2", {"op": "reject", "why": "edited the plan", "then": None})),
     ("rejected, built again", state(last=did("gate", "01.2", op="reject", then=None)), ("build", "01.2", {})),

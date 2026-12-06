@@ -331,6 +331,8 @@ def _after_gate(state, last, run):
     stopped = _STOPPED.match(call.get("line", ""))
     if stopped or (accepted and call.get("edited")):
         why = (stopped.group(1) or "the builder stopped") if stopped else "edited the plan"
+        if stopped and call.get("folder"):  # the stop line names what; the report says why
+            why += f" (the builder's report: `{call['folder']}/report.md`)"
         then = _failed(sid, run, "builder-stopped", why, _high(last["attempt"])) if stopped else None
         return Action("gate", sid, {"op": "reject", "why": why, "then": then, "run": run}) if accepted else then
     if accepted:

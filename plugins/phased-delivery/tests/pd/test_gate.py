@@ -586,8 +586,9 @@ def fix_may_change_tests(repo, tmp_path, monkeypatch):
     tests = ["src/foo_test.go", "tests/test_x.py"]
     fix = ("sonnet", "medium", 0, "300", "0.05", "--fix")
     alone = record(repo, "01.1", *fix)
-    assert (alone.returncode, sorted(json.loads(alone.stdout)["outside"])) == (1, tests)
-    assert "changed files outside the stage" == stage_file(repo, "01.1")["record"]["attempts"][-1]["why"]
+    outside = json.loads(alone.stdout)["outside"]
+    assert (alone.returncode, sorted(outside)) == (1, tests)
+    assert f"changed files outside the stage: {', '.join(outside)}" == stage_file(repo, "01.1")["record"]["attempts"][-1]["why"]
     no_fix = record(repo, "01.1", *fix[:-1], "--fix-tests")
     assert no_fix.returncode == 2 and "--fix-tests" in no_fix.stderr
     assert record(repo, "01.1", *fix, "--fix-tests").returncode == 0
