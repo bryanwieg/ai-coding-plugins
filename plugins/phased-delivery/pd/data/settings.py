@@ -9,6 +9,7 @@ rewrite keeps beside it. Both files' check_rules apply: a stage editing a path m
 `*` crosses `/`) needs a check naming tests.
 """
 
+import itertools
 import os
 import re
 
@@ -28,8 +29,8 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
             helpers[helper["name"]] = {**helpers.get(helper["name"], {}), **helper}
         limits.update(settings.get("limits", {}))
     return {"helpers": list(helpers.values()), "limits": limits,
-            "reference": [g for f in found for g in f.get("reference", [])],
-            "check_rules": [r for f in found for r in f.get("check_rules", [])],
+            "reference": list(itertools.chain.from_iterable(f.get("reference", []) for f in found)),
+            "check_rules": list(itertools.chain.from_iterable(f.get("check_rules", []) for f in found)),
             "premium_reviser": next((f["premium_reviser"] for f in reversed(found) if "premium_reviser" in f), True),
             "fail_level": next((f["fail_level"] for f in reversed(found) if "fail_level" in f), "high")}
 
