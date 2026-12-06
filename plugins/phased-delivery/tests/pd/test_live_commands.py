@@ -11,8 +11,8 @@ PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
 COMMANDS = {"assess-run.py": "assess_run", "audit.py": "audit", "claude-usage.py": "claude_usage",
             "usage_gate.py": "usage_gate"}
-CONTRACTS = {**COMMANDS, "run-phase.py": "run_phase", "build-check.py": "build_check", "plan-check.py": "plan_check",
-             "select-models.py": "select_models", "plan-mode.py": "plan_mode"}
+CONTRACTS = {**COMMANDS, "run-phase.py": "run_phase", "run-plan.py": "run_plan", "build-check.py": "build_check",
+             "plan-check.py": "plan_check", "select-models.py": "select_models", "plan-mode.py": "plan_mode"}
 # runs the script as a command, its folder first on sys.path, with an audit hook that names each pd.cli import
 HOOKED = ("import os, runpy, sys\n"
           "def hook(event, args):\n"
