@@ -2,7 +2,7 @@
 plan of test_pd_plan_check."""
 
 import pytest
-from test_pd_plan_check import P1, brief, changed, docs, errors, phased, run, work, work_phase
+from test_pd_plan_check import P1, brief, changed, docs, errors, kinds, phase_md, phased, run, work
 
 OUTLINE_KEYS = ("revision", "title", "kind", "order", "files", "provides", "uses", "load", "kept", "answers", "tests")
 LOAD = {"pattern": {"where": "app/views.py:1-2", "shows": "def login"}, "choices": [], "relies_on": [],
@@ -11,7 +11,7 @@ LOAD = {"pattern": {"where": "app/views.py:1-2", "shows": "def login"}, "choices
 
 def layered(f):
     """Format 3, phase 01 a work phase listing its contracts and files, O1's test in phase 01."""
-    work_phase(f)
+    kinds("interfaces", "internals")(f)
     plan = f["plan.json"]
     plan["format"] = 3
     plan["outcomes"][0]["phase"] = "01"
@@ -46,11 +46,11 @@ def test_interfaces_first(tmp_path):
     assert "interfaces-first" not in errors(rows), rows
 
 
-@pytest.mark.xfail(strict=True, reason="outline stages fail the full check until 02.2")
 def test_outline_stages_check_and_render(tmp_path):
     code, rows, summary = run(tmp_path, changed(layered, outlined))
     assert code == 0, rows
     assert P1 + "phase.md" in summary["rendered"]
+    assert phase_md(tmp_path).count("Brief: written at prepare") == 2
 
 
 def test_plan_only_check(tmp_path):
@@ -61,3 +61,37 @@ def test_plan_only_check(tmp_path):
     plan["phases"][0]["files"] = []
     code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
     assert code == 1 and errors(rows) == {"schema"}, rows
+
+
+def gated(f):
+    """Phases 01 and 02 outlined, the docs phase 03 not written yet, O1 owned by phase 02."""
+    phased({"01": [], "02": ["01"], "03": ["01", "02"]}, {"02.1": work("two", "app/two.py", ["check_rate"])})(f)
+    plan = f["plan.json"]
+    plan["format"] = 3
+    plan["outcomes"][0]["phase"] = "02"
+    for ph, sids in ((plan["phases"][0], ("01.1", "01.2")), (plan["phases"][1], ("02.1",))):
+        ph.update(provides=[c for sid in sids for c in brief(f, sid)["provides"]],
+                  files=[{k: x[k] for k in ("path", "action", "lines")} for sid in sids for x in brief(f, sid)["files"]])
+    for sid in ("01.1", "01.2", "02.1"):
+        b = {**brief(f, sid), "load": LOAD, "kept": [], "answers": []}
+        b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]
+        f[f"{P1}{sid}.json" if sid < "02" else f"02-p/{sid}.json"]["brief"] = {k: b[k] for k in OUTLINE_KEYS}
+    f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed",
+                                  "models": [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet")]}
+
+
+def test_outline_phase_gate(tmp_path):
+    code, rows, _ = run(tmp_path, changed(gated), "--outline-phase", "02")
+    assert code == 1 and [(x["where"], x["kind"]) for x in rows] == [("O1", "coverage")], rows
+
+    def owned_by_01(f):  # O1's test is 01's; an error in 01's files; 02.1 needs thinking 2, retires with no reason
+        f["plan.json"]["outcomes"][0]["phase"] = "01"
+        brief(f, "01.1")["order"] = "after 09.9"
+        brief(f, "02.1")["load"] = {**LOAD, "retires": ["old_check"], "semantics": ["secrets"]}
+    code, rows, summary = run(tmp_path, changed(gated, owned_by_01), "--outline-phase", "02")
+    assert code == 1 and errors(rows) == {"fact-unanswered", "candidate-unanswered"} and summary["rendered"] == [], rows
+    answers = [{"candidate": "one-fact", "answer": "keep", "reason": "both facts stand"}]
+    kept = [{"fact": k, "reason": "the limiter replaces old_check"} for k in ("retires", "secrets")]
+    code, rows, _ = run(tmp_path, changed(gated, owned_by_01, lambda f: brief(f, "02.1").update(kept=kept, answers=answers)),
+                        "--outline-phase", "02")
+    assert code == 0, rows

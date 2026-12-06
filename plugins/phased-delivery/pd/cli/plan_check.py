@@ -21,7 +21,7 @@ import sys
 
 from pd.services.pack import pack
 from pd.services.packet import packet, relocate
-from pd.services.plan_check import check, check_plan, summary
+from pd.services.plan_check import check, check_outline_phase, check_plan, summary
 
 
 def parse(argv: list[str]) -> tuple[list[str], dict, dict]:
@@ -68,7 +68,7 @@ def checked_plan(plan_dir: str, opts: dict, flags: dict):
     """The check the options ask for; OSError as check."""
     docs = {"spec": opts["--spec"], "design": opts["--design"]}
     if opts["--outline-phase"] is not None:
-        raise NotImplementedError("--outline-phase")
+        return check_outline_phase(plan_dir, opts["--repo"], docs, opts["--outline-phase"])
     if flags["--plan-only"]:
         return check_plan(plan_dir, opts["--repo"], docs)
     return check(plan_dir, opts["--repo"], docs, flags["--outline"], opts["--phase"])

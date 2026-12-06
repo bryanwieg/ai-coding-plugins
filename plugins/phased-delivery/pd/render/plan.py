@@ -2,6 +2,7 @@
 
 import itertools
 
+from pd.data.plan import is_outline
 from pd.render.inputs import bullets
 from pd.rules.load import needs, needs_arg
 from pd.rules.plan import brief_items, outcome_rows, phase_status, registry, stage_status
@@ -59,6 +60,8 @@ def render_stage(sid: str, s: dict, plan: dict, stages: dict, proves: dict) -> l
     """The lines of stage sid's section of phase.md, also the body of its packet; s carries dims, its load
     dimensions."""
     b = s["brief"]
+    if is_outline(b):
+        return _outline_lines(sid, s, _contract_lines(sid, plan, stages))
     head = ["", f"## {sid} {b['title']}".rstrip(), "", f"Goal: {b['goal']}", f"Kind: {b.get('kind', '-')}", "",
             "Context:"]
     return (head + _context_lines(b["context"])
@@ -75,6 +78,16 @@ def render_stage(sid: str, s: dict, plan: dict, stages: dict, proves: dict) -> l
             + ["", _load_line(s)])
 
 
+def _outline_lines(sid, s, contracts):
+    """An outline stage's section: its outline, needs and tier; prepare writes the rest of its brief."""
+    b = s["brief"]
+    tier = [f"Tier: {s['tier']['model']} {s['tier']['effort']}"] if "tier" in s else []
+    return (["", f"## {sid} {b['title']}".rstrip(), "", f"Kind: {b.get('kind', '-')}", f"Order: {b['order']}",
+             "", "Contracts:"] + contracts
+            + ["", "Files:"] + bullets(b["files"], _file_line)
+            + ["", _load_line(s)] + tier + ["", "Brief: written at prepare"])
+
+
 def _decision_note(x):
     line = f"{x['text']} Reason: {x['reason']}"
     if not x.get("departs_from"):
@@ -87,7 +100,7 @@ def _decision_note(x):
 def _stage_row(sid, s):
     b = s["brief"]
     tier = f" {s['tier']['model']} {s['tier']['effort']} |" if "tier" in s else ""
-    return (f"| {sid} | {b['goal']} | {_needs_cell(s)} |{tier} {b['order']} | {stage_status(s)} | "
+    return (f"| {sid} | {b.get('goal', '-')} | {_needs_cell(s)} |{tier} {b['order']} | {stage_status(s)} | "
             f"{b.get('kind', '-')} |")
 
 
