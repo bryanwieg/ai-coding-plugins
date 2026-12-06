@@ -91,6 +91,7 @@ Mark each finding with when it must be dealt with:
 
 When unsure, mark it `now`. A `load-fact-wrong` finding whose fix changes the
 stage's tier is `now`.
+
 ## Output
 
 One JSON object matching the call's schema: `findings`, each with its type,

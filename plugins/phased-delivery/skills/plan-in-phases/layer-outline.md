@@ -30,8 +30,7 @@ The driver fills in these lines, in this order, each present when it applies:
 
 Settle the phase brief first, then each stage in build order.
 
-**The phase brief** (`phase`, per [phase-guide.md](phase-guide.md), "phase.json:
-brief"): `role`, `why` and `how` in one or two sentences each; `before` and
+**The phase brief** (`phase`): `role`, `why` and `how` in one or two sentences each; `before` and
 `after` as things the user can inspect, at most 6 sentences each; `assumptions`
 checked against the code, each `verified` with its `path:line` or `open` with
 how and when it is checked; `test_budget`; and `notes`, empty at this layer.
@@ -39,7 +38,11 @@ how and when it is checked; `test_budget`; and `notes`, empty at this layer.
 **Each stage**, numbered NN.1 upward, with these fields of its brief:
 
 - `revision`: `1`. `title`: a few words.
-- `kind`: the stage's level per [stage-kinds.md](stage-kinds.md). A work phase
+- `kind`: the stage's level: `skeleton` (files, wiring, inactive until
+  integration), `interfaces` (every contract as a signature with a mock body),
+  `internals` (the real logic of one area), `integration` (switches the work on
+  and retires the old path) or `docs`, or adjacent levels joined by `+`
+  (`skeleton+interfaces`). A work phase
   with two or more internals stages opens with one `skeleton+interfaces` stage
   covering the whole phase, so every contract has its signature and mock body
   before any logic is written. Then one `internals` stage per module or area,
@@ -53,25 +56,33 @@ how and when it is checked; `test_budget`; and `notes`, empty at this layer.
   per edited file by its `lines` (half that for a created or deleted file) and
   may not pass 12; an internals stage adds up to about 100-300 changed lines.
 - `provides`: each contract the stage builds that another stage, existing code
-  or the user uses, once by name, with `kind`, `shape` and `used_by` as in
-  phase-guide.md, "provides". In a phase with an opening stage, that stage
+  or the user uses, once by name, with `kind` (`function`, `class`, `route`,
+  `format`, `config`, `error`, `event`, `cli`, `test-helper` or `other`, which
+  also needs `other_reason`), `shape`, the exact outside view such as a typed
+  signature or a route's inputs and every status, and `used_by`, which names
+  only users outside the plan's stages (existing non-test files, `user` or
+  `disk`). One contract per name, and no two stages provide the same name. In a phase with an opening stage, that stage
   provides every contract of plan.json's phase entry that a later stage uses,
   with mock bodies, and a later stage keeps each signature.
 - `uses`: the names of contracts the stage relies on, each provided by an
   earlier stage or listed in plan.json's `existing`.
-- `tests`: only the outcome tests, as phase-guide.md, "tests", gives them: for
+- `tests`: only the outcome tests: for
   each outcome of plan.json whose `phase` is this one, one entry with `kind`
   `outcome`, `action` `writes` and `outcome` its id in the stage that
   writes it (the opening stage, marked expected-fail while mocks stand in),
   and the same `test` with `turns on` in the stage that makes it pass. Name
-  the test as `path::name` under [test-planning.md](test-planning.md). Other
-  tests are level 3's.
+  the test as `path::name`. An outcome test is written once and made to pass
+  once. Other tests are level 3's.
 - `load`: the facts each stage's needs are computed from, all six fields,
-  recorded from the code you read ([phase-guide.md](phase-guide.md), "load"):
-  `pattern` (the existing code the change copies, or `null` only when you
-  searched and found none near enough), `choices`, `relies_on` (each fact about
-  code outside the stage's files, with its lines), `semantics`, `after_run` and
-  `retires`. Each citation is checked against the file, so cite lines you read.
+  recorded from the code you read:
+  `pattern` (`{"where": "path:line-line", "shows": "..."}` for the existing
+  code the change copies, or `null` only when you searched and found none near
+  enough), `choices` (`algorithm`, `data_structure`, both or `[]`), `relies_on`
+  (each `{"where", "shows", "fact"}` about code outside the stage's files that
+  must stay true), `semantics` (each of `concurrency`, `ordering`, `format`,
+  `trust_boundary`, `secrets` and `permissions` the change touches),
+  `after_run` (`true` when a step depends on what a run shows) and `retires`
+  (each path, option or format the stage removes). Each citation is checked against the file, so cite lines you read.
 
 **Needs, kept and answers.** For each stage above tier 0, plan-check prints a
 `needs` line per need above 0, naming the facts behind it (`01.2:
@@ -140,6 +151,7 @@ Each of these has failed an outline before; check the answer against each.
   stage built before the one that writes the test, or a test name that is not
   `path::name`.
 - A stage over weight 12, or two parallel stages that list the same file.
+
 ## Output
 
 One JSON object matching the call's schema: `phase`, the phase brief, and
