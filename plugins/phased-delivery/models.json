@@ -10,7 +10,7 @@
      "ratings": {"coding": 1, "comprehension": 0, "context": 0, "thinking": 1},
      "cost": 4.9, "time": 1, "price_in": 2, "price_out": 10},
     {"model": "sonnet", "effort": "high", "tier": 1, "fast": false, "premium": false,
-     "ratings": {"coding": 1, "comprehension": 1, "context": 1, "thinking": 2},
+     "ratings": {"coding": 2, "comprehension": 1, "context": 1, "thinking": 2},
      "cost": 10, "time": 1.9, "price_in": 2, "price_out": 10},
     {"model": "opus", "effort": "medium", "tier": 2, "fast": false, "premium": false,
      "ratings": {"coding": 1, "comprehension": 2, "context": 2, "thinking": 2},
