@@ -6,8 +6,8 @@ Usage:
   python3 -m pd.cli.plan_check PLAN_DIR [--repo DIR] --pack NN.n[,NN.n...] --base COMMIT
   python3 -m pd.cli.plan_check PLAN_DIR [--repo DIR] --relocate NN --base COMMIT
 
-Prints one JSON line per problem, then a summary line {errors, warnings,
-rendered, quotes_checked}. Exit 0 with no error, 1 with an error, 2 for a
+Prints one JSON line per problem or needs line, then a summary line {errors,
+warnings, rendered, quotes_checked, tiers}. Exit 0 with no error, 1 with an error, 2 for a
 usage error or an unreadable spec or design. --packet and --pack print a
 stage's packet or the stages' context pack; --relocate rewrites the moved
 citations of a phase's stages, printing each.
@@ -18,7 +18,7 @@ import sys
 
 from pd.services.pack import pack
 from pd.services.packet import packet, relocate
-from pd.services.plan_check import check
+from pd.services.plan_check import check, summary
 
 
 def parse(argv: list[str]) -> tuple[list[str], dict, bool]:
@@ -73,12 +73,11 @@ def main(argv: list[str]) -> int:
     except OSError as e:
         print(e, file=sys.stderr)
         return 2
-    errors = [x for x in checked.problems if x["level"] == "error"]
+    found = summary(checked)
     for x in checked.problems:
         print(json.dumps(x))
-    print(json.dumps({"summary": {"errors": len(errors), "warnings": len(checked.problems) - len(errors),
-                                  "rendered": checked.rendered, "quotes_checked": checked.quotes}}))
-    return 1 if errors else 0
+    print(json.dumps({"summary": found}))
+    return 1 if found["errors"] else 0
 
 
 if __name__ == "__main__":

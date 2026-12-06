@@ -3,6 +3,8 @@
 import pytest
 from test_pd_plan_check import brief, changed, errors, phase_md, run
 
+from pd.rules.pushback import candidates
+
 CANDIDATES = ("one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules")
 OFFERED = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
 
@@ -37,7 +39,6 @@ def unanswered(rows, kind):
     return [x["msg"] for x in rows if x["kind"] == kind and x["level"] == "error"]
 
 
-@pytest.mark.xfail(strict=True, reason="01.3 writes the pushback")
 def test_plan_check_pushback(tmp_path):
     _, rows, summary = run(tmp_path, changed(layered(3)))
     lines = [x["msg"] for x in rows if x["kind"] == "needs" and x["level"] == "info" and x["where"] == "01.2"]
@@ -70,3 +71,29 @@ def test_coding_needs_writing_difficulty(tmp_path):
     assert cells == {"01.1": "coding:0,comprehension:1,context:0,thinking:0",
                      "01.2": "coding:2,comprehension:0,context:0,thinking:1",
                      "01.3": "coding:0,comprehension:0,context:0,thinking:0"}
+
+
+# (id, brief fields, dims modules and span, one_fact, the candidates that hold)
+EDGES = [
+    ("one fact", {}, (0, 0), ["after_run"], ["one-fact"]),
+    ("no fact", {}, (0, 0), [], []),
+    ("span 2", {}, (0, 2), [], []),
+    ("span 3", {}, (0, 3), [], ["band-edge"]),
+    ("span 8", {}, (0, 8), [], ["band-edge"]),
+    ("span 9", {}, (0, 9), [], []),
+    ("unconnected", {"uses": ["a"]}, (2, 0), [], ["unconnected"]),
+    ("connected", {"uses": ["a", "b"]}, (2, 0), [], []),
+    ("one module", {}, (1, 0), [], []),
+    ("no pattern crossing", {"uses": ["a"], "load": load(pattern=False)}, (0, 0), [], ["no-pattern-crossing"]),
+    ("no pattern alone", {"load": load(pattern=False)}, (0, 0), [], []),
+    ("pattern crossing", {"uses": ["a"]}, (0, 0), [], []),
+    ("internals modules", {"kind": "internals", "provides": [{"name": "a"}], "uses": ["b"]}, (2, 0), [],
+     ["internals-modules"]),
+    ("internals one module", {"kind": "internals"}, (1, 0), [], []),
+]
+
+
+@pytest.mark.parametrize("fields, dims, one_fact, expected", [r[1:] for r in EDGES], ids=[r[0] for r in EDGES])
+def test_candidates(fields, dims, one_fact, expected):
+    b = {"kind": "integration", "provides": [], "uses": [], "files": [], "load": load(), **fields}
+    assert candidates(b, {"modules": dims[0], "span": dims[1]}, one_fact) == expected

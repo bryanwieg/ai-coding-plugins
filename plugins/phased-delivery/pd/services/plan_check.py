@@ -15,13 +15,13 @@ from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_overview, render_phase
 from pd.rules.citations import WHERE, norm
-from pd.rules.load import NEEDS, needs
+from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
-from pd.rules.pushback import answer_problems, candidates, load_facts
+from pd.rules.pushback import pushback_problems, routed, tier_mix
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, strings)
-from pd.rules.tiers import TOP_THINKING, choose, meets
+from pd.rules.tiers import choose
 from pd.services.load import dimensions
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.sources import over_limit_problems, relocated
@@ -36,11 +36,12 @@ STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 class Checked(NamedTuple):
-    """A check's problems, the files it rendered and the documents whose quotes it checked."""
+    """A check's problems, the files it rendered, the documents whose quotes it checked and the plan's tier mix."""
 
     problems: list[dict]
     rendered: list[str]
     quotes: list[str]
+    tiers: dict = {}
 
 
 def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
@@ -70,9 +71,9 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
     problems = loaded + found
     clean = _clean(phases, problems)
     staged = with_tiers(plan_dir, with_loads(git, phases, clean))
-    pushed = _answer_problems(staged) if fmt == LAYERED else []
-    return Checked(problems + _near_problems(staged) + pushed, write(plan_dir, plan, staged, clean) if clean else [],
-                   sorted(raw))
+    stages = flatten(staged)
+    return Checked(problems + pushback_problems(stages, fmt == LAYERED),
+                   write(plan_dir, plan, staged, clean) if clean else [], sorted(raw), tier_mix(stages))
 
 
 def _clean(phases, problems):
@@ -314,10 +315,15 @@ def check_phase(plan_dir: str, repo: str, phase: str) -> tuple[int, list[str]]:
         checked = check(plan_dir, repo, {"spec": None, "design": None}, False, phase)
     except OSError as e:
         return 2, [str(e)]
-    errors = [x for x in checked.problems if x["level"] == "error"]
-    summary = {"errors": len(errors), "warnings": len(checked.problems) - len(errors),
-               "rendered": checked.rendered, "quotes_checked": checked.quotes}
-    return (1 if errors else 0), [json.dumps(x) for x in checked.problems] + [json.dumps({"summary": summary})]
+    found = summary(checked)
+    return (1 if found["errors"] else 0), [json.dumps(x) for x in checked.problems] + [json.dumps({"summary": found})]
+
+
+def summary(checked: Checked) -> dict:
+    """The summary line plan-check prints after the problems: needs lines count as neither errors nor warnings."""
+    levels = [x["level"] for x in checked.problems]
+    return {"errors": levels.count("error"), "warnings": levels.count("warning"), "rendered": checked.rendered,
+            "quotes_checked": checked.quotes, "tiers": checked.tiers}
 
 
 def phase_bases(git: Git, phases: list[tuple[dict, dict | None, dict]]) -> dict[str, str | None]:
@@ -341,7 +347,7 @@ def _with_dims(git, base, found):
 
 
 def with_tiers(plan_dir: str, phases: list) -> list:
-    """The phases, each stage with dims given its tier row and its near miss, when the plan folder's
+    """The phases, each stage with dims given its tier row, load facts and routing candidates, when the plan folder's
     models-available.json offers a standard row of the plugin's models.json; else the phases as they are."""
     try:
         rows = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
@@ -355,38 +361,8 @@ def _stage_tiers(rows, found):
 
 
 def _tiered(rows, s):
-    stage_needs = needs(s["dims"])
-    pick, _ = choose(rows, "build", stage_needs, STILL, False)
-    return {**s, "tier": pick, "near": _near(rows, stage_needs, pick["tier"]),
-            "facts": load_facts(s["brief"], s["dims"]), "held": candidates(s["brief"], s["dims"], [])}
-
-
-def _near(rows, stage_needs, tier):
-    """(the cheapest standard tier below tier with a row short of stage_needs by one level of one need, that need),
-    or None."""
-    lower = sorted((r for r in rows if not r["premium"] and r["tier"] < tier), key=lambda r: r["tier"])
-    return next(((r["tier"], k) for r in lower if (k := _one_short(r, stage_needs))), None)
-
-
-def _one_short(row, stage_needs):
-    """The need the row would meet one level lower, with thinking capped as the tier rules' row match caps it."""
-    capped = {**stage_needs, "thinking": min(stage_needs["thinking"], TOP_THINKING)}
-    return next((k for k in NEEDS if meets(row, {**capped, k: capped[k] - 1})), None)
-
-
-def _near_problems(phases):
-    return [_near_problem(sid, s) for sid, s in flatten(phases).items() if s.get("near")]
-
-
-def _answer_problems(phases):
-    staged = flatten(phases).items()
-    return sum((answer_problems(sid, s, s["facts"], s["held"]) for sid, s in staged if "tier" in s), [])
-
-
-def _near_problem(sid, s):
-    tier, need = s["near"]
-    return problem(s["file"], sid, "tier-near", f"stage {sid} routes to tier {s['tier']['tier']}; tier {tier} meets "
-                                                f"its needs but for {need}, one level short")
+    pick, _ = choose(rows, "build", needs(s["dims"]), STILL, False)
+    return {**s, "tier": pick, **routed(rows, s["brief"], s["dims"], pick["tier"])}
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:

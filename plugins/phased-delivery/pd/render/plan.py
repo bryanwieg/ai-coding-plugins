@@ -1,11 +1,11 @@
 """plan.md and phase.md of a plan."""
 
 import itertools
-from collections import Counter
 
 from pd.render.inputs import bullets
 from pd.rules.load import needs, needs_arg
 from pd.rules.plan import brief_items, outcome_rows, phase_status, registry, stage_status
+from pd.rules.pushback import tier_mix
 
 
 def check_lines(stages: dict, commands: list[str]) -> list[str]:
@@ -93,16 +93,17 @@ def _stage_row(sid, s):
 
 def _stage_table(found):
     """The Stages section: the stage table, with a Tier column and the phase's tier line when the stages have tiers."""
-    rows = [s["tier"] for s in found.values() if "tier" in s]
-    cols = ["Stage", "Goal", "Needs"] + (["Tier"] if rows else []) + ["Order", "Status", "Kind"]
+    mix = tier_mix(found)
+    cols = ["Stage", "Goal", "Needs"] + (["Tier"] if mix else []) + ["Order", "Status", "Kind"]
     table = ["", "## Stages", "", f"| {' | '.join(cols)} |", "| --- " * len(cols) + "|"]
-    return table + [_stage_row(sid, s) for sid, s in found.items()] + (_tier_line(rows) if rows else [])
+    return table + [_stage_row(sid, s) for sid, s in found.items()] + _tier_line(mix)
 
 
-def _tier_line(rows):
-    mix = Counter(r["tier"] for r in rows)
-    counts = ", ".join(f"{t}: {mix[t]}" for t in sorted(mix))
-    return ["", f"Tiers: {counts}; estimated build cost: {sum(r['cost'] for r in rows):g}"]
+def _tier_line(mix):
+    """The tier mix line, none when no stage has a tier."""
+    counts = ", ".join(f"{t}: {m['stages']}" for t, m in mix.items())
+    cost = sum(m["cost"] for m in mix.values())
+    return ["", f"Tiers: {counts}; estimated build cost: {cost:g}"] if mix else []
 
 
 def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> str:
@@ -169,5 +170,6 @@ def render_overview(plan: dict, phases: list, stages: dict) -> str:
              + ["", "## Contracts"] + bullets(registry(stages), _contract_line)
              + ["", "## Existing interfaces"] + bullets(plan["existing"], lambda e: _existing_line(e, stages))
              + ["", "## Phases", "", "| Phase | Kind | Status |", "| --- | --- | --- |"] + rows
+             + _tier_line(tier_mix(stages))
              + ["", "## Independent phases"] + bullets(_independent(phases), str))
     return "\n".join(lines) + "\n"

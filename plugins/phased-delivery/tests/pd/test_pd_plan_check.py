@@ -467,14 +467,17 @@ def test_renders_size_kinds_and_tiers(tmp_path):
         for x in brief(f, "01.2")["files"]:  # a substantive edit, so 01.2 needs comprehension 1
             x["lines"] = "30-150" if x["action"] == "edit" else x["lines"]
         f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed", "models": offered}
-    code, rows, _ = run(tmp_path, changed(tiered))
+    code, rows, summary = run(tmp_path, changed(tiered))
     md = phase_md(tmp_path)
     assert code == 0, rows
     assert "| Stage | Goal | Needs | Tier | Order | Status | Kind |" in md
     assert "| coding:0,comprehension:1,context:0,thinking:1 | sonnet high | after 01.1 |" in md
     assert "\nTiers: 0: 1, 1: 1; estimated build cost: 11\n" in md
-    assert [(x["where"], x["level"], x["msg"]) for x in rows if x["kind"] == "tier-near"] == [
-        ("01.2", "warning", "stage 01.2 routes to tier 1; tier 0 meets its needs but for comprehension, one level short")]
+    assert "\nTiers: 0: 1, 1: 1; estimated build cost: 11\n" in (tmp_path / "plan" / "plan.md").read_text()
+    assert summary["tiers"] == {"0": {"stages": 1, "cost": 1}, "1": {"stages": 1, "cost": 10}}
+    assert not [x for x in rows if x["kind"] == "tier-near"], rows
+    assert [(x["where"], x["msg"]) for x in rows if x["kind"] == "needs"] == [
+        ("01.2", "01.2: comprehension 1 from span 4 = 2 modules + 2 uses"), ("01.2", "01.2: thinking 1 from model_basis")]
 
 
 def test_renders_only_clean_phases(tmp_path):
