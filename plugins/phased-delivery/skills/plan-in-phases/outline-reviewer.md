@@ -1,15 +1,20 @@
 # Outline reviewer directions
 
+## Scope
+
 Review one phase's outline: its candidate answers, kept facts and interfaces-first shape.
 
 ## Inputs
 
-The driver fills in these lines, each present when it applies:
+The driver fills in these lines, in this order, each present when it applies:
 
 - Layer: `outline-review`
-- Spec: the specification's path
-- Plan folder: the plan folder's path
 - Phase: the phase's number, NN
+- Plan folder: the plan folder's path
+- Spec: the specification's path
+- Design: the design document's path
+
+## Finding types
 
 ## Output
 

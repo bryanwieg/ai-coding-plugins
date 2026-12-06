@@ -1,17 +1,24 @@
 # Level 2: phase outline directions
 
+## Your layer
+
 Write one phase's outline: its phase brief and its stages, each with kind, files, provides, uses, load facts and candidate answers.
 
 ## Inputs
 
-The driver fills in these lines, each present when it applies:
+The driver fills in these lines, in this order, each present when it applies:
 
 - Layer: `outline`
-- Spec: the specification's path
-- Plan folder: the plan folder's path
 - Phase: the phase's number, NN
-- Problems: the outline check's lines of the previous answer, on a retry
-- Findings: the outline review's `now` findings, on a revise
+- Plan folder: the plan folder's path
+- Spec: the specification's path
+- Design: the design document's path
+- Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
+- Findings: the outline review's `now` findings, on a revise, each followed by one JSON bullet per item
+
+## What to settle
+
+## Known failures
 
 ## Output
 

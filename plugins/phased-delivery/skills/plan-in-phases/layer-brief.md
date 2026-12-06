@@ -1,17 +1,23 @@
 # Level 3: stage brief directions
 
+## Your layer
+
 Write one stage's full brief from its outline, against the code as it is now.
 
 ## Inputs
 
-The driver fills in these lines, each present when it applies:
+The driver fills in these lines, in this order, each present when it applies:
 
 - Layer: `brief`
-- Spec: the specification's path
-- Plan folder: the plan folder's path
 - Phase: the phase's number, NN
 - Stage: the stage's id, NN.n
-- Problems: the plan-check lines of the previous answer, on a retry
+- Plan folder: the plan folder's path
+- Stage file: the stage's outline file, which the brief replaces
+- Plan-check problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
+
+## What to settle
+
+## Known failures
 
 ## Output
 

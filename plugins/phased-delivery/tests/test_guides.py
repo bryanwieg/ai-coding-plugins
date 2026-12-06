@@ -33,6 +33,9 @@ def test_levels_are_stage_kinds():
     assert (plan_dir / "stage-kinds.md").exists() and not (plan_dir / "phase-kinds.md").exists()
 
 
+PLANNING = ["layer-plan", "layer-outline", "layer-brief", "architecture-reviewer", "outline-reviewer"]
+
+
 def test_coding_direction_only_for_builders():
     skills = ROOT / "skills"
     builder = " ".join((skills / "implement-in-phases" / "stage-builder.md").read_text().split())
@@ -261,3 +264,40 @@ def test_named_scripts_exist():
 
 def test_readme_names_existing_scripts():
     assert not any(script_problems(ROOT.parents[1] / "README.md"))
+
+
+class TermsMissing(AssertionError):
+    """A guide's body lacks its key terms; its stage has not written it yet."""
+
+
+def unwritten(*terms):
+    return pytest.param(*terms, marks=pytest.mark.xfail(raises=TermsMissing, strict=True))
+
+
+PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Problems", "Findings"]
+OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems", "Findings"]
+PLANNING_TERMS = [
+    unwritten("layer-plan", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], PLAN_INPUTS,
+              ["jumping to code", "interfaces first", "pattern"]),
+    unwritten("layer-outline", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
+              ["jumping to code", "splitting one behaviour", "padding uses"]),
+    unwritten("layer-brief", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"],
+              ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Plan-check problems"],
+              ["ignoring the needs lines", "padding uses", "answers"]),
+    unwritten("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
+              ["Layer", "Plan folder", "Spec", "Design"], ["whole module in one stage", "pattern"]),
+    unwritten("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
+              ["Layer", "Phase", "Plan folder", "Spec", "Design"], ["padding uses", "split candidate"]),
+]
+
+
+@pytest.mark.parametrize("name, sections, inputs, terms", PLANNING_TERMS)
+def test_planning_guides_terms(name, sections, inputs, terms):
+    path = ROOT / "skills" / "plan-in-phases" / f"{name}.md"
+    text = path.read_text()
+    assert [h for h in re.findall(r"^## (.+)$", text, re.M)] == sections
+    listed = re.findall(r"^- ([\w-]+(?: [\w-]+)?):", text.split("## Inputs")[1].split("\n## ")[0], re.M)
+    assert listed == inputs
+    missing = [t for t in terms if t not in " ".join(text.split())]
+    if missing:
+        raise TermsMissing(missing)

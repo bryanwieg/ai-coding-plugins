@@ -1,16 +1,23 @@
 # Level 1: plan directions
 
+## Your layer
+
 Write plan.json: the outcomes, the cross-phase decisions, the phases and each phase's contracts and files.
 
 ## Inputs
 
-The driver fills in these lines, each present when it applies:
+The driver fills in these lines, in this order, each present when it applies:
 
 - Layer: `plan`
-- Spec: the specification's path
 - Plan folder: the plan folder's path
-- Problems: the plan-check lines of the previous answer, on a retry
-- Findings: the architecture review's `now` findings, on a revise
+- Spec: the specification's path
+- Design: the design document's path
+- Problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
+- Findings: the architecture review's `now` findings, on a revise, each followed by one JSON bullet per item
+
+## What to settle
+
+## Known failures
 
 ## Output
 

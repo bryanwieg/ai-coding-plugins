@@ -1,14 +1,19 @@
 # Architecture reviewer directions
 
+## Scope
+
 Review plan.json, the level 1 plan, against the spec.
 
 ## Inputs
 
-The driver fills in these lines, each present when it applies:
+The driver fills in these lines, in this order, each present when it applies:
 
 - Layer: `architecture`
-- Spec: the specification's path
 - Plan folder: the plan folder's path
+- Spec: the specification's path
+- Design: the design document's path
+
+## Finding types
 
 ## Output
 
