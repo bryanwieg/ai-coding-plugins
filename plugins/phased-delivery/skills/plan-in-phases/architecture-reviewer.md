@@ -63,7 +63,8 @@ Mark each finding with when it must be dealt with:
   boundary. The planner revises and level 2 starts after.
 - `build`: the mistake stays inside one phase and the later layers settle it
   against the code: a detail of one phase that the code contradicts. The
-  planner records it in that phase's notes.
+  driver records it in that phase's notes and gives it to the phase's
+  outline call.
 
 When unsure, mark it `now`. For a finding on the plan as a whole, name the
 phase it affects most.
