@@ -68,9 +68,10 @@ def candidates(brief: dict, dims: dict, one_fact: list[str]) -> list[str]:
     many = dims["modules"] >= 2
     links = len(brief["provides"]) + len(brief["uses"])
     no_pattern = brief.get("load") is not None and "no-pattern" in coding_items(brief)
+    internals = "internals" in (brief.get("kind") or "").split("+")  # bare or joined, such as interfaces+internals
     held = [("one-fact", bool(one_fact)), ("band-edge", 3 <= dims["span"] <= 8),
             ("unconnected", many and links < dims["modules"]), ("no-pattern-crossing", no_pattern),
-            ("internals-modules", many and brief.get("kind") == "internals")]
+            ("internals-modules", many and internals)]
     return [name for name, holds in held if holds]
 
 

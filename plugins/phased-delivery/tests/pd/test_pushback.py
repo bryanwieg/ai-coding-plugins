@@ -88,7 +88,13 @@ EDGES = [
     ("pattern crossing", {"uses": ["a"]}, (0, 0), [], []),
     ("internals modules", {"kind": "internals", "provides": [{"name": "a"}], "uses": ["b"]}, (2, 0), [],
      ["internals-modules"]),
+    ("internals+integration modules", {"kind": "internals+integration", "provides": [{"name": "a"}], "uses": ["b"]},
+     (2, 0), [], ["internals-modules"]),
+    ("interfaces+internals modules", {"kind": "interfaces+internals", "provides": [{"name": "a"}], "uses": ["b"]},
+     (2, 0), [], ["internals-modules"]),
     ("internals one module", {"kind": "internals"}, (1, 0), [], []),
+    ("skeleton+interfaces modules", {"kind": "skeleton+interfaces", "provides": [{"name": "a"}], "uses": ["b"]},
+     (2, 0), [], []),
 ]
 
 
