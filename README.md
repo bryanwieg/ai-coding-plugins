@@ -246,7 +246,9 @@ piece of the goal that declares in `depends_on` the earlier phases whose
 contracts its stages use. Inside a phase, each stage has a `kind` naming its
 level: `skeleton`, `interfaces`, `internals`, `integration`, built in that
 order (adjacent levels may merge, such as `skeleton+interfaces`); a quick
-plan's stages may come in any order. `plugins/phased-delivery/scripts/plan-check.py` checks what needs no
+plan's stages may come in any order. `plugins/phased-delivery/scripts/plan-check.py` (also the layer gate: `--plan-only` checks
+`plan.json` alone and `--outline-phase NN` one phase's outline; see Planning by
+layers) checks what needs no
 judgment (each contract listed by its provider and users, each phase's
 `depends_on` against the contracts its stages use, build order, the stage
 kind order in a full plan, one final docs phase that updates the
@@ -278,8 +280,7 @@ contract it uses, as it may an `existing` one. A builder's folder holds
 `inputs.md`: its brief, the contracts it uses, the decisions for its phase, the
 phase's notes and handoffs, and the code it edits or cites. `context.md` holds
 every decision, every phase's notes and every handoff under a numbered table
-of contents, and `inputs.md` names it. It uses only the Python standard library;
-without Python, the planner checks by reading.
+of contents, and `inputs.md` names it. It uses only the Python standard library.
 
 ### Build checks
 
