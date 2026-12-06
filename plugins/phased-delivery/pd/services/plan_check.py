@@ -18,6 +18,7 @@ from pd.rules.citations import WHERE, norm
 from pd.rules.load import NEEDS, needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
+from pd.rules.pushback import answer_problems, candidates, load_facts
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, strings)
 from pd.rules.tiers import TOP_THINKING, choose, meets
@@ -25,7 +26,8 @@ from pd.services.load import dimensions
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.sources import over_limit_problems, relocated
 
-FORMAT = 2
+LAYERED = 3  # a layered plan, which must answer its stages' load facts and routing candidates
+FORMATS = (2, LAYERED)
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 FIXTURE = re.compile(r"(?:[\w.-]+/)*fixtures/[\w-]+(?:[./][\w-]+)*")  # a path under a fixtures folder
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
@@ -50,10 +52,11 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
     if not os.path.exists(plan_path):
         raise OSError(f"missing {plan_path}")
     fmt = _plan_format(plan_path)
-    if fmt != FORMAT:
+    if fmt not in FORMATS:
         # an older plan fails on every field that changed; one error says what to do instead
+        current = " or ".join(map(str, FORMATS))
         return Checked([problem("plan.json", "/format", "format",
-                                f'plan format {fmt}, current {FORMAT}: convert it as revising.md "Older plans" says')],
+                                f'plan format {fmt}, current {current}: convert it as revising.md "Older plans" says')],
                        [], [])
     plan, loaded = load_checked(plan_path, schema("plan"), "plan.json")
     if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
@@ -67,7 +70,8 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
     problems = loaded + found
     clean = _clean(phases, problems)
     staged = with_tiers(plan_dir, with_loads(git, phases, clean))
-    return Checked(problems + _near_problems(staged), write(plan_dir, plan, staged, clean) if clean else [],
+    pushed = _answer_problems(staged) if fmt == LAYERED else []
+    return Checked(problems + _near_problems(staged) + pushed, write(plan_dir, plan, staged, clean) if clean else [],
                    sorted(raw))
 
 
@@ -80,12 +84,12 @@ def _clean(phases, problems):
 
 
 def _plan_format(path):
-    """plan.json's format, 1 when it names none; the current one when it is not a JSON object, for load to report."""
+    """plan.json's format, 1 when it names none; a current one when it is not a JSON object, for load to report."""
     try:
         data = load_json(path)
     except ValueError:
-        return FORMAT
-    return data.get("format", 1) if isinstance(data, dict) else FORMAT
+        return LAYERED
+    return data.get("format", 1) if isinstance(data, dict) else LAYERED
 
 
 def _read_docs(paths):
@@ -353,7 +357,8 @@ def _stage_tiers(rows, found):
 def _tiered(rows, s):
     stage_needs = needs(s["dims"])
     pick, _ = choose(rows, "build", stage_needs, STILL, False)
-    return {**s, "tier": pick, "near": _near(rows, stage_needs, pick["tier"])}
+    return {**s, "tier": pick, "near": _near(rows, stage_needs, pick["tier"]),
+            "facts": load_facts(s["brief"], s["dims"]), "held": candidates(s["brief"], s["dims"], [])}
 
 
 def _near(rows, stage_needs, tier):
@@ -371,6 +376,11 @@ def _one_short(row, stage_needs):
 
 def _near_problems(phases):
     return [_near_problem(sid, s) for sid, s in flatten(phases).items() if s.get("near")]
+
+
+def _answer_problems(phases):
+    staged = flatten(phases).items()
+    return sum((answer_problems(sid, s, s["facts"], s["held"]) for sid, s in staged if "tier" in s), [])
 
 
 def _near_problem(sid, s):

@@ -1,0 +1,72 @@
+"""Scripted pushback and coding as writing difficulty: plan-check on the rate-limit plan of test_pd_plan_check."""
+
+import pytest
+from test_pd_plan_check import brief, changed, errors, phase_md, run
+
+CANDIDATES = ("one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules")
+OFFERED = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
+
+
+def load(pattern=True, semantics=(), after_run=False):
+    return {"pattern": {"where": "app/views.py:1-2", "shows": "def login"} if pattern else None, "choices": [],
+            "relies_on": [], "semantics": list(semantics), "after_run": after_run, "retires": []}
+
+
+def loaded(sid, **facts):
+    def change(f):
+        brief(f, sid)["load"] = load(**facts)
+        brief(f, sid).pop("model_basis", None)
+    return change
+
+
+def layered(fmt, kept=("no-pattern", "after_run", "format"), answers=CANDIDATES, keep_reason="one contract"):
+    """Format fmt; 01.2 crosses with no pattern, after_run and format (coding 2, span 4), kept and answered."""
+    def change(f):
+        f["plan.json"]["format"] = fmt
+        f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed", "models": OFFERED}
+        loaded("01.1")(f)
+        loaded("01.2", pattern=False, semantics=["format"], after_run=True)(f)
+        brief(f, "01.2")["kept"] = [{"fact": k, "reason": "the brief needs it"} for k in kept]
+        brief(f, "01.2")["answers"] = [{"candidate": c, "answer": "keep", "reason": "r"} for c in answers]
+        brief(f, "01.2")["answers"][0] = {"candidate": answers[0], "answer": "keep", "reason": keep_reason} \
+            if keep_reason else {"candidate": answers[0], "answer": "keep"}
+    return change
+
+
+def unanswered(rows, kind):
+    return [x["msg"] for x in rows if x["kind"] == kind and x["level"] == "error"]
+
+
+@pytest.mark.xfail(strict=True, reason="01.3 writes the pushback")
+def test_plan_check_pushback(tmp_path):
+    _, rows, summary = run(tmp_path, changed(layered(3)))
+    lines = [x["msg"] for x in rows if x["kind"] == "needs" and x["level"] == "info" and x["where"] == "01.2"]
+    assert any(m.startswith("01.2: coding 2 from") and "after_run" in m for m in lines), rows
+    assert any(m.startswith("01.2: comprehension 1 from span 4") and "format" in m for m in lines), rows
+    assert sum(t["stages"] for t in summary["tiers"].values()) == 2 and all("cost" in t for t in
+                                                                            summary["tiers"].values())
+    assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows), rows
+    _, rows, _ = run(tmp_path, changed(layered(3, kept=("no-pattern", "format"))))
+    assert any("after_run" in m for m in unanswered(rows, "fact-unanswered")), rows
+    _, rows, _ = run(tmp_path, changed(layered(3, answers=("band-edge",), keep_reason=None)))
+    assert any("band-edge" in m for m in unanswered(rows, "candidate-unanswered")), rows
+    assert any("no-pattern-crossing" in m for m in unanswered(rows, "candidate-unanswered")), rows
+    _, rows, _ = run(tmp_path, changed(layered(2, kept=(), answers=("one-fact",))))
+    assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows), rows
+
+
+@pytest.mark.xfail(strict=True, reason="01.2 counts coding as writing difficulty")
+def test_coding_needs_writing_difficulty(tmp_path):
+    def internal(f):
+        f["01-rate-limit/01.3.json"] = changed()["01-rate-limit/01.2.json"]
+        brief(f, "01.3").update(title="helper", order="after 01.2", provides=[], uses=[], tests=[],
+                                files=[{"path": "app/helper.py", "action": "create", "role": "r", "lines": "30-150"}])
+        loaded("01.3", pattern=False)(f)
+    code, rows, _ = run(tmp_path, changed(loaded("01.1", semantics=["format", "trust_boundary"]),
+                                          loaded("01.2", pattern=False, after_run=True), internal))
+    assert code == 0, rows
+    cells = {x.split("|")[1].strip(): x.split("|")[3].strip() for x in phase_md(tmp_path).splitlines()
+             if x.startswith("| 01.")}
+    assert cells == {"01.1": "coding:0,comprehension:1,context:0,thinking:0",
+                     "01.2": "coding:2,comprehension:0,context:0,thinking:1",
+                     "01.3": "coding:0,comprehension:0,context:0,thinking:0"}

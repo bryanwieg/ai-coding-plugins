@@ -421,7 +421,7 @@ def test_error_messages(tmp_path, name, where, words):
 def test_old_format_is_one_error(tmp_path):
     code, rows, summary = run(tmp_path, changed(lambda f: f["plan.json"].pop("format")))
     assert code == 1 and [(x["kind"], x["level"]) for x in rows] == [("format", "error")]
-    assert "plan format 1, current 2" in rows[0]["msg"] and 'revising.md "Older plans"' in rows[0]["msg"]
+    assert "plan format 1, current 2 or 3" in rows[0]["msg"] and 'revising.md "Older plans"' in rows[0]["msg"]
     assert summary["rendered"] == []
 
 
