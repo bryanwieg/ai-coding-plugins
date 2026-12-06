@@ -54,16 +54,16 @@ phased plans only with the implement-in-phases skill.
 ### Models
 
 The skills never name models. Each stage's brief records its load, and the
-router reads its needs from it: `reasoning` (the judgment facts the brief
-holds: no pattern to follow, a choice to make, a target with three or more
-behaviours, a cited file no check covers, a subtle semantic, a step after
-the run), `span` (the contracts it touches and the modules it works in: files it
-creates or edits by 30 lines or more, not deletions or small edits), `context
+router reads its needs from it: `coding` (two items: no pattern to follow
+on a stage that crosses modules or uses a contract, and a step after the run
+(`after_run`)), `span` (the modules it works in, files it creates or edits by
+30 lines or more, plus the contracts it touches, plus the `format`,
+`trust_boundary` and `relies_on` items), `context
 lines` (the lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
 untested edited module, a deletion or retired contract, a security semantic,
 no checks, five or more behaviours) and `change lines` (the midpoints of its
 files' line bands). Size never raises the model: change lines set the build's
-token cap. Needs follow from the load: coding is `reasoning` at most 2;
+token cap. Needs follow from the load: coding is its item count, at most 2;
 comprehension is 2 for four or more modules, otherwise 0 under a span of 4,
 1 under 7 and 2 from 7; context is 0 under 1,000 lines, 1 under 3,000 and 2
 from 3,000, and at least 1 for a prompt of 20,000 tokens or more; thinking is
@@ -104,8 +104,14 @@ offers:
 - `top` (the premium reviser and the review of a phase with a demanding stage)
   takes the highest-rated premium row while the premium budget has room, else
   the review pick.
-- `prepare` takes one tier below the build tier for the highest of each need
-  across the phase's stages, and never below tier 1; `revise` takes the lowest standard tier rated comprehension 2
+- `plan` (the plan layer's call) routes as a build at needs 2, 2, 2, 0, and
+  `outline` (a phase's outline call) as a build at that phase's needs; the
+  table's `plan_pair` and `outline_pair` in `build.json` pin their rows. Their
+  calls have a 1M token cap.
+- `prepare` has two uses: the phase prepare review takes one tier below the
+  build tier for the highest of each need across the phase's stages, and never
+  below tier 1, and a stage's brief call (see Planning by layers) routes on
+  that stage's own needs; `revise` takes the lowest standard tier rated comprehension 2
   and context 2, whatever built the stage.
 
 Tier 0 holds a cheap slow row (haiku high) and a faster, dearer one (sonnet
@@ -116,8 +122,15 @@ least 40 times the part of the week still to run, so the room asked for falls
 to 0 at the reset. With no reading it takes the cheap row.
 
 `plan-check` writes a Tier column in each phase file's stage table, a line
-with the phase's tier mix and estimated build cost, and a `tier-near` warning
-for a stage one need level short of a cheaper tier. It warns `load-pattern`
+with the phase's tier mix and estimated build cost, a `needs` line per need
+above 0 on each stage above tier 0 naming the facts behind it, and the routing
+candidates that hold: `one-fact`, `band-edge`, `unconnected`,
+`no-pattern-crossing` and `internals-modules`. In a format-3 plan a stage
+above tier 0 that is not done fails with `fact-unanswered` when a declared
+fact in a needs line has no `kept` entry with a reason, and with
+`candidate-unanswered` when a candidate has no `answers` entry (`split`,
+`pattern found`, `fact dropped` or `keep`; a keep needs a reason); a format-2
+plan gets neither error. It warns `load-pattern`
 for a stage whose `load.pattern` is null while a `code_read` fact names a
 pattern. A stage's comprehension
 counts the modules it changes, not the ones it only cites.
@@ -193,14 +206,41 @@ anything under `docs/`) never count as reach. A quick plan is re-scored from
 its `plan.json`, leaving out the docs phase, and can move up to full or down
 to direct.
 
+### Planning by layers
+
+`plugins/phased-delivery/scripts/run-plan.py PLAN_DIR --spec SPEC` plans the
+whole change as a driver, each model call a headless `claude` whose system
+prompt is the planning guides. It has three layers: the plan layer writes
+`plan.json`; the outline layer writes each phase's `phase.json` and
+outline-only stage files; the brief layer writes full stage briefs. Each
+layer is gated by `plan-check.py` (the `--plan-only` gate after the plan, the
+`--outline-phase` gate after each phase's outline). A full plan also gets an
+architecture review of the plan with its revise, and an outline review of each
+phase; `--size quick` makes no review calls. Briefs are not written by
+run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare,
+one call per stage, and checks the phase clean before building it. A brief
+may not change the outline's title, kind, order, files, provides, uses or
+outcome tests (the locked fields); a stage file that already holds a full
+brief gets no brief call. Each layer gets three tries; a try that changes a
+file outside the plan folder is undone, recorded as rejected with the paths,
+and retried one tier up.
+
+`planning.json` records every call (layer, role, pair, tokens, cost, result),
+the halts and the boundary rejections. `run-plan.py --report` prints the
+planning report from it without planning, and `assess-run.py` prints its
+Planning calls section. The driver exits 0 when planned, 10 when halted (read
+the halt in `planning.json`; a planner that asks questions writes
+`questions.json` with options and a recommendation, and the rerun starts a
+fresh call of the same layer from the files on disk) and 2 for bad usage.
+
 ### Plan checks
 
 plan-in-phases writes the plan as JSON and keeps it for the plan's whole
 life: `plan.json` (outcomes, cross-phase decisions, a contract registry,
 outcome tests, phases) and, per phase, a folder `NN-name` holding
 `phase.json` and one stage file `NN.n.json` per stage. Each of those has a
-`brief`, written by planning and revising, and a `record`, written only by
-the build scripts. Field guides in the skill say what goes in each field,
+`brief`, written by the layers (outline at planning, the full brief at prepare) and by revising, and a `record`, written only by
+the build scripts. The layer guides in the skill say what goes in each field,
 down to the interface level and no further. Each phase is a self-contained
 piece of the goal that declares in `depends_on` the earlier phases whose
 contracts its stages use. Inside a phase, each stage has a `kind` naming its
@@ -219,7 +259,7 @@ stage's files nor its checks, and `spec-numbers` for a number in the spec
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
-in common. The rendered files are never edited. The plan reviewer reports only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run).
+in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run).
 A work phase not yet built whose two or more stages with internals do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
 stage other than that scaffold stage estimated under 80 non-test lines that shares a file or contract with
@@ -341,7 +381,7 @@ No agent grants itself an exception: there are no waiver comments. The only
 way past a limit is a brief's `allow` entry, written by a planner, which
 lets one metric up to a `value` at one `where` (`path:function`, or the path
 for `file_lines`) and must cite, in `cites`, the contract or external
-interface that forces it (phase-guide.md, "allow"). `forbidden` findings
+interface that forces it (stage.schema.json, `allow`). `forbidden` findings
 are never allowed.
 
 ### The phase driver
