@@ -22,28 +22,13 @@ import tempfile
 import pd.measure
 from pd.data.files import load_json
 from pd.data.settings import load_settings
-from pd.effects.system import Clock, Runner
+from pd.effects.system import Clock, Runner, Tee
 from pd.services import run_phase
 from pd.services.run_context import context, say
 
 PROG = "python3 -m pd.cli.run_phase"
 BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list, "suite": str}
 SNAPSHOT = "PHASED_DELIVERY_SNAPSHOT"
-
-
-class Tee:
-    """stderr that also appends to the work folder's feed.log."""
-
-    def __init__(self, stream, log):
-        self.stream, self.log = stream, log
-
-    def write(self, text):
-        self.log.write(text)
-        return self.stream.write(text)
-
-    def flush(self):
-        self.log.flush()
-        self.stream.flush()
 
 
 def parse_args(argv):

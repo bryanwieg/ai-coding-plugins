@@ -18,8 +18,8 @@ import time
 from functools import partial
 from types import SimpleNamespace
 
-from pd.cli.run_phase import Tee
 from pd.effects.models import Models
+from pd.effects.system import Tee
 from pd.render.planning import planning_report
 from pd.services import run_plan
 from pd.services.models import Clock, Routing

@@ -1,4 +1,4 @@
-"""Runner, Clock and Git: the process, time and git effects, as the system gives them."""
+"""Runner, Clock, Git and Tee: the process, time, git and stderr effects, as the system gives them."""
 
 import os
 import select
@@ -235,3 +235,18 @@ class Git:
             self._git("add", "-A", "--", *present)
         self._git("commit", "-q", "-m", message, "--", *paths)
         return self._git("rev-parse", "--short", "HEAD").strip()
+
+
+class Tee:
+    """stderr that also appends to the work folder's feed.log."""
+
+    def __init__(self, stream, log):
+        self.stream, self.log = stream, log
+
+    def write(self, text):
+        self.log.write(text)
+        return self.stream.write(text)
+
+    def flush(self):
+        self.log.flush()
+        self.stream.flush()
