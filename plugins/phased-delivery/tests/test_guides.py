@@ -291,7 +291,7 @@ PLANNING_TERMS = [
     ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
      ["Layer", "Plan folder", "Spec", "Design", "Problems"], ["whole module in one stage", "pattern"]),
     ("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
-     ["Layer", "Phase", "Plan folder", "Spec", "Design"], ["padding uses", "split candidate"]),
+     ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems"], ["padding uses", "split candidate"]),
 ]
 
 

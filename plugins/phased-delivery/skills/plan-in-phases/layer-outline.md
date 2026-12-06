@@ -33,7 +33,9 @@ Settle the phase brief first, then each stage in build order.
 **The phase brief** (`phase`): `role`, `why` and `how` in one or two sentences each; `before` and
 `after` as things the user can inspect, at most 6 sentences each; `assumptions`
 checked against the code, each `verified` with its `path:line` or `open` with
-how and when it is checked; `test_budget`; and `notes`, empty at this layer.
+how and when it is checked; `test_budget`, the project's own when it sets one,
+else about a minute for one stage's tests and a few minutes for the suite, with
+tests that are slow by nature marked; and `notes`, empty at this layer.
 
 **Each stage**, numbered NN.1 upward, with these fields of its brief:
 
