@@ -56,21 +56,21 @@ def pinned_row(rows: list[dict], pinned: str, key: str) -> dict:
     return pick
 
 
-def _start(rows: list[dict], needs: dict, request: dict, key: str) -> tuple[dict | None, int]:
-    """The row a build pins under build.json's key, or None, and the tier its ladder starts at: the pinned row's,
-    the top standard tier for a pinned premium row (kept only while the premium cap has room), else the needs'."""
-    if "pinned" not in request:
-        return None, build_tier(rows, needs)
-    pin = pinned_row(rows, request["pinned"], key)
-    if pin["premium"]:
-        return (pin if request["premium_cap_usd"] > 0 else None), ladder(rows)[-1]
-    return pin, pin["tier"]
+def _start(rows: list[dict], needs: dict, pin: dict | None) -> int:
+    """The tier a build's ladder starts at: the pinned row's, the top standard tier for a pinned premium row, else
+    the needs'."""
+    if pin is None:
+        return build_tier(rows, needs)
+    return ladder(rows)[-1] if pin["premium"] else pin["tier"]
 
 
 def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "stage_pairs") -> tuple[dict, str]:
-    """The build pick; key is the build.json setting a pin in request comes from, named when it fails."""
+    """The build pick; key is the build.json setting a pin in request comes from, named when it fails. A pinned
+    premium row is kept only while the premium cap has room."""
     tiers = ladder(rows)
-    pin, base = _start(rows, needs, request, key)
+    named = pinned_row(rows, request["pinned"], key) if "pinned" in request else None
+    base = _start(rows, needs, named)
+    pin = None if named and named["premium"] and request["premium_cap_usd"] <= 0 else named
     index = tiers.index(base) + request["up"] - request["down"]
     premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
     if index >= len(tiers) and premium is not None:
