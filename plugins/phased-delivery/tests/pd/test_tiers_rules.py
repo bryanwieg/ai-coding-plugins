@@ -20,10 +20,11 @@ def asked(up=0, down=0, cap=0.0):
     return {"up": up, "down": down, "premium_cap_usd": cap}
 
 
-LOW, MID, TOP = needs(1, 1, 0, 1), needs(2, 1, 0, 1), needs(2, 2, 2, 3)
+LOW, MID, HIGH, TOP = needs(1, 1, 0, 1), needs(2, 1, 0, 1), needs(2, 2, 0, 1), needs(2, 2, 2, 3)
 CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
     (ROWS, "build", LOW, asked(), False, ("sonnet", "high")),
-    (ROWS, "build", MID, asked(), False, ("opus", "high")),
+    (ROWS, "build", MID, asked(), False, ("sonnet", "high")),  # sonnet high is rated coding 2
+    (ROWS, "build", HIGH, asked(), False, ("opus", "high")),
     (ROWS, "build", needs(2, 2, 2, 4), asked(), False, ("opus", "high")),
     (ROWS, "build", needs(2, 2, 2, 5), asked(), False, ("opus", "high")),
     (ROWS, "build", needs(1, 1, 1, 4), asked(), False, ("opus", "high")),
@@ -32,11 +33,11 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
     (ROWS, "build", LOW, asked(up=2, cap=20.0), False, ("opus", "high")),
     (ROWS, "build", LOW, asked(up=3, cap=20.0), False, ("fable", "low")),
     (ROWS, "build", TOP, asked(up=2, cap=20.0), False, ("fable", "medium")),
-    (ROWS, "build", MID, asked(up=1, cap=20.0), False, ("opus", "high")),
+    (ROWS, "build", HIGH, asked(up=1, cap=20.0), False, ("opus", "high")),
     (ROWS, "build", MID, asked(up=2), False, ("opus", "high")),
     (STANDARD, "build", MID, asked(up=2, cap=20.0), False, ("opus", "high")),
-    (ROWS, "build", MID, asked(up=2, cap=20.0), False, ("fable", "medium")),
-    (ROWS, "build", MID, asked(down=1), False, ("opus", "medium")),
+    (ROWS, "build", HIGH, asked(up=2, cap=20.0), False, ("fable", "medium")),
+    (ROWS, "build", HIGH, asked(down=1), False, ("opus", "medium")),
     (ROWS, "build", LOW, asked(down=1), False, ("haiku", "high")),
     (ROWS, "build", LOW, asked(down=1), True, ("sonnet", "medium")),
     (ROWS, "build", LOW, asked(down=3), False, ("haiku", "high")),
@@ -54,7 +55,7 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
     (ROWS, "top", None, asked(cap=20.0), False, ("fable", "medium")),
     (ROWS, "top", None, asked(), False, ("opus", "high")),
     (STANDARD, "top", None, asked(cap=20.0), False, ("opus", "high")),
-    (ROWS, "prepare", MID, asked(), False, ("opus", "medium")),
+    (ROWS, "prepare", HIGH, asked(), False, ("opus", "medium")),
     (ROWS, "prepare", needs(1, 2, 0, 0), asked(), False, ("sonnet", "high")),
     (ROWS, "prepare", LOW, asked(), True, ("sonnet", "high")),
     (ROWS, "prepare", needs(0, 0, 0, 0), asked(), True, ("sonnet", "high")),

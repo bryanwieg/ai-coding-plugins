@@ -67,7 +67,8 @@ def test_models_md_from_table(tmp_path):
 def test_route_cheapest_tier(tmp_path):
     build = ["--role", "build", "--needs"]
     assert picked(tmp_path, *build, "coding:1,comprehension:1,context:0,thinking:1") == ("sonnet", "high")
-    assert picked(tmp_path, *build, "coding:2,comprehension:1,context:0,thinking:1") == ("opus", "high")
+    assert picked(tmp_path, *build, "coding:2,comprehension:1,context:0,thinking:1") == ("sonnet", "high")
+    assert picked(tmp_path, *build, "coding:2,comprehension:2,context:0,thinking:1") == ("opus", "high")
     assert picked(tmp_path, *build, "coding:1,comprehension:1,context:0,thinking:1", "--up", 1) == ("opus", "medium")
     assert picked(tmp_path, "--role", "fix", "--needs", "coding:1,comprehension:1,context:0,thinking:1",
                   "--up", 1) == ("opus", "medium")
