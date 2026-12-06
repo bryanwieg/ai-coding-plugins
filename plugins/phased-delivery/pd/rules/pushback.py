@@ -118,12 +118,12 @@ def _answered(b, candidate):
                for x in b.get("answers", []))
 
 
-def answer_problems(sid: str, s: dict, facts: list[dict], held: list[str]) -> list[dict]:
-    """The fact-unanswered errors of the declared facts without a kept reason and the candidate-unanswered errors of
-    the held candidates without an answer, or answered keep without a reason."""
+def answer_problems(sid: str, s: dict) -> list[dict]:
+    """The fact-unanswered errors of the tiered stage s's declared facts without a kept reason and the
+    candidate-unanswered errors of its held candidates without an answer, or answered keep without a reason."""
     b = s["brief"]
-    bare = [f["key"] for f in facts if f["declared"] and not _kept(b, f["key"])]
-    open_ = [c for c in held if not _answered(b, c)]
+    bare = [f["key"] for f in s["facts"] if f["declared"] and not _kept(b, f["key"])]
+    open_ = [c for c in s["held"] if not _answered(b, c)]
     return ([problem(s["file"], sid, "fact-unanswered", f"stage {sid}: load fact {k} has no kept reason; keep it "
                                                         "with a reason or drop it from load") for k in bare]
             + [problem(s["file"], sid, "candidate-unanswered", f"stage {sid}: routing candidate {c} has no answer, or "
@@ -132,7 +132,7 @@ def answer_problems(sid: str, s: dict, facts: list[dict], held: list[str]) -> li
 
 def pushback_problems(stages: dict, layered: bool) -> list[dict]:
     """The needs lines of the routed stages, and in a layered plan their answer errors."""
-    rows = [needs_lines(sid, s) + (answer_problems(sid, s, s["facts"], s["held"]) if layered else [])
+    rows = [needs_lines(sid, s) + (answer_problems(sid, s) if layered else [])
             for sid, s in stages.items() if "tier" in s]
     return list(itertools.chain.from_iterable(rows))
 
