@@ -4,6 +4,7 @@ errors of a layered plan (format 3) that leaves one of them unanswered."""
 import itertools
 
 from pd.rules.load import NEEDS, SECURITY, coding_items, needs, span_items
+from pd.rules.plan import stage_status
 from pd.rules.stage_checks import problem
 from pd.rules.tiers import build_tier
 
@@ -130,9 +131,14 @@ def answer_problems(sid: str, s: dict) -> list[dict]:
                                                                "keep without a reason") for c in open_])
 
 
-def pushback_problems(stages: dict, layered: bool) -> list[dict]:
-    """The needs lines of the routed stages, and in a layered plan their answer errors."""
-    rows = [needs_lines(sid, s) + (answer_problems(sid, s) if layered else [])
+def _answerable(s, layered, scope):
+    # answer errors skip done stages and those outside --phase, as plan-check's other per-stage checks do
+    return layered and stage_status(s) != "done" and scope in (None, s["phase"])
+
+
+def pushback_problems(stages: dict, layered: bool, scope: str | None) -> list[dict]:
+    """The needs lines of the routed stages, and in a layered plan the answer errors of those not done in scope."""
+    rows = [needs_lines(sid, s) + (answer_problems(sid, s) if _answerable(s, layered, scope) else [])
             for sid, s in stages.items() if "tier" in s]
     return list(itertools.chain.from_iterable(rows))
 

@@ -72,7 +72,7 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
     clean = _clean(phases, problems)
     staged = with_tiers(plan_dir, with_loads(git, phases, clean))
     stages = flatten(staged)
-    return Checked(problems + pushback_problems(stages, fmt == LAYERED),
+    return Checked(problems + pushback_problems(stages, fmt == LAYERED, scope),
                    write(plan_dir, plan, staged, clean) if clean else [], sorted(raw), tier_mix(stages))
 
 

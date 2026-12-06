@@ -1,7 +1,7 @@
 """Scripted pushback and coding as writing difficulty: plan-check on the rate-limit plan of test_pd_plan_check."""
 
 import pytest
-from test_pd_plan_check import brief, changed, errors, phase_md, run
+from test_pd_plan_check import P1, brief, changed, errors, phase_md, run
 
 from pd.rules.load import NEEDS
 from pd.rules.pushback import candidates, routed
@@ -50,6 +50,10 @@ def test_plan_check_pushback(tmp_path):
     assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows), rows
     _, rows, _ = run(tmp_path, changed(layered(3, kept=("no-pattern", "format"))))
     assert any("after_run" in m for m in unanswered(rows, "fact-unanswered")), rows
+    built = lambda f: f[f"{P1}01.2.json"].update(record={"commit": "abc1234"})  # noqa: E731
+    done = changed(layered(3, kept=("no-pattern", "format")), built)
+    _, rows, _ = run(tmp_path, done)
+    assert not unanswered(rows, "fact-unanswered") and any(x["kind"] == "needs" and x["where"] == "01.2" for x in rows)
     _, rows, _ = run(tmp_path, changed(layered(3, answers=("band-edge",), keep_reason=None)))
     assert any("band-edge" in m for m in unanswered(rows, "candidate-unanswered")), rows
     assert any("no-pattern-crossing" in m for m in unanswered(rows, "candidate-unanswered")), rows
