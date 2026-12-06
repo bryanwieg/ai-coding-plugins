@@ -11,7 +11,6 @@ from planning.json and plans nothing.
 Exit codes: 0 planned; 10 halted (questions.json or planning.json's halt says why); 2 usage.
 """
 import argparse
-import json
 import os
 import sys
 import time
@@ -24,7 +23,7 @@ from pd.render.planning import planning_report
 from pd.services import run_plan
 from pd.services.models import Clock, Routing
 from pd.services.plan_check import Git, Runner
-from pd.services.run_context import say
+from pd.services.run_context import load_json, say
 
 PROG = "python3 -m pd.cli.run_plan"
 PAIR_KEYS = ("plan_pair", "outline_pair")
@@ -54,11 +53,7 @@ def parse_args(argv):
 
 def _read_pairs(path):
     """build.json's keys; ValueError naming the file and the key when a pin is not a string."""
-    with open(path) as f:
-        try:
-            build = json.load(f)
-        except ValueError as e:
-            raise ValueError(f"{path}: {e}") from e
+    build = load_json(path)
     if not isinstance(build, dict):
         raise ValueError(f"{path}: not a JSON object")
     for key in PAIR_KEYS:

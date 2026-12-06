@@ -14,12 +14,13 @@ from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.planner_call import EMPTY_PLANNING, LAYER_ROLES, planner_call
 from pd.services.run_context import Halt, gated, say, utc
-from pd.services.run_phase import set_halt
+from pd.services.run_phase import load_json, save_json, set_halt
 
 PLANNED, HALTED = 0, 10
 PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_pair"}  # build.json's pins
 REVIEWS = ("architecture", "outline-review")
 CHANGE_BANDS = (500, 1500)  # D5: an outline's thinking from its planned change lines
+NOTE = "Review round 1, at build: "  # D6: a build finding's line in its phase's notes
 
 
 def run(ctx) -> int:
@@ -53,15 +54,7 @@ def _phases(plan_dir, plan):
 def _read(plan_dir, name):
     """The plan folder's JSON file name, None when it is not there yet."""
     path = os.path.join(plan_dir, name)
-    if not os.path.exists(path):
-        return None
-    with open(path) as f:
-        return json.load(f)
-
-
-def _save(path, data):
-    with open(path, "w") as f:
-        f.write(json.dumps(data, indent=1) + "\n")
+    return load_json(path) if os.path.exists(path) else None
 
 
 def _carry(ctx, action):
@@ -70,7 +63,6 @@ def _carry(ctx, action):
         found = _final_check(ctx) if action.kind == "finish" else _call(ctx, action)
     except Halt as h:
         return {"halt": {"reason": h.reason, "detail": h.detail}}
-    _add_notes(ctx, action.args.get("notes") or [])
     return found
 
 
@@ -87,6 +79,8 @@ def _call(ctx, action):
         return found
     if layer in REVIEWS:
         _amend_run(ctx, {"findings": out["findings"]})
+        if layer == "outline-review":
+            _renote(ctx, phase)
         return {**found, "findings": out["findings"]}
     problems = _write_plan(ctx, out) if layer == "plan" else _write_outline(ctx, phase, out)
     outcome = "failed" if problems else "accepted"
@@ -129,9 +123,7 @@ def _inputs(ctx, a):
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
              f"- Plan folder: `{ctx.plan_dir}`", *docs]
-    if a.get("review"):
-        lines.append("- Revise: the review's now findings below; the plan JSON on disk is the one reviewed")
-    for key, title in (("problems", "Problems to fix"), ("findings", "Review findings")):
+    for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
 
@@ -146,7 +138,7 @@ def _errors(checked):
 
 def _write_plan(ctx, out):
     """Write level 1's plan.json and gate it alone; the gate's errors."""
-    _save(os.path.join(ctx.plan_dir, "plan.json"), {**out["plan"], "format": 3})
+    save_json(os.path.join(ctx.plan_dir, "plan.json"), {**out["plan"], "format": 3})
     return _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, _docs(ctx)))
 
 
@@ -156,9 +148,9 @@ def _write_outline(ctx, phase, out):
     os.makedirs(d, exist_ok=True)
     for name in stage_names(d):
         os.remove(os.path.join(d, name))
-    _save(os.path.join(d, "phase.json"), {"brief": out["phase"], "record": {}})
+    save_json(os.path.join(d, "phase.json"), {"brief": _noted(ctx, phase, out["phase"]), "record": {}})
     for s in out["stages"]:
-        _save(os.path.join(d, f"{s['id']}.json"), {"brief": s["brief"], "record": {}})
+        save_json(os.path.join(d, f"{s['id']}.json"), {"brief": s["brief"], "record": {}})
     return _errors(gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, _docs(ctx), phase))
 
 
@@ -171,14 +163,23 @@ def _final_check(ctx):
     return {"problems": problems}
 
 
-def _add_notes(ctx, findings):
-    """D6: an outline review's build findings into their phase's notes as Review round 1, at build lines."""
-    for phase in sorted({f["phase"] for f in findings}):
-        d = os.path.join(ctx.plan_dir, _entry(ctx, phase)["dir"])
-        lines = [f"Review round 1, at build: {f['stage'] or f['phase']}: {f['evidence']} {f['recommendation']}"
-                 for f in findings if f["phase"] == phase]
-        doc = _read(d, "phase.json")
-        _save(os.path.join(d, "phase.json"), {**doc, "brief": {**doc["brief"], "notes": [*doc["brief"]["notes"], *lines]}})
+def _renote(ctx, phase):
+    """Rewrite phase's phase.json with its notes from the review runs, after its outline review."""
+    path = os.path.join(ctx.plan_dir, _entry(ctx, phase)["dir"], "phase.json")
+    doc = load_json(path)
+    save_json(path, {**doc, "brief": _noted(ctx, phase, doc["brief"])})
+
+
+def _noted(ctx, phase, brief):
+    """D6: brief with the build findings for phase of each review's last accepted run as its Review round 1, at build
+    notes, replacing those it held, so every write of phase.json keeps them."""
+    reviews = {(r["layer"], r["phase"]): r for r in _planning(ctx)["runs"]
+               if r["layer"] in REVIEWS and r["result"] == "accepted"}
+    kept = [n for n in brief.get("notes", []) if not n.startswith(NOTE)]
+    for run in reviews.values():
+        kept += [f"{NOTE}{f['stage'] or f['phase']}: {f['evidence']} {f['recommendation']}"
+                 for f in run.get("findings") or [] if f["when"] == "build" and f.get("phase") == phase]
+    return {**brief, "notes": kept}
 
 
 def _planning(ctx):
@@ -186,7 +187,7 @@ def _planning(ctx):
 
 
 def _save_planning(ctx, doc):
-    _save(os.path.join(ctx.plan_dir, "planning.json"), doc)
+    save_json(os.path.join(ctx.plan_dir, "planning.json"), doc)
 
 
 def _amend_run(ctx, fields):
@@ -208,7 +209,7 @@ def _end(ctx, action):
         if action.kind == "halt" else None
     if halt:
         if "questions" in a:
-            _save(os.path.join(ctx.plan_dir, "questions.json"),
+            save_json(os.path.join(ctx.plan_dir, "questions.json"),
                   {"layer": a["layer"], "phase": a["phase"], "stage": None, "questions": a["questions"]})
         _save_halt(ctx, halt)
     print("\n".join(planning_report(ctx.plan_dir)))
