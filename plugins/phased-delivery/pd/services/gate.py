@@ -10,14 +10,14 @@ import sys
 import time
 
 from pd.data import files
-from pd.data.plan import STAGE_FILE, load_checked, schema
+from pd.data.plan import STAGE_FILE, is_outline, load_checked, outline_schema, schema
 from pd.data.records import add_attempt, add_run, pin_revision, stage_status
 from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.load import needs, needs_arg
 from pd.rules.stage_checks import problem, revision_problems
 from pd.services.load import dimensions
-from pd.services.plan_check import render_plan
+from pd.services.plan_check import LAYERED, render_plan
 
 RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
@@ -223,11 +223,20 @@ class Gate:
         pj, problems = load_checked(os.path.join(self.pdir, "phase.json"), schema("phase"), f"{name}/phase.json")
         names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(self.pdir)),
                        key=lambda n: [int(x) for x in n[:-5].split(".")])
-        loaded = {n[:-5]: load_checked(os.path.join(self.pdir, n), schema("stage"), f"{name}/{n}") for n in names}
+        loaded = {n[:-5]: load_checked(os.path.join(self.pdir, n), self._stage_schema(n), f"{name}/{n}") for n in names}
         stages = {sid: s for sid, (s, _) in loaded.items() if s is not None}
         missing = [] if loaded else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
         revisions = sum((revision_problems(sid, {**s, "file": f"{name}/{sid}.json"}) for sid, s in stages.items()), [])
         return pj, stages, problems + sum((found for _, found in loaded.values()), []) + missing + revisions
+
+    def _stage_schema(self, name):
+        """outline_schema for a format-3 plan's stage file holding only an outline, else the stage schema."""
+        try:
+            outline = is_outline(files.load_json(os.path.join(self.pdir, name))["brief"]) and \
+                files.load_json(os.path.join(self.plan_dir, "plan.json")).get("format") == LAYERED
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            outline = False  # load_checked reports the stage file's problem
+        return outline_schema() if outline else schema("stage")
 
     def _started(self):
         """(phase.json, {stage id: stage file}) of a valid, started phase; Refused (exit 5 when only a revision is

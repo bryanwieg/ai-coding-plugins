@@ -1,6 +1,7 @@
 """The driver's loop: reads a phase's state, asks pd.rules.driver for the next action and carries it out, as
 run-phase.py's run did: prepare, revise, build, gate and commit here, review, fix and finish in review_fix."""
 
+import json
 import os
 
 from pd.data.files import load_json, save_json
@@ -8,16 +9,22 @@ from pd.data.records import set_halt
 from pd.render.inputs import failed_patch_line
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
+from pd.rules.load import needs
 from pd.rules.review import entry_key
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
                                stage_pair)
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs
+from pd.services.load import dimensions
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
                                      read_stages, restore, say, utc)
 from pd.services.stats import work_report
 
+# a module import: planner_call imports this module's load_json, so a name import here would be circular
+from pd.services import planner_call as planner  # noqa: E402
+
+LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
@@ -120,6 +127,61 @@ def _revise_pair(ctx, action):
     return route(ctx, "revise", {}, {})
 
 
+# ---- briefs
+
+def _brief(ctx, action):
+    """The level-3 planning call for the action's outline stage, its brief written and the phase checked:
+    {problems}, none when the brief passed, or {questions}."""
+    sid, args = action.stage, action.args
+    path = os.path.join(ctx.pdir, f"{sid}.json")
+    outline = load_json(path)["brief"]
+    need = needs(dimensions(outline, ctx.git, phase_record(ctx)["start_commit"]))
+    pair = route(ctx, "prepare", need, {"up": args["up"]})
+    say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
+    lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
+             f"- Stage file: `{path}`", *_problem_lines(args["problems"])]
+    ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines}
+    res = planner.planner_call(ctx, ask, pair)
+    if res["result"] == "questions":
+        save_json(os.path.join(ctx.plan_dir, "questions.json"), {**{k: ask[k] for k in ("layer", "phase", "stage")},
+                                                                 "questions": res["output"]["questions"]})
+        return {"questions": True}
+    if res["result"] != "accepted":
+        outside = f", changed {', '.join(res['outside'])}" if res["outside"] else ""
+        return {"problems": [{"file": "", "where": sid, "msg": f"the brief call ended {res['result']}{outside}"}]}
+    return {"problems": _write_brief(ctx, path, res["output"]["brief"])}
+
+
+def _problem_lines(problems):
+    """The plan-check lines of the last try's problems, for its retry."""
+    return ["- Plan-check problems:", *(f"  - {json.dumps(x)}" for x in problems)] if problems else []
+
+
+def _write_brief(ctx, path, brief):
+    """Write brief over the outline at path and check the phase; the problems of a changed outline field or test,
+    else the check's errors."""
+    s = load_json(path)
+    old = s["brief"]
+    sid, file = os.path.basename(path)[:-5], os.path.relpath(path, ctx.plan_dir)
+    changed_keys = [k for k in LOCKED if brief.get(k) != old.get(k)]
+    lost = [t["test"] for t in old["tests"] if t not in brief.get("tests", [])]
+    problems = [{"file": file, "where": f"{sid}/{k}", "msg": f"the brief changed the outline's {k}"}
+                for k in changed_keys] + [{"file": file, "where": f"{sid}/tests", "msg": f"the brief changed the "
+                                           f"outline's outcome test {t}"} for t in lost]
+    if problems:
+        return problems
+    save_json(path, {**s, "brief": brief})
+    return _phase_errors(ctx)
+
+
+def _phase_errors(ctx):
+    """The errors of plan-check of the phase."""
+    code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, phase_number(ctx))
+    if code != 1:  # 2: the plan could not be read, its lines plain text
+        return [{"file": "", "where": "plan-check", "msg": x} for x in out] if code else []
+    return [x for x in map(json.loads, out[:-1]) if x["level"] == "error"]
+
+
 # ---- build, gate and commit
 
 def _build(ctx, action):
@@ -195,4 +257,4 @@ def _save_halt(ctx, halt):
     ctx.planning.render_plan(ctx.plan_dir)
 
 
-STEPS = {"prepare": _prepare, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit}
+STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit}

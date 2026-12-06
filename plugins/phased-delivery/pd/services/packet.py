@@ -4,7 +4,7 @@ import itertools
 import os
 
 from pd.data.files import load_json, save_json
-from pd.data.plan import read_plan_files, stage_names
+from pd.data.plan import is_outline, read_plan_files, stage_names
 from pd.render.inputs import decision_line
 from pd.render.plan import bullets, check_lines, render_stage
 from pd.rules.citations import WHERE, norm
@@ -60,10 +60,13 @@ def relocate(plan_dir: str, phase: str, repo: str, base: str | None) -> tuple[in
 
 
 def _relocate_stage(git, base, path):
-    """Rewrites the stage file's moved citations unless it has an attempt or a pinned revision; a line per change."""
+    """Rewrites the stage file's moved citations unless it is an outline or has an attempt or a pinned revision; a
+    line per change."""
     s = load_json(path)
     # a pinned revision is checked against its hash at start, so rewriting it would halt brief-changed
-    if s["record"].get("attempts") or str(s["brief"]["revision"]) in s["record"].get("revisions", {}):
+    # an outline has no citations yet
+    if is_outline(s["brief"]) or s["record"].get("attempts") or \
+            str(s["brief"]["revision"]) in s["record"].get("revisions", {}):
         return []
     paths, cites = [f["path"] for f in s["brief"]["files"]], s["brief"]["context"]["code_read"]
 
