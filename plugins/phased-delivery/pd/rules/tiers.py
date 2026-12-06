@@ -57,11 +57,13 @@ def pinned_row(rows: list[dict], pinned: str, key: str) -> dict:
 
 def _start(rows: list[dict], needs: dict, request: dict) -> tuple[dict | None, int]:
     """The row a build pins, or None, and the tier its ladder starts at: the pinned row's, the top standard tier for
-    a pinned premium row, else the needs'."""
+    a pinned premium row (kept only while the premium cap has room), else the needs'."""
     if "pinned" not in request:
         return None, build_tier(rows, needs)
     pin = pinned_row(rows, request["pinned"], "stage_pairs")
-    return pin, ladder(rows)[-1] if pin["premium"] else pin["tier"]
+    if pin["premium"]:
+        return (pin if request["premium_cap_usd"] > 0 else None), ladder(rows)[-1]
+    return pin, pin["tier"]
 
 
 def build(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
