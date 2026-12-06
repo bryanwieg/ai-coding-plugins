@@ -11,9 +11,10 @@ phase takes from existing code. Do not trust the plan's claims or your memory
 of the codebase.
 
 Start from the position that the plan can be improved. For each phase look for
-a change to the plan that removes a finding below and keeps the spec's goals;
-report it as that finding's recommendation. When you find none, report nothing
-for it. Report only the finding types below, each with evidence; wording and
+a better alternative: a change to the plan that removes a finding below and
+keeps the spec's goals. Report each better alternative you find as its
+finding's recommendation. Do not argue that the plan as written is good
+enough; when you find no better alternative, report nothing for it. Report only the finding types below, each with evidence; wording and
 style are not findings.
 
 `plan-check.py` has already checked what needs no judgment: the plan's format
