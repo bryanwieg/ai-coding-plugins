@@ -28,15 +28,11 @@ def _phase_fields(work):
 
 def _outcome_phases(plan, work):
     names = {ph["phase"] for ph in work}
-    found = []
-    for x in plan["outcomes"]:
-        if "phase" not in x:
-            found.append(problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names no phase whose outline holds "
-                                                        "its outcome test"))
-        elif x["phase"] not in names:
-            found.append(problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names phase {x['phase']}, which is not "
-                                                        "a work phase of the plan"))
-    return found
+    unnamed = [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names no phase whose outline holds its outcome test")
+               for x in plan["outcomes"] if "phase" not in x]
+    return unnamed + [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names phase {x['phase']}, which is not a "
+                                                     "work phase of the plan")
+                      for x in plan["outcomes"] if "phase" in x and x["phase"] not in names]
 
 
 def _unprovided(work, stages):
