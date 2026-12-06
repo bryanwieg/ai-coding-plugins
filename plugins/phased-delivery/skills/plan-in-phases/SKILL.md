@@ -278,10 +278,11 @@ session's context. Before each round, run `python3 scripts/usage_gate.py`
 (in this plugin): exit 5 means Claude's 5-hour or weekly window is at 95%
 or more, so wait until the reset it prints before dispatching. Give it [plan-reviewer.md](plan-reviewer.md) unchanged,
 with its inputs filled in; that file holds what counts as a finding, where
-to look and the report format. Use the `review` pick from the plan's
-`models.md`, or the `top` pick when a stage's needs meet the driver's top
-rule: coding, comprehension and context all 2, or coding 2 with two or
-more thinking items (model-selection.md, "Roles").
+to look and the report format. In round 1 use the `review` pick from the
+plan's `models.md`, or the `top` pick when a stage's needs meet the driver's
+top rule: coding, comprehension and context all 2, or coding 2 with two or
+more thinking items (model-selection.md, "Roles"); later rounds use the
+`pass` pick.
 
 The reviewer reports only the finding types plan-reviewer.md lists, each
 with evidence, and may recommend going back to change earlier phases, even

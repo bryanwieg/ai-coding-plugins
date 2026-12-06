@@ -206,7 +206,7 @@ def _stage_checked(sid, s, ctx):
     repo_found = _repo_problems(sid, staged, ctx) if live else []
     basis, load_cites = _load_problems(sid, staged, ctx) if live else ([], [])
     return (revised + _kinds(own, {"length", "tests", "quote"}) + repo_found + _kinds(own, {"code"}) + basis
-            + _kinds(own, {"load"}) + load_cites + _kinds(own, {"standalone"}))
+            + _kinds(own, {"load", "load-pattern"}) + load_cites + _kinds(own, {"standalone"}))
 
 
 def _kinds(found, kinds):

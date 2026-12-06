@@ -1,10 +1,10 @@
 # Plan reviewer directions
 
 Give this file, unchanged, to each plan-review subagent, followed by the
-inputs below. Use a new subagent every round, on the `review` pick
+inputs below. Use a new subagent every round: round 1 on the `review` pick
 from the plan's `models.md`, or the `top` pick when a stage's needs meet
-the driver's top rule (see [model-selection.md](model-selection.md),
-"Roles").
+the driver's top rule; later rounds on the `pass` pick (see
+[model-selection.md](model-selection.md), "Roles").
 
 Inputs the orchestrator fills in:
 
@@ -147,7 +147,8 @@ Mark each finding with when it must be dealt with:
 - `now`: the plan's shape is wrong, or later work would be built on the
   mistake: the approach, the phase split or order, a contract or decision
   other stages or phases use, a spec goal or requirement lost, a departure
-  unrecorded, a trust boundary, the model table. The planner fixes it and
+  unrecorded, a trust boundary, the model table, a `load-fact-wrong` finding
+  whose fix changes the stage's route. The planner fixes it and
   a new round follows.
 - `build`: the mistake stays inside one stage and the build settles it
   anyway: the phase's prepare run, which checks every brief against the
