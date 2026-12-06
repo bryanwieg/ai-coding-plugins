@@ -3,6 +3,7 @@
 import pytest
 from test_pd_plan_check import brief, changed, errors, phase_md, run
 
+from pd.rules.load import NEEDS
 from pd.rules.pushback import candidates, routed
 
 CANDIDATES = ("one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules")
@@ -106,8 +107,7 @@ def test_candidates(fields, dims, one_fact, expected):
 
 @pytest.mark.parametrize("semantics, one_fact", [(["secrets"], True), (["secrets", "permissions"], False)])
 def test_one_fact_shared_flag(semantics, one_fact):
-    rows = [{"tier": t, "premium": False, "ratings": {k: 3 * t for k in ("coding", "comprehension", "context",
-                                                                         "thinking")}} for t in (0, 1)]
+    rows = [{"tier": t, "premium": False, "ratings": dict.fromkeys(NEEDS, 3 * t)} for t in (0, 1)]
     b = {"kind": "integration", "provides": [], "uses": [], "files": [], "checks": ["c"],
          "load": load(semantics=semantics)}
     dims = {"reasoning": 0, "span": 0, "modules": 0, "context_lines": 0, "thinking": 1}

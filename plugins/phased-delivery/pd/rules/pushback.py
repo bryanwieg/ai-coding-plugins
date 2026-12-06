@@ -144,5 +144,5 @@ def _mix_entry(rows):
 def tier_mix(stages: dict) -> dict:
     """{tier: {stages, cost}}: the routed stages and their estimated build cost per tier."""
     rows = [s["tier"] for s in stages.values() if "tier" in s]
-    at = {t: [r for r in rows if r["tier"] == t] for t in sorted({r["tier"] for r in rows})}
-    return {t: _mix_entry(group) for t, group in at.items()}
+    ordered = sorted(rows, key=lambda r: r["tier"])
+    return {t: _mix_entry(list(g)) for t, g in itertools.groupby(ordered, key=lambda r: r["tier"])}
