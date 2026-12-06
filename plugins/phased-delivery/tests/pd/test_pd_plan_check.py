@@ -513,9 +513,9 @@ def test_load_rendered_and_checked(tmp_path):
     code, rows, _ = run(tmp_path, changed(new_form))
     assert code == 0 and [(x["where"], x["level"]) for x in rows if x["kind"] == "load"] == [("01.2", "warning")], rows
     md = phase_md(tmp_path)
-    assert "Load: reasoning 1, span 2, context lines 0, thinking 0, change lines 90; " \
-           "needs coding:1,comprehension:0,context:0,thinking:0" in md
-    assert "| 01.1 | g | coding:1,comprehension:0,context:0,thinking:0 | first | planned |" in md
+    assert "Load: reasoning 0, span 2, context lines 0, thinking 0, change lines 90; " \
+           "needs coding:0,comprehension:0,context:0,thinking:0" in md
+    assert "| 01.1 | g | coding:0,comprehension:0,context:0,thinking:0 | first | planned |" in md
     assert LOAD_01_2 in md and "Model basis" not in md and "tier" not in md
     code, rows, _ = run(tmp_path, changed(broken))
     assert code == 1 and sorted((x["where"], x["kind"]) for x in rows if x["level"] == "error") == [

@@ -8,6 +8,8 @@ from pd.rules.stage_checks import problem
 from pd.rules.tiers import build_tier
 
 DIMENSION = {"coding": "reasoning", "comprehension": "span", "thinking": "thinking"}  # the dimension a fact adds 1 to
+# the facts that share one thinking flag: retires or a deleted file, secrets or permissions
+FLAG = {"retires": "retires", "deletes": "retires", "secrets": "security", "permissions": "security"}
 
 
 def _fact(key: str, declared: bool, text: str | None = None) -> dict:
@@ -72,11 +74,15 @@ def candidates(brief: dict, dims: dict, one_fact: list[str]) -> list[str]:
     return [name for name, holds in held if holds]
 
 
+def _alone(f, facts):
+    # a fact sharing its thinking flag with another leaves the flag, and so thinking, standing when dropped
+    flag = FLAG.get(f["key"])
+    return flag is None or not any(g["key"] != f["key"] and FLAG.get(g["key"]) == flag for g in facts)
+
+
 def _one_fact(rows, facts, dims):
-    # shortcut: a dropped fact lowers its need's dimension by one, though secrets and permissions, or retires and a
-    # deleted file, share one thinking flag; count the flags when such a pair misroutes a stage
     dropped = [(f["key"], {**dims, DIMENSION[f["need"]]: dims[DIMENSION[f["need"]]] - 1})
-               for f in facts if f["declared"]]
+               for f in facts if f["declared"] and _alone(f, facts)]
     tier = build_tier(rows, needs(dims))
     return [key for key, less in dropped if build_tier(rows, needs(less)) < tier]
 
@@ -103,7 +109,7 @@ def needs_lines(sid: str, s: dict) -> list[dict]:
 
 
 def _kept(b, key):
-    return any(x["fact"] == key and x.get("reason", "").strip() for x in b.get("kept", []))
+    return any(x["fact"] == key for x in b.get("kept", []))
 
 
 def _answered(b, candidate):

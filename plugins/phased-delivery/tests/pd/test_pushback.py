@@ -3,7 +3,7 @@
 import pytest
 from test_pd_plan_check import brief, changed, errors, phase_md, run
 
-from pd.rules.pushback import candidates
+from pd.rules.pushback import candidates, routed
 
 CANDIDATES = ("one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules")
 OFFERED = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
@@ -56,7 +56,6 @@ def test_plan_check_pushback(tmp_path):
     assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows), rows
 
 
-@pytest.mark.xfail(strict=True, reason="01.2 counts coding as writing difficulty")
 def test_coding_needs_writing_difficulty(tmp_path):
     def internal(f):
         f["01-rate-limit/01.3.json"] = changed()["01-rate-limit/01.2.json"]
@@ -97,3 +96,13 @@ EDGES = [
 def test_candidates(fields, dims, one_fact, expected):
     b = {"kind": "integration", "provides": [], "uses": [], "files": [], "load": load(), **fields}
     assert candidates(b, {"modules": dims[0], "span": dims[1]}, one_fact) == expected
+
+
+@pytest.mark.parametrize("semantics, one_fact", [(["secrets"], True), (["secrets", "permissions"], False)])
+def test_one_fact_shared_flag(semantics, one_fact):
+    rows = [{"tier": t, "premium": False, "ratings": {k: 3 * t for k in ("coding", "comprehension", "context",
+                                                                         "thinking")}} for t in (0, 1)]
+    b = {"kind": "integration", "provides": [], "uses": [], "files": [], "checks": ["c"],
+         "load": load(semantics=semantics)}
+    dims = {"reasoning": 0, "span": 0, "modules": 0, "context_lines": 0, "thinking": 1}
+    assert ("one-fact" in routed(rows, b, dims, 1)["held"]) == one_fact
