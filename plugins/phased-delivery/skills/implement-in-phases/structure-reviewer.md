@@ -64,7 +64,7 @@ no better alternative, report nothing for it.
 
 | Kind | Report it when | Metric |
 | --- | --- | --- |
-| `limit` | a function's or file's measured value is over its limit | `statements`, `nesting`, `branches`, `params`, `file_lines` |
+| `limit` | a function's or file's measured value is over its limit | `statements`, `nesting`, `branches`, `params`, `returns`, `file_lines` (a module or class body counts as a function, named `<module>` or the class) |
 | `growth` | the phase raised a value that was already over its limit | the same metrics |
 | `split` | one function or file holds two parts that share no names, and moving one part out lowers a measured value of the source | the source's metric |
 | `dense` | one expression holds two or more `for` clauses or a conditional expression inside another | `flatten_fors`, `comprehension_fors` |

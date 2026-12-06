@@ -336,8 +336,9 @@ outside the repository. Leave it out otherwise.
 
 ## allow
 Optional. Each entry lets one measured value past the gate's limit for one
-place: `where` (`path:function`, or the path for `file_lines`), `metric`
-(`statements`, `nesting`, `branches`, `params`, `file_lines` or
+place: `where` (`path:function`, `path:<module>` for a module body, or the path for
+`file_lines`), `metric` (`statements`, `nesting`, `branches`, `params`,
+`returns`, `file_lines` or
 `references`), `value`, the most the gate accepts there, `why`, and
 `cites` (`where`, `shows`): the contract or external interface that forces
 the value, cited like any other code. Write one only when that contract
