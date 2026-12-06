@@ -42,7 +42,8 @@ def _where(x):
 
 
 def _known(value, fmt="{}"):
-    return "?" if value is None else fmt.format(value)
+    # a stalled or uncosted call records "unknown", not a number
+    return fmt.format(value) if isinstance(value, (int, float)) else "?"
 
 
 def _run_line(x):

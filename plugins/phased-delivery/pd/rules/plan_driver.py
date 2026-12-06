@@ -14,20 +14,18 @@ TRIES = 3  # D4: a layer's tries in a run, up 0, 1 and 2
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
           "outline-review": "outline-failed"}
 
-# What the session does about each plan halt before rerunning the driver: "reason: text", an entry per paragraph.
-_NEXT_TEXT = """
-questions: A planning call asked the questions in questions.json: answer them with the user, put the answers in
-  the spec or the design, then rerun; the layer that asked is called again.
-
-plan-failed: plan.json did not pass its gate in three tries, or its revise after the architecture review failed:
-  read the problems in the detail, settle their cause with the user in the spec or the design, then rerun.
-
-outline-failed: A phase's outline did not pass its gate in three tries, or its revise after the outline review
-  failed: read the problems in the detail, settle their cause with the user in the spec, the design or plan.json,
-  then rerun.
-"""
-PLAN_NEXT = {**NEXT, **{k: " ".join(v.split()) for k, v in (e.split(": ", 1)
-                                                             for e in _NEXT_TEXT.strip().split("\n\n"))}}
+# What the session does about each plan halt before rerunning the driver.
+PLAN_NEXT = {
+    **NEXT,
+    "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
+                 "in the spec or the design, then rerun; the layer that asked is called again.",
+    "plan-failed": "plan.json did not pass its gate in three tries, or its revise after the architecture review "
+                   "failed: read the problems in the detail, settle their cause with the user in the spec or the "
+                   "design, then rerun.",
+    "outline-failed": "A phase's outline did not pass its gate in three tries, or its revise after the outline review "
+                      "failed: read the problems in the detail, settle their cause with the user in the spec, the "
+                      "design or plan.json, then rerun.",
+}
 
 
 class PlanState(NamedTuple):
