@@ -191,7 +191,12 @@ parallel. For each:
      check, the stage of the first commit after the last phase commit at
      which the check passes, and that commit (`blamed: {stage, commit}`,
      the full SHA). A check failing at `start_commit` too is `failed`, as
-     before. A blocked attempt is no failed try of the revision and does not
+     before. A fix try is never blocked, and a try is blocked only when
+     every failed check is blamed on another stage (the first check's
+     blame is the one named); a failed check with no blame (it fails at
+     `start_commit`, or its commit belongs to no stage) or blamed on the
+     try's own stage makes it `failed`. A
+     blocked attempt is no failed try of the revision and does not
      use up its pair (`can-try` lets the pair try the stage again). The
      driver runs the reviser on the blamed stage's phase, with the check
      and the blamed commit as the problem (a halt `revise-capped` if it
