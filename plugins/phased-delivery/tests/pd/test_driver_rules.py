@@ -192,6 +192,10 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
     ("brief: a plan-check that failed goes to the prepare review", state(
         OUTLINES, did("prepare", step="check", fresh=True, plan_check="E1")),
      ("revise", None, {"say": "prepare: plan-check failed"})),
+    ("brief: after the prepare review, the outlines first", state(
+        OUTLINES, did("revise", what="prepare", word="revised")), ("brief", "01.1", {"up": 0, "fresh": False})),
+    ("brief: after an unchanged prepare review, the outlines first", state(
+        OUTLINES, did("revise", what="prepare", word="unchanged")), ("brief", "01.1", {"up": 0, "fresh": False})),
     ("brief: a rerun writes the briefs left", state(OUTLINES, did("prepare", step="check", fresh=False)),
      ("brief", "01.1", {"up": 0, "fresh": False})),
     ("brief: the next outline after one is written", state(

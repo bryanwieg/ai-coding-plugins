@@ -252,7 +252,14 @@ def _after_revise(state, last, run):
         return _stages(state, _count(run, "practiced" if practice else "revised", sid))
     if sid and last.get("unchanged"):
         return _halt(last["unchanged"], last["why"], step, sid)
-    return _stages(state, run)  # an unchanged answer without a halt goes on down the ladder
+    return _stages(state, run) if sid else _briefs_then_stages(state, run)  # unchanged without a halt goes on
+
+
+def _briefs_then_stages(state, run):
+    """After the prepare review: the briefs still outlines first, since a failed plan-check skipped them."""
+    outline = _first_outline(state)
+    # fresh False: the prepare review is not run a second time
+    return _brief(outline, run, {"fresh": False}, 0, []) if outline else _stages(state, run)
 
 
 def _count(run, key, sid):
