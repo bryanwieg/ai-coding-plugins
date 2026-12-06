@@ -28,7 +28,7 @@ def module_of(path: str) -> str:
 
 def cited(where: str) -> tuple[str, int] | None:
     """(path, line count) of a citation such as a/b.py:10-20; None when it names no lines."""
-    m = WHERE.match(where.strip().strip("`"))
+    m = WHERE.match(_unquoted(where))
     return (m[1], int(m[3] or m[2]) - int(m[2]) + 1) if m else None
 
 
@@ -61,7 +61,7 @@ def span_items(brief: dict) -> list[str]:
     """Span facts beyond modules and contracts: format, trust_boundary, and relies_on <module> once per relied-on
     module (path less extension) no check covers; with no checks field (an outline brief) every one counts covered."""
     load = brief.get("load") or {}
-    paths = [_cited_path(r["where"]) for r in load.get("relies_on", [])]
+    paths = [_unquoted(r["where"]).split(":", 1)[0] for r in load.get("relies_on", [])]
     relied = {os.path.splitext(p)[0]: p for p in paths}
     checks = brief.get("checks")
     uncovered = [m for m, p in relied.items() if checks is not None and not check_covers(checks, p)]
@@ -69,8 +69,8 @@ def span_items(brief: dict) -> list[str]:
         [f"relies_on {m}" for m in uncovered]
 
 
-def _cited_path(where: str) -> str:
-    return where.strip().strip("`").split(":", 1)[0]
+def _unquoted(where: str) -> str:
+    return where.strip().strip("`")
 
 
 def substantive(f: dict, moved: set[str]) -> bool:

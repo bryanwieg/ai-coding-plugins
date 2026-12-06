@@ -216,10 +216,10 @@ a test could check, not a step of the code.
 
 Each item carries `target`: the one function, class, file or contract the
 item's rule is checked against, written the same way in every item that
-shares it (`check_rate`, `app/ratelimit.py`). Three or more items with one
-`target` count as a reasoning item, and five or more items count as a
-thinking item (model-selection.md, "The five dimensions"); keep to four
-items when the fifth is not new behaviour.
+shares it (`check_rate`, `app/ratelimit.py`). Five or more items count
+as a thinking item, items sharing `target`, `given` and `when` once
+(model-selection.md, "The five dimensions"); keep to four items when the
+fifth is not new behaviour.
 - Good: `{"given": "5 failed attempts ...", "when": "a sixth arrives",
   "then": "check_rate returns False ...", "target": "check_rate"}`
 
