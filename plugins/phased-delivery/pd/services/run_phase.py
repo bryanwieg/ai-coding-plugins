@@ -114,14 +114,10 @@ def _revise(ctx, action):
 
 
 def _revise_pair(ctx, action):
-    """Prepare on the phase's highest needs; a stage revise one tier above its last builder; a practice revise on
-    the review pick."""
+    """Prepare on the phase's highest needs; every revise on the revise tier."""
     if action.args["what"] == "prepare":
         return route(ctx, "prepare", prepare_needs(ctx), {})
-    if action.args.get("practice"):
-        return route(ctx, "review", {}, {})
-    last = read_stages(ctx)[action.stage]["record"]["attempts"][-1]
-    return route(ctx, "revise", {}, {"last": {"model": last["model"], "effort": last["effort"]}})
+    return route(ctx, "revise", {}, {})
 
 
 # ---- build, gate and commit

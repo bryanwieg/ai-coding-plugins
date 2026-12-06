@@ -412,12 +412,12 @@ def full_table(repo, build=BUILD):
 
 
 def test_prepare_and_revise_tiers(tmp_path):
-    # 01.1's coding 2 routes to opus high, so prepare takes opus medium; 01.2's thinking 2 routes to sonnet high, and
-    # its builder stops, so the revise takes the tier above it, opus medium
+    # coding 2 routes both stages to opus high, so prepare takes opus medium; 01.2's builder stops, and the revise
+    # takes the comprehension 2 and context 2 tier, opus medium
     one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"])
     two = stage("Write two", "after 01.1", "src/two.txt")
     one["brief"]["model_basis"].update(P=2, J=2)
-    two["brief"]["model_basis"].update(K=2)
+    two["brief"]["model_basis"].update(P=2, J=2)
     repo = make_repo(tmp_path, {"01.1": one, "01.2": two})
     full_table(repo)
     stopped = {"report": "Cannot.\nResult: stopped: cannot"}
@@ -427,7 +427,7 @@ def test_prepare_and_revise_tiers(tmp_path):
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["model"], x["effort"]) for x in runs if x["stage"] in ("prepare", "revise")] == [
         ("prepare", "opus", "medium"), ("revise", "opus", "medium")]
-    assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][0] == ("sonnet", "high")
+    assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][0] == ("opus", "high")
     trailers = git(repo, "log", "--grep=Stage: 01.1", "--format=%B")
     assert "Model: opus" in trailers and "Effort: high" in trailers, trailers
 

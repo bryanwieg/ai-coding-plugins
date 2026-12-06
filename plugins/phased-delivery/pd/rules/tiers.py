@@ -9,6 +9,7 @@ from pd.rules.load import NEEDS
 WEEK = 7 * 86400
 FAST_ROOM = 40  # the weekly percent left that tier 0's fast row needs at the week's start, falling to 0 at its end
 TOP_THINKING = 3  # the highest thinking rating; the thinking need sums five flags, so it runs to 5
+REVISE_NEEDS = {"coding": 0, "comprehension": 2, "context": 2, "thinking": 0}
 PASS_NEEDS = {"coding": 1, "comprehension": 1, "context": 1, "thinking": 0}
 
 
@@ -110,14 +111,9 @@ def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[d
 
 
 def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    del needs  # a revise follows the stage's last builder
-    last = request.get("last") or {}
-    builder = next((r for r in rows if (r["model"], r["effort"]) == (last.get("model"), last.get("effort"))), None)
-    tiers = ladder(rows)
-    if builder is None or builder["premium"]:
-        return row_at(rows, tiers[-1], fast), "revise: last builder premium or not offered, the top standard tier"
-    above = [t for t in tiers if t > builder["tier"]] or tiers[-1:]
-    return row_at(rows, above[0], fast), f"revise: one tier above the last builder's tier {builder['tier']}"
+    del needs, request  # a revise takes the lowest tier rated comprehension 2 and context 2, whatever built the stage
+    tier = build_tier(rows, REVISE_NEEDS)
+    return row_at(rows, tier, fast), f"revise: the lowest standard tier rated comprehension 2 and context 2, tier {tier}"
 
 
 ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "revise": revise}

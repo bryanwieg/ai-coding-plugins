@@ -16,8 +16,8 @@ def needs(coding, comprehension, context, thinking):
     return {"coding": coding, "comprehension": comprehension, "context": context, "thinking": thinking}
 
 
-def asked(up=0, down=0, cap=0.0, last=None):
-    return {"up": up, "down": down, "premium_cap_usd": cap, **({"last": last} if last else {})}
+def asked(up=0, down=0, cap=0.0):
+    return {"up": up, "down": down, "premium_cap_usd": cap}
 
 
 LOW, MID, TOP = needs(1, 1, 0, 1), needs(2, 1, 0, 1), needs(2, 2, 2, 3)
@@ -57,12 +57,9 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
     (ROWS, "prepare", needs(1, 2, 0, 0), asked(), False, ("sonnet", "high")),
     (ROWS, "prepare", LOW, asked(), True, ("sonnet", "high")),
     (ROWS, "prepare", needs(0, 0, 0, 0), asked(), True, ("sonnet", "high")),
-    (ROWS, "revise", LOW, asked(last={"model": "sonnet", "effort": "high"}), False, ("opus", "medium")),
-    (ROWS, "revise", LOW, asked(last={"model": "haiku", "effort": "high"}), False, ("sonnet", "high")),
-    (ROWS, "revise", LOW, asked(last={"model": "opus", "effort": "high"}), False, ("opus", "high")),
-    (ROWS, "revise", LOW, asked(last={"model": "fable", "effort": "medium"}), False, ("opus", "high")),
-    (ROWS, "revise", LOW, asked(last={"model": "gpt", "effort": "high"}), False, ("opus", "high")),
-    (ROWS, "revise", LOW, asked(), False, ("opus", "high")),
+    (ROWS, "revise", LOW, asked(), False, ("opus", "medium")),
+    (ROWS, "revise", TOP, asked(up=2), False, ("opus", "medium")),
+    (ROWS, "revise", LOW, asked(), True, ("opus", "medium")),
 ]
 
 

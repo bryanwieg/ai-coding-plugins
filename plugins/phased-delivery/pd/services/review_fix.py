@@ -374,7 +374,7 @@ def _revise(ctx, sid, listed):
     """Run the reviser for the stage's listed problem and check the phase: 'revised' or 'unchanged'."""
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
     ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
-    word, line = revise(ctx, ask, route(ctx, "review", {}, {}))
+    word, line = revise(ctx, ask, route(ctx, "revise", {}, {}))
     if not word:  # an escalate line, or none
         raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {line or NO_RESULT}\n{listed}")
     failed = plan_check(ctx)
