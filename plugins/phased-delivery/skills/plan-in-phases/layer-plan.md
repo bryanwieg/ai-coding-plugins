@@ -68,10 +68,16 @@ Settle each field in the order below, from the spec and the code you read.
     non-test lines when the plan has another work phase: put such items into
     one phase.
   - A work phase has `provides`: each contract (`kind`, `name`, `shape`,
-    `used_by`, as in [phase-guide.md](phase-guide.md), "provides") that a stage
-    of another phase uses, plus those the outcomes need. List a contract by
-    the name its providing stage will use. Another phase's stage using a
-    contract the phase does not list is a `phase-contracts` problem.
+    `used_by`) that a stage of another phase uses, plus those the outcomes
+    need. `kind` is one of function, class, route, format, config, error,
+    event, cli, test-helper or other (`other` also needs `other_reason`);
+    `shape` is the exact outside view, such as a full typed signature for a
+    function or class, or method, path, inputs and every status for a route;
+    `used_by` names only users outside the plan's stages: existing non-test
+    files, `user` or `disk`. One contract per `name`, and no two phases
+    provide the same name. List a contract by the name its providing stage
+    will use. Another phase's stage using a contract the phase does not list
+    is a `phase-contracts` problem.
   - A work phase has `files`: each `path` the phase creates, edits or deletes,
     with `action` and `lines` (`under 30`, `30-150` or `over 150`, the
     non-test lines the phase adds to it). Every file must exist for an edit or
