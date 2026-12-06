@@ -6,6 +6,7 @@ import copy
 import io
 import json
 import subprocess
+from unittest import mock
 
 import pytest
 from test_pd_plan_check import (
@@ -24,6 +25,7 @@ from test_pd_plan_check import (
 )
 
 from pd.cli import build_check
+from pd.services import pack as pack_service
 from pd.services.pack import PACK_CAP, pack
 from pd.services.packet import packet, relocate
 
@@ -51,8 +53,10 @@ def cites(*items):
     return lambda f: brief(f, "01.2")["context"]["code_read"].extend(items)
 
 
-def packed(root, base, sids=("01.2",), **options):
-    return pack(str(root / "plan"), list(sids), str(root), base, **options)
+def packed(root, base, sids=("01.2",), cap=None, **options):
+    """pack's text, under cap when given in place of PACK_CAP."""
+    with mock.patch.object(pack_service, "PACK_CAP", cap or pack_service.PACK_CAP):
+        return pack(str(root / "plan"), list(sids), str(root), base, **options)
 
 
 def stage_json(root, sid):

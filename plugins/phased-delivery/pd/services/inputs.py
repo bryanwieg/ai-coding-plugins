@@ -10,7 +10,7 @@ from pd.render import inputs as render
 from pd.rules.driver import PASSES
 from pd.services.run_context import phase_record, read_stages
 
-HANDOFFS_CAP, INLINE_HANDOFFS_CAP, INLINE_PACK_CAP = 300, 150, 30000
+HANDOFFS_CAP, INLINE_HANDOFFS_CAP = 300, 150
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
@@ -82,14 +82,12 @@ def _split(ctx, sid):
     # the packet holds its own phase's notes already; only the decisions are narrowed
     packet = ctx.planning.packet(ctx.plan_dir, sid, ctx.top).replace(f"Decisions:\n{every}\n\n", f"Decisions:\n{mine}\n\n", 1)
     pack = ctx.planning.pack(ctx.plan_dir, [sid], ctx.top, base)
-    inline_pack = pack if len(pack) <= INLINE_PACK_CAP else ctx.planning.pack(ctx.plan_dir, [sid], ctx.top, base,
-                                                                             cap=INLINE_PACK_CAP)
     found = handoffs(ctx)
     own = render.join_handoffs([text for p, text in found if p == phase], INLINE_HANDOFFS_CAP)
     notes = list(itertools.chain.from_iterable(map(_notes, plan.plan["phases"], plan.phases)))
     reference = render.reference_text(sid, [("Decisions", every), ("Notes", "\n".join(render.bullets(notes, str))),
-                                            ("Pack", pack), ("Handoffs", "\n\n".join(t for _, t in found) or "none")])
-    return "\n".join([packet, inline_pack]) + own, reference
+                                            ("Handoffs", "\n\n".join(t for _, t in found) or "none")])
+    return "\n".join([packet, pack]) + own, reference
 
 
 def _notes(entry, ph):
