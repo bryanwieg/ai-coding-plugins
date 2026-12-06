@@ -30,8 +30,9 @@ change to `models.json` does. Exit 2 means plan.json is missing or
 unreadable: stop and tell the user.
 
 Read every section: Plan, Time, Tokens by role, Failures, Halts, Revisions,
-Review findings, Process feedback, Planning sessions, Work by model. A
-section with nothing says `None.`; a value not recorded says `unknown`.
+Review findings, Process feedback, Planning sessions, Planning calls, Work by
+model. A section with nothing says `None.`; a value not recorded says
+`unknown`.
 
 ## 2. Read behind the facts
 

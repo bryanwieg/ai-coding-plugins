@@ -164,7 +164,11 @@ ignores the plan directory or it is outside the repository), and give the user i
      candidate routed for a need should change, citing the counts. Too few stages to judge is a valid
      answer; say how many.
 3. List any "unknown" token counts and why they are unknown.
-4. After work-report.md is written and committed, run the assess-delivery
+4. Append the planning report, generated too, when run-plan.py planned the
+   plan: `python3 scripts/run-plan.py <plan dir> --report >> work-report.md`.
+   It lists each planning call with its tier, tokens, cost and result, the
+   boundary rejections, candidates, kept facts and the tiers as planned.
+5. After work-report.md is written and committed, run the assess-delivery
    skill on the plan directory, before the plan's records can be deleted,
    and give the user the assessment's path.
 
