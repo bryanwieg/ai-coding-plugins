@@ -104,10 +104,12 @@ class Gate:
         checks, check_fields = self._gate_checks(a, s["brief"]["checks"], gated)
         found = self._measured(pj, s["brief"]) if gated else {"findings": []}
         result, why = rules.verdict(a.exit_code, checks, found["findings"], outside)
+        # a fix's rebuild is never blamed: it would blame a later stage and loop through the reviser
+        blame = self._blame(a.stage, checks) if why == "check failed" and not a.fix else {}
         saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,
-                                "measured": found["findings"], "tests_outside": tests_outside})
+                                "measured": found["findings"], "tests_outside": tests_outside, **blame})
         self._save_stage(a.stage, saved)
-        return {"stage": a.stage, "attempt": saved["record"]["attempts"][-1]["n"], "result": result,
+        return {"stage": a.stage, "attempt": saved["record"]["attempts"][-1]["n"], "result": blame.get("result", result),
                 "outside": outside, "checks": checks, "measured": found["findings"]}
 
     def checks(self, sid: str) -> int:
@@ -282,6 +284,48 @@ class Gate:
         return {"cmd": cmd, "exit": code, "seconds": round(self.runner.clock.monotonic() - begun),
                 "tail": "\n".join(lines[-TAIL:]) if code else ""}
 
+    def _blame(self, sid, checks):
+        """The blocked attempt's fields when another stage's commit broke each failed check, the first in check
+        order named; else none."""
+        pj, stages = self._started()
+        start = pj["record"]["start_commit"]
+        found = []
+        for cmd in [c["cmd"] for c in checks if c["exit"]]:
+            commit = self._break(cmd, start)
+            stage = commit and self._commit_stage(stages, commit)
+            if stage in (None, "", sid):
+                return {}
+            found.append((cmd, stage, commit))
+        cmd, stage, commit = found[0]
+        return {"result": "blocked", "why": f"check {cmd} broken by stage {stage} at {commit[:7]}",
+                "blamed": {"stage": stage, "commit": commit}}
+
+    def _break(self, cmd, start):
+        """The commit after the last one since start at which cmd passes, so a repaired and broken again check names
+        the latest break; None when cmd fails at start or passes at HEAD."""
+        if not self._passes_at(cmd, start):
+            return None
+        log = self._git("rev-list", "--first-parent", f"{start}..HEAD")
+        if log.code:
+            raise ValueError(f"git rev-list: {(log.err + log.out).strip()}")
+        broke = None
+        for commit in log.out.split():  # newest first
+            if self._passes_at(cmd, commit):
+                return broke
+            broke = commit
+        return broke
+
+    def _passes_at(self, cmd, commit):
+        with self.git.worktree(commit) as where:
+            return self.runner.run(["sh", "-c", cmd], where).code == 0
+
+    def _commit_stage(self, stages, commit):
+        """The stage of commit: its Stage or Fixes-Stage trailer, as commit writes them, else the stage one of whose
+        attempts carries it; None for neither."""
+        trailers = self._git("show", "-s", "--format=%(trailers:key=Stage,key=Fixes-Stage,valueonly)", commit)
+        named = trailers.out.split()
+        return named[0] if named else _carried_by(stages, commit)
+
     def _fingerprint(self):
         """A hash over HEAD and each uncommitted path outside the plan folder with its content hash, or absent."""
         h = hashlib.sha256(self.git.head().encode())
@@ -313,6 +357,14 @@ def _buildable(stages, a):
     if s["record"].get("commit") and not a.fix:
         raise ValueError(f"stage {a.stage} already has a commit: pass --fix to record its rebuild")
     return s
+
+
+def _carried_by(stages, commit):
+    """The stage one of whose attempts carries commit, which an attempt holds short, or None."""
+    for sid, s in stages.items():
+        if any(x["commit"] and commit.startswith(x["commit"]) for x in _attempts(s)):
+            return sid
+    return None
 
 
 def _attempts(s):

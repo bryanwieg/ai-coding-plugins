@@ -6,6 +6,8 @@ import pytest
 from pd.data import plan, records, settings
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plan"
+REPO = Path(__file__).resolve().parents[4]
+RULE = {"files": "a/*.py", "tests": "tests/test_a.py"}
 
 
 def attempt(fix, result, commit="", **extra):
@@ -57,26 +59,34 @@ def check_halts():
 def check_settings(tmp_path):
     helper = {"name": "a", "rules": "use a", "forbid": ["x\\("], "interface": {"where": "w", "shows": "s"}}
     write(tmp_path / ".phased-delivery" / "helpers.json", {
-        "helpers": [helper, {"name": "b", "rules": "use b", "forbid": []}], "limits": {"statements": 20, "nesting": 2}})
+        "helpers": [helper, {"name": "b", "rules": "use b", "forbid": []}], "limits": {"statements": 20, "nesting": 2},
+        "check_rules": [RULE]})
     write(tmp_path / "plan" / "build.json", {"helpers": [{"name": "a", "rules": "use a2", "forbid": []}],
-                                             "limits": {"statements": 30}, "premium_reviser": False})
+                                             "limits": {"statements": 30}, "premium_reviser": False,
+                                             "check_rules": [{"files": "b/*", "tests": "tests/test_b.py"}]})
     loaded = settings.load_settings(str(tmp_path), str(tmp_path / "plan"))
     assert loaded == {"helpers": [{"name": "a", "rules": "use a2", "forbid": [], "interface": {"where": "w", "shows": "s"}},
                                   {"name": "b", "rules": "use b", "forbid": []}],
                       "limits": {"statements": 30, "nesting": 2}, "reference": [], "premium_reviser": False,
-                      "fail_level": "high"}
+                      "fail_level": "high", "check_rules": [RULE, {"files": "b/*", "tests": "tests/test_b.py"}]}
     assert loaded["helpers"][0] == {**helper, "rules": "use a2", "forbid": []}
     assert loaded["limits"] == {"statements": 30, "nesting": 2} and loaded["premium_reviser"] is False
     assert settings.load_settings(str(tmp_path), None) == {
         "helpers": [helper, {"name": "b", "rules": "use b", "forbid": []}], "limits": {"statements": 20, "nesting": 2},
-        "reference": [], "premium_reviser": True, "fail_level": "high"}
-    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high"}
+        "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": [RULE]}
+    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": []}
+    assert settings.load_settings(str(REPO), None)["check_rules"] == [
+        {"files": "plugins/*/skills/*.md", "tests": "plugins/phased-delivery/tests/test_guides.py"}]
     write(tmp_path / "plan" / "build.json", {"limits": {"lines": 3}})
     with pytest.raises(ValueError, match=r"build\.json: limits\.lines"):
         settings.load_settings(str(tmp_path), str(tmp_path / "plan"))
     write(tmp_path / "plan" / "build.json", {"helpers": [{"name": "c", "rules": "r"}]})
     with pytest.raises(ValueError, match=r"build\.json: helpers\[0\]\.forbid"):
         settings.load_settings(str(tmp_path), str(tmp_path / "plan"))
+    for rules in ({"files": "a/*", "tests": "t"}, [{"files": "a/*"}], [{"files": "a/*", "tests": 1}]):
+        write(tmp_path / "plan" / "build.json", {"check_rules": rules})
+        with pytest.raises(ValueError, match=r"build\.json: check_rules"):
+            settings.load_settings(str(tmp_path), str(tmp_path / "plan"))
 
 
 def check_parity():

@@ -335,6 +335,8 @@ def _after_gate(state, last, run):
         return Action("gate", sid, {"op": "reject", "why": why, "then": then, "run": run}) if accepted else then
     if accepted:
         return Action("commit", sid, {"run": run})
+    if last["code"] == 6:  # an earlier stage broke a check: the reviser reopens it, sparing this stage's ladder
+        return _failed(sid, run, "revise-capped", state.stages[sid]["record"]["attempts"][-1]["why"], [])
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
         return _failed(sid, run, None, "its build reached its budget", [])
     return _stages(state, run, restore=last["attempt"]["outside"])

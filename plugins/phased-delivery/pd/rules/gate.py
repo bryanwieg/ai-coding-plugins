@@ -36,9 +36,9 @@ def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[s
 
 
 def can_try(attempts: list[dict], model: str, effort: str, revision: int) -> dict | None:
-    """The attempt that already tried the pair at revision with a result other than error, or None."""
+    """The attempt that already tried the pair at revision with a result other than error or blocked, or None."""
     return next((x for x in attempts if (x["model"], x["effort"], x["revision"]) == (model, effort, revision)
-                 and x["result"] != "error"), None)
+                 and x["result"] not in ("error", "blocked")), None)
 
 
 def spend(spent: list[dict]) -> float:

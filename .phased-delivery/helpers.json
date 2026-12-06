@@ -1,0 +1,5 @@
+{
+ "check_rules": [
+  {"files": "plugins/*/skills/*.md", "tests": "plugins/phased-delivery/tests/test_guides.py"}
+ ]
+}

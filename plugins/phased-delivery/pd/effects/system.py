@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import NamedTuple
 
 STOP_GRACE = 10.0  # seconds a stopped group gets to exit after TERM before KILL
@@ -208,6 +209,19 @@ class Git:
             self._git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)  # -f: staged by git mv, then edited
             if os.path.lexists(os.path.join(self.top, p)):
                 os.remove(os.path.join(self.top, p))
+
+    @contextmanager
+    def worktree(self, commit: str) -> Iterator[str]:
+        """A detached worktree of commit in a new folder under the git common dir, removed on leaving."""
+        # not /tmp, which may forbid running programs, nor the working tree, where it would show as a change
+        self._git("worktree", "prune")  # an interrupted run's leftover would block the add
+        common = os.path.join(self.top, self._git("rev-parse", "--git-common-dir").strip())
+        where = tempfile.mkdtemp(prefix="pd-wt-", dir=common)
+        self._git("worktree", "add", "-q", "--detach", where, commit)
+        try:
+            yield where
+        finally:
+            self._git("worktree", "remove", "--force", where)
 
     def commit(self, paths: list[str], message: str) -> str:
         """Commit paths with message; the new commit, short. With no paths, an empty commit of HEAD's tree."""

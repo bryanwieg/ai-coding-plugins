@@ -108,14 +108,22 @@ only for new work.
 
 ## A failing test
 
-Before blaming a failing test on code that was already broken, and before
-dropping it from a stage's `checks`, run it at the phase's start commit
-(`record.start_commit` in `phase.json`), in a temporary `git worktree`
-removed afterwards. When it fails there too, say so in `notes` with the
-command and its result. When it passes there, a stage of this phase broke
-it: run it at each stage commit since (`git bisect run` or one by one),
-and revise the first stage it fails at, adding the test to that stage's
-`files` or `checks`. Never drop it from a later stage's checks.
+A problem `stage NN.n: check <cmd> broken by stage MM.m at <commit>`
+comes from the gate: the check passed at the phase's start commit, and
+stage MM.m's commit broke it. Reopen stage MM.m (raise its revision) and
+add the check, or the failing test from its tail, to its `checks`, so its
+rebuild runs the test it broke. Leave stage NN.n's brief alone unless it is
+also wrong.
+
+For a failing test the gate did not blame: before blaming it on code that
+was already broken, and before dropping it from a stage's `checks`, run it
+at the phase's start commit (`record.start_commit` in `phase.json`), in a
+temporary `git worktree` removed afterwards. When it fails there too, say
+so in `notes` with the command and its result. When it passes there, a
+stage of this phase broke it: run it at each stage commit since (`git
+bisect run` or one by one), and revise the stage of the commit after the
+last one it passes at, adding the test to that stage's `files` or
+`checks`. Never drop it from a later stage's checks.
 
 ## A practice problem
 

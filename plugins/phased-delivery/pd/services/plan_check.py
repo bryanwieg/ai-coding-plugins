@@ -1,5 +1,6 @@
 """Check a plan and render its plan.md and phase.md files."""
 
+import fnmatch
 import itertools
 import json
 import os
@@ -109,8 +110,8 @@ def _plan_checked(plan_dir, plan, opts):
     loads = [_load_phase(plan_dir, ph, schemas) for ph in plan["phases"]]
     phases = [(ph, pj, found) for ph, ((pj, found), _) in zip(plan["phases"], loads)]
     stages = flatten(phases)
-    limits, settings = _limits(repo, plan_dir)
-    ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, "limits": limits,
+    loaded, settings = _plan_settings(repo, plan_dir)
+    ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, **loaded,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
@@ -146,12 +147,15 @@ def _load_phase(plan_dir, ph, schemas):
     return (pj, {sid: s for sid, (s, _) in loaded.items() if s is not None}), problems + empty + strays + stage_found
 
 
-def _limits(repo, plan_dir):
-    """(the measurer's limits merged with the settings', problems); the measurer's alone, after an error, when invalid."""
+def _plan_settings(repo, plan_dir):
+    """({limits: the measurer's merged with the settings', rules: their check_rules}, problems); the measurer's limits
+    alone and no rules, after an error, when invalid."""
     try:
-        return {**LIMITS, **load_settings(repo, plan_dir)["limits"]}, []
+        settings = load_settings(repo, plan_dir)
+        return {"limits": {**LIMITS, **settings["limits"]}, "rules": settings["check_rules"]}, []
     except ValueError as e:
-        return LIMITS, [problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings", str(e))]
+        return {"limits": LIMITS, "rules": []}, [problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings",
+                                                         str(e))]
 
 
 def _present(repo, plan, stages):
@@ -219,7 +223,21 @@ def _repo_problems(sid, s, ctx):
                                                  "::name or -k") for w in whole if w]
     tests = [problem(file, sid, kind, f"{', '.join(missed)} mention {what}; add them to files or checks")
              for kind, what, missed in _script_tests(b, ctx) if missed]
-    return cites + scoped + tests + _unlisted_fixtures(sid, s, ctx) + over_limit_problems(sid, s, ctx["git"])
+    return (cites + scoped + tests + _unrun_rules(sid, s, ctx["rules"]) + _unlisted_fixtures(sid, s, ctx)
+            + over_limit_problems(sid, s, ctx["git"]))
+
+
+def _unrun_rules(sid, s, rules):
+    """A problem for each check rule matching a file the stage creates or edits whose tests no check runs."""
+    b = s["brief"]
+    paths = [f["path"] for f in b["files"] if f["action"] != "delete"]
+    unrun = [r for r in rules if not any(r["tests"] in cmd for cmd in b["checks"])]
+    found = []
+    for r in unrun:
+        matched = [p for p in paths if fnmatch.fnmatch(p, r["files"])]
+        found += [problem(s["file"], sid, "checks", f"{p} matches check rule {r['files']}; a check must run "
+                                                    f"{r['tests']}") for p in matched]
+    return found
 
 
 def _unlisted_fixtures(sid, s, ctx):

@@ -626,6 +626,23 @@ def test_tests_of_edited_scripts(tmp_path):
     assert found(("scripts/tool.py", "edit"), kind="script-tests-removed", lines="over 150") == removed
 
 
+def test_check_rules(tmp_path):
+    def found(rules, checks=(), done=False):
+        def change(f):
+            f["build.json"] = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": "",
+                               "check_rules": rules}
+            brief(f, "01.2")["checks"] += list(checks)
+            f[P1 + "01.2.json"]["record"].update({"commit": "abc1234"} if done else {})
+        code, rows, _ = run(tmp_path, changed(change))
+        return code, [(x["file"], x["kind"]) for x in rows if x["level"] == "error"]
+    rule = [{"files": "app/views.py", "tests": "tests/test_views.py"}]
+    assert found(rule) == (1, [(P1 + "01.2.json", "checks")])
+    assert found(rule, ["python -m pytest -q tests/test_views.py"]) == (0, [])
+    assert found(rule, done=True) == (0, [])
+    assert found([{"files": "app/ratelimit.py", "tests": "tests/test_views.py"}]) == (1, [(P1 + "01.1.json", "checks")])
+    assert found([{"files": "app/*.py"}]) == (1, [("plan/build.json", "settings")])
+
+
 def test_fixtures_named_must_be_listed(tmp_path):
     def found(text, *files):
         def change(f):

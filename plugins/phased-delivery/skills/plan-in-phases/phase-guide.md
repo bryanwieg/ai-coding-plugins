@@ -371,7 +371,8 @@ reader of a built plan knows them.
   number `n`, whether it was a `fix`, the `tool`, `model` and `effort`,
   the `exit` code, `tokens`, `cost`, `cap`, `tool_calls`, whether it was
   `premium`, its `result` (`accepted`, `failed`, `stopped`, `error`,
-  `rejected`) and `why`, its `checks` (each check's `cmd`, `exit`,
+  `rejected`, `blocked`) and `why`, for a `blocked` attempt (a check broken
+  by an earlier stage) `blamed`, the stage and the full commit SHA, its `checks` (each check's `cmd`, `exit`,
   `seconds` and `tail`, the end of a failing check's output; absent on
   older attempts), its `tests_outside` (the test paths outside the brief a
   fix recorded with `--fix-tests` changed), and its `commit`; `commit`, the
