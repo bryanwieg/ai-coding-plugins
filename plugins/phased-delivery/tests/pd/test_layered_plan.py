@@ -1,6 +1,8 @@
 """The layered plan, format 3: plan.json's phase contracts, outline stages and the layer rules, on the rate-limit
 plan of test_pd_plan_check."""
 
+import itertools
+
 import pytest
 from test_pd_plan_check import FILES, P1, PHASE, brief, changed, docs, errors, kinds, phase_md, phased, run, work
 
@@ -18,9 +20,15 @@ def layered(f):
     plan = f["plan.json"]
     plan["format"] = 3
     plan["outcomes"][0]["phase"] = "01"
-    plan["phases"][0].update(provides=brief(f, "01.1")["provides"],
-                             files=[{"path": x["path"], "action": x["action"], "lines": x["lines"]}
-                                    for sid in ("01.1", "01.2") for x in brief(f, sid)["files"]])
+    plan["phases"][0].update(**listing(f, ("01.1", "01.2")))
+
+
+def listing(f, sids):
+    """The provides and files of stages sids, as plan.json lists them for their phase."""
+    def items(key):
+        return list(itertools.chain.from_iterable(brief(f, sid)[key] for sid in sids))
+    files = [{k: x[k] for k in ("path", "action", "lines")} for x in items("files")]
+    return dict(provides=items("provides"), files=files)
 
 
 def outlined(f):
@@ -79,8 +87,7 @@ def gated(f):
     plan["format"] = 3
     plan["outcomes"][0]["phase"] = "02"
     for ph, sids in ((plan["phases"][0], ("01.1", "01.2")), (plan["phases"][1], ("02.1",))):
-        ph.update(provides=[c for sid in sids for c in brief(f, sid)["provides"]],
-                  files=[{k: x[k] for k in ("path", "action", "lines")} for sid in sids for x in brief(f, sid)["files"]])
+        ph.update(**listing(f, sids))
     for sid in ("01.1", "01.2", "02.1"):
         b = {**brief(f, sid), "load": LOAD, "kept": [], "answers": []}
         b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]

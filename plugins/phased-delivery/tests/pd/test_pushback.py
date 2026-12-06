@@ -1,6 +1,7 @@
 """Scripted pushback and coding as writing difficulty: plan-check on the rate-limit plan of test_pd_plan_check."""
 
 import pytest
+from test_layered_plan import listing
 from test_pd_plan_check import P1, brief, changed, errors, kinds, phase_md, run
 
 from pd.rules.load import NEEDS
@@ -30,9 +31,7 @@ def layered(fmt, kept=("no-pattern", "after_run", "format"), answers=CANDIDATES,
         plan = f["plan.json"]
         plan["format"] = fmt
         plan["outcomes"][0]["phase"] = "01"
-        plan["phases"][0].update(provides=brief(f, "01.1")["provides"],
-                                 files=[{"path": x["path"], "action": x["action"], "lines": x["lines"]}
-                                        for sid in ("01.1", "01.2") for x in brief(f, sid)["files"]])
+        plan["phases"][0].update(**listing(f, ("01.1", "01.2")))
         f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed", "models": OFFERED}
         loaded("01.1")(f)
         loaded("01.2", pattern=False, semantics=["format"], after_run=True)(f)
