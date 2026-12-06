@@ -7,14 +7,13 @@ An old-form brief (seven model_basis scores, no `load`) counts its reasoning as 
 import bisect
 import os
 import re
-from collections import Counter
 
 from pd.data.plan import is_test
 
 MIDPOINTS = {"under 30": 15, "30-150": 90, "over 150": 200}
 DOCS = (".md", ".rst", ".txt")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
-SUBTLE = {"concurrency", "ordering", "format", "trust_boundary"}
+SUBTLE = {"concurrency", "ordering", "format", "trust_boundary"}  # .ai-scratchpad/reasoning-items.py imports it
 SECURITY = {"secrets", "permissions"}
 NEEDS = ("coding", "comprehension", "context", "thinking")
 PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of at least 1; 224 build tries showed
@@ -40,15 +39,38 @@ def check_covers(checks: list[str], path: str) -> bool:
 
 
 def reasoning(brief: dict) -> int:
-    load = brief.get("load")
-    if load is None:
+    if brief.get("load") is None:
         return sum(brief["model_basis"][k] == 2 for k in "PJS")
-    targets = Counter(b.get("target") for b in brief["behaviour"])
-    outside = [r["where"].strip().strip("`").split(":", 1)[0] for r in load["relies_on"]]
-    return sum([load["pattern"] is None, bool(load["choices"]),
-                any(n >= 3 for t, n in targets.items() if t is not None),
-                any(not check_covers(brief["checks"], p) for p in outside),
-                bool(SUBTLE & set(load["semantics"])), load["after_run"]])
+    return len(coding_items(brief))
+
+
+def crossing(brief: dict) -> bool:
+    """The stage crosses a boundary: it uses a contract, or works substantively in 2 or more modules."""
+    return bool(brief["uses"]) or len(modules(brief)) >= 2
+
+
+def coding_items(brief: dict) -> list[str]:
+    """The writing-difficulty facts that hold: no-pattern on a crossing stage (where an established standard must be
+    followed), after_run."""
+    load = brief["load"]
+    held = [("no-pattern", load["pattern"] is None and crossing(brief)), ("after_run", load["after_run"])]
+    return [key for key, holds in held if holds]
+
+
+def span_items(brief: dict) -> list[str]:
+    """Span facts beyond modules and contracts: format, trust_boundary, and relies_on <module> once per relied-on
+    module (path less extension) no check covers; with no checks field (an outline brief) every one counts covered."""
+    load = brief.get("load") or {}
+    paths = [_cited_path(r["where"]) for r in load.get("relies_on", [])]
+    relied = {os.path.splitext(p)[0]: p for p in paths}
+    checks = brief.get("checks")
+    uncovered = [m for m, p in relied.items() if checks is not None and not check_covers(checks, p)]
+    return [s for s in ("format", "trust_boundary") if s in load.get("semantics", [])] + \
+        [f"relies_on {m}" for m in uncovered]
+
+
+def _cited_path(where: str) -> str:
+    return where.strip().strip("`").split(":", 1)[0]
 
 
 def substantive(f: dict, moved: set[str]) -> bool:

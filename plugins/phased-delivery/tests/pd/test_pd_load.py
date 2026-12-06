@@ -25,7 +25,7 @@ def briefs():
     wide = {"title": "Wide", "files": [{"path": p, "action": a, "lines": n} for p, a, n in files],
             "provides": [{"name": "f"}], "uses": ["g", "h"], "checks": ["pytest tests/test_core.py"], "load": load,
             "context": {"code_read": [{"where": "app/helper.py:1-40"}, {"where": "app/core.py:3-9"}]},
-            "behaviour": [{"target": "app/core.py"}] * 3 + [{"target": None}] * 2}
+            "behaviour": [{"target": t, "given": str(i)} for i, t in enumerate(["app/core.py"] * 3 + [None] * 2)]}
     gone = {"title": "Gone", "files": [{"path": "app/old.py", "action": "delete", "lines": "over 150"},
                                        {"path": "app/user.py", "action": "edit", "lines": "under 30"}],
             "provides": [], "uses": [], "checks": [], "behaviour": [{"target": "app/user.py"}],
@@ -78,7 +78,11 @@ def test_load_matches(tmp_path):
                       if f["action"] == "delete")
         assert dims["context_lines"] == expected["context_lines"] - deleted, brief["title"]
         assert without(dims) == without(expected), brief["title"]
-        assert dims["span"] - dims["modules"] == expected["span"] - expected["modules"], brief["title"]
+        # coding now counts writing difficulty alone: none of these crosses with no pattern or runs after
+        assert dims["reasoning"] == 0, brief["title"]
+        # span now adds the moved items: the wide brief's relies_on module no check covers
+        assert dims["span"] - dims["modules"] - len(rules.span_items(brief)) == \
+            expected["span"] - expected["modules"], brief["title"]
         assert dims["modules"] <= expected["modules"], brief["title"]
         for tokens, want, arg in zip((None, 35000), needs, args):
             assert rules.needs(expected, tokens) == want
@@ -86,7 +90,7 @@ def test_load_matches(tmp_path):
 
 
 def without(dims):
-    return {k: v for k, v in dims.items() if k not in ("modules", "span", "context_lines")}
+    return {k: v for k, v in dims.items() if k not in ("modules", "span", "context_lines", "reasoning")}
 
 
 def test_modules_count_substantive_files():
@@ -107,3 +111,46 @@ def test_modules_count_substantive_files():
 def test_prompt_threshold():
     dims = {"reasoning": 0, "span": 1, "modules": 1, "context_lines": 0, "thinking": 0, "change_lines": 1}
     assert [rules.needs(dims, t)["context"] for t in (34999, 35000)] == [0, 1]
+
+
+def shaped(pattern=None, uses=(), files=("app/a.py",), after_run=False, **load):
+    """A brief working substantively (30-150 lines) in files, with load facts beyond pattern and after_run."""
+    facts = {"pattern": pattern, "choices": [], "relies_on": [], "semantics": [], "after_run": after_run,
+             "retires": [], **load}
+    return {"files": [{"path": p, "action": "edit", "lines": "30-150"} for p in files], "provides": [],
+            "uses": list(uses), "checks": ["pytest tests/test_a.py"], "behaviour": [], "load": facts,
+            "context": {"code_read": []}}
+
+
+def test_coding_items():
+    internal = shaped()
+    assert rules.coding_items(internal) == [] and rules.needs(dims_of(internal))["coding"] == 0
+    for crossing in (shaped(uses=["g"], after_run=True), shaped(files=("app/a.py", "lib/b.py"), after_run=True)):
+        assert rules.coding_items(crossing) == ["no-pattern", "after_run"] and rules.needs(dims_of(crossing))["coding"] == 2
+    targeted = shaped(pattern={"where": "app/a.py:1-2"}, uses=["g"], choices=["a heap"],
+                      semantics=["ordering", "concurrency"])
+    targeted["behaviour"] = [{"target": "app/a.py", "given": str(i)} for i in range(3)]
+    assert rules.coding_items(targeted) == [] and rules.reasoning(targeted) == 0
+    old = {"model_basis": {"P": 2, "J": 2, "S": 1, "K": 0}}
+    assert rules.reasoning(old) == 2
+
+
+def dims_of(brief):
+    return {"reasoning": rules.reasoning(brief), "span": 0, "modules": 0, "context_lines": 0, "thinking": 0}
+
+
+def test_span_items(tmp_path):
+    base = repository(tmp_path, [])
+    git = Git(str(tmp_path), Runner())
+    relied = [{"where": "`app/auth.py:1-5`", "why": "w"}, {"where": "app/auth.py:20-30", "why": "w"}]
+    brief = shaped(uses=["g"], semantics=["format", "trust_boundary"], relies_on=relied)
+    assert rules.span_items(brief) == ["format", "trust_boundary", "relies_on app/auth"]
+    assert service.dimensions(brief, git, base)["span"] == 1 + 1 + 3
+    many = shaped(pattern={"where": "app/a.py:1-2"})
+    many["behaviour"] = [{"target": "app/a.py", "given": "g", "when": "w"}] * 2 + \
+        [{"target": "app/a.py", "given": str(i), "when": "w"} for i in range(3)]
+    assert service.thinking(many, git, base) == 1  # the edited file has no test; four distinct rules
+    outline = {k: v for k, v in brief.items() if k not in ("behaviour", "checks", "context")}
+    dims = service.dimensions(outline, git, base)
+    assert rules.span_items(outline) == ["format", "trust_boundary"] and dims["span"] == 4
+    assert dims["thinking"] == 1  # only the untested edited file: no checks field is not the no-checks item

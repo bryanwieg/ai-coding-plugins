@@ -20,25 +20,22 @@ The examples follow one stage: login rate limiting, which creates
 `app/auth.py:30-52`, which it relies on (`relies_on`). The `load` fields
 are in phase-guide.md, "load".
 
-### Reasoning: the reasoning items that hold
+### Reasoning: the coding items that hold
 
-Count each item that holds, 0 to 6:
+Reasoning measures writing difficulty. Count each item that holds, 0 to 2:
 
-1. `pattern` is `null`: nothing in the repository to copy.
-2. `choices` is not empty: the builder picks an algorithm or a data
-   structure.
-3. Three or more behaviour items name the same `target`.
-4. A `relies_on` citation's file is not covered by the checks: no check
-   names the path, and no check names a test file of the same module
-   (`test_auth.py` and `auth_test.go` both test `auth`).
-5. `semantics` holds `concurrency`, `ordering`, `format` or
-   `trust_boundary`.
-6. `after_run` is `true`.
+1. **no-pattern**: `pattern` is `null` and the stage crosses a boundary:
+   its `uses` is not empty, or it works substantively in 2 or more modules
+   (see "Concept span"). A stage with no pattern inside one module does
+   not count it: a pattern matters where an established standard must be
+   followed.
+2. **after_run**: `after_run` is `true`.
 
-Example: the pattern is cited, `choices` is empty and the two behaviour
-items have different targets, so items 1 to 3 do not hold; no check names
-`app/auth.py` or a test of `auth` (item 4) and `semantics` holds
-`trust_boundary` (item 5): reasoning 2.
+`choices`, three or more behaviour items on one target, and `ordering`
+or `concurrency` semantics raise no need. `format`, `trust_boundary` and
+the relied-on modules no check covers add to span instead.
+
+Example: the pattern is cited and `after_run` is false: reasoning 0.
 
 ### Thinking: the thinking items that hold
 
@@ -50,16 +47,18 @@ Count each item that holds, 0 to 5:
 2. The stage deletes a file, or `retires` is not empty.
 3. `semantics` holds `secrets` or `permissions`.
 4. The brief has no checks.
-5. The brief has five or more behaviour items.
+5. The brief has five or more behaviour items; items that share
+   `target`, `given` and `when` count once.
 
 A test file is one under a `test/` or `tests/` folder, named `test_*`,
 `*_test.*`, `*.test.*` or `conftest.py`. Example: no test names
 `app/views/login.py` or a module `login` (item 1), and nothing else holds:
 thinking 1.
 
-### Concept span: modules plus contracts
+### Concept span: modules, contracts and span items
 
-Span is the number of modules plus the number of contracts. The modules
+Span is the number of modules plus the number of contracts plus the span
+items that hold. The modules
 are the paths of the brief's substantive files, docs left out: a file it
 creates, or edits with `lines` of `30-150` or `over 150`. A deleted file,
 an edit `under 30` (a rename, a changed call, an import) and a move (a
@@ -70,12 +69,21 @@ modules either. A source file is its path without the last extension, and
 a test file counts as the source file whose name it tests
 (`test_ratelimit.py` counts as `app/ratelimit`), or as its own name when
 the brief names no such source file. The contracts are the names in
-`provides` and `uses`, each once.
+`provides` and `uses`, each once. The span items:
+
+- **format**: `semantics` holds `format`.
+- **trust_boundary**: `semantics` holds `trust_boundary`.
+- **relies_on**: 1 per relied-on module no check covers, a module being
+  the cited path without its last extension, counted once however many
+  `relies_on` citations name it. A check covers a file when it names the
+  path or a test file of the same module (`test_auth.py` and
+  `auth_test.go` both test `auth`).
 
 Example: `app/ratelimit` is created and its test counts as the same
 module; the `under 30` edit of `app/views/login.py` is not a module, nor
-are the cited files; `provides` names `check_rate` and `RateLimited`:
-span 3, modules 1.
+are the cited files; `provides` names `check_rate` and `RateLimited`;
+`semantics` holds `trust_boundary`, and no check names `app/auth.py` or a
+test of `auth`: span 5, modules 1.
 
 ### Context volume: lines the builder must hold
 
@@ -105,16 +113,16 @@ summed or averaged.
 
 | Need | 0 | 1 | 2 |
 | --- | --- | --- | --- |
-| coding, from reasoning | 0 items | 1 item | 2 or more |
+| coding, from reasoning | 0 items | 1 item | 2 items |
 | comprehension, from span | under 4 | 4 to 6 | 7 or more, or 4 or more modules |
 | context, from context lines | under 1000 | 1000 to 2999 | 3000 or more |
 
 Context is at least 1 when the prompt estimate is 35000 tokens or more.
 Thinking is the thinking-item count.
 
-Example: reasoning 2, span 3, modules 1, context lines 172 and thinking 1
-give `coding:2,comprehension:0,context:0,thinking:1`; with a 24000-token prompt,
-context 1.
+Example: reasoning 0, span 5, modules 1, context lines 172 and thinking 1
+give `coding:0,comprehension:1,context:0,thinking:1`; with a 40000-token
+prompt, context 1.
 
 `plan-check.py` reports an error for a brief with neither `load` nor the
 seven old scores, and for a behaviour item with no `target`. A stage over
@@ -277,6 +285,14 @@ else changes.
 When subagents must inherit the model, still set the row's effort where
 the tool allows it, and say in the phase report which needs each stage
 had.
+
+## Outline briefs
+
+An outline-only brief (a format-3 plan's stage before its brief layer)
+holds no goal, behaviour, checks or context. Its needs read the absent
+fields as empty: the no-checks thinking item does not hold, and with no
+checks field every relied-on module counts as covered. The brief call is
+routed on these needs.
 
 ## Older briefs
 
