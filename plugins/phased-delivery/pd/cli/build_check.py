@@ -31,15 +31,17 @@ start     validates phase.json and the stage files and writes HEAD and the
           when the only problem is a brief changed without a higher
           revision; exit 1 on other invalid JSON or, on the first start, a
           stage's file already modified.
-can-try   exit 1 when the stage already has a non-error attempt on the pair
-          at the brief's current revision.
+can-try   exit 1 when the stage already has an attempt on the pair at the
+          brief's current revision that is neither error nor blocked.
 record    logs an attempt and gates a build: no uncommitted path outside the
           scope rule, every check command of the stage passes and pd.measure
           finds nothing high in the stage's change (why "measured"; the
           attempt holds the findings as measured). Prints one JSON line
           {stage, attempt, result, outside, checks, measured}. Exit 0
           accepted; 1 failed; 3 budget stop (build exit 8); 4 error (any
-          other build exit: not a try of the pair). Exit 2, nothing logged,
+          other build exit: not a try of the pair); 6 blocked (a failed
+          check broken by an earlier stage: the attempt's blamed names its
+          stage and commit; not a try of the pair). Exit 2, nothing logged,
           for --model orchestrator on a stage that is not session_only.
           Stages "review", "prepare" and "revise" are logged for spend only. --live
           streams each check to stderr as it runs: "[check-<stage>] $ <cmd>",
@@ -96,7 +98,7 @@ from pd.effects.system import Git, Runner
 from pd.services.gate import Declined, Gate, Refused
 
 # record's printed result as its exit; review, prepare and revise runs exit 0
-EXITS = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4}
+EXITS = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}
 
 
 def gate_of(a):

@@ -2,9 +2,11 @@
 
 Each file is optional: {helpers: [{name, rules, forbid: [regex], interface?: {where, shows},
 exempt?: [glob]}], limits: {statements|nesting|branches|params|file_lines: int > 0},
-premium_reviser?: bool, reference?: [glob]}. build.json's helpers override the registry's by name
-and key, its limits by key; reference globs of both files apply: files the measurer never compares a
-change against (duplicates and candidates), such as the old code a rewrite keeps beside it.
+premium_reviser?: bool, reference?: [glob], check_rules?: [{files: glob, tests: path}]}. build.json's
+helpers override the registry's by name and key, its limits by key; reference globs of both files apply:
+files the measurer never compares a change against (duplicates and candidates), such as the old code a
+rewrite keeps beside it. Both files' check_rules apply: a stage editing a path matching files (fnmatch,
+`*` crosses `/`) needs a check naming tests.
 """
 
 import os
@@ -16,7 +18,7 @@ LIMIT_KEYS = ("statements", "nesting", "branches", "params", "returns", "file_li
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:
-    """{helpers, limits, premium_reviser, reference, fail_level} merged; ValueError naming the file and key when invalid."""
+    """{helpers, limits, premium_reviser, reference, fail_level, check_rules} merged; ValueError naming the file and key when invalid."""
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         found.append(_read(os.path.join(plan_dir, "build.json")))
@@ -27,6 +29,7 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
         limits.update(settings.get("limits", {}))
     return {"helpers": list(helpers.values()), "limits": limits,
             "reference": [g for f in found for g in f.get("reference", [])],
+            "check_rules": [r for f in found for r in f.get("check_rules", [])],
             "premium_reviser": next((f["premium_reviser"] for f in reversed(found) if "premium_reviser" in f), True),
             "fail_level": next((f["fail_level"] for f in reversed(found) if "fail_level" in f), "high")}
 
@@ -44,6 +47,7 @@ def _read(path):
         raise ValueError(f"{path}: helpers must be a list")
     for i, helper in enumerate(helpers):
         _check_helper(f"{path}: helpers[{i}]", helper)
+    _check_rules(path, data.get("check_rules", []))
     if not _is_strings(data.get("reference", [])):
         raise ValueError(f"{path}: reference must be a list of strings")
     if not isinstance(data.get("premium_reviser", True), bool):
@@ -61,6 +65,12 @@ def _check_limits(path, limits):
             raise ValueError(f"{path}: limits.{key} is not one of {', '.join(LIMIT_KEYS)}")
         if type(value) is not int or value <= 0:
             raise ValueError(f"{path}: limits.{key} must be an integer > 0")
+
+
+def _check_rules(path, rules):
+    if not isinstance(rules, list) or not all(
+            isinstance(r, dict) and sorted(r) == ["files", "tests"] and _is_strings(list(r.values())) for r in rules):
+        raise ValueError(f"{path}: check_rules must be a list of objects with strings files and tests")
 
 
 def _check_helper(where, helper):

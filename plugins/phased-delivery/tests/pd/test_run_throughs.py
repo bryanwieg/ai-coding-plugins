@@ -354,11 +354,50 @@ def snapshot_before_pd(tmp_path):
     assert calls(repo) == 0
 
 
+def blocked_by_earlier_stage(tmp_path):
+    # 01.1's build breaks src/base.txt, which 01.2's check reads: 01.2's try is blocked, not failed
+    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"], STAGES["01.1"]["brief"]["checks"][0])
+    one["brief"]["files"].append({"path": "src/base.txt", "action": "edit", "role": "the base", "lines": "under 30"})
+    repo = make_repo(tmp_path, {"01.1": one, "01.2": stage("Write two", "after 01.1", "src/two.txt",
+                                                           check="grep -qx base src/base.txt")})
+    breaks = {"files": {"src/one.txt": "one\n", "src/base.txt": "broken\n"}, "report": "Wrote one.\nResult: done"}
+    reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "report": "Revised 01.1.\nResult: revised"}
+    repaired = {"files": {"src/base.txt": "base\n"}, "report": "Kept base.\nResult: done"}
+    built(drive(repo, [REVISED_NOTHING, breaks, BUILD_TWO, reopen, repaired, BUILD_TWO, REVIEW, *PRACTICE]))
+    blocked, accepted = read(repo, "01.2.json")["record"]["attempts"]
+    assert (blocked["result"], blocked["blamed"]["stage"], accepted["result"]) == ("blocked", "01.1", "accepted")
+    assert (blocked["model"], blocked["effort"]) == (accepted["model"], accepted["effort"])
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert "check grep -qx base src/base.txt broken by stage 01.1" in problem, problem
+
+
+INVALID_REVIEW = review_step(verdict="maybe")
+
+
+def invalid_review_retried(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, [*HAPPY[:3], INVALID_REVIEW, REVIEW, *PRACTICE]))
+    first, second = call_inputs(tmp_path / "work", "review")
+    assert "maybe" not in first and "maybe" in second, second
+
+
+def invalid_review_twice_halts(tmp_path):
+    repo = make_repo(tmp_path)
+    result = drive(repo, [*HAPPY[:3], INVALID_REVIEW, INVALID_REVIEW])
+    assert result.returncode == 10 and halt(repo)[0] == "review-invalid", result.stdout + result.stderr
+    assert calls(repo) == 5
+    first, second = call_inputs(tmp_path / "work", "review")
+    assert "maybe" not in first and "maybe" in second, second
+
+
 SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, review_rounds, review_restart,
-             suite_reuse, plan_outside, self_hosting, snapshot_before_pd]
+             suite_reuse, plan_outside, self_hosting, snapshot_before_pd, blocked_by_earlier_stage,
+             invalid_review_retried, invalid_review_twice_halts]
+UNTIL = dict.fromkeys([blocked_by_earlier_stage, invalid_review_retried, invalid_review_twice_halts], "01.2")
 
 
-@pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
+@pytest.mark.parametrize("scenario", [pytest.param(f, id=f.__name__, marks=[
+    pytest.mark.xfail(strict=True, reason=f"until {UNTIL[f]}")] if f in UNTIL else []) for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 

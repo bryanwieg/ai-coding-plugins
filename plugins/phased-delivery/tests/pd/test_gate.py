@@ -390,7 +390,8 @@ def record_saves_measured(repo, tmp_path, monkeypatch):
     assert failed.returncode == 1, failed.stdout + failed.stderr
     assert json.loads(failed.stdout)["measured"] == [finding("high"), finding("low")]
     assert json.loads((tmp_path / "args.json").read_text()) == [
-        "HEAD", ["src/a.txt", "src/done.txt"], {"helpers": [], "limits": {"params": 9}, "reference": [], "premium_reviser": True, "fail_level": "high"},
+        "HEAD", ["src/a.txt", "src/done.txt"], {"helpers": [], "limits": {"params": 9}, "reference": [], "premium_reviser": True, "fail_level": "high",
+                                                    "check_rules": []},
         {"allow": allow, "contract_paths": ["src/mod.py"], "provided": []}]
     accepted = stub_record(finding("medium"))
     assert accepted.returncode == 0, accepted.stdout + accepted.stderr
@@ -713,6 +714,44 @@ def not_a_repository_is_usage(repo, tmp_path, monkeypatch):
     assert result.returncode == 2 and "git rev-parse --show-toplevel: fatal" in result.stderr, result.stderr
 
 
+def later_check(repo, check):
+    """Start the phase with 01.2's check CHECK; a commit of src/a.txt with each text and trailer: their full SHAs."""
+    edit_brief(repo, "01.2", checks=[check])
+    git(repo, "commit", "-qam", "01.2 check")
+    assert bc(repo, "start", PHASE).returncode == 0
+
+    def commit(text, trailer):
+        (repo / "src/a.txt").write_text(text)
+        git(repo, "commit", "-q", "-m", "s", "-m", trailer, "src/a.txt")
+        return git(repo, "rev-parse", "HEAD").strip()
+    return commit
+
+
+def check_broken_earlier_blocks(repo, tmp_path, monkeypatch):
+    check = "grep -qx a src/a.txt"
+    commit = later_check(repo, check)
+    broken = commit("a2\n", "Stage: 01.1")
+    for want in (broken, None):
+        if want is None:  # repaired, then broken again: the latest break is blamed
+            commit("a\n", "Fixes-Stage: 01.1")
+            want = commit("a3\n", "Fixes-Stage: 01.1")
+        result = record(repo, "01.2")
+        assert result.returncode == 6, result.stdout + result.stderr
+        attempt = stage_file(repo, "01.2")["record"]["attempts"][-1]
+        assert (attempt["result"], attempt["blamed"]) == ("blocked", {"stage": "01.1", "commit": want})
+        assert attempt["why"] == f"check {check} broken by stage 01.1 at {want[:7]}"
+        assert bc(repo, "can-try", PHASE, "01.2", "opus", "high").returncode == 0
+
+
+def check_failing_at_start_fails(repo, tmp_path, monkeypatch):
+    commit = later_check(repo, "test -f src/missing.txt")
+    commit("a2\n", "Stage: 01.1")
+    result = record(repo, "01.2")
+    assert result.returncode == 1, result.stdout + result.stderr
+    attempt = stage_file(repo, "01.2")["record"]["attempts"][-1]
+    assert attempt["result"] == "failed" and "blamed" not in attempt
+
+
 SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_feedback, record_reuses_checks,
              record_reruns_stale_checks, output_speed, stats_time_column, stats_measures_and_plans, record_measures,
              record_saves_measured, outside_change_fails, failed_check_then_retry, failed_check_keeps_tail,
@@ -720,10 +759,13 @@ SCENARIOS = [accepted_stage_commit, routed_needs_recorded, record_times, record_
              finish_reads_pass_files, fix_commit, fix_may_change_tests, rename_from_outside_fails,
              reject_budget_stop_then_retry, revision_resets_ladder, orchestrator_needs_session_only, rebuild_needs_fix,
              invalid_stage_file_after_start, commit_staged_deletion,
-             git_failure_is_usage, not_a_repository_is_usage]
+             git_failure_is_usage, not_a_repository_is_usage, check_broken_earlier_blocks,
+             check_failing_at_start_fails]
+UNTIL = {check_broken_earlier_blocks: "01.2"}
 
 
-@pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.__name__ for s in SCENARIOS])
+@pytest.mark.parametrize("scenario", [pytest.param(s, id=s.__name__, marks=[
+    pytest.mark.xfail(strict=True, reason=f"until {UNTIL[s]}")] if s in UNTIL else []) for s in SCENARIOS])
 def test_gate_scenarios(scenario, repo, tmp_path, monkeypatch):
     scenario(repo, tmp_path, monkeypatch)
 
