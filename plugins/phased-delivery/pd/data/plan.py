@@ -14,6 +14,7 @@ SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/p
            "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json"}
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
+OUTLINE_BRIEF = OUTLINE + ["kind", "load", "kept", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
 
@@ -124,7 +125,33 @@ def layer_schema(layer: str) -> dict:
     """The --json-schema object of a planning call's output for layer; ValueError naming any other layer."""
     if layer not in LAYERS:
         raise ValueError(f"no layer {layer!r}: one of {', '.join(LAYERS)}")
-    raise NotImplementedError(f"layer_schema({layer!r})")
+    # the embedded schemas' $refs resolve against the root, so their definitions move there
+    defs = schema("plan")["definitions"] | schema("phase")["definitions"] | schema("planner")["definitions"]
+    root = {"type": "object", "additionalProperties": False, "definitions": defs}
+    if layer in ("architecture", "outline-review"):
+        return {**root, "required": ["findings"], "properties": {"findings": {"$ref": "#/definitions/findings"}}}
+    answer = _answers()[layer]
+    return {**root, "properties": {**answer, "questions": {"$ref": "#/definitions/questions"}},
+            "anyOf": [{"required": list(answer)}, {"required": ["questions"]}]}
+
+
+def _answers():
+    """Each planning layer's output fields other than questions."""
+    stage = schema("stage")["properties"]["brief"]
+    plan = {k: v for k, v in schema("plan").items() if k != "definitions"}
+    item = {"type": "object", "additionalProperties": False, "required": ["id", "brief"],
+            "properties": {"id": {"type": "string", "pattern": r"^\d\d\.\d+$"}, "brief": _outline_brief(stage)}}
+    return {"plan": {"plan": plan}, "brief": {"brief": stage},
+            "outline": {"phase": schema("phase")["properties"]["brief"],
+                        "stages": {"type": "array", "minItems": 1, "items": item}}}
+
+
+def _outline_brief(stage):
+    """The stage brief schema of an outline: its fields only, all required, its tests outcome tests only."""
+    tests = stage["properties"]["tests"]
+    outcome = {**tests["items"], "properties": {**tests["items"]["properties"], "kind": {"enum": ["outcome"]}}}
+    props = {k: stage["properties"][k] for k in OUTLINE_BRIEF}
+    return {**stage, "required": OUTLINE_BRIEF, "properties": {**props, "tests": {**tests, "items": outcome}}}
 
 
 def load_checked(path: str, schema: dict, file: str) -> tuple[dict | None, list[dict]]:

@@ -2,7 +2,10 @@
 plan of test_pd_plan_check."""
 
 import pytest
-from test_pd_plan_check import P1, brief, changed, docs, errors, kinds, phase_md, phased, run, work
+from test_pd_plan_check import FILES, P1, PHASE, brief, changed, docs, errors, kinds, phase_md, phased, run, work
+
+from pd.data.files import validate
+from pd.data.plan import layer_schema
 
 OUTLINE_KEYS = ("revision", "title", "kind", "order", "files", "provides", "uses", "load", "kept", "answers", "tests")
 LOAD = {"pattern": {"where": "app/views.py:1-2", "shows": "def login"}, "choices": [], "relies_on": [],
@@ -38,7 +41,6 @@ def provider(kind):
     return change
 
 
-@pytest.mark.xfail(strict=True, reason="layer_problems is a mock until 02.3")
 def test_interfaces_first(tmp_path):
     _, rows, _ = run(tmp_path, changed(provider("internals")))
     assert "interfaces-first" in errors(rows), rows
@@ -95,3 +97,33 @@ def test_outline_phase_gate(tmp_path):
     code, rows, _ = run(tmp_path, changed(gated, owned_by_01, lambda f: brief(f, "02.1").update(kept=kept, answers=answers)),
                         "--outline-phase", "02")
     assert code == 0, rows
+
+
+def test_phase_contracts(tmp_path):
+    def broken(f):  # 02 lists no files and a contract no stage gives; 01 omits check_rate, which 02.1 uses; O1 in docs
+        plan = f["plan.json"]
+        del plan["phases"][1]["files"]
+        plan["phases"][1]["provides"] = [{**brief(f, "01.1")["provides"][0], "name": "throttle"}]
+        plan["phases"][0]["provides"] = []
+        plan["outcomes"][0]["phase"] = "03"
+    _, rows, _ = run(tmp_path, changed(gated, broken))
+    found = sorted((x["where"], x["msg"]) for x in rows if x["kind"] == "phase-contracts")
+    assert [w for w, _ in found] == ["02", "02", "02.1", "O1"], rows
+    assert "files" in found[0][1] + found[1][1] and "throttle" in found[0][1] + found[1][1]
+    assert all(w in found[2][1] for w in ("check_rate", "phase 01", "phase 02")) and "phase 03" in found[3][1]
+
+
+def test_layer_schemas():
+    f = changed(layered, outlined)
+    finding = {"type": "bug", "when": "now", "phase": "01", "stage": None, "evidence": "e", "recommendation": "r"}
+    question = {"question": "q", "options": ["a", "b"], "recommendation": "a", "why": "w"}
+    samples = {"plan": {"plan": f["plan.json"]}, "brief": {"brief": brief(FILES, "01.1"), "questions": [question]},
+               "outline": {"phase": PHASE["brief"], "stages": [{"id": "01.2", "brief": brief(f, "01.2")}]},
+               "architecture": {"findings": [finding]}, "outline-review": {"findings": []}}
+    for layer, sample in samples.items():
+        assert validate(sample, layer_schema(layer)) == [], layer
+        assert validate({**sample, "extra": 1}, layer_schema(layer)), layer
+    stage = {"id": "01.1", "brief": brief(FILES, "01.1")}
+    assert validate({"phase": PHASE["brief"], "stages": [stage]}, layer_schema("outline"))
+    with pytest.raises(ValueError, match="other"):
+        layer_schema("other")
