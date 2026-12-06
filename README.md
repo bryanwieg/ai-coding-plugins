@@ -105,8 +105,8 @@ offers:
   takes the highest-rated premium row while the premium budget has room, else
   the review pick.
 - `prepare` takes one tier below the build tier for the highest of each need
-  across the phase's stages, and never below tier 1; `revise` takes one tier above the tier of the stage's last builder
-  (`--last`).
+  across the phase's stages, and never below tier 1; `revise` takes the lowest standard tier rated comprehension 2
+  and context 2, whatever built the stage.
 
 Tier 0 holds a cheap slow row (haiku high) and a faster, dearer one (sonnet
 medium). It takes the fast row while the week's usage leaves room: the weekly
@@ -354,7 +354,8 @@ plan's `build.json` has four required keys, `instructions`,
 `subject_suffix`, `trailers` and `suite`, the command that runs the
 project's whole test suite from the repository root (`''` for none), and
 the optional practice settings `helpers`, `limits` and `premium_reviser`
-(see Measuring practice).
+(see Measuring practice) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
+row of `models.md` per stage where that stage's builds and fixes start the ladder.
 The driver runs it once per phase, before the review, which sees its result
 (a run that passed on the same commit is reused, so a review restarted after
 a halt does not run it again), and again after the review's fixes when a fix

@@ -147,9 +147,8 @@ ladder is the standard tiers the session offers, lowest first.
   else the `review` pick.
 - **`prepare`**: the prepare review: one tier below the stage's `build`
   tier, and never below tier 1.
-- **`revise`**: the reviser: one tier above the tier of the stage's last
-  builder (`--last`), or the top standard tier when that builder was
-  premium or is not offered.
+- **`revise`**: the reviser: the lowest standard tier rated comprehension 2
+  and context 2, whatever built the stage.
 
 The driver's calls, flags, exit codes and caps are in "Route each stage" and "Limits" in
 [build-guide.md](../implement-in-phases/build-guide.md).
