@@ -206,7 +206,8 @@ fingerprint of `models.json`'s rows. When the plan folder holds
 `models-available.json`, plan-check shows each stage's `build` row in the
 Tier column, each phase's tier mix and estimated build cost, and warns
 `tier-near` for a stage one need level short of a cheaper tier
-(phase-guide.md, "Budget").
+(phase-guide.md, "Budget"), and `load-pattern` for a stage whose
+`load.pattern` is null while a `code_read` fact names a pattern.
 
 ### 1. List what the running tool offers
 

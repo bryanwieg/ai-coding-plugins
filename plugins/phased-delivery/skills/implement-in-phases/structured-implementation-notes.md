@@ -248,7 +248,9 @@ when the offered models changed. The model-selector plan replaced both:
   tier. Benchmark levels, observed levels and failure-rate cost estimates
   gave picks nobody could check by reading the table; a change to
   models.json makes every plan's models.md stale.
-- **Prepare runs one tier below the build pick, a stage revise one tier
-  above the last builder.** Prepare edits briefs before any build, so the
-  tier below the phase's highest need is enough; a revise follows a
-  failure, so it starts above the builder that failed.
+- **Prepare runs one tier below the build pick; a stage revise runs on the
+  lowest standard tier rated comprehension 2 and context 2.** Prepare edits
+  briefs before any build, so the tier below the phase's highest need is
+  enough; a revise rewrites a brief from a failure, which needs comprehension
+  and context whatever built the stage, so it no longer reads the last
+  builder.

@@ -177,7 +177,8 @@ hand. The shared files are `models.md`, the plan's model table, and the
    same commit; stage checks never run it. The driver reads it for every phase and stops without it.
    `build.json` may also hold `helpers`, `limits`, `premium_reviser`, `reference`, `fail_level`,
    `stage_pairs` (`{"NN.n": "<model> <effort>"}`, a row of `models.md` per stage
-   where that stage's builds and fixes start the ladder) and `check_rules`
+   where that stage's builds and fixes start the ladder; a premium pin applies
+   only while the premium cap has room) and `check_rules`
    (format `practice settings`). The registry is the repository's
    `.phased-delivery/helpers.json`, in the same format; `build.json`
    entries override it by name and key. List under `helpers` each helper

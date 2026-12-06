@@ -117,7 +117,9 @@ to 0 at the reset. With no reading it takes the cheap row.
 
 `plan-check` writes a Tier column in each phase file's stage table, a line
 with the phase's tier mix and estimated build cost, and a `tier-near` warning
-for a stage one need level short of a cheaper tier. A stage's comprehension
+for a stage one need level short of a cheaper tier. It warns `load-pattern`
+for a stage whose `load.pattern` is null while a `code_read` fact names a
+pattern. A stage's comprehension
 counts the modules it changes, not the ones it only cites.
 
 Each call has a dollar cap: its token cap at the pair's input price, and at
@@ -355,7 +357,9 @@ plan's `build.json` has four required keys, `instructions`,
 project's whole test suite from the repository root (`''` for none), and
 the optional practice settings `helpers`, `limits` and `premium_reviser`
 (see Measuring practice) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
-row of `models.md` per stage where that stage's builds and fixes start the ladder.
+row of `models.md` per stage where that stage's builds and fixes start the ladder
+(a premium pin applies only while the premium cap has room, else the ladder
+starts at the top standard tier).
 The driver runs it once per phase, before the review, which sees its result
 (a run that passed on the same commit is reused, so a review restarted after
 a halt does not run it again), and again after the review's fixes when a fix

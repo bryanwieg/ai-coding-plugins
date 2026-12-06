@@ -21,7 +21,8 @@ required. `suite` is the command that runs the project's whole test suite
 from the repository root, or `""` for none. `build.json` may also hold
 `stage_pairs`, `{"NN.n": "<model> <effort>"}`: a row of `models.md` per
 stage, where that stage's builds and fixes start the ladder instead of the
-needs' tier; a `stage_pairs` that is not an object of strings is a
+needs' tier (a premium pin applies only while the premium cap has room, else
+the ladder starts at the top standard tier); a `stage_pairs` that is not an object of strings is a
 `build.json` error. A missing or invalid
 `build.json` exits 2 naming the file and the key, before any step.
 
