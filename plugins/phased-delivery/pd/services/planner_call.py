@@ -1,16 +1,144 @@
 """One planning call: a claude -p call with the planning guides as its system prompt and the layer's JSON schema,
 on read-only tools, its repository changes outside the plan folder undone."""
 
+import json
 import os
 
-from pd.data.plan import SKILLS
+from pd.data.plan import SKILLS, layer_schema
+from pd.effects.commands import write
+from pd.effects.usage import rejected, wait_under_limit
+from pd.rules.driver import call_verdict
+from pd.rules.gate import scope
+from pd.services.calls import call_limits
+from pd.services.models import recent_streams
+from pd.services.run_context import Halt, plan_rel, say, utc
 
 # D9: the same prefix in the same order for every planning call, so the calls share the prompt cache
 PLANNING_GUIDES = tuple(os.path.join(SKILLS, "plan-in-phases", name) for name in (
     "layer-plan.md", "layer-outline.md", "layer-brief.md", "architecture-reviewer.md", "outline-reviewer.md"))
+# D7: planning only, by its tools: the call reads the repository and the driver writes the plan JSON
+PLANNING_TOOLS = ("Read", "Grep", "Glob", "LSP")
+LAYER_ROLES = {"plan": "plan", "outline": "outline", "brief": "prepare", "architecture": "review",
+               "outline-review": "pass"}
+EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_tiers": {}}
 
 
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
     """Run ask's planning call ({layer, phase, stage, inputs}) at pair; {exit, result, output, tokens, cache_read,
-    cost, seconds, outside}. Reads only ctx.plan_dir, top, work, git, models, clock and routing."""
-    raise NotImplementedError("planner_call: 03.2")
+    cost, seconds, outside}. Reads only ctx.plan_dir, top, work, git, models, clock and routing.
+
+    Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
+    reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
+    planning.json, its gate and findings None for the driver's gate to fill."""
+    label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase")) if x)
+    folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{label}")
+    job = {"ask": ask, "label": label, "folder": folder, "guide": _prefix(ctx.work),
+           "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS}}
+    result, tried = _tries(ctx, job)
+    verdict = "rejected" if tried["outside"] else _verdict(result)
+    _record(ctx, job, result, {**tried, "result": verdict})
+    return {"exit": result.exit, "result": verdict, "output": result.structured, "tokens": result.tokens,
+            "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
+            "outside": tried["outside"]}
+
+
+def _prefix(work):
+    """The system prompt file of every planning call: the planning guides concatenated in their order."""
+    texts = []
+    for name in PLANNING_GUIDES:
+        with open(name) as f:
+            texts.append(f.read())
+    path = os.path.join(work, "planning-guides.md")
+    write(path, "\n".join(texts))
+    return path
+
+
+def _tries(ctx, job):
+    """(result, {started, seconds, outside}) of the call's last try, after its reruns; each try's changes undone."""
+    folder = job["folder"]
+    stalls, refusals = 0, 0
+    while True:
+        wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
+        before = set(ctx.git.changed_paths()), _plan_files(ctx.plan_dir)
+        os.makedirs(folder)
+        result, timed = _one(ctx, job)
+        outside = _undo(ctx, before)
+        verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
+        if verdict == "done":
+            return result, {**timed, "outside": outside}
+        if verdict == "wait":
+            refusals += 1
+            os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
+            continue
+        _record(ctx, job, result, {**timed, "result": "stalled", "outside": outside})
+        if verdict != "rerun":
+            twice = " twice" if stalls else ""
+            raise Halt("stalled", f"the {job['label']} call stalled{twice}; see {folder}/stall.md")
+        stalls += 1
+        os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
+
+
+def _one(ctx, job):
+    """One try of the call: (CallResult, {started, seconds})."""
+    pair, folder = job["pair"], job["folder"]
+    say(f"{job['label']}: {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log")
+    started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
+    result = ctx.models.call(job["guide"], job["ask"]["inputs"], None, job["pair"], folder, call_limits())
+    return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
+
+
+def _undo(ctx, before):
+    """Restore the repository paths clean before the try and put the plan folder's files back; the paths changed,
+    relative to the repository, sorted."""
+    clean_before, plan_before = before
+    changed = [p for p in ctx.git.changed_paths() if p not in clean_before]
+    outside = scope(changed, {"files": []}, False, False, plan_rel(ctx))[0]
+    ctx.git.restore(outside)
+    plan_now = _plan_files(ctx.plan_dir)
+    for path in plan_now.keys() - plan_before.keys():
+        os.remove(path)
+    put_back = [p for p, data in plan_before.items() if plan_now.get(p) != data]
+    for path in put_back:
+        with open(path, "wb") as f:
+            f.write(plan_before[path])
+    undone = [*(plan_now.keys() - plan_before.keys()), *put_back]
+    return sorted(outside + [os.path.relpath(p, ctx.top) for p in undone])
+
+
+def _plan_files(plan_dir):
+    """{path: bytes} of every file under the plan folder but the driver's logs under runs/."""
+    runs = os.path.join(plan_dir, "runs")
+    paths = []
+    for d, _, names in os.walk(plan_dir):
+        if not (d + "/").startswith(runs + "/"):
+            paths += [os.path.join(d, n) for n in names]
+    return {p: _bytes(p) for p in paths}
+
+
+def _bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _verdict(result):
+    if result.exit != 0 or not isinstance(result.structured, dict):
+        return "error"
+    return "questions" if "questions" in result.structured else "accepted"
+
+
+def _record(ctx, job, result, outcome):
+    """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share."""
+    ask, pair = job["ask"], job["pair"]
+    run = {"layer": ask["layer"], "phase": ask.get("phase"), "stage": ask.get("stage"),
+           "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"], "tier": pair["tier"],
+           "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,
+           "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
+           "findings": None, "outside": outcome["outside"]}
+    path = os.path.join(ctx.plan_dir, "planning.json")
+    doc = EMPTY_PLANNING
+    if os.path.exists(path):
+        with open(path) as f:
+            doc = json.load(f)
+    write(path, json.dumps({**doc, "runs": [*doc["runs"], run]}, indent=1) + "\n")
+    cost = result.cost if isinstance(result.cost, (int, float)) else None
+    ctx.routing.charge(pair, cost, ask.get("stage") or ask.get("phase") or ask["layer"])

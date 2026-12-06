@@ -148,3 +148,22 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     now[0] += models.SCREEN_KEEP
     assert routing.premium_cap() == 0.0
     assert capsys.readouterr().err == f"[driver] Fable off: Fable week {rules.FABLE_METER_LIMIT:g}% used\n"
+
+
+def test_planning_premium_cap(tmp_path, monkeypatch, capsys):
+    """A Routing whose phase folder is the plan folder caps Fable as one phase of the plan, with no plan.json, and
+    charges its calls to the plan folder's name."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    p = plan(tmp_path)
+    (p / "plan.json").unlink()
+    routing = models.Routing(str(p), str(p), str(TABLE), False, str(tmp_path / "work"))
+    record = rules.new_week(None, rules.START_RATES)
+    assert routing.premium_cap() == rules.cap_usd(record, rules.PLAN_PERCENT)
+    pair = {"premium": True, "model": "claude-fable-5-2", "effort": "medium", "cap_usd": 9.0}
+    routing.charge(pair, 4.0, "plan")
+    charged = json.loads(Path(models.fable_path()).read_text())["calls"][-1]
+    assert (charged["plan"], charged["phase"], charged["stage"]) == (os.path.realpath(p), "plan", "plan")
+    left = rules.PLAN_PERCENT - charged["percent"]
+    assert routing.premium_cap() == rules.cap_usd(rules.charged(record, charged), left)
+    capsys.readouterr()

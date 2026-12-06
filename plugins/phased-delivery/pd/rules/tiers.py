@@ -11,6 +11,7 @@ FAST_ROOM = 40  # the weekly percent left that tier 0's fast row needs at the we
 TOP_THINKING = 3  # the highest thinking rating; the thinking need sums five flags, so it runs to 5
 REVISE_NEEDS = {"coding": 0, "comprehension": 2, "context": 2, "thinking": 0}
 PASS_NEEDS = {"coding": 1, "comprehension": 1, "context": 1, "thinking": 0}
+PLAN_NEEDS = {"coding": 2, "comprehension": 2, "context": 2, "thinking": 0}
 
 
 def meets(row: dict, needs: dict) -> bool:
@@ -104,12 +105,25 @@ def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tupl
 
 
 def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
-    del request  # prepare takes no steps
+    tiers = ladder(rows)
     base = build_tier(rows, needs)
-    upper = [t for t in ladder(rows) if t >= 1] or ladder(rows)[-1:]
+    upper = [t for t in tiers if t >= 1] or tiers[-1:]
     below = [t for t in upper if t < base]
-    tier = below[-1] if below else upper[0]
-    return row_at(rows, tier, fast), f"prepare: one tier below the build pick's tier {base}, at least tier 1"
+    start = below[-1] if below else upper[0]
+    tier = tiers[min(tiers.index(start) + request["up"], len(tiers) - 1)]
+    return row_at(rows, tier, fast), (f"prepare: one tier below the build pick's tier {base}, at least tier 1, "
+                                      f"up {request['up']}")
+
+
+def plan(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    del needs  # level 1 has fixed needs: the top standard tier, the premium step only at up 2
+    pick, why = build(rows, PLAN_NEEDS, request, fast)
+    return pick, f"plan, routed as a build: {why}"
+
+
+def outline(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
+    pick, why = build(rows, needs, request, fast)
+    return pick, f"outline, routed as a build: {why}"
 
 
 def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
@@ -118,7 +132,8 @@ def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
     return row_at(rows, tier, fast), f"revise: the lowest standard tier rated comprehension 2 and context 2, tier {tier}"
 
 
-ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "revise": revise}
+ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "revise": revise,
+              "plan": plan, "outline": outline}
 
 
 def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
