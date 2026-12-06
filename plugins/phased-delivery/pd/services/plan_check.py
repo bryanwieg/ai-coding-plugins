@@ -152,8 +152,9 @@ def _plan_checked(plan_dir, plan, opts):
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], ctx["ids"]) for ph, pj, _ in phases if pj]
+    briefless = outline or any(is_outline(s["brief"]) for s in stages.values())  # an outline holds no done_when yet
     return phases, (sum((found for _, found in loads), []) + planned
-                    + spec_number_problems(opts["raw"].get("spec", ""), stages, outline) + settings + list(staged)
+                    + spec_number_problems(opts["raw"].get("spec", ""), stages, briefless) + settings + list(staged)
                     + sum(phased, []))
 
 

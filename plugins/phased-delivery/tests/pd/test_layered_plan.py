@@ -55,6 +55,13 @@ def test_outline_stages_check_and_render(tmp_path):
     assert phase_md(tmp_path).count("Brief: written at prepare") == 2
 
 
+def test_spec_numbers_wait_for_briefs(tmp_path):
+    (tmp_path / "rules.md").write_text("Users must log in.\n\n| Measured | Limit |\n|---|---|\n| Tries | 17 |\n")
+    for files, extra in ((changed(layered, outlined), ()), (changed(gated), ("--outline-phase", "02"))):
+        _, rows, _ = run(tmp_path, files, "--spec", tmp_path / "rules.md", *extra)
+        assert "spec-numbers" not in {x["kind"] for x in rows}, rows
+
+
 def test_plan_only_check(tmp_path):
     plan = changed(layered)["plan.json"]
     code, rows, summary = run(tmp_path, {"plan.json": plan}, "--plan-only")
