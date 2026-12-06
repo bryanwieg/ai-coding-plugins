@@ -11,7 +11,9 @@ from . import files
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills")
 SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/phase.schema.json",
            "stage": "plan-in-phases/stage.schema.json", "review": "implement-in-phases/review.schema.json",
-           "mode": "plan-in-phases/mode.schema.json"}
+           "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json"}
+OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
+LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
 
@@ -104,6 +106,25 @@ def read_review(path: str) -> dict:
 def schema(name: str) -> dict:
     """The schema of plan, phase, stage, review or mode, read once."""
     return files.load_json(os.path.join(SKILLS, SCHEMAS[name]))
+
+
+def outline_schema() -> dict:
+    """The stage schema with only the outline fields required."""
+    stage = schema("stage")
+    brief = {**stage["properties"]["brief"], "required": OUTLINE}
+    return {**stage, "properties": {**stage["properties"], "brief": brief}}
+
+
+def is_outline(brief: dict) -> bool:
+    """True when brief is an outline's, which has no goal yet."""
+    return "goal" not in brief
+
+
+def layer_schema(layer: str) -> dict:
+    """The --json-schema object of a planning call's output for layer; ValueError naming any other layer."""
+    if layer not in LAYERS:
+        raise ValueError(f"no layer {layer!r}: one of {', '.join(LAYERS)}")
+    raise NotImplementedError(f"layer_schema({layer!r})")
 
 
 def load_checked(path: str, schema: dict, file: str) -> tuple[dict | None, list[dict]]:
