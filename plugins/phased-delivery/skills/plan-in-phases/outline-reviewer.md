@@ -11,6 +11,13 @@ stages take from existing code. Do not trust the outline's claims or your
 memory of the codebase. Review this phase only; plan.json was reviewed before
 any outline was written.
 
+Critical default: start from the position that the outline can be improved.
+For each stage, look for a better alternative: a change to the outline that
+removes a finding below and keeps the plan's outcomes. Report each better
+alternative you find as its finding's recommended change. Do not argue that
+the outline as written is good enough, nor that a `keep` answer stands; when
+you find no better alternative, report nothing for it.
+
 Four things are yours, each reported only as a finding type below:
 
 - **Keep answers.** For each stage with an `answers` entry of `keep`, start
