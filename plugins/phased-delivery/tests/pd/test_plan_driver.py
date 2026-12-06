@@ -23,7 +23,15 @@ def ran(*calls, findings=None):
                      for layer, phase in calls]}
 
 
-REVIEWED = ran(("architecture", None), ("outline-review", "01"), ("outline-review", "02"), ("outline-review", "03"))
+OUTLINED = ran(("outline", "01"), ("outline", "02"), ("outline", "03"))
+REVIEWED = ran(("architecture", None), ("outline", "01"), ("outline-review", "01"), ("outline", "02"),
+               ("outline-review", "02"), ("outline", "03"), ("outline-review", "03"))
+
+
+def runs(*rows):
+    """planning.json with a run of each (layer, phase, result, findings) of rows."""
+    return {"runs": [{"layer": layer, "phase": phase, "result": result, "findings": findings}
+                     for layer, phase, result, findings in rows]}
 
 
 def problem(kind, file="plan.json", where="x"):
@@ -53,15 +61,18 @@ STEPS = [
     ("quick plan: the first outline", state(phases={}, size="quick"), ("outline", "outline", "01", 0),
      {"findings": []}),
     ("build findings go to their phase's outline",
-     state(phases={}, planning=ran(("architecture", None), findings=[BUILD, {**BUILD, "phase": "02"}, NOW])),
+     state(phases={}, planning=runs(("architecture", None, "accepted", [BUILD, {**BUILD, "phase": "02"}, NOW]),
+                                    ("plan", None, "accepted", None))),
      ("outline", "outline", "01", 0), {"findings": [BUILD]}),
-    ("an outlined phase: its review", state(phases={"01": STAGES["01"]}, planning=ran(("architecture", None))),
+    ("an outlined phase: its review",
+     state(phases={"01": STAGES["01"]}, planning=ran(("architecture", None), ("outline", "01"))),
      ("outline-review", "outline-review", "01", 0), {}),
     ("a reviewed phase: the next outline",
-     state(phases={"01": STAGES["01"]}, planning=ran(("architecture", None), ("outline-review", "01"))),
+     state(phases={"01": STAGES["01"]},
+           planning=ran(("architecture", None), ("outline", "01"), ("outline-review", "01"))),
      ("outline", "outline", "02", 0), {}),
     ("every phase outlined and reviewed", state(planning=REVIEWED), ("finish",), {"step": "check"}),
-    ("quick: every phase outlined", state(size="quick"), ("finish",), {"step": "check"}),
+    ("quick: every phase outlined", state(size="quick", planning=OUTLINED), ("finish",), {"step": "check"}),
     ("a failed plan gate", state(did("plan", result="failed", problems=[problem("id")]), plan=None, phases={}),
      ("plan", "plan", None, 1), {"problems": [problem("id")]}),
     ("a second failed plan gate", state(did("plan", result="failed", tries={"plan": 1}, problems=[problem("id")])),
@@ -89,6 +100,26 @@ STEPS = [
     ("architecture build findings only", state(did("architecture", findings=[BUILD]), phases={},
                                                planning=ran(("architecture", None), findings=[BUILD])),
      ("outline", "outline", "01", 0), {"findings": [BUILD]}),
+    ("a rerun after the plan revise halted",
+     state(phases={}, planning=runs(("plan", None, "accepted", None), ("architecture", None, "accepted", [NOW]),
+                                    ("plan", None, "questions", None))),
+     ("revise", "plan", None, 0), {"review": True, "findings": [NOW]}),
+    ("a plan revise passed after the review",
+     state(phases={}, planning=runs(("architecture", None, "accepted", [NOW]), ("plan", None, "accepted", None))),
+     ("outline", "outline", "01", 0), {}),
+    ("a rerun after the outline revise halted",
+     state(phases={"01": STAGES["01"]}, planning=runs(("architecture", None, "accepted", None),
+                                                      ("outline", "01", "accepted", None),
+                                                      ("outline-review", "01", "accepted", [NOW]),
+                                                      ("outline", "01", "stalled", None))),
+     ("revise", "outline", "01", 0), {"review": True, "findings": [NOW]}),
+    ("a rerun after a failed outline gate",
+     state(phases={"01": STAGES["01"]}, planning=runs(("architecture", None, "accepted", None),
+                                                      ("outline", "01", "failed", None))),
+     ("outline", "outline", "01", 0), {}),
+    ("an outline retry keeps the review's build findings",
+     state(did("outline", "01", result="error"), phases={}, planning=ran(("architecture", None), findings=[BUILD])),
+     ("outline", "outline", "01", 1), {"findings": [BUILD]}),
     ("a failed architecture call", state(did("architecture", result="error"), phases={}),
      ("architecture", "architecture", None, 1), {}),
     ("outline review now findings", state(did("outline-review", "01", findings=[NOW, BUILD]),
@@ -96,7 +127,7 @@ STEPS = [
      ("revise", "outline", "01", 0), {"review": True, "findings": [NOW], "notes": [BUILD]}),
     ("outline review build findings go to the notes",
      state(did("outline-review", "01", findings=[BUILD]), phases={"01": STAGES["01"]},
-           planning=ran(("architecture", None), ("outline-review", "01"))),
+           planning=ran(("architecture", None), ("outline", "01"), ("outline-review", "01"))),
      ("outline", "outline", "02", 0), {"notes": [BUILD]}),
     ("the plan revise after the review fails", state(did("revise", result="failed", review=True,
                                                          problems=[problem("id")]), planning=REVIEWED),

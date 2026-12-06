@@ -6,7 +6,7 @@ import os
 
 from pd.data.plan import stage_names
 
-EMPTY = {"runs": [], "halt": None, "planned_tiers": {}}
+EMPTY = {"runs": [], "halt": None, "halts": [], "planned_tiers": {}}
 
 
 def planning_report(plan_dir: str) -> list[str]:
