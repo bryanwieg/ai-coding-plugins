@@ -19,13 +19,16 @@ The driver fills in these lines, in this order, each present when it applies:
 
 The stage file holds the outline's brief. Read the code its `files`, `uses`
 and `load` name as it is now, since earlier stages have changed it, then write
-the whole brief in the field order of [phase-guide.md](phase-guide.md).
+the whole brief in this field order: `revision`, `title`, `kind`, `order`,
+`files`, `provides`, `uses`, `goal`, `context`, `behaviour`,
+`external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`,
+`kept`, `answers`.
 
 **Kept unchanged:** `revision`, `title`, `kind`, `order`, `files`, `provides`,
 `uses` and each outcome entry of `tests`. A change to one of these is a
 contract or structure change; stop and ask under Output.
 
-**Written here**, each per phase-guide.md:
+**Written here**, each as follows:
 
 - `goal`: one sentence, at most 250 characters.
 - `context`: `builds_on` for each earlier stage's contract the stage uses;
@@ -34,8 +37,8 @@ contract or structure change; stop and ask under Output.
 - `behaviour`: at most 8 items of `given`, `when`, `then` and `target`, each a
   rule a test could check; keep to four items unless a fifth is new behaviour.
 - `external_inputs`: only trust boundaries this stage checks; `[]` otherwise.
-- `tests`: the outcome entries as given, plus the stage's other tests under
-  [test-planning.md](test-planning.md): an integration test only for a
+- `tests`: the outcome entries as given, plus the stage's other tests under these
+  rules: an integration test only for a
   contract or trust boundary no outcome test exercises, a unit test only with
   a `why_unit` that a run-through cannot reach the cases cheaply. Each test is
   `path::name` and states what it proves. Pin each spec number the stage's
@@ -47,7 +50,7 @@ contract or structure change; stop and ask under Output.
   suite; cite where each is defined in `code_read`.
 - `out_of_scope`: at most 5 things beside the stage's files it must not change.
 
-**Done when, by kind** ([stage-kinds.md](stage-kinds.md)):
+**Done when, by kind:**
 
 - `skeleton`: the files exist and are wired, the project builds, existing
   tests pass, behaviour is unchanged, the harness drives the real entry point.
