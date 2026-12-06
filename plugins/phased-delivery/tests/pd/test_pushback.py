@@ -1,7 +1,7 @@
 """Scripted pushback and coding as writing difficulty: plan-check on the rate-limit plan of test_pd_plan_check."""
 
 import pytest
-from test_pd_plan_check import P1, brief, changed, errors, phase_md, run
+from test_pd_plan_check import P1, brief, changed, errors, kinds, phase_md, run
 
 from pd.rules.load import NEEDS
 from pd.rules.pushback import candidates, routed
@@ -23,9 +23,16 @@ def loaded(sid, **facts):
 
 
 def layered(fmt, kept=("no-pattern", "after_run", "format"), answers=CANDIDATES, keep_reason="one contract"):
-    """Format fmt; 01.2 crosses with no pattern, after_run and format (coding 2, span 4), kept and answered."""
+    """Format fmt, phase 01 a work phase meeting the phase contracts; 01.2 crosses with no pattern, after_run and
+    format (coding 2, span 4), kept and answered."""
     def change(f):
-        f["plan.json"]["format"] = fmt
+        kinds("interfaces", "internals")(f)
+        plan = f["plan.json"]
+        plan["format"] = fmt
+        plan["outcomes"][0]["phase"] = "01"
+        plan["phases"][0].update(provides=brief(f, "01.1")["provides"],
+                                 files=[{"path": x["path"], "action": x["action"], "lines": x["lines"]}
+                                        for sid in ("01.1", "01.2") for x in brief(f, sid)["files"]])
         f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed", "models": OFFERED}
         loaded("01.1")(f)
         loaded("01.2", pattern=False, semantics=["format"], after_run=True)(f)
@@ -45,7 +52,7 @@ def test_plan_check_pushback(tmp_path):
     lines = [x["msg"] for x in rows if x["kind"] == "needs" and x["level"] == "info" and x["where"] == "01.2"]
     assert any(m.startswith("01.2: coding 2 from") and "after_run" in m for m in lines), rows
     assert any(m.startswith("01.2: comprehension 1 from span 4") and "format" in m for m in lines), rows
-    assert sum(t["stages"] for t in summary["tiers"].values()) == 2 and all("cost" in t for t in
+    assert sum(t["stages"] for t in summary["tiers"].values()) == 3 and all("cost" in t for t in
                                                                             summary["tiers"].values())
     assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows), rows
     _, rows, _ = run(tmp_path, changed(layered(3, kept=("no-pattern", "format"))))
