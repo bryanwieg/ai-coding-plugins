@@ -149,7 +149,16 @@ def _brief(ctx, action):
     if res["result"] != "accepted":
         outside = f", changed {', '.join(res['outside'])}" if res["outside"] else ""
         return {"problems": [{"file": "", "where": sid, "msg": f"the brief call ended {res['result']}{outside}"}]}
-    return {"problems": _write_brief(ctx, path, res["output"]["brief"])}
+    problems = _write_brief(ctx, path, res["output"]["brief"])
+    _amend_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
+    return {"problems": problems}
+
+
+def _amend_run(ctx, fields):
+    """planning.json's last run, the brief call just made, with the gate's fields."""
+    path = os.path.join(ctx.plan_dir, "planning.json")
+    doc = load_json(path)
+    save_json(path, {**doc, "runs": [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]})
 
 
 def _problem_lines(problems):
@@ -158,8 +167,8 @@ def _problem_lines(problems):
 
 
 def _write_brief(ctx, path, brief):
-    """Write brief over the outline at path and check the phase; the problems of a changed outline field or test,
-    else the check's errors."""
+    """Write brief over the outline at path and check the phase, the outline put back when the check fails; the
+    problems of a changed outline field or test, else the check's errors."""
     s = load_json(path)
     old = s["brief"]
     sid, file = os.path.basename(path)[:-5], os.path.relpath(path, ctx.plan_dir)
@@ -171,7 +180,10 @@ def _write_brief(ctx, path, brief):
     if problems:
         return problems
     save_json(path, {**s, "brief": brief})
-    return _phase_errors(ctx)
+    errors = _phase_errors(ctx)
+    if errors:
+        save_json(path, s)  # every retry and rerun starts from the outline, not a brief that failed
+    return errors
 
 
 def _phase_errors(ctx):

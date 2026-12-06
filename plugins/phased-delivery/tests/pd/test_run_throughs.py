@@ -453,9 +453,15 @@ def test_prepare_writes_outline_briefs(tmp_path):
                                 "01.2": {"brief": {**two, **layered, "kind": "internals"}, "record": {}}}, plan,
                      {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": notes})
     before = read(repo, "01.2.json")["brief"]
-    result = drive(repo, [{"structured": {"brief": full}}, *HAPPY])
+    # the first brief changes a locked field and fails its gate; the retry sees the outline and the problem
+    stage_file, between = repo / PHASE / "01.1.json", tmp_path / "between.json"
+    retry = {"structured": {"brief": full}, "run": [f"cp '{stage_file}' '{between}'"]}
+    result = drive(repo, [{"structured": {"brief": {**full, "title": "Renamed"}}}, retry, *HAPPY])
     built(result)
-    assert calls(repo) == len(HAPPY) + 1
+    assert calls(repo) == len(HAPPY) + 2
+    assert json.loads(between.read_text())["brief"] == outline
+    first, second = call_inputs(tmp_path / "work", "brief-01.1")
+    assert "- Plan-check problems:" not in first and "- Plan-check problems:" in second, second
     in_order(result, ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption",
                       "[driver] stage 01.1: build"])
     brief = [x for x in result.stderr.splitlines() if x.startswith("[driver] brief")]
@@ -463,7 +469,8 @@ def test_prepare_writes_outline_briefs(tmp_path):
     assert read(repo, "01.1.json")["brief"] == full
     assert read(repo, "01.2.json")["brief"] == before
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
-    assert [(x["layer"], x["phase"], x["stage"]) for x in runs] == [("brief", "01", "01.1")]
+    assert [(x["layer"], x["stage"], x["result"], bool(x["gate"])) for x in runs] == [
+        ("brief", "01.1", "failed", True), ("brief", "01.1", "accepted", False)]
 
 
 def test_practice_revise_tier(tmp_path):
