@@ -37,12 +37,15 @@ contract or structure change; stop and ask under Output.
 - `behaviour`: at most 8 items of `given`, `when`, `then` and `target`, each a
   rule a test could check; keep to four items unless a fifth is new behaviour.
 - `external_inputs`: only trust boundaries this stage checks; `[]` otherwise.
-- `tests`: the outcome entries as given, plus the stage's other tests under these
-  rules: an integration test only for a
-  contract or trust boundary no outcome test exercises, a unit test only with
-  a `why_unit` that a run-through cannot reach the cases cheaply. Each test is
-  `path::name` and states what it proves. Pin each spec number the stage's
-  behaviour holds in one test.
+- `tests`: the outcome entries as given, plus the stage's other tests under
+  these rules: an integration test only for a contract or trust boundary no
+  outcome test exercises; a unit test only with a `why_unit` that a
+  run-through cannot reach the cases cheaply. Each test is `path::name` and
+  states what it proves. Pin each spec number the stage's behaviour holds in
+  one test. Tests are deterministic: no real clocks, randomness, sleeps or
+  outside services, polling with a timeout instead of sleeping. The stage's
+  tests fit the phase's `test_budget`, which defaults to about a minute for
+  one stage's tests (see [layer-outline.md](layer-outline.md)).
 - `done_when`: at most 6 observable properties, following the stage's kind
   below.
 - `checks`: commands that exist in the project, run from the repository root,
