@@ -230,12 +230,14 @@ It also finds the routing candidates that hold:
 - `internals-modules`: 2 or more modules in a stage whose kind holds
   internals, bare or joined.
 
-In a format-3 plan each declared fact that holds needs a `kept` entry
-(`{"fact", "reason"}`) and each candidate that holds an `answers` entry
-(`{"candidate", "answer", "reason"}`, the answer `split`, `pattern found`,
-`fact dropped` or `keep`, a keep with a reason); plan-check fails a stage
-with an unanswered one (`fact-unanswered`, `candidate-unanswered`). The
-declared facts are no-pattern, after_run, the counted `semantics` entries
+In a format-3 plan, on a stage above tier 0 that is not done and is in
+the checked scope (`--phase`), each declared fact printed in a needs line
+needs a `kept` entry (`{"fact", "reason"}`) and each candidate that holds
+an `answers` entry (`{"candidate", "answer", "reason"}`, the answer
+`split`, `pattern found`, `fact dropped` or `keep`, a keep with a
+reason); plan-check fails such a stage with an unanswered one
+(`fact-unanswered`, `candidate-unanswered`). A fact behind a need of 0
+is not printed and needs no entry. The declared facts are no-pattern, after_run, the counted `semantics` entries
 (`format`, `trust_boundary`, `secrets`, `permissions`), each relied-on
 module no check covers and `retires`. Modules, contracts, context lines,
 untested files and the other counts are printed but need no `kept`
