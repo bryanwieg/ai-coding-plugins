@@ -102,11 +102,11 @@ def _done(planning, layer, phase):
     return planning["runs"][at] if at >= 0 else None
 
 
-def _outlined(planning, phase):
-    """Whether the last outline run of phase passed its gate."""
+def _result(planning, layer, phase):
+    """The result of the last run of layer for phase in planning.json, None when there is none."""
     runs = planning.get("runs", [])
-    at = _last(runs, "outline", phase, False)
-    return at >= 0 and runs[at]["result"] == "accepted"
+    at = _last(runs, layer, phase, False)
+    return runs[at]["result"] if at >= 0 else None
 
 
 def _unrevised(planning, review, layer, phase):
@@ -135,14 +135,16 @@ def _forward(state, run, extra):
     full, planning = state.size == "full", state.planning
     if state.plan is None:
         return _call("plan", None, run, extra)
-    if full and _done(planning, "architecture", None) is None:
-        return _call("architecture", None, run, extra)
     if now := _unrevised(planning, "architecture", "plan", None):
         return _revise(None, now, run, extra)
+    if _result(planning, "plan", None) not in (None, "accepted"):  # a plan.json that failed its gate, as after a halt
+        return _call("plan", None, run, extra)
+    if full and _done(planning, "architecture", None) is None:
+        return _call("architecture", None, run, extra)
     for n in [ph["phase"] for ph in state.plan["phases"]]:
         if now := _unrevised(planning, "outline-review", "outline", n):
             return _revise(n, now, run, extra)
-        if n not in state.phases or not _outlined(planning, n):
+        if n not in state.phases or _result(planning, "outline", n) != "accepted":
             return _call("outline", n, run, {**extra, "findings": _kept(planning, n)})
         if full and _done(planning, "outline-review", n) is None:
             return _call("outline-review", n, run, extra)
