@@ -15,10 +15,15 @@ import json
 import os
 import sys
 import time
+from functools import partial
 from types import SimpleNamespace
 
+from pd.cli.run_phase import Tee
+from pd.effects.models import Models
 from pd.render.planning import planning_report
 from pd.services import run_plan
+from pd.services.models import Clock, Routing
+from pd.services.plan_check import Git, Runner
 from pd.services.run_context import say
 
 PROG = "python3 -m pd.cli.run_plan"
@@ -68,14 +73,26 @@ def main(argv):
     if args.report:
         print("\n".join(planning_report(plan_dir)))
         return 0
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    runner = Runner(Clock())
+    top = Git(args.repo, runner).toplevel()
+    if top is None:
+        print(f"{PROG}: not a git repository: {args.repo}", file=sys.stderr)
+        return 2
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(runner.clock.now()))
     work = args.work or os.path.join(plan_dir, "runs", "plan", stamp)
     os.makedirs(work, exist_ok=True)
-    # shortcut: the mock loop needs only these and no feed.log; 03.4 builds the planning context (top, git, models,
-    # clock, routing) and the feed's tee
-    ctx = SimpleNamespace(args=args, plan_dir=plan_dir, work=work, settings=args.build)
-    say(f"work: {work}")
-    return run_plan.run(ctx)
+    ctx = SimpleNamespace(args=args, plan_dir=plan_dir, top=top, work=work, settings=args.build, clock=runner.clock,
+                          git=Git(top, runner), models=Models(runner, runner.clock, top),
+                          routing=Routing(plan_dir, plan_dir, args.table, args.allow_fable, work))
+    stderr = sys.stderr
+    with open(os.path.join(work, "feed.log"), "a") as log:
+        sys.stderr = Tee(stderr, log)
+        ctx.models.say = partial(print, file=sys.stderr)  # Models bound the stderr it was made with
+        try:
+            say(f"work: {work}")
+            return run_plan.run(ctx)
+        finally:
+            sys.stderr = stderr
 
 
 if __name__ == "__main__":

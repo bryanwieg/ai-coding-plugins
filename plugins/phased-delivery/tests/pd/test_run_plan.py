@@ -103,7 +103,6 @@ def checked(repo):
                                              "--phase", p["phase"]]) for p in phases}
 
 
-@pytest.mark.xfail(strict=True, reason="03.4 switches the plan driver on")
 def test_run_plan_writes_checked_plan(repo):
     result = plan(repo, FULL)
     assert result.returncode == 0, result.stderr
@@ -116,7 +115,6 @@ def test_run_plan_writes_checked_plan(repo):
                for x in runs), result.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="03.4 switches the plan driver on")
 def test_run_plan_quick_skips_reviews(repo):
     result = plan(repo, QUICK, "--size", "quick")
     assert result.returncode == 0, result.stderr
@@ -125,7 +123,6 @@ def test_run_plan_quick_skips_reviews(repo):
     assert checked(repo) == {"01": 0, "02": 0}
 
 
-@pytest.mark.xfail(strict=True, reason="03.4 switches the plan driver on")
 def test_run_plan_questions_halt_and_resume(repo):
     result = plan(repo, [{"structured": {"questions": [QUESTION]}}])
     assert result.returncode == 10, result.stderr
@@ -138,7 +135,6 @@ def test_run_plan_questions_halt_and_resume(repo):
     assert "- Layer: plan" in prompts(repo)[0]
 
 
-@pytest.mark.xfail(strict=True, reason="03.4 switches the plan driver on")
 def test_layer_change_outside_plan_dir_rejected(repo):
     result = plan(repo, [{**LEVEL1, "files": {"app/outside.txt": "x\n"}}, *FULL])
     assert result.returncode == 0, result.stderr
@@ -147,7 +143,7 @@ def test_layer_change_outside_plan_dir_rejected(repo):
     assert (runs[0]["layer"], runs[0]["result"], runs[0]["outside"]) == ("plan", "rejected", ["app/outside.txt"])
     assert runs[1]["layer"] == "plan" and re.search(r"plan\b.*\bup 1\b", result.stderr), result.stderr
     report = plan(repo, [], "--report")
-    assert re.search(r"boundary\D*1\b", report.stdout), report.stdout
+    assert re.search(r"Boundary rejections: 1\b", report.stdout), report.stdout
 
 
 def test_usage_errors(repo):
