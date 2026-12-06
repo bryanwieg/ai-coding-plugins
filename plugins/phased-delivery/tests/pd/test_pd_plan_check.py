@@ -626,7 +626,6 @@ def test_tests_of_edited_scripts(tmp_path):
     assert found(("scripts/tool.py", "edit"), kind="script-tests-removed", lines="over 150") == removed
 
 
-@pytest.mark.xfail(strict=True, reason="until 01.3")
 def test_check_rules(tmp_path):
     def found(rules, checks=(), done=False):
         def change(f):
