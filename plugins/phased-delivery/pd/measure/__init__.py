@@ -26,13 +26,16 @@ from pd.data.settings import load_settings
 
 from . import go_counts, python_items, text
 
-LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "file_lines": 500}
-METRICS = ("statements", "nesting", "branches", "params")
+LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "returns": 4, "file_lines": 500}
+METRICS = ("statements", "nesting", "branches", "params", "returns")
+BODY_METRICS = ("statements", "nesting", "branches")  # a module or class body is measured for these alone
 # the rules of new code beside the limits; the builder's and the structure reviewer's guides name each (test_guides)
 DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
-SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name")
+SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_returns")
 SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
+SPLIT_RETURNS = 3  # and hands back fewer values than this
 LEVELS = ["low", "medium", "high"]
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 NESTS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.Match)
 BRANCHES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp, ast.match_case)
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -103,12 +106,13 @@ def parse_python(read, path):
 
 
 def python_counts(text):
-    """{functions: {qualname: counts}, names: bindings, refs: Counter of referenced names, lines, residue,
-    calls} of a Python source."""
+    """{functions: {qualname: counts}, bodies: {`<module>` | class qualname: counts}, names: bindings, refs: Counter
+    of referenced names, lines, residue, calls} of a Python source."""
     tree = ast.parse(text)
     names = bindings(tree)
     return {"functions": {q: function_counts(f) for q, f in python_items.defs(tree.body, "")
                           if not isinstance(f, ast.ClassDef)},
+            "bodies": {q: body_counts(line, stmts) for q, line, stmts in python_items.bodies(tree)},
             "names": names, "residue": python_items.residue(tree, text, names),
             "boundary": python_items.boundary(tree),
             "calls": [call_shape(n) for n in ast.walk(tree) if isinstance(n, ast.Call)],
@@ -141,12 +145,33 @@ def function_counts(f):
               if isinstance(n, ast.IfExp) and sum(isinstance(m, ast.IfExp) for m in ast.walk(n)) > 1]
              + [(comprehension_rule(n), n.lineno) for n in nodes
                 if isinstance(n, COMPREHENSIONS) and len(n.generators) > 1])
+    returns = max((len(n.value.elts) if isinstance(n.value, ast.Tuple) else int(n.value is not None)
+                   for n in own_returns(body)), default=0)
     return {"line": f.lineno, "body": ast.dump(module),
             "statements": sum(isinstance(n, ast.stmt) for n in nodes),
             "nesting": block_depth(body, 0),
             "branches": sum(isinstance(n, BRANCHES) for n in nodes),
-            "params": len(params) - (params[:1] in (["self"], ["cls"])),
+            "params": len(params) - (params[:1] in (["self"], ["cls"])), "returns": returns,
             "kwargs": a.kwarg is not None, "private": python_items.is_private(f.name), "dense": dense, "defaults": python_items.default_params(f)}
+
+
+def own_returns(nodes):
+    """The return statements among nodes and their children but those a nested function or class holds."""
+    for n in nodes:
+        if isinstance(n, ast.Return):
+            yield n
+        if not isinstance(n, SCOPES):
+            yield from own_returns(ast.iter_child_nodes(n))
+
+
+def body_counts(line, stmts):
+    """A module or class body's counts; an assignment directly in it is not a statement, its branches are."""
+    nodes = list(itertools.chain.from_iterable(ast.walk(s) for s in stmts))
+    return {"line": line,
+            "statements": sum(isinstance(n, ast.stmt) for n in nodes)
+            - sum(isinstance(s, python_items.ASSIGNMENTS) for s in stmts),
+            "nesting": block_depth(stmts, 0),
+            "branches": sum(isinstance(n, BRANCHES) for n in nodes)}
 
 
 def call_shape(call):
@@ -198,7 +223,19 @@ def python_findings(olds, news, limits):
                  for (p, q), c in now_at.items()]
     files = [size_finding({"file": p, "line": 1, "name": "", "edited": p in olds}, "file_lines",
                           news[p]["lines"], olds[p]["lines"] if p in olds else None, limits["file_lines"]) for p in news]
-    return list(itertools.chain.from_iterable(functions)) + [f for f in files if f]
+    bodies = [body_findings(p, news[p], olds.get(p), limits) for p in news]
+    return list(itertools.chain.from_iterable(functions + bodies)) + [f for f in files if f]
+
+
+def body_findings(path, now, was, limits):
+    """Limit and growth findings of a file's module and class bodies, now and was its counts; Go counts have no
+    bodies."""
+    before = (was or {}).get("bodies", {})
+    sites = [({"file": path, "line": c["line"], "name": q, "edited": q in before}, c, before.get(q, {}))
+             for q, c in now.get("bodies", {}).items()]
+    found = [size_finding(site, m, c[m], old.get(m), limits[m])
+             for (site, c, old), m in itertools.product(sites, BODY_METRICS)]
+    return [f for f in found if f]
 
 
 def function_findings(path, qual, now, was, context):
@@ -217,7 +254,8 @@ def split_rules(qual, now, refs):
     if not now["private"] or refs[name] != 1:
         return []
     return [rule for rule, hit in (("private_params", now["params"] >= SPLIT_PARAMS), ("private_kwargs", now["kwargs"]),
-                                   ("numbered_name", re.search(r"\d$", name) is not None)) if hit]
+                                   ("numbered_name", re.search(r"\d$", name) is not None),
+                                   ("private_returns", now["returns"] >= SPLIT_RETURNS)) if hit]
 
 
 def reference_findings(top, olds, news):

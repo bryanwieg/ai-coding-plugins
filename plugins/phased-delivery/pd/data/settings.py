@@ -12,7 +12,7 @@ import re
 
 from . import files
 
-LIMIT_KEYS = ("statements", "nesting", "branches", "params", "file_lines")
+LIMIT_KEYS = ("statements", "nesting", "branches", "params", "returns", "file_lines")
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:

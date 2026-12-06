@@ -66,7 +66,7 @@ class Models:
                "--include-partial-messages", "--forward-subagent-text"]
         env = _child_env(folder, self.say)
         watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner, _heartbeat(self.say))
-        status, results, stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
+        (status, results), stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
         return outcome._replace(**stream_reads.measures(self.repo, folder))
 
@@ -156,7 +156,7 @@ def _heartbeat(say) -> int:
 
 
 def _follow(proc: Proc, folder: str, watcher: Watch) -> tuple:
-    """(exit status, result events, (stop reason, stall.md) or None) of the call, its stream written into the
+    """((exit status, result events), (stop reason, stall.md) or None) of the call, its stream written into the
     call files as it comes and judged by watcher."""
     for name in ("stalled", "stall.md"):
         _remove(os.path.join(folder, name))
@@ -179,7 +179,7 @@ def _follow(proc: Proc, folder: str, watcher: Watch) -> tuple:
         if watcher.commands:
             stop_commands(watcher.commands, watcher.clock, watcher.runner)
         proc.stop_group()  # what the call left running
-    return proc.wait(), stream.results, stalled
+    return (proc.wait(), stream.results), stalled
 
 
 def _remove(path: str) -> None:

@@ -52,7 +52,8 @@ lowers at least one measured value, raises none past its limit, breaks
 none of the rules on new code, and keeps the behaviour every brief and
 test names. Those rules: a new private function with one caller takes at
 most 3 parameters (`private_params`) and no `**kwargs` (`private_kwargs`),
-and its name ends in no digit (`numbered_name`); one comprehension holds
+hands back at most 2 values (`private_returns`), and its name ends in no
+digit (`numbered_name`); one comprehension holds
 one `for` (`comprehension_fors`, `flatten_fors`); no conditional
 expression sits inside another (`nested_conditional`). An alternative that
 moves code into a new helper must keep that helper within them. Report each better alternative
@@ -63,7 +64,7 @@ no better alternative, report nothing for it.
 
 | Kind | Report it when | Metric |
 | --- | --- | --- |
-| `limit` | a function's or file's measured value is over its limit | `statements`, `nesting`, `branches`, `params`, `file_lines` |
+| `limit` | a function's or file's measured value is over its limit | `statements`, `nesting`, `branches`, `params`, `returns`, `file_lines` (a module or class body counts as a function, named `<module>` or the class) |
 | `growth` | the phase raised a value that was already over its limit | the same metrics |
 | `split` | one function or file holds two parts that share no names, and moving one part out lowers a measured value of the source | the source's metric |
 | `dense` | one expression holds two or more `for` clauses or a conditional expression inside another | `flatten_fors`, `comprehension_fors` |

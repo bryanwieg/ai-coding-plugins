@@ -285,7 +285,12 @@ locals, unreachable or commented-out code, one-call forwarders, aliases,
 comments about the change, old names), `forbidden` or `candidate` (a new
 function that may repeat one in its directory). Imports and module-level
 `_` names count references only in their own file, and a test never keeps
-code alive. The default limits are:
+code alive. A new private function with one caller that hands back more than
+2 values is a medium `split` finding (`private_returns`). A module body and a
+class body outside its methods are each measured for `statements`, `nesting`
+and `branches` as a function is, counting logic only (imports, definitions,
+docstrings and plain assignments are free); a finding names them `<module>` or
+the class. The default limits are:
 
 | Metric | Limit |
 | --- | --- |
@@ -293,6 +298,7 @@ code alive. The default limits are:
 | `nesting` | 3 |
 | `branches` | 10 |
 | `params` | 5 |
+| `returns` (values a return hands back) | 4 |
 | `file_lines` | 500 |
 
 A value up to 1.25 times its limit is `low`, up to 1.5 times `medium`,
@@ -308,7 +314,7 @@ entries win by name or key:
 ```
 {"helpers": [{"name": str, "rules": str, "forbid": [regex],
               "interface": {"where": path, "shows": str}, "exempt": [glob]}],
- "limits": {"statements" | "nesting" | "branches" | "params" | "file_lines": int > 0},
+ "limits": {"statements" | "nesting" | "branches" | "params" | "returns" | "file_lines": int > 0},
  "premium_reviser": bool,
  "fail_level": "high" | "medium"}
 ```

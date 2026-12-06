@@ -11,6 +11,8 @@ import tokenize
 EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 RESIDUE_NAME = re.compile(r"(^|_)(old|legacy|deprecated|v\d+)(_|$)", re.I)
 CHANGE_NOTE = re.compile(r"\b(previously|used to|no longer|now uses)\b", re.I)
+DEFINITIONS = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+ASSIGNMENTS = (ast.Assign, ast.AnnAssign)
 
 
 def defs(nodes, prefix):
@@ -21,6 +23,19 @@ def defs(nodes, prefix):
             yield prefix + n.name, n
         if isinstance(n, ast.ClassDef):
             yield from defs(n.body, f"{prefix}{n.name}.")
+
+
+def bodies(tree):
+    """[(`<module>` | class qualname, line, statements)] of the module and its classes: each body's statements
+    but its docstring, imports and definitions; its assignments stay for the branches inside them."""
+    classes = [(q, c.lineno, c) for q, c in defs(tree.body, "") if isinstance(c, ast.ClassDef)]
+    return [(q, line, [s for s in node.body[undocumented(node):] if not isinstance(s, DEFINITIONS)])
+            for q, line, node in [("<module>", 1, tree), *classes]]
+
+
+def undocumented(node):
+    """The index of the first statement of node's body after its docstring."""
+    return 0 if ast.get_docstring(node, clean=False) is None else 1
 
 
 def default_params(f):

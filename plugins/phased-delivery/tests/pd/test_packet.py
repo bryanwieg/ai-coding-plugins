@@ -272,7 +272,7 @@ def test_pack_shows_helpers_definitions_and_headroom(tmp_path):
     assert ("\nDefinitions:\n- app/models.py:1: class User(Base)\n- app/models.py:5: def find(name: str) -> User\n"
             "- app/views.py:4: def login(a, b=1)\n- lib/util.py:1: def shared(x, *rest)\n\nHeadroom:\n"
             "- app/views.py: file_lines 28/500\n"
-            "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/10, params 2/5\n\nDesign text:\n") in text
+            "- app/views.py:4 login: statements 24/25, nesting 0/3, branches 0/10, params 2/5, returns 1/4\n\nDesign text:\n") in text
     small = packed(tmp_path, base, cap=len(text) - 1)
     assert "\nDefinitions:\nomitted (over the cap)\n" in small and "- finder: look users up with find\n" in small
     (tmp_path / ".phased-delivery" / "helpers.json").unlink()
@@ -287,7 +287,7 @@ def test_pack_headroom_over_limit(tmp_path):
     _, base = planned(tmp_path, files, {"app/legacy.py": f"def slow():\n{body}    return x0\n\n\n{pad}"})
     text = packed(tmp_path, base)
     assert "\nHeadroom:\n- app/legacy.py: file_lines 620/500\n" in text
-    assert "- app/legacy.py:1 slow: statements 40/25, nesting 0/3, branches 0/10, params 0/5\n" in text
+    assert "- app/legacy.py:1 slow: statements 40/25, nesting 0/3, branches 0/10, params 0/5, returns 1/4\n" in text
 
 
 def test_pack_plan_changes_for_docs_stage(tmp_path):

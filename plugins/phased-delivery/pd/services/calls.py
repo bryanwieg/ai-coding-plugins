@@ -46,7 +46,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
     job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair}
     present = _plan_files(ctx.plan_dir)
-    result, timed, before = _tries(ctx, job, present)
+    (result, timed), before = _tries(ctx, job, present)
     records, briefs = _guard(before, ask["keep_briefs"])
     added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
     restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
@@ -60,7 +60,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
 
 
 def _tries(ctx, job, present):
-    """(result, timing, the guard's baseline) of the call's last try, after its reruns."""
+    """((result, timing), the guard's baseline) of the call's last try, after its reruns."""
     folder = job["folder"]
     before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
     while True:
@@ -69,7 +69,7 @@ def _tries(ctx, job, present):
         result, timed = _one(ctx, job)
         verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
         if verdict == "done":
-            return result, timed, before
+            return (result, timed), before
         _undo(ctx, before, present)
         if verdict == "wait":
             refusals += 1

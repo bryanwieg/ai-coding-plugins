@@ -81,6 +81,18 @@ RATE = {"kind": "function", "name": "rates.set_rates", "shape": "set_rates(path:
 SCAFFOLD = {"src/mock.py": "def scaffold(path, size):\n    return None\n"}
 OLD_CODE = {"src/old.py": chain("tally", "t", 12) + "\n\ndef read_config(path):\n    return open(path).read()\n"}
 REWRITE = {"src/b.py": chain("count", "u", 12, 100) + "\n\ndef load_config(path):\n    return path.strip()\n"}
+RETURNS = {"src/r.py": "def five(a):\n    return a, a, a, a, a\n\n\ndef four(a):\n    return a, a, a, a\n"}
+SPREAD = ("def _triple(a):\n    return a, a, a\n\n\ndef _shared(a):\n    return a, a, a\n\n\n"
+          "def main(a):\n    return _triple(a), _shared(a), _shared(a)\n")
+GO_RETURNS = ("package r\n\nfunc Five() (int, int, int, int, int, error) {\n\treturn 1, 2, 3, 4, 5, nil\n}\n\n"
+              "func three() (int, int, int, error) {\n\treturn 1, 2, 3, nil\n}\n\n"
+              "func Use() int {\n\ta, _, _, _ := three()\n\treturn a\n}\n")
+SCRIPT = "".join(f"print({i})\n" for i in range(26))
+CONSTANTS = ("import os\n\n" + "".join(f"C{i} = {i}\n" for i in range(40))
+             + "\n\ndef path():\n    return os.sep\n")
+MODES = ("import sys\n\n\nclass Modes:\n" + "".join(f"    if sys.flags.debug == {i}:\n        LEVEL = {i}\n"
+                                                    for i in range(11))
+         + "\n    def run(self, x):\n        if x:\n            return 1\n        return 0 if self else 2\n")
 STATEMENTS = ("limit", "growth")
 DUP = ("duplicate",)
 CAND = ("candidate",)
@@ -210,6 +222,20 @@ CASES = [
     ("fail level medium", {"docs/plan/build.json": json.dumps({"fail_level": "medium"})},
      {"src/d.py": "def pick(a, b):\n    return 1 if a else 2 if b else 3\n"}, {}, True, ("dense",),
      [f("dense", "src/d.py:2", "pick", "nested_conditional", 1, "high")]),
+    ("returns limit", {}, RETURNS, {}, False, STATEMENTS,
+     [f("limit", "src/r.py:1", "five", "returns", 5, "low")]),
+    ("returns limit raised", {"docs/plan/build.json": json.dumps({"limits": {"returns": 6}})}, RETURNS, {}, False,
+     STATEMENTS, []),
+    ("private_returns", {}, {"src/p.py": SPREAD}, {}, False, ("split",),
+     [f("split", "src/p.py:1", "_triple", "private_returns", 1, "medium")]),
+    ("go returns", {}, {"src/r.go": GO_RETURNS}, {"marks": GO}, False, ("limit", "growth", "split"),
+     [f("limit", "src/r.go:3", "Five", "returns", 5, "low"),
+      f("split", "src/r.go:7", "three", "private_returns", 1, "medium")]),
+    ("module body", {}, {"src/script.py": SCRIPT, "src/constants.py": CONSTANTS}, {}, False, STATEMENTS,
+     [f("limit", "src/script.py:1", "<module>", "statements", 26, "low")]),
+    # the class body's branches leave out its method's, which is measured as before
+    ("class body", {}, {"src/modes.py": MODES}, {}, False, STATEMENTS,
+     [f("limit", "src/modes.py:4", "Modes", "branches", 11, "low")]),
 ]
 
 
@@ -300,6 +326,13 @@ def test_counting_rules():
         "statements": 8, "nesting": 3, "branches": 5, "params": 2,
         "dense": [("nested_conditional", 19), ("comprehension_fors", 20)]}
     assert [measure.level_of(n / 25) for n in (31, 32, 38)] == ["low", "medium", "high"]
+
+
+def test_returns_own_function():
+    # a return belongs to the function that holds it: a nested function's tuple does not count toward its parent
+    counts = measure.python_counts("def f():\n    def g():\n        return 1, 2, 3, 4, 5, 6\n    return\n")
+    assert counts["functions"]["f"]["returns"] == 0
+    assert measure.python_counts("def g():\n    return 1, 2, 3, 4, 5, 6\n")["functions"]["g"]["returns"] == 6
 
 
 def test_gate_checks_print_and_fail(tmp_path):
