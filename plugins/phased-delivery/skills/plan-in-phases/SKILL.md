@@ -1,13 +1,13 @@
 ---
 name: plan-in-phases
-description: "Turn an approved specification and design into a complete phased implementation plan: JSON checked by a script and rendered to one self-contained phase.md per phase, each split into stage briefs a fresh agent can build without deciding anything other stages, code or the user see. Planning only; writes no code. Use whenever the user asks to plan, break down, phase, stage or sequence a feature, migration, rewrite or other multi-step change (\"plan this\", \"break this into phases\", \"write the implementation plan\", \"how should we build this in stages\"), or to review, fix or rework an existing phased plan or revise a phase after implementation finds gaps. Use proactively, without being asked, before writing code for any change that may touch several files, a shared contract or the architecture: its first step is a capped estimate (at most 5 files read) that sends changes it scores as direct straight back to direct work, so starting it costs little. Not for one-file edits that change no contract, and not for building the plan; that is implement-in-phases."
+description: "Turn an approved specification and design into a complete phased implementation plan: JSON checked by a script and rendered to one self-contained phase.md per phase, each outlined into stages, whose briefs the build driver writes at prepare for a fresh agent to build without deciding anything other stages, code or the user see. Planning only; writes no code. Use whenever the user asks to plan, break down, phase, stage or sequence a feature, migration, rewrite or other multi-step change (\"plan this\", \"break this into phases\", \"write the implementation plan\", \"how should we build this in stages\"), or to review, fix or rework an existing phased plan or revise a phase after implementation finds gaps. Use proactively, without being asked, before writing code for any change that may touch several files, a shared contract or the architecture: its first step is a capped estimate (at most 5 files read) that sends changes it scores as direct straight back to direct work, so starting it costs little. Not for one-file edits that change no contract, and not for building the plan; that is implement-in-phases."
 ---
 
 # Plan in phases
 
-Turn the approved specification and design into the complete plan in one pass:
-one folder per phase, every stage detailed enough to build. This skill writes
-the plan only; [implement-in-phases](../implement-in-phases/SKILL.md) builds it.
+Turn the approved specification and design into the plan: `run-plan.py`
+outlines every phase into stages, and each stage's brief is written at the
+build's prepare step. This skill writes the plan only; [implement-in-phases](../implement-in-phases/SKILL.md) builds it.
 Anyone implementing the plan, agent or person, must use the
 implement-in-phases skill; every rendered `phase.md` says so in its header.
 
@@ -142,7 +142,7 @@ without `models-available.json` or `build.json`: fix what it names).
 On exit 10 read the halt in `planning.json` (the report prints it too):
 `step`, `reason`, `detail` and `next`. Do what `next` says, then rerun the
 same command; the rerun clears the halt and plans on from the files on
-disk. Repeat until it exits 0. Never edit a plan file to get past a halt.
+disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get past a halt; `plan.json` changes only as an `outline-failed` halt's `next` allows, with the user.
 
 - **`questions`:** a planning call asked questions, written to
   `questions.json` in the plan folder (`layer`, `phase`, `stage` and the
