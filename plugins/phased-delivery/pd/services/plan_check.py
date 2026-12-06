@@ -110,8 +110,8 @@ def _plan_checked(plan_dir, plan, opts):
     loads = [_load_phase(plan_dir, ph, schemas) for ph in plan["phases"]]
     phases = [(ph, pj, found) for ph, ((pj, found), _) in zip(plan["phases"], loads)]
     stages = flatten(phases)
-    limits, rules, settings = _plan_settings(repo, plan_dir)
-    ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, "limits": limits, "rules": rules,
+    loaded, settings = _plan_settings(repo, plan_dir)
+    ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, **loaded,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
@@ -148,13 +148,14 @@ def _load_phase(plan_dir, ph, schemas):
 
 
 def _plan_settings(repo, plan_dir):
-    """(the measurer's limits merged with the settings', their check_rules, problems); the measurer's limits alone and
-    no rules, after an error, when invalid."""
+    """({limits: the measurer's merged with the settings', rules: their check_rules}, problems); the measurer's limits
+    alone and no rules, after an error, when invalid."""
     try:
         settings = load_settings(repo, plan_dir)
-        return {**LIMITS, **settings["limits"]}, settings["check_rules"], []
+        return {"limits": {**LIMITS, **settings["limits"]}, "rules": settings["check_rules"]}, []
     except ValueError as e:
-        return LIMITS, [], [problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings", str(e))]
+        return {"limits": LIMITS, "rules": []}, [problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings",
+                                                         str(e))]
 
 
 def _present(repo, plan, stages):
