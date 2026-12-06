@@ -96,9 +96,10 @@ only if it is one of the finding types below.
   `skeleton+interfaces` stage (stage-kinds.md, Opening stage), and a stage
   that plan-check warns `small-stage` for is reported when it could merge
   with a stage it shares a file or contract with (phase-guide.md, Budget).
-  A stage plan-check warns `tier-near` for is reported when a split
-  meeting phase-guide.md's rule ("Size for the cheapest tier") would drop
-  every part a tier; recommend that split.
+  A stage whose plan-check `needs` lines or routing candidates
+  (model-selection.md, "Needs lines and candidates") show a split meeting
+  phase-guide.md's rule ("Size for the cheapest tier") that would drop
+  every part a tier is reported; recommend that split.
 - **Simplicity and rules:** no stage checks internal data, adds unrequested
   tooling or dependencies, or breaks a project rule or limit.
 - **Model table:** `models-available.json` reflects what the tool offers
@@ -128,7 +129,7 @@ only if it is one of the finding types below.
 | `contradicts-code` | a contract or assumption is false about existing code, so a phase cannot work as planned; cite the line | a detail a builder will notice when opening the file |
 | `outcome-untestable` | an outcome test cannot be written or made to pass at its planned stages, or does not go through the real entry point | a test you would structure differently |
 | `order-wrong` | a stage depends on work a later stage builds, or a phase leaves the repository incoherent | a parallel mark that could be added |
-| `layering` | a work phase with two or more internals stages does not open with its `skeleton+interfaces` stage, or a stage plan-check warns `small-stage` for could merge with a stage it shares a file or contract with, or a stage plan-check warns `tier-near` for has a split meeting phase-guide.md's rule that drops every part a tier (recommend that split) | a stage you would split or merge by taste |
+| `layering` | a work phase with two or more internals stages does not open with its `skeleton+interfaces` stage, or a stage plan-check warns `small-stage` for could merge with a stage it shares a file or contract with, or a stage whose plan-check needs lines or candidates show a split meeting phase-guide.md's rule that drops every part a tier (recommend that split) | a stage you would split or merge by taste |
 | `model-table` | `models.md` is not the selector's output for `models-available.json`, or is stale against `models.json` | |
 | `load-fact-wrong` | a brief's `load` fact is false about the code, or leaves out a reasoning or thinking item the code and model-selection.md show holds | an item you would add by taste |
 | `over-specified` | a brief dictates code: function bodies, expressions, statement order, private helpers | precise interfaces, routes, formats or rules |

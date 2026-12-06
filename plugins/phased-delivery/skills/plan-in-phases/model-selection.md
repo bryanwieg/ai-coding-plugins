@@ -212,10 +212,35 @@ offers with its tier, ratings, cost and time. Every phase file links to
 it. Never write or edit it by hand. Its `Table:` line holds the
 fingerprint of `models.json`'s rows. When the plan folder holds
 `models-available.json`, plan-check shows each stage's `build` row in the
-Tier column, each phase's tier mix and estimated build cost, and warns
-`tier-near` for a stage one need level short of a cheaper tier
-(phase-guide.md, "Budget"), and `load-pattern` for a stage whose
-`load.pattern` is null while a `code_read` fact names a pattern.
+Tier column, the plan's and each phase's tier mix and estimated build
+cost, and warns `load-pattern` for a stage whose `load.pattern` is null
+while a `code_read` fact names a pattern.
+
+**Needs lines and candidates.** For each stage above tier 0, plan-check
+prints a `needs` line per need above 0, naming the facts behind it:
+`01.3: coding 2 from no-pattern + after_run`, `01.2: comprehension 1 from
+span 5 = 1 modules + 2 provides + trust_boundary + relies_on app/auth`.
+It also finds the routing candidates that hold:
+
+- `one-fact`: dropping one declared fact alone lowers the stage's tier;
+- `band-edge`: span is 3 to 8, near a band edge;
+- `unconnected`: 2 or more modules, joined by fewer contracts than
+  modules;
+- `no-pattern-crossing`: the no-pattern coding item holds;
+- `internals-modules`: 2 or more modules in a stage whose kind holds
+  internals, bare or joined.
+
+In a format-3 plan each declared fact that holds needs a `kept` entry
+(`{"fact", "reason"}`) and each candidate that holds an `answers` entry
+(`{"candidate", "answer", "reason"}`, the answer `split`, `pattern found`,
+`fact dropped` or `keep`, a keep with a reason); plan-check fails a stage
+with an unanswered one (`fact-unanswered`, `candidate-unanswered`). The
+declared facts are no-pattern, after_run, the counted `semantics` entries
+(`format`, `trust_boundary`, `secrets`, `permissions`), each relied-on
+module no check covers and `retires`. Modules, contracts, context lines,
+untested files and the other counts are printed but need no `kept`
+entry. An entry naming a fact or candidate that no longer holds is
+ignored. A format-2 plan gets the needs lines only.
 
 ### 1. List what the running tool offers
 

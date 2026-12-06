@@ -136,9 +136,11 @@ fit the budget together. Split a stage over the budget:
 **Size for the cheapest tier.** Size each stage for the cheapest tier where
 it stays a coherent unit with its own contract and test (model-selection.md,
 "Roles"). When the plan folder holds `models-available.json`, plan-check
-shows each stage's `build` row in the Tier column of `phase.md`, and warns
-`tier-near` for a stage one need level short of a cheaper tier, naming the
-need. Split a stage for a tier only when every part drops a tier and each
+shows each stage's `build` row in the Tier column of `phase.md`, prints a
+`needs` line per need naming the facts behind it, and finds the routing
+candidates that hold, which a format-3 plan answers in `kept` and
+`answers` (model-selection.md, "Needs lines and candidates"). Split a
+stage for a tier only when every part drops a tier and each
 part stays at the `small-stage` size (80 non-test lines) or shares no file
 or contract with the others; otherwise keep the stage and its tier.
 
