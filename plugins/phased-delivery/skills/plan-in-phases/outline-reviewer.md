@@ -90,8 +90,8 @@ Mark each finding with when it must be dealt with:
 - `now`: the outline's shape is wrong, or level 3 would build on the mistake:
   a stage split or merge, a stage kind or order, a contract in `provides` or
   `uses`, a `keep` the code contradicts, an outcome test placed where it
-  cannot pass. The planner revises once; a second `now` finding after that
-  halts the plan.
+  cannot pass. The planner revises once and the outline is not reviewed
+  again; a revise that fails its gate halts the plan.
 - `build`: the mistake stays inside one stage and level 3 settles it against
   the code: a `load` fact or `kept` reason that is wrong without changing the
   stage's tier. The driver records it in the phase's `notes`.

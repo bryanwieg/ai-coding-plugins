@@ -24,7 +24,7 @@ The driver fills in these lines, in this order, each present when it applies:
 - Spec: the specification's path
 - Design: the design document's path
 - Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
-- Findings: the outline review's `now` findings, on a revise, each followed by one JSON bullet per item
+- Findings: the architecture review's `build` findings for this phase, on every outline call, and the outline review's `now` findings on a revise, each followed by one JSON bullet per item
 
 ## What to settle
 
@@ -113,9 +113,11 @@ meaning of each. Answer what the check prints:
   leave it.
 
 **Revise and retry.** On `Problems`, fix each line at its file and stage and
-change nothing else. On `Findings`, change what each finding's recommendation
-names, then re-answer any needs line or candidate the change moved. Raise a
-stage's `revision` only when its brief was already built.
+change nothing else. On `Findings`, settle each architecture `build` finding
+in the outline's stages (it is on the first call too), and on a revise change
+what each outline `now` finding's recommendation names, then re-answer any
+needs line or candidate the change moved. Raise a stage's `revision` only when
+its brief was already built.
 
 ## Known failures
 
