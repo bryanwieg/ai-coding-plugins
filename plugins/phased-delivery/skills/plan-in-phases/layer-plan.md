@@ -2,7 +2,19 @@
 
 ## Your layer
 
-Write plan.json: the outcomes, the cross-phase decisions, the phases and each phase's contracts and files.
+Write plan.json, format 3, the first of three layers: the outcomes, the
+decisions that span phases, the existing interfaces, and the phases with each
+phase's contracts and files. Level 2 writes each phase's stages and level 3
+each stage's brief, later and against the code as it is then, so write no
+stage, kind, test, behaviour or load fact here. `plan-check.py` accepts format
+2 and 3 and reports any other as the one format error; in format 3 its
+pushback problems are errors.
+
+The plan names a thing only if something outside the stage that builds it uses
+it: another phase, existing code, the user or a file on disk. Those are given
+exactly. Internals (private functions, branches, statement order) appear
+nowhere, and no string holds code; names, signatures, routes and literal values
+in backticks are fine.
 
 ## Inputs
 
@@ -17,7 +29,85 @@ The driver fills in these lines, in this order, each present when it applies:
 
 ## What to settle
 
+Settle each field in the order below, from the spec and the code you read.
+
+- `format`: `3`.
+- `description`, `goal`, `why`: a few words naming the plan, then one or two
+  sentences each on what exists when every phase is built and what that is for.
+- `size`: `verdict` (`quick` or `full`) and `evidence` (its total and one line
+  per part) as `scripts/plan-mode.py score` printed in the session's estimate;
+  copy them, do not recompute.
+- `outcomes`, `id` O1.. in order. Each has `title`, `observable` (what a user
+  can do or see afterwards, through which entry point, with the concrete values
+  that show it; at most 3 sentences), `how_to_check` (the command, request or
+  test call and what its result must contain), `sources` (`doc`, `section`
+  and `quote` copied exactly from the spec or design) and `phase`: the work
+  phase whose outline holds the outcome's test. Good: "six failed logins from
+  one address within 60 s get HTTP 429 on the sixth", checked by a test client
+  posting six times. Bad: "rate limiting works well". An outcome you cannot
+  write a check for means the goal is not understood: ask under Output.
+- `decisions`, `id` D1.. in order: `text`, `reason` and `phases` (numbers or
+  `all`) for each decision that spans phases. A departure from the spec or
+  design adds `departs_from` (`doc`, `section`, `quote`) and `user_answer`:
+  `given` when the user agreed in the grill, `assumed` when none could be asked.
+- `existing`: every interface already in the repository that a phase relies on,
+  once: `kind`, `name`, `shape` (the exact outside view) and `path`
+  (`path:line`; the file must exist). No private helper, no entry nothing uses,
+  and no name a stage builds.
+- `docs`: the paths of the spec and the design.
+- `phases`, in build order: `phase` (01..), `dir` (`NN-short-name`, lower case,
+  digits and hyphens), `name`, `kind` and `depends_on`.
+  - A work phase is one responsibility: a component, a data format or a
+    user-facing behaviour, independent of the other phases where it can be.
+    `depends_on` lists every earlier phase whose contracts its stages use, and
+    only those; the order puts each phase after what it depends on, and each
+    phase leaves the repository in a state the user can inspect.
+  - A work phase pays its own prepare, review, passes and suite, so it holds
+    work worth that. `plan-check.py` reports `small-phase` for a work phase
+    whose files, estimated by their `lines` bucket, come to under 150
+    non-test lines when the plan has another work phase: put such items into
+    one phase.
+  - A work phase has `provides`: each contract (`kind`, `name`, `shape`,
+    `used_by`, as in [phase-guide.md](phase-guide.md), "provides") that a stage
+    of another phase uses, plus those the outcomes need. List a contract by
+    the name its providing stage will use. Another phase's stage using a
+    contract the phase does not list is a `phase-contracts` problem.
+  - A work phase has `files`: each `path` the phase creates, edits or deletes,
+    with `action` and `lines` (`under 30`, `30-150` or `over 150`, the
+    non-test lines the phase adds to it). Every file must exist for an edit or
+    delete; a test file is listed like any other.
+  - The last phase, and only the last, is kind `docs`: it updates or removes
+    the documentation the change made stale and lists every work phase in
+    `depends_on`. `plan-check.py` rejects a plan without it.
+
+For each existing interface a new contract resembles, read the code and copy
+its pattern: its naming, argument order and error form. Put the existing one
+in `existing` and give the new contract the same shape of signature, rather
+than inventing one.
+
 ## Known failures
+
+Each of these has failed a plan before; check the answer against each.
+
+- A failure of jumping to code: a `shape`, `files` entry or decision that holds a function
+  body, an expression, a statement order or a private helper. Write the outside
+  view only; level 3 and the builder write the rest.
+- Writing a whole module in one stage instead of interfaces first, then
+  internals per module: at this level, a phase whose contracts and files give
+  one module's interface and logic as a single piece of work. List the phase's
+  contracts so a stage can provide them as mock bodies first, with the logic
+  of each module left to a later stage; a phase with two or more modules
+  spans several internals stages.
+- Inventing a contract where existing code already has a pattern for that kind
+  of interface; read it and match it.
+- Splitting one responsibility into several phases to reach a count, or padding
+  `provides` with a contract no other phase or outcome uses.
+- An outcome with no phase, or with a phase whose outline cannot reach its
+  entry point; an outcome whose check cannot be run.
+- A `depends_on` that lists a phase the stages use nothing from, or omits one
+  they do.
+- A quote that is not in the document word for word; a departure from the spec
+  recorded without `user_answer`.
 
 ## Output
 

@@ -277,15 +277,15 @@ def unwritten(*terms):
 PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Problems", "Findings"]
 OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems", "Findings"]
 PLANNING_TERMS = [
-    unwritten("layer-plan", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], PLAN_INPUTS,
-              ["jumping to code", "interfaces first", "pattern"]),
+    ("layer-plan", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], PLAN_INPUTS,
+     ["jumping to code", "interfaces first", "pattern"]),
     unwritten("layer-outline", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
               ["jumping to code", "splitting one behaviour", "padding uses"]),
     unwritten("layer-brief", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"],
               ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Plan-check problems"],
               ["ignoring the needs lines", "padding uses", "answers"]),
-    unwritten("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
-              ["Layer", "Plan folder", "Spec", "Design"], ["whole module in one stage", "pattern"]),
+    ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
+     ["Layer", "Plan folder", "Spec", "Design"], ["whole module in one stage", "pattern"]),
     unwritten("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
               ["Layer", "Phase", "Plan folder", "Spec", "Design"], ["padding uses", "split candidate"]),
 ]
