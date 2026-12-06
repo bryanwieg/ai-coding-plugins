@@ -432,6 +432,24 @@ def test_prepare_and_revise_tiers(tmp_path):
     assert "Model: opus" in trailers and "Effort: high" in trailers, trailers
 
 
+def test_practice_revise_tier(tmp_path):
+    # 01.2's thinking 2 routes it to sonnet high, then opus medium; both builds leave a 40-statement function, a second
+    # failure on a size kind, so the reviser takes the stage on the tier rated comprehension 2 and context 2
+    two = stage("Write two", "after 01.1", "src/two.py")
+    two["brief"]["model_basis"].update(K=2)
+    repo = make_repo(tmp_path, {"01.1": STAGES["01.1"], "01.2": two})
+    full_table(repo)
+    big = {"files": {"src/two.py": "def f():\n" + "    x = 1\n" * 40}, "report": "Wrote two.\nResult: done"}
+    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
+    small = {"files": {"src/two.py": "x = 1\n"}, "report": "Wrote two.\nResult: done"}
+    built(drive(repo, [REVISED_NOTHING, BUILD_ONE, big, big, revised, small, REVIEW, *PRACTICE],
+                table=PLUGIN / "models.json"))
+    runs = read(repo, "phase.json")["record"]["runs"]
+    assert [(x["model"], x["effort"]) for x in runs if x["stage"] == "revise"] == [("opus", "medium")]
+    assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][:2] == [
+        ("sonnet", "high"), ("opus", "medium")]
+
+
 def test_stage_pair_pins_build(tmp_path):
     # 01.2's coding 2 routes it to opus high; build.json pins it to sonnet high
     two = stage("Write two", "after 01.1", "src/two.txt")
