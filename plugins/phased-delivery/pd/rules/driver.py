@@ -6,10 +6,11 @@ each action.
 import re
 from typing import NamedTuple
 
+from pd.data.plan import is_outline
 from pd.data.records import stage_status
 
 # The steps an action names, in the order a phase takes them.
-KINDS = ("prepare", "build", "gate", "commit", "review", "round", "fix", "revise", "finish", "halt")
+KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "finish", "halt")
 
 
 class State(NamedTuple):
@@ -89,6 +90,12 @@ practice-unresolved: A stage's measured findings, named in the detail, were not 
 suite-failed: build.json's suite still fails after the review's fixes: revise the brief of the stage at fault
   and raise its revision, or with the user commit a repair or set suite to '', then rerun.
 
+brief-failed: A stage's brief did not pass plan-check in three tries: read the problems in the detail, settle their
+  cause with the user in the spec, the design or the stage's outline, then rerun; the brief is written again.
+
+brief-questions: A brief call asked the questions in questions.json: answer them with the user, put the answers in
+  the spec, the design or the stage's outline, then rerun; the brief is written again.
+
 dependency: A stage the detail names builds on, or is ordered after, a stage that is not committed: build and
   commit that stage first, or correct the builds_on or order by revising.md, then rerun.
 """
@@ -96,6 +103,7 @@ NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT
 
 PASSES = ("conformance", "structure", "reuse")
 PRACTICE_PASSES = ("structure", "reuse")
+BRIEF_TRIES = 3  # D4: tries of one brief in a run, up 0, 1 and 2
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 SIZE_KINDS = ("limit", "growth", "split", "dense")  # measured kinds the reviser resolves before the ladder does
 PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for its goal; the goal needs more "
@@ -104,8 +112,8 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
 _STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
-_STEP = {"prepare": "prepare", "build": "build", "gate": "build", "commit": "build", "review": "review",
-         "fix": "fix", "finish": "finish"}
+_STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "commit": "build",
+         "review": "review", "fix": "fix", "finish": "finish"}
 
 
 def next_action(state: State) -> Action:
@@ -179,12 +187,45 @@ def _after_prepare(state, last, run):
                                                                               "run": run})
     if last.get("models_stale"):
         return _halt("models-stale", last["models_stale"], "prepare")
+    if not last["fresh"] and last.get("plan_check"):
+        return _halt("revise-failed", last["plan_check"], "prepare")
+    outline = None if last.get("plan_check") else _first_outline(state)
+    if outline:  # briefs are written just in time, before the prepare review and any build
+        return _brief(outline, run, last, 0, [])
     if not last["fresh"]:
-        return _halt("revise-failed", last["plan_check"], "prepare") if last.get("plan_check") else _stages(state, run)
+        return _stages(state, run)
     why = _prepare_reason(state.phase["brief"], last.get("plan_check"))
     if why is None:
         return _stages(state, run, say="prepare: skipped (nothing unresolved)")
     return Action("revise", None, {"what": "prepare", "problem": "none", "say": f"prepare: {why}", "run": run})
+
+
+def _first_outline(state):
+    """The first stage in build order whose file holds only an outline, or None."""
+    return next((sid for sid in build_order(state.stages) if is_outline(state.stages[sid]["brief"])), None)
+
+
+def _brief(sid, run, last, up, problems):
+    """The brief call for sid at ladder step up; fresh and plan_check ride along for the prepare step after."""
+    return Action("brief", sid, {"up": up, "problems": problems, "run": run, "fresh": last["fresh"],
+                                 "plan_check": last.get("plan_check")})
+
+
+def _after_brief(state, last, run):
+    """The next brief, the same one again with its problems at the next up, a halt, or the prepare step's rest.
+
+    A failed try carries at least one problem; questions mean the call answered with questions.json.
+    """
+    sid, problems, up = last["stage"], last.get("problems"), last["up"]
+    if last.get("questions"):
+        return _halt("brief-questions", f"stage {sid}: the brief call asked questions, in questions.json",
+                     "prepare", sid)
+    if not problems:
+        return _after_prepare(state, {**last, "kind": "prepare", "step": "check"}, run)
+    if up + 1 >= BRIEF_TRIES:
+        text = "; ".join(f"{p['file'] or p['where']}: {p['msg']}" for p in problems)
+        return _halt("brief-failed", f"stage {sid}: the brief failed {BRIEF_TRIES} tries: {text}", "prepare", sid)
+    return _brief(sid, run, last, up + 1, problems)
 
 
 def _prepare_reason(brief, plan_failed):
@@ -389,5 +430,6 @@ def _after_finish(_state, last, run):
     return Action("finish", None, {"step": "finish" if last["step"] == "settle" else "report", "run": run})
 
 
-_AFTER = {"prepare": _after_prepare, "revise": _after_revise, "build": _after_build, "gate": _after_gate,
-          "commit": _after_commit, "review": _after_review, "fix": _after_fix, "finish": _after_finish}
+_AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
+          "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
+          "finish": _after_finish}
