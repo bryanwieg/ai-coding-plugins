@@ -175,8 +175,10 @@ hand. The shared files are `models.md`, the plan's model table, and the
    pytest-xdist, add `-n auto` to `suite` so it runs in parallel. The driver
    runs `suite` once per phase, and the review reuses a run that passed on the
    same commit; stage checks never run it. The driver reads it for every phase and stops without it.
-   `build.json` may also hold `helpers`, `limits`, `premium_reviser`, `reference`, `fail_level`
-   and `check_rules`
+   `build.json` may also hold `helpers`, `limits`, `premium_reviser`, `reference`, `fail_level`,
+   `stage_pairs` (`{"NN.n": "<model> <effort>"}`, a row of `models.md` per stage
+   where that stage's builds and fixes start the ladder; a premium pin applies
+   only while the premium cap has room) and `check_rules`
    (format `practice settings`). The registry is the repository's
    `.phased-delivery/helpers.json`, in the same format; `build.json`
    entries override it by name and key. List under `helpers` each helper
@@ -278,10 +280,11 @@ session's context. Before each round, run `python3 scripts/usage_gate.py`
 (in this plugin): exit 5 means Claude's 5-hour or weekly window is at 95%
 or more, so wait until the reset it prints before dispatching. Give it [plan-reviewer.md](plan-reviewer.md) unchanged,
 with its inputs filled in; that file holds what counts as a finding, where
-to look and the report format. Use the `review` pick from the plan's
-`models.md`, or the `top` pick when a stage's needs meet the driver's top
-rule: coding, comprehension and context all 2, or coding 2 with two or
-more thinking items (model-selection.md, "Roles").
+to look and the report format. In round 1 use the `review` pick from the
+plan's `models.md`, or the `top` pick when a stage's needs meet the driver's
+top rule: coding, comprehension and context all 2, or coding 2 with two or
+more thinking items (model-selection.md, "Roles"); later rounds use the
+`pass` pick.
 
 The reviewer reports only the finding types plan-reviewer.md lists, each
 with evidence, and may recommend going back to change earlier phases, even

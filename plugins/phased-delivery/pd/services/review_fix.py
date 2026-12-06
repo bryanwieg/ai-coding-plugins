@@ -329,8 +329,10 @@ def _fix_try(ctx, fix, at):
 
 
 def _fix_pair(ctx, fix, up, inputs):
-    """The pair a fix of the stage with the prompt inputs takes at step up."""
-    return stage_pair(ctx, read_stages(ctx)[fix["stage"]]["brief"], inputs, {"up": up}, fix["found"])
+    """The pair a fix of the stage with the prompt inputs takes at step up, from the stage's stage_pairs row."""
+    sid, pins = fix["stage"], ctx.settings.get("stage_pairs", {})
+    steps = {"up": up, **({"pinned": pins[sid]} if sid in pins else {})}
+    return stage_pair(ctx, read_stages(ctx)[sid]["brief"], inputs, steps, fix["found"])
 
 
 def _fix_lines(found, high, patch):
@@ -372,7 +374,7 @@ def _revise(ctx, sid, listed):
     """Run the reviser for the stage's listed problem and check the phase: 'revised' or 'unchanged'."""
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
     ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
-    word, line = revise(ctx, ask, route(ctx, "review", {}, {}))
+    word, line = revise(ctx, ask, route(ctx, "revise", {}, {}))
     if not word:  # an escalate line, or none
         raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {line or NO_RESULT}\n{listed}")
     failed = plan_check(ctx)

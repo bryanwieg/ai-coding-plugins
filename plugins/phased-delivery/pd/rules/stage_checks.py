@@ -5,8 +5,8 @@ import re
 from pd.data.records import brief_hash
 from pd.rules.citations import norm
 
-WARNINGS = {"checks-scope", "code", "length", "other", "order-hint", "over-limit", "script-tests", "spec-numbers",
-            "tier-near"}
+WARNINGS = {"checks-scope", "code", "length", "load-pattern", "other", "order-hint", "over-limit", "script-tests",
+            "spec-numbers", "tier-near"}
 RUN_ACTIONS = ("writes", "turns on")  # the test actions whose test the stage's checks must run
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
@@ -102,8 +102,13 @@ def _load(sid, file, b):
     if "load" not in b:
         missing = "model_basis" not in b
         return [problem(file, sid, "load", "the brief has neither load nor model_basis")] if missing else []
-    return [problem(file, f"{sid}/behaviour/{i}", "load", f"behaviour item {i} needs a target when the brief has load")
-            for i, x in enumerate(b["behaviour"], 1) if "target" not in x]
+    targets = [problem(file, f"{sid}/behaviour/{i}", "load", f"behaviour item {i} needs a target when the brief has load")
+               for i, x in enumerate(b["behaviour"], 1) if "target" not in x]
+    named = any("pattern" in x["fact"].lower() for x in b["context"]["code_read"])
+    if b["load"]["pattern"] is None and named:
+        msg = "load.pattern is null but a code_read fact names a pattern; cite the pattern in load.pattern"
+        targets.append(problem(file, f"{sid}/load/pattern", "load-pattern", msg))
+    return targets
 
 
 def _standalone(file, where, data, ids):

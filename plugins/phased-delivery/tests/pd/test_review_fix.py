@@ -144,7 +144,7 @@ def test_review_and_fix(tmp_path, monkeypatch):
     assert done == {"restart": "01.2"}
     assert [(a["label"], model) for a, model, _ in log.calls[2:]] == [
         ("fix-01.1", "m0"), ("fix-01.1", "m1"), ("fix-01.3", "m0"), ("fix-01.3", "m1"), ("fix-01.3", "m3"),
-        ("revise", "review")]
+        ("revise", "revise")]
     # the failed try's diff is kept before the tree is restored, and named in the retry
     patch = log.calls[2][2] / "failed.patch"
     assert "+x = 2" in patch.read_text() and failed_patch_line(str(patch)) in log.calls[3][0]["extra"]

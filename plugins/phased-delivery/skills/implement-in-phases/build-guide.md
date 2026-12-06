@@ -18,7 +18,12 @@ The project's instructions, commit subject suffix, trailers and suite come
 from the plan's `build.json`: `{"instructions": [repo-relative paths],
 "subject_suffix": str, "trailers": [str], "suite": str}`, every key
 required. `suite` is the command that runs the project's whole test suite
-from the repository root, or `""` for none. A missing or invalid
+from the repository root, or `""` for none. `build.json` may also hold
+`stage_pairs`, `{"NN.n": "<model> <effort>"}`: a row of `models.md` per
+stage, where that stage's builds and fixes start the ladder instead of the
+needs' tier (a premium pin applies only while the premium cap has room, else
+the ladder starts at the top standard tier); a `stage_pairs` that is not an object of strings is a
+`build.json` error. A missing or invalid
 `build.json` exits 2 naming the file and the key, before any step.
 
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
@@ -154,8 +159,8 @@ parallel. For each:
    the end of its output. A fix of a review finding gets the same packet
    and pack.
    A revise run after a stage failed gets that stage's packet and pack, and
-   runs on `route --role revise --last MODEL:EFFORT`, one tier above the
-   stage's last builder, at most the top standard tier.
+   runs on `route --role revise`, the lowest standard tier rated comprehension 2
+   and context 2, whatever built the stage.
    A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
    earlier commit named.
@@ -261,7 +266,7 @@ The driver, `scripts/run-phase.py`, is the one that routes: before every
 stage build, fix, revision, structure pass and review it runs
 
 ```
-python3 scripts/select-models.py route <plan>/models-available.json --role build|fix|pass|review|top|prepare|revise [--needs coding:N,comprehension:N,context:N,thinking:N] [--down N | --up N] [--last MODEL:EFFORT] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
+python3 scripts/select-models.py route <plan>/models-available.json --role build|fix|pass|review|top|prepare|revise [--needs coding:N,comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
 ```
 
 `--needs` is the stage's four needs (see "Needs" in
@@ -270,8 +275,7 @@ its brief at the phase's `start_commit` with the prompt estimate (the
 characters of the call's guide and inputs over 4), which raises the context
 need to at least 1 from 35000 tokens. `--premium-cap-usd` is the dollar cap
 the weekly Fable budget leaves (see "Limits"); `--prompt-tokens` and
-`--change-lines` size a build's token cap. `--last` names the row of the
-stage's last builder, for `revise`. `--table` defaults to the plugin's
+`--change-lines` size a build's token cap. `--table` defaults to the plugin's
 `models.json`. The session routes nothing itself; the driver,
 version 1, routes to Claude only, as if Codex were off. It prints one JSON
 line: `model`, `effort`, `name`, `premium`, `tier` (null for a premium row), `levels` (the pick's ratings),
@@ -296,10 +300,10 @@ What each role picks:
 | --- | --- | --- |
 | `build`, `fix` | stage builds and review fixes | The lowest tier whose ratings meet all four needs; when none does, the top standard tier. |
 | `pass` | the structure pass and the audit | As `build` with needs coding 1, comprehension 1, context 1 and thinking 0. |
-| `review` | the phase review, and a practice revise before its premium try | The top standard tier. |
+| `review` | the phase review | The top standard tier. |
 | `top` | the premium reviser, and the phase review when a stage has coding, comprehension and context needs all 2, or coding 2 with thinking 2 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one tier lower, at least tier 1. |
-| `revise` | a stage's revise after failed builds | One tier above the tier of `--last`, at most the top standard tier. |
+| `revise` | a stage's revise after failed builds | The lowest standard tier rated comprehension 2 and context 2, whatever built the stage (opus medium on the shipped table). |
 
 Other rules of `route`:
 

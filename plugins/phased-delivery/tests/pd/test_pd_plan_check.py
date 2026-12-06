@@ -367,6 +367,13 @@ WARNINGS = [
         brief(f, "01.1").update(checks=["grep -q scaffold app/a.py", "grep -q 'run' app/views.py"]),
         brief(f, "01.2")["files"].append({"path": "app/views.py", "action": "edit", "role": "r", "lines": "30-150"})),
      "check-later", ["01.1"], ()),
+    ("null pattern beside a cited one", lambda f: (
+        brief(f, "01.1").update(load={"pattern": None, "choices": ["algorithm"], "relies_on": [], "semantics": [],
+                                      "after_run": False, "retires": []}),
+        brief(f, "01.1").pop("model_basis"),
+        brief(f, "01.1")["context"]["code_read"].append(cite("app/views.py:1-2", "def login", "the Login pattern"))),
+     "load-pattern", ["load.pattern is null but a code_read fact names a pattern; cite the pattern in load.pattern"],
+     ()),
 ]
 
 

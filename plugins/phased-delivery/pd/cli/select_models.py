@@ -5,13 +5,12 @@ Usage:
   python3 -m pd.cli.select_models check MODELS_MD [--table models.json]
   python3 -m pd.cli.select_models route AVAILABLE.json --role ROLE
       [--needs coding:N,comprehension:N,context:N,thinking:N] [--up N | --down N]
-      [--last MODEL:EFFORT] [--premium-cap-usd USD] [--prompt-tokens N]
+      [--premium-cap-usd USD] [--prompt-tokens N]
       [--change-lines N] [--table models.json]
 
 AVAILABLE.json is models-available.json, the models and thinking levels the
 tool offers; the table defaults to the plugin's models.json. ROLE is one of
-build, fix, pass, review, top, prepare and revise; --last names the row of the
-stage's last builder. The first form writes models.md (to stdout without
+build, fix, pass, review, top, prepare and revise. The first form writes models.md (to stdout without
 --out); check compares a models.md's Table line with the table's fingerprint;
 route prints one JSON line with the pick: {name, model, effort, tier, premium,
 levels, needs, cap_tokens, cap_usd, why}; tier 0 takes its fast row while the
@@ -47,20 +46,12 @@ def needs_value(text: str) -> dict:
     return {k: int(given[k]) for k in NEEDS}
 
 
-def last_value(text: str) -> dict:
-    model, _, effort = text.partition(":")
-    if not model or not effort:
-        raise argparse.ArgumentTypeError(f"needs MODEL:EFFORT: {text}")
-    return {"model": model, "effort": effort}
-
-
 def route_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--role", required=True, choices=routing.ROLES)
     p.add_argument("--needs", type=needs_value, default=dict(routing.NO_NEEDS))
     steps = p.add_mutually_exclusive_group()
     steps.add_argument("--up", type=int, default=0)
     steps.add_argument("--down", type=int, default=0)
-    p.add_argument("--last", type=last_value)
     p.add_argument("--premium-cap-usd", type=float, default=0.0)
     p.add_argument("--prompt-tokens", type=int, default=0)
     p.add_argument("--change-lines", type=int, default=0)
@@ -102,7 +93,7 @@ def check(args: argparse.Namespace) -> int:
 
 
 def route(args: argparse.Namespace) -> int:
-    steps = {**{k: getattr(args, k) for k in routing.STEP_KEYS}, **({"last": args.last} if args.last else {})}
+    steps = {k: getattr(args, k) for k in routing.STEP_KEYS}
     asked = routing.request(args.role, args.needs, steps, args.premium_cap_usd)
     rows = offered_rows(args.path, args.table)
     print(json.dumps(pair_for(rows, asked["role"], asked["needs"], asked, week_reading([]))))

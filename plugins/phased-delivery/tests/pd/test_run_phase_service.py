@@ -198,3 +198,15 @@ def test_build_json_review_pair_checked(tmp_path):
     path.write_text(json.dumps({**base, "review_pair": 3}))
     with pytest.raises(ValueError, match="review_pair must be a string"):
         _read_build(str(path))
+
+
+def test_build_json_stage_pairs_checked(tmp_path):
+    from pd.cli.run_phase import _read_build
+    base = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""}
+    path = tmp_path / "build.json"
+    path.write_text(json.dumps({**base, "stage_pairs": {"01.2": "sonnet high"}}))
+    assert _read_build(str(path))["stage_pairs"] == {"01.2": "sonnet high"}
+    for bad in (["01.2"], {"01.2": 3}):
+        path.write_text(json.dumps({**base, "stage_pairs": bad}))
+        with pytest.raises(ValueError, match=f"{path}: stage_pairs must be an object of strings"):
+            _read_build(str(path))

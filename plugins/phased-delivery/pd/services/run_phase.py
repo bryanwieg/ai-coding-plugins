@@ -114,14 +114,10 @@ def _revise(ctx, action):
 
 
 def _revise_pair(ctx, action):
-    """Prepare on the phase's highest needs; a stage revise one tier above its last builder; a practice revise on
-    the review pick."""
+    """Prepare on the phase's highest needs; every revise on the revise tier."""
     if action.args["what"] == "prepare":
         return route(ctx, "prepare", prepare_needs(ctx), {})
-    if action.args.get("practice"):
-        return route(ctx, "review", {}, {})
-    last = read_stages(ctx)[action.stage]["record"]["attempts"][-1]
-    return route(ctx, "revise", {}, {"last": {"model": last["model"], "effort": last["effort"]}})
+    return route(ctx, "revise", {}, {})
 
 
 # ---- build, gate and commit
@@ -136,7 +132,9 @@ def _build(ctx, action):
     extra = [failed_patch_line(patches[sid])] if sid in patches else []
     brief = load_json(os.path.join(ctx.pdir, f"{sid}.json"))["brief"]
     prepared = call_inputs(ctx, sid, "build", extra)
-    pair = stage_pair(ctx, brief, prepared[0], {"up": args["up"], "down": args["down"]})
+    pins = ctx.settings.get("stage_pairs", {})
+    steps = {"up": args["up"], "down": args["down"], **({"pinned": pins[sid]} if sid in pins else {})}
+    pair = stage_pair(ctx, brief, prepared[0], steps)
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}

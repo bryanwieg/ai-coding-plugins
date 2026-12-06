@@ -81,11 +81,9 @@ class Routing:
         return used, resets_at, screen.get("fable_week", (None, None))[0]
 
     def route(self, role: str, needs: dict, request: dict) -> dict:
-        """The pair for role with needs and request, as pd.cli.select_models route prints it; request's last names
-        the tool's model, read back as its row's."""
+        """The pair for role with needs and request, as pd.cli.select_models route prints it."""
         rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table)
-        asked = {**request, **({"last": row_of(rows, request["last"])} if "last" in request else {})}
-        return pair_for(rows, role, needs, asked, self.week(Clock().now())[:2])
+        return pair_for(rows, role, needs, request, self.week(Clock().now())[:2])
 
     def charge(self, pair: dict, cost: float | None, stage: str) -> None:
         """Charges a premium pair's cost for stage to the weekly Fable record; a cost unknown (None, a stall) is
@@ -238,12 +236,6 @@ def week_reading(streams: list[str]) -> tuple[float | None, float | None]:
 def fingerprint(table: dict) -> str:
     """The sha256 of the table's candidates."""
     return hashlib.sha256(json.dumps(table["candidates"], sort_keys=True).encode()).hexdigest()
-
-
-def row_of(rows: list[dict], last: dict) -> dict:
-    """The {model, effort} of the offered row the tool's model and effort name; last itself when none does."""
-    row = next((r for r in rows if (r["tool_model"], r["effort"]) == (last["model"], last["effort"])), last)
-    return {"model": row["model"], "effort": row["effort"]}
 
 
 def pair_for(rows: list[dict], role: str, needs: dict | None, asked: dict,
