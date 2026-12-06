@@ -165,7 +165,8 @@ ignores the plan directory or it is outside the repository), and give the user i
      answer; say how many.
 3. List any "unknown" token counts and why they are unknown.
 4. Append the planning report, generated too, when run-plan.py planned the
-   plan: `python3 scripts/run-plan.py <plan dir> --report >> work-report.md`.
+   plan: `python3 scripts/run-plan.py <plan dir> --spec <spec> --report >> work-report.md`
+   (run-plan.py requires `--spec` even with `--report`).
    It lists each planning call with its tier, tokens, cost and result, the
    boundary rejections, candidates, kept facts and the tiers as planned.
 5. After work-report.md is written and committed, run the assess-delivery

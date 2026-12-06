@@ -207,7 +207,8 @@ def test_report_keywords():
     columns = set(re.findall(r"`([A-Z][A-Za-z /]*)`", assess + implement))
     audit_sections = re.findall(r"`## ([^`]+)`", audit)
     assert "Work by model" in sections and "Clean" in columns and audit_sections == ["Not measured"]
-    assert "Planning calls" in sections and "scripts/run-plan.py <plan dir> --report >> work-report.md" in implement
+    report = "scripts/run-plan.py <plan dir> --spec <spec> --report >> work-report.md"
+    assert "Planning calls" in sections and report in implement
     assert set(sections) <= set(assess_render.SECTIONS)
     assert columns <= set(stats_render.COLUMNS)
     assert set(audit_sections) <= set(audit_render.SECTIONS)

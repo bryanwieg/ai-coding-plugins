@@ -594,3 +594,7 @@ def test_planning_calls_section(tmp_path):
     reviews = "Plan reviews: 1 rounds\n1. architecture 01: r m high, tier 3, 100 tokens, 40 cache read, $0.50, 30s, " \
               "accepted, 0 findings\n"
     assert reviews in found.stdout.split("## Planning sessions")[1]
+    report = subprocess.run([sys.executable, PLUGIN / "scripts" / "run-plan.py", repo / PLAN_DIR, "--spec",
+                             repo / PLAN_DIR / "plan.json", "--report"], capture_output=True, text=True)
+    assert report.returncode == 0, report.stderr
+    assert "Planning calls:" in report.stdout and "Boundary rejections: 1" in report.stdout
