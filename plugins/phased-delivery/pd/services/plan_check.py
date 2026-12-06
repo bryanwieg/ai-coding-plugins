@@ -227,9 +227,9 @@ def _repo_problems(sid, s, ctx):
 
 
 def _unrun_rules(sid, s, rules):
-    """A problem for each check rule matching a file the stage edits whose tests no check runs."""
+    """A problem for each check rule matching a file the stage creates or edits whose tests no check runs."""
     b = s["brief"]
-    paths = [f["path"] for f in b["files"] if f["action"] == "edit"]
+    paths = [f["path"] for f in b["files"] if f["action"] != "delete"]
     unrun = [r for r in rules if not any(r["tests"] in cmd for cmd in b["checks"])]
     found = []
     for r in unrun:

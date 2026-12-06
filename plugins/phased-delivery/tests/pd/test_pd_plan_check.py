@@ -635,10 +635,11 @@ def test_check_rules(tmp_path):
             f[P1 + "01.2.json"]["record"].update({"commit": "abc1234"} if done else {})
         code, rows, _ = run(tmp_path, changed(change))
         return code, [(x["file"], x["kind"]) for x in rows if x["level"] == "error"]
-    rule = [{"files": "app/*.py", "tests": "tests/test_views.py"}]
+    rule = [{"files": "app/views.py", "tests": "tests/test_views.py"}]
     assert found(rule) == (1, [(P1 + "01.2.json", "checks")])
     assert found(rule, ["python -m pytest -q tests/test_views.py"]) == (0, [])
     assert found(rule, done=True) == (0, [])
+    assert found([{"files": "app/ratelimit.py", "tests": "tests/test_views.py"}]) == (1, [(P1 + "01.1.json", "checks")])
     assert found([{"files": "app/*.py"}]) == (1, [("plan/build.json", "settings")])
 
 
