@@ -46,15 +46,35 @@ def build_tier(rows: list[dict], needs: dict) -> int:
     return min(met) if met else ladder(rows)[-1]
 
 
+def pinned_row(rows: list[dict], pinned: str, key: str) -> dict:
+    """The offered row named pinned ("model effort"); ValueError naming build.json's key for a name no row has."""
+    pick = next((r for r in rows if f"{r['model']} {r['effort']}" == pinned), None)
+    if pick is None:
+        raise ValueError(f"{key} {pinned!r} is not an offered row")
+    return pick
+
+
+def _start(rows: list[dict], needs: dict, request: dict) -> tuple[dict | None, int]:
+    """The row a build pins, or None, and the tier its ladder starts at: the pinned row's, the top standard tier for
+    a pinned premium row, else the needs'."""
+    if "pinned" not in request:
+        return None, build_tier(rows, needs)
+    pin = pinned_row(rows, request["pinned"], "stage_pairs")
+    return pin, ladder(rows)[-1] if pin["premium"] else pin["tier"]
+
+
 def build(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
     tiers = ladder(rows)
-    base = build_tier(rows, needs)
+    pin, base = _start(rows, needs, request)
     index = tiers.index(base) + request["up"] - request["down"]
     premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
     if index >= len(tiers) and premium is not None:
         return premium, f"up {request['up']} past the top standard tier: the premium step"
+    steps = f"up {request['up']}, down {request['down']}"
+    if pin is not None and index == tiers.index(base):
+        return pin, f"pinned by build.json's stage_pairs, {steps}"
     tier = tiers[min(max(index, 0), len(tiers) - 1)]
-    return row_at(rows, tier, fast), f"needs met at tier {base}, up {request['up']}, down {request['down']}"
+    return row_at(rows, tier, fast), f"{'pinned' if pin else 'needs met'} at tier {base}, {steps}"
 
 
 def passed(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
@@ -69,10 +89,7 @@ def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
     del needs
     if "pinned" not in request:
         return row_at(rows, ladder(rows)[-1], fast), "review: the top standard tier"
-    pick = next((r for r in rows if f"{r['model']} {r['effort']}" == request["pinned"]), None)
-    if pick is None:
-        raise ValueError(f"review_pair {request['pinned']!r} is not an offered row")
-    return pick, "review: pinned by build.json's review_pair"
+    return pinned_row(rows, request["pinned"], "review_pair"), "review: pinned by build.json's review_pair"
 
 
 def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:

@@ -329,8 +329,10 @@ def _fix_try(ctx, fix, at):
 
 
 def _fix_pair(ctx, fix, up, inputs):
-    """The pair a fix of the stage with the prompt inputs takes at step up."""
-    return stage_pair(ctx, read_stages(ctx)[fix["stage"]]["brief"], inputs, {"up": up}, fix["found"])
+    """The pair a fix of the stage with the prompt inputs takes at step up, from the stage's stage_pairs row."""
+    sid, pins = fix["stage"], ctx.settings.get("stage_pairs", {})
+    steps = {"up": up, **({"pinned": pins[sid]} if sid in pins else {})}
+    return stage_pair(ctx, read_stages(ctx)[sid]["brief"], inputs, steps, fix["found"])
 
 
 def _fix_lines(found, high, patch):

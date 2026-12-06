@@ -400,6 +400,17 @@ def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 
 
+def full_table(repo, build=BUILD):
+    """The repository's models.md from haiku, sonnet and opus on the plugin's table, and its build.json, committed."""
+    plan = repo / PLAN_DIR
+    (plan / "models-available.json").write_text(json.dumps(
+        {**AVAILABLE, "models": [{"id": m, "efforts": ["low", "medium", "high"]} for m in ("haiku", "sonnet", "opus")]}))
+    subprocess.run([sys.executable, "-m", "pd.cli.select_models", plan / "models-available.json", "--out",
+                    plan / "models.md"], env={**os.environ, "PYTHONPATH": str(PLUGIN)}, check=True, capture_output=True)
+    (plan / "build.json").write_text(json.dumps(build))
+    git(repo, "commit", "-q", "-am", "tiers")
+
+
 def test_prepare_and_revise_tiers(tmp_path):
     # 01.1's coding 2 routes to opus high, so prepare takes opus medium; 01.2's thinking 2 routes to sonnet high, and
     # its builder stops, so the revise takes the tier above it, opus medium
@@ -408,12 +419,7 @@ def test_prepare_and_revise_tiers(tmp_path):
     one["brief"]["model_basis"].update(P=2, J=2)
     two["brief"]["model_basis"].update(K=2)
     repo = make_repo(tmp_path, {"01.1": one, "01.2": two})
-    plan = repo / PLAN_DIR
-    (plan / "models-available.json").write_text(json.dumps(
-        {**AVAILABLE, "models": [{"id": m, "efforts": ["low", "medium", "high"]} for m in ("haiku", "sonnet", "opus")]}))
-    subprocess.run([sys.executable, "-m", "pd.cli.select_models", plan / "models-available.json", "--out",
-                    plan / "models.md"], env={**os.environ, "PYTHONPATH": str(PLUGIN)}, check=True, capture_output=True)
-    git(repo, "commit", "-q", "-am", "tiers")
+    full_table(repo)
     stopped = {"report": "Cannot.\nResult: stopped: cannot"}
     revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
     built(drive(repo, [REVISED_NOTHING, BUILD_ONE, stopped, revised, BUILD_TWO, REVIEW, *PRACTICE],
@@ -424,6 +430,20 @@ def test_prepare_and_revise_tiers(tmp_path):
     assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][0] == ("sonnet", "high")
     trailers = git(repo, "log", "--grep=Stage: 01.1", "--format=%B")
     assert "Model: opus" in trailers and "Effort: high" in trailers, trailers
+
+
+def test_stage_pair_pins_build(tmp_path):
+    # 01.2's coding 2 routes it to opus high; build.json pins it to sonnet high
+    two = stage("Write two", "after 01.1", "src/two.txt")
+    two["brief"]["model_basis"].update(P=2, J=2)
+    repo = make_repo(tmp_path, {"01.1": STAGES["01.1"], "01.2": two})
+    full_table(repo, {**BUILD, "stage_pairs": {"01.2": 3}})
+    result = drive(repo, [], table=PLUGIN / "models.json")
+    assert result.returncode == 2 and "stage_pairs must be an object of strings" in result.stderr, result.stderr
+    full_table(repo, {**BUILD, "stage_pairs": {"01.2": "sonnet high"}})
+    built(drive(repo, HAPPY, table=PLUGIN / "models.json"))
+    [attempt] = read(repo, "01.2.json")["record"]["attempts"]
+    assert (attempt["model"], attempt["effort"]) == ("sonnet", "high")
 
 
 def cpu_seconds():

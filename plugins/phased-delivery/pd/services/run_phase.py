@@ -136,7 +136,9 @@ def _build(ctx, action):
     extra = [failed_patch_line(patches[sid])] if sid in patches else []
     brief = load_json(os.path.join(ctx.pdir, f"{sid}.json"))["brief"]
     prepared = call_inputs(ctx, sid, "build", extra)
-    pair = stage_pair(ctx, brief, prepared[0], {"up": args["up"], "down": args["down"]})
+    pins = ctx.settings.get("stage_pairs", {})
+    steps = {"up": args["up"], "down": args["down"], **({"pinned": pins[sid]} if sid in pins else {})}
+    pair = stage_pair(ctx, brief, prepared[0], steps)
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}

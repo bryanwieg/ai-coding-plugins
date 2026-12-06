@@ -80,6 +80,9 @@ def _read_build(path):
             raise ValueError(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
     if not isinstance(build.get("review_pair", ""), str):
         raise ValueError(f"{path}: review_pair must be a string")
+    pins = build.get("stage_pairs", {})
+    if not isinstance(pins, dict) or not all(isinstance(v, str) for v in pins.values()):
+        raise ValueError(f"{path}: stage_pairs must be an object of strings")
     return build
 
 
