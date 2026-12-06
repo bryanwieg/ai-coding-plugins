@@ -17,7 +17,93 @@ The driver fills in these lines, in this order, each present when it applies:
 
 ## What to settle
 
+The stage file holds the outline's brief. Read the code its `files`, `uses`
+and `load` name as it is now, since earlier stages have changed it, then write
+the whole brief in the field order of [phase-guide.md](phase-guide.md).
+
+**Kept unchanged:** `revision`, `title`, `kind`, `order`, `files`, `provides`,
+`uses` and each outcome entry of `tests`. A change to one of these is a
+contract or structure change; stop and ask under Output.
+
+**Written here**, each per phase-guide.md:
+
+- `goal`: one sentence, at most 250 characters.
+- `context`: `builds_on` for each earlier stage's contract the stage uses;
+  `code_read`, at most 8 entries, each a `where` that exists now with `shows`
+  words that appear on those lines; `design`, at most 4 quotes copied exactly.
+- `behaviour`: at most 8 items of `given`, `when`, `then` and `target`, each a
+  rule a test could check; keep to four items unless a fifth is new behaviour.
+- `external_inputs`: only trust boundaries this stage checks; `[]` otherwise.
+- `tests`: the outcome entries as given, plus the stage's other tests under
+  [test-planning.md](test-planning.md): an integration test only for a
+  contract or trust boundary no outcome test exercises, a unit test only with
+  a `why_unit` that a run-through cannot reach the cases cheaply. Each test is
+  `path::name` and states what it proves. Pin each spec number the stage's
+  behaviour holds in one test.
+- `done_when`: at most 6 observable properties, following the stage's kind
+  below.
+- `checks`: commands that exist in the project, run from the repository root,
+  selecting the tests the stage writes or turns on (`file::test`), never the
+  suite; cite where each is defined in `code_read`.
+- `out_of_scope`: at most 5 things beside the stage's files it must not change.
+
+**Done when, by kind** ([stage-kinds.md](stage-kinds.md)):
+
+- `skeleton`: the files exist and are wired, the project builds, existing
+  tests pass, behaviour is unchanged, the harness drives the real entry point.
+- `interfaces`: the flow traces end to end through mock bodies returning fixed
+  data, the contracts are in the code, every outcome test is written and runs,
+  marked expected-fail where the mocks cannot produce the outcome.
+- `skeleton+interfaces`: both of the above for the whole phase; mock bodies
+  only, no logic.
+- `internals`: the mocks it replaces are gone, its outcome tests have their
+  expected-fail marks removed and pass, its other tests pass, the contracts
+  are unchanged.
+- `integration`: the new path is the only path, the old one is gone or kept
+  with a reason, every outcome test of the phase passes with no expected-fail
+  mark, the phase suite passes within its budget.
+- `docs`: the documentation files match the built code, with no stale text.
+
+**Load, kept and answers.** The full brief can change the facts the outline
+was answered on. Re-read `load` against the code: fix a `where` that moved,
+add a fact the behaviour now shows, drop one that no longer holds. Then answer
+the `needs` lines and candidates of the plan-check problems, or of the check
+you expect: `kept` for each declared fact a line names, each with a reason
+that says why the fact stays; `answers` for each candidate that holds, as one
+of `pattern found` or `fact dropped`, carried out in `load`, or `keep` with a
+reason naming the contract or file that ties the parts. Never answer `split`:
+the stage structure is fixed, so a candidate that wants a split is `keep` with
+its reason, and the problem goes to a question. An entry naming a fact or
+candidate that no longer holds is ignored.
+
+**Retry.** On `Plan-check problems`, fix each line at its field and change
+nothing else.
+
 ## Known failures
+
+Each of these has failed a brief before; check the answer against each.
+
+- A failure of jumping to code: a `behaviour` item, `shape` or `done_when` that
+  gives a loop, a statement order or a private helper instead of what a test
+  observes; or a stage that writes logic in an `interfaces` or `skeleton`
+  stage.
+- Writing a whole module in one stage instead of interfaces first, then
+  internals per module: a brief for an `internals` stage whose behaviour
+  builds a second module's contracts, or whose `files` the outline gave to
+  another stage.
+- A failure of padding uses: a `builds_on` entry for a contract the files
+  never call, or a `code_read` entry no behaviour relies on.
+- A failure of ignoring the needs lines: no `kept` entry for a declared fact a line names,
+  no `answers` entry for a candidate that holds, a reason that restates the
+  fact, or an `answers` entry that is `split`.
+- Quoting from memory: a `code_read` `where` or `shows` copied from the
+  outline without reading the file now, or a `design` quote that is a
+  paraphrase.
+- Planning tests that prove pieces run: a unit test for wiring or a
+  pass-through, an outcome test dropped from `tests`, a `checks` command that
+  runs the whole suite or leaves out a test the stage writes.
+- An outcome `turns on` test with its expected-fail mark still named in
+  `done_when`, or a `writes` test the stage's checks never run.
 
 ## Output
 
