@@ -301,3 +301,13 @@ def test_planning_guides_terms(name, sections, inputs, terms):
     missing = [t for t in terms if t not in " ".join(text.split())]
     if missing:
         raise TermsMissing(missing)
+
+
+def test_skills_name_the_planning_halts():
+    plan = " ".join((ROOT / "skills" / "plan-in-phases" / "SKILL.md").read_text().split())
+    build = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
+    assert [t for t in ("run-plan.py", "questions.json", "`questions`", "`plan-failed`", "`outline-failed`", "plan_pair",
+                        "outline_pair", "--size", "--allow-fable", "--report") if t not in plan] == []
+    guide = " ".join((ROOT / "skills" / "implement-in-phases" / "build-guide.md").read_text().split())
+    assert [t for t in ("`brief-failed`", "`brief-questions`", "written at prepare") if t not in build] == []
+    assert [t for t in ("`brief-failed`", "`brief-questions`", "outline stages") if t not in guide] == []

@@ -119,6 +119,18 @@ driver then prepares it:
    `escalated`; a revised plan that fails `plan-check.py` halts
    `revise-failed`.
 
+Prepare also writes the briefs of the outline stages: a stage file that
+holds only an outline (plan-in-phases' `run-plan.py` writes no brief) gets
+one brief call per stage, in build order, before the reviser's step above.
+Each call is given the stage's outline, the plan and the code as it is now,
+and its answer is gated with `plan-check.py`; a failed gate gives its
+problems to the next try, up to three tries in a run. A call that answers
+with questions writes `questions.json` and halts `brief-questions`; a stage
+without a brief that passes after three tries halts `brief-failed`. Each
+halt's `next` says to settle the cause with the user in the specification,
+the design or the stage's outline and rerun, and the rerun writes the brief
+again.
+
 On a rerun before any stage has an attempt it then only runs `plan-check.py`.
 
 ## Build each stage
