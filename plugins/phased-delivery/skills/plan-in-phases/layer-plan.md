@@ -63,10 +63,11 @@ Settle each field in the order below, from the spec and the code you read.
     only those; the order puts each phase after what it depends on, and each
     phase leaves the repository in a state the user can inspect.
   - A work phase pays its own prepare, review, passes and suite, so it holds
-    work worth that. `plan-check.py` reports `small-phase` for a work phase
-    whose files, estimated by their `lines` bucket, come to under 150
-    non-test lines when the plan has another work phase: put such items into
-    one phase.
+    work worth that. Once the phases are outlined, the full `plan-check.py`
+    reports `small-phase` for a work phase whose stages' `files`, estimated by
+    their `lines` bucket, come to under 150 non-test lines when the plan has
+    another work phase; judge it now from the phase's `files`, and put such
+    items into one phase.
   - A work phase has `provides`: each contract (`kind`, `name`, `shape`,
     `used_by`) that a stage of another phase uses, plus those the outcomes
     need. `kind` is one of function, class, route, format, config, error,

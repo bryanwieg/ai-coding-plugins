@@ -18,11 +18,14 @@ enough; when you find no better alternative, report nothing for it. Report only 
 style are not findings.
 
 `plan-check.py` has already checked what needs no judgment: the plan's format
-and numbering, every outcome naming a work phase, `depends_on` against the
-contracts the phases list, the docs phase, `small-phase`, quotes against the
-documents, and cited lines. Do not re-check those. Stages and briefs do not
-exist yet: level 2 and level 3 write them, so report nothing about a stage's
-fields.
+and numbering, the docs phase being last, every outcome naming a work phase,
+each phase's `provides` and `files`, quotes against the documents, and cited
+lines. Do not re-check those. It has not yet checked `depends_on` against the
+contracts the phases use, nor `small-phase`: the full check reports them once
+every outline is written, when a phase split or order costs most to change.
+Judge both here, as `order-wrong` and `simpler-approach`. Stages and briefs do
+not exist yet: level 2 and level 3 write them, so report nothing about a
+stage's fields.
 
 ## Inputs
 
