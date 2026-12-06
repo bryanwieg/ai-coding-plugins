@@ -299,7 +299,7 @@ What each role picks:
 | --- | --- | --- |
 | `build`, `fix` | stage builds and review fixes | The lowest tier whose ratings meet all four needs; when none does, the top standard tier. |
 | `pass` | the structure pass and the audit | As `build` with needs coding 1, comprehension 1, context 1 and thinking 0. |
-| `review` | the phase review, and a practice revise before its premium try | The top standard tier. |
+| `review` | the phase review | The top standard tier. |
 | `top` | the premium reviser, and the phase review when a stage has coding, comprehension and context needs all 2, or coding 2 with thinking 2 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one tier lower, at least tier 1. |
 | `revise` | a stage's revise after failed builds | The lowest standard tier rated comprehension 2 and context 2, whatever built the stage (opus medium on the shipped table). |
