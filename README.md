@@ -316,8 +316,15 @@ entries win by name or key:
               "interface": {"where": path, "shows": str}, "exempt": [glob]}],
  "limits": {"statements" | "nesting" | "branches" | "params" | "returns" | "file_lines": int > 0},
  "premium_reviser": bool,
- "fail_level": "high" | "medium"}
+ "fail_level": "high" | "medium",
+ "check_rules": [{"files": glob, "tests": path}]}
 ```
+
+`check_rules` (both files' lists are joined) makes plan-check report a
+`checks` error for an unbuilt stage that edits a file matching `files` (an
+fnmatch glob; `*` crosses `/`) when no check command of the stage contains
+the path `tests`; an invalid entry is a settings error. This repository's
+registry requires `tests/test_guides.py` for the skills guides.
 
 `fail_level` (default `high`) sets the lowest measured level that fails the
 stage gate: with `medium`, each medium finding counts as high.

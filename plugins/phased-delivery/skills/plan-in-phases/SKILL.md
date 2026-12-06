@@ -175,7 +175,8 @@ hand. The shared files are `models.md`, the plan's model table, and the
    pytest-xdist, add `-n auto` to `suite` so it runs in parallel. The driver
    runs `suite` once per phase, and the review reuses a run that passed on the
    same commit; stage checks never run it. The driver reads it for every phase and stops without it.
-   `build.json` may also hold `helpers`, `limits`, `premium_reviser`, `reference` and `fail_level`
+   `build.json` may also hold `helpers`, `limits`, `premium_reviser`, `reference`, `fail_level`
+   and `check_rules`
    (format `practice settings`). The registry is the repository's
    `.phased-delivery/helpers.json`, in the same format; `build.json`
    entries override it by name and key. List under `helpers` each helper
@@ -189,6 +190,10 @@ hand. The shared files are `models.md`, the plan's model table, and the
    candidates: the old code a rewrite keeps beside the new until it is
    removed. `fail_level: "medium"` makes a medium measured finding fail
    the stage gate as a high one does; the default is `high`.
+   `check_rules: [{files: glob, tests: path}]` makes plan-check report a
+   `checks` error for an unbuilt stage that edits a file matching `files`
+   (an fnmatch glob, `*` crossing `/`) when no check command contains
+   `tests`; build.json's and the registry's lists are joined.
    `review_pair: "<model> <effort>"`, a row of the plan's `models.md`,
    pins the phase review (conformance) to that row instead of the
    `review` or `top` pick, for a trial of a cheaper reviewer; the driver

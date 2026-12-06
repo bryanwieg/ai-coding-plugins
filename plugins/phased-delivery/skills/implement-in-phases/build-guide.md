@@ -185,6 +185,17 @@ parallel. For each:
      `premium_reviser` on; Fable only within its weekly room. A reviser
      answer of `unchanged` or `escalate`, or a third practice revision in
      one run, halts `practice-unresolved`;
+   - blocked (exit 6): a check failed that passes at the phase's
+     `start_commit` and fails at HEAD, and an earlier commit of the phase
+     broke it. The attempt is recorded `blocked`, its `why` naming the
+     check, the stage of the first commit after the last phase commit at
+     which the check passes, and that commit (`blamed: {stage, commit}`,
+     the full SHA). A check failing at `start_commit` too is `failed`, as
+     before. A blocked attempt is no failed try of the revision and does not
+     use up its pair (`can-try` lets the pair try the stage again). The
+     driver runs the reviser on the blamed stage's phase, with the check
+     and the blamed commit as the problem (a halt `revise-capped` if it
+     leaves the plan unchanged), then builds the stage again;
    - failed: the paths outside the stage are restored and the stage is
      routed again;
    - budget stop: the first of a stage at its revision runs the reviser,
@@ -431,8 +442,10 @@ shows the count, and looks for a better alternative: one that lowers a
 measured value, raises none past its limit and keeps behaviour. The driver
 rules on the measured findings by the reviewer guides' decision table and
 adds its own (`by: driver`). Every file must match `review.schema.json`;
-a review stopped at its cap halts `review-capped`, a missing or invalid
-file `review-invalid`.
+a review stopped at its cap halts `review-capped`. A pass whose file is
+missing or fails the schema is called once more, with the problems in its
+inputs under `- The last file's problems:`; a valid second file goes on to
+the fixes, an invalid second file halts `review-invalid`.
 
 Round 2 runs again only the practice passes whose round-1 file has an
 entry, into `review-structure-r2.json` and `review-reuse-r2.json`, and

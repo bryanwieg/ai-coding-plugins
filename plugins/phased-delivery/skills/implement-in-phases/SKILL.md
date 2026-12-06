@@ -86,7 +86,7 @@ phase not yet built and `plan.json`, once.
 | --- | --- | --- |
 | `revise-failed` | The revised plan fails `plan-check.py`, or `build-check.py start` refused (a stage's file was already modified). | Revise until the detail's errors are gone, or remove the uncommitted changes from the working tree. |
 | `escalated` | The reviser says the problem is above this phase. | **Ask the user**; settle it in the specification, the design or the plan, then revise the stage files to match. |
-| `revise-capped` | A stage was revised twice for failures in this run, or its model pairs are used up and the reviser changed nothing. | **Ask the user**: go through the stage's attempts and brief with them, then revise the brief and raise its revision. |
+| `revise-capped` | A stage was revised twice for failures in this run, or its model pairs are used up and the reviser changed nothing, or a blocked try (a check broken by an earlier stage's commit, named in the detail) left the reviser's plan unchanged. | **Ask the user**: go through the stage's attempts and brief with them, then revise the brief and raise its revision. |
 | `builder-stopped` | The builder reported the brief cannot be built, and the reviser changed nothing. | Read the detail; revise the brief and raise its revision. |
 | `brief-changed` | A brief changed without a higher revision. | Raise the stage's revision, or restore the brief. |
 | `record-changed` | A model call changed a record; the driver restored it. | Check the directions named in the detail with the user. |
