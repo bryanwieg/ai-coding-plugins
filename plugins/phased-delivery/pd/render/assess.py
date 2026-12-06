@@ -36,8 +36,9 @@ def planning_calls(planning: dict | None, phases: list[RecordedPhase], tiers: di
     stages = list(itertools.chain.from_iterable(ph.stages.items() for ph in phases))
     briefs = [(sid, s["brief"]) for sid, s in stages]
     built = [(sid, tiers.get((a["model"], a["effort"]), "unknown"), a) for sid, a in _first_builds(phases).items()]
-    return [*(f"- {run_line(x)}" for x in runs), *(_layer_line(layer, runs) for layer in dict.fromkeys(
-            x["layer"] for x in runs)), f"- Boundary rejections: {sum(x['result'] == 'rejected' for x in runs)}",
+    layers = dict.fromkeys(x["layer"] for x in runs)
+    return [*(f"- {run_line(x)}" for x in runs), *(_layer_line(layer, runs) for layer in layers),
+            f"- Boundary rejections: {sum(x['result'] == 'rejected' for x in runs)}",
             f"- {candidates_line(briefs)}", f"- {kept_line(briefs)}",
             f"- {tiers_line(planning.get('planned_tiers') or {})}", _built_line(built), _writer_line(built, runs)]
 
