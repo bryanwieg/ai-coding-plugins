@@ -15,11 +15,10 @@ from pd.services.sources import relocated
 PACK_CAP = 80000
 
 
-def pack(plan_dir: str, sids: list[str], repo: str, base: str, cap: int = PACK_CAP,
-         review: tuple[str, ...] | None = None) -> str:
+def pack(plan_dir: str, sids: list[str], repo: str, base: str, review: tuple[str, ...] | None = None) -> str:
     """The context pack of those stages; ValueError for a stage not in the plan or a failing git. For a phase review,
     review names the sections it leaves out (helpers, headroom, definitions), and its changes show whole functions."""
-    omit = review or ()
+    omit, cap = review or (), PACK_CAP
     plan, phases = read_plan_files(plan_dir)
     stages = dict(itertools.chain.from_iterable(found.items() for _, _, found in phases))
     unknown = [sid for sid in sids if sid not in stages]

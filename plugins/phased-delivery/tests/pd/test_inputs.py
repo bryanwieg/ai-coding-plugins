@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
 
 from pd.render.inputs import failed_patch_line
-from pd.services.inputs import INLINE_PACK_CAP, PLUGIN, call_inputs
+from pd.services.inputs import PLUGIN, call_inputs
 from pd.services.run_context import planning
 
 LOAD_NEEDS = re.compile(r"(?m)^(Load: .*?)span \d+, (.*?); needs \S+$")
@@ -88,11 +88,11 @@ def test_inputs_match(tmp_path):
     split, reference = captured(c, "split", base), captured(c, "reference", base)
     patch = failed_patch_line("/w/03-build-02.1/failed.patch")
     assert patch == "- Failed try's diff: `/w/03-build-02.1/failed.patch`"
-    # the inline pack is the capped one; pd's pack gives plan-check.py's text, capped or at its default
+    # the whole pack is inline, as pd's pack gives plan-check.py's text, and context.md holds no second copy
     pack = c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD")
-    assert len(pack) > INLINE_PACK_CAP and "Left out (over the cap)" in split
-    assert c.planning.pack(c.plan_dir, ["02.1"], c.top, "HEAD", cap=30000) == captured(c, "pack30", base)
     assert pack == captured(c, "pack", base)
+    assert "Left out (over the cap):\nnone" in split
+    assert "Context pack:" not in reference
     assert "D2: Of two." in split and "D1: Of one." not in split and "D1: Of one." in reference
     assert "an earlier run's build" in split and "after the review" not in split
     assert "after the review" in reference and "before the review" not in reference

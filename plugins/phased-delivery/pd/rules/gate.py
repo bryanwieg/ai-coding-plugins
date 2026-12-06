@@ -29,7 +29,7 @@ def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[s
     return next((result, why) for hit, result, why in (
         (exit == 8, "stopped", "budget reached"),
         (exit != 0, "error", f"build exit {exit}"),
-        (bool(outside), "failed", "changed files outside the stage"),
+        (bool(outside), "failed", f"changed files outside the stage: {', '.join(outside)}"),
         (any(c["exit"] for c in checks), "failed", "check failed"),
         (any(f["level"] == "high" for f in measured), "failed", "measured"),
         (True, "accepted", "")) if hit)

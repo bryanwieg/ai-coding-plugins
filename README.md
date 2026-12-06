@@ -237,7 +237,7 @@ new. A stage may import the files of an earlier stage that provides a
 contract it uses, as it may an `existing` one. A builder's folder holds
 `inputs.md`: its brief, the contracts it uses, the decisions for its phase, the
 phase's notes and handoffs, and the code it edits or cites. `context.md` holds
-every decision, the whole context pack and every handoff under a numbered table
+every decision, every phase's notes and every handoff under a numbered table
 of contents, and `inputs.md` names it. It uses only the Python standard library;
 without Python, the planner checks by reading.
 
