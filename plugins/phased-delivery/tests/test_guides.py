@@ -289,7 +289,7 @@ PLANNING_TERMS = [
      ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Plan-check problems"],
      ["ignoring the needs lines", "padding uses", "answers"]),
     ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
-     ["Layer", "Plan folder", "Spec", "Design"], ["whole module in one stage", "pattern"]),
+     ["Layer", "Plan folder", "Spec", "Design", "Problems"], ["whole module in one stage", "pattern"]),
     ("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
      ["Layer", "Phase", "Plan folder", "Spec", "Design"], ["padding uses", "split candidate"]),
 ]

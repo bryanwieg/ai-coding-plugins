@@ -84,7 +84,10 @@ Settle each field in the order below, from the spec and the code you read.
     delete; a test file is listed like any other.
   - The last phase, and only the last, is kind `docs`: it updates or removes
     the documentation the change made stale and lists every work phase in
-    `depends_on`. `plan-check.py` rejects a plan without it.
+    `depends_on`. `plan-check.py` rejects a plan without it. Documentation
+    files are READMEs, changelogs and docs pages; prompt and skill files that
+    are the product are work, not docs, so a phase that edits them is a work
+    phase.
 
 For each existing interface a new contract resembles, read the code and copy
 its pattern: its naming, argument order and error form. Put the existing one
