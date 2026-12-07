@@ -276,11 +276,17 @@ function or class the stage provides as unreferenced. `build.json`'s
 `reference` globs name files the measurer never compares against for
 duplicates and candidates, such as the old code a rewrite keeps beside the
 new. A stage may import the files of an earlier stage that provides a
-contract it uses, as it may an `existing` one. A builder's folder holds
-`inputs.md`: its brief, the contracts it uses, the decisions for its phase, the
-phase's notes and handoffs, and the code it edits or cites. `context.md` holds
+contract it uses, as it may an `existing` one. Each driver call's folder holds
+`inputs.json`: the call's metadata (label, kind, stage, model, effort, commit
+and start), its items, each with a name, a source and its text, and their
+sizes. `inputs.md` is rendered from it: a builder's brief, the contracts it
+uses, the decisions for its phase, the phase's notes and handoffs, and the code
+it edits or cites. A builder's `context.md` holds
 every decision, every phase's notes and every handoff under a numbered table
-of contents, and `inputs.md` names it. It uses only the Python standard library.
+of contents, and `inputs.md` names it. Every call ends with structured output
+checked against the schema of its kind and kept as `report.json`, with
+`report.md` rendered from it; a call that exits 0 without it halts as a
+`build-error` naming `report.json`. It uses only the Python standard library.
 
 ### Build checks
 
@@ -301,8 +307,9 @@ that runs a whole test file); the project's whole test suite runs once per phase
 (see the phase driver). Every attempt goes into the stage file's
 `record`, with its seconds where they were timed, and `phase.md`'s status
 is rendered from the records, so a resumed session picks up where it
-stopped. The phase reviewer writes `review.json` in the
-phase folder with a closed list of finding types and an action for each:
+stopped. The phase reviewer returns its findings and verdict as structured output, and
+the driver writes `review.json` in the
+phase folder from it, with a closed list of finding types and an action for each:
 fix or remove it, ask the user, report a gap in the plan, or `note` it, which
 recommends keeping the code as it is and says why.
 
@@ -456,8 +463,12 @@ is null while the halt is open), so the history survives deleting `runs/`.
 
 The review is three passes on the phase's diff, all its stage and fix
 commits, two of them model calls: conformance (`phase-reviewer.md`, on the
-review route, writing `review.json`) and structure (`structure-reviewer.md`,
-`review-structure.json`). The structure pass runs on the pair routed with
+review route, written by the driver as `review.json`) and structure
+(`structure-reviewer.md`, written as `review-structure.json`). Each reviewer
+returns its findings and verdict as structured output; a report breaking the
+practice finding rules is asked for once more, with a `- The last report's
+problems:` line naming the rule, and a second such report halts
+`review-invalid`. The structure pass runs on the pair routed with
 `--role pass` and gets the phase's files measured from its start commit. It
 adds the findings the measurer cannot see, or marks a measured one
 `mismeasured`, and both reviewers look for a better alternative: one that
@@ -513,13 +524,13 @@ entries recorded without them, or `none`). A finished phase's report ends
 with the stage-stats table, see below.
 
 Every call (builder, fixer, reviewer, preparer, reviser) reports how the
-process served it in a `Process: <one sentence>` line, or `Process: none`,
-just before its last `Result:` or `Verdict:` line and never in its handoff.
-The driver stores the last such line as `feedback` on the stage's attempt or
-the phase's run, and stores nothing for `none`.
+process served it in the report's `process` field, a sentence or none. The
+driver stores it as `feedback` on the stage's attempt or the phase's run, and
+stores nothing for none.
 
-Each call's report may end with a `Handoff` section of at most 50 lines for
-later sessions. The driver keeps it as `handoff.md` in the call's folder and
+Each call's report may hold `handoff` lines, at most 50, for later sessions.
+The driver keeps them as `handoff.json` in the call's folder, with the writing
+call's label, stage, model, effort, commit and whether the try failed, and
 gives a phase's later calls its own handoffs. A dependent phase gets its
 dependency's review handoff, the pruned summary, and any after it, or all of
 that phase's handoffs when it has no review handoff. A review, prepare or
@@ -637,7 +648,7 @@ the plan directory's parent); it is the one option that writes, and nothing
 writes observed levels (`--observed` and `--table` are gone).
 
 The sheet covers time, tokens by role, failures, halts (from `record.halts`),
-revisions, review findings, the calls' `Process:` feedback, the planning and
+revisions, review findings, the calls' process feedback, the planning and
 build sessions found in the Claude transcripts (`--transcripts`, default
 `~/.claude/projects`) and the stage-stats tables. A session counts when its
 transcript names the plan directory; other work in the same session inside
@@ -646,7 +657,8 @@ machine shows `unknown`. The skill adds its reading and saves the report to
 `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/<plan>-<YYYY-MM-DD>.md`
 (`-2`, `-3` when the name exists), outside git, since a merged plan's
 directory and records are deleted. It never commits the report or edits the
-plan.
+plan. Input sizes come from each call's `inputs.json`; a run from before it
+shows them, and the context reads, as unknown.
 
 ### Auditing a repository
 
