@@ -19,7 +19,6 @@ plan and no phase diff; the inputs are instead:
 - Audit hotspot: `<file>:<line> <name>`, a function, or a whole file when no name is given, in a copy of the repository
 - Round: `1`
 - Measured findings: the measurer's findings on the hotspot, each with level, kind, line, name, metric, value and limit
-- Review file to write: `<path>`
 
 In an audit, review the hotspot's code in place of the phase's code: every
 rule below that names the phase's code applies to the hotspot. Give every
