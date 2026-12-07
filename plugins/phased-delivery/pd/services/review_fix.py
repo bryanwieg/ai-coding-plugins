@@ -14,7 +14,7 @@ from pd.data.records import set_findings
 from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, previous_lines
 from pd.rules import review
-from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line
+from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
 from pd.rules.load import needs
 from pd.rules.routing import is_top
 from pd.services.calls import call, keep_handoff, keep_patch, record_charged, route, stage_pair
@@ -312,8 +312,8 @@ def _fix_try(ctx, fix, at):
                      "prepared": prepared}, pair)
     logged = record_charged(ctx, sid, pair, res, flags)
     report = res["report"] or {}
-    stopped, reason = report.get("result") == "stopped", report.get("reason") or {}
-    why = ((stopped and (reason.get("why") or "the builder stopped")) or (res["edited"] and "edited the plan")
+    stopped = stop_why(report)
+    why = (stopped or (res["edited"] and "edited the plan")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
            or _commit(ctx, sid))
     keep_handoff(res, bool(why))
@@ -325,7 +325,7 @@ def _fix_try(ctx, fix, at):
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
     return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
-                 "stopped": stopped, "outside": reason.get("paths", [])}
+                 "stopped": bool(stopped), "outside": (report["reason"] or {}).get("paths", []) if stopped else []}
 
 
 def _fix_pair(ctx, fix, up, inputs):

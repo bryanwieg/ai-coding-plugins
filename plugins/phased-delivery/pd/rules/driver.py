@@ -375,7 +375,7 @@ def _after_gate(state, last, run):
     if last["code"] == 4:
         return _halt("build-error", call.get("stderr", ""), "build", sid)
     accepted = last["code"] == 0
-    stopped = _stop_why(call.get("report") or {})
+    stopped = stop_why(call.get("report") or {})
     if stopped or (accepted and call.get("edited")):
         why = stopped or "edited the plan"
         if stopped and call.get("folder"):  # the report's reason says why; report.md the rest
@@ -391,7 +391,7 @@ def _after_gate(state, last, run):
     return _stages(state, run, restore=last["attempt"]["outside"])
 
 
-def _stop_why(report):
+def stop_why(report: dict) -> str | None:
     """Why the builder's report stopped, None when it did not."""
     if report.get("result") != "stopped":
         return None

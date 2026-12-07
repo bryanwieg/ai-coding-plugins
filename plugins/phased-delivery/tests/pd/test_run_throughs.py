@@ -283,7 +283,8 @@ def fix_and_move(tmp_path):
     fixed = {"files": {"src/two.txt": "two, fixed\n"}, "structured": build_report("src/two.txt")}
     result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, outside, fixed])
     built(result)
-    assert "which 01.2 owns: fixing there" in result.stderr and "one step up" not in result.stderr
+    assert "[driver] fix 01.1: the fix needs src/two.txt, which 01.2 owns: fixing there" in result.stderr
+    assert "one step up" not in result.stderr
     assert "src/two.txt" in git(repo, "log", "--grep=Fixes-Stage: 01.2", "--name-only", "--format=")
 
 

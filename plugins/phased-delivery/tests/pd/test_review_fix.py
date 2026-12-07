@@ -62,7 +62,7 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     steps = list(script)
 
     def call(_ctx, ask, pair):
-        label, result, edit = steps.pop(0)
+        label, result, edit, *more = steps.pop(0)
         assert ask["label"] == label
         folder = Path(ctx.work) / f"{len(log.calls) + 1:02d}-{label}"
         folder.mkdir()
@@ -72,7 +72,8 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
         if label.startswith("review"):
             return {"exit": 0, "line": "Result: done", "report": None, "edited": False, "stderr": "",
                     "folder": str(folder), "result": result}
-        report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label]}
+        report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label],
+                  **(more[0] if more else {})}
         return {"exit": 0, "report": report, "edited": False, "stderr": "", "folder": str(folder), "result": result}
 
     monkeypatch.setattr(review_fix, "call", call)
@@ -239,3 +240,20 @@ def test_practice_passes_without_model(tmp_path, monkeypatch):
     # round 1's mismeasured ruling drops the measured limit finding in both rounds
     assert json.loads((phase / "review-structure.json").read_text())["findings"] == [ruling]
     assert json.loads((phase / "review-structure-r2.json").read_text())["findings"] == []
+
+
+def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
+    needs_b = {"needs": "b.py", "paths": ["b.py"], "why": "b.py holds it"}
+    script = [("review", "done", writes("review.json", finding("01.1", "a.py", 1))),
+              ("review-structure", "done", writes("review-structure.json")),
+              ("fix-01.1", "failed", nothing, {"reason": needs_b}),
+              ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs_b}),
+              ("fix-01.2", "accepted", nothing)]
+    ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
+                                                                                 "reuse"]}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    # a done try's reason paths do not move it: it climbs; a stopped one's move the fix to 01.2, which owns b.py
+    assert [(a["label"], model) for a, model, _ in log.calls[2:]] == [
+        ("fix-01.1", "m0"), ("fix-01.1", "m1"), ("fix-01.2", "m0")]
+    assert log.rejected == ["01.1"]
