@@ -33,7 +33,8 @@ GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE,
           "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md")}
 HANDOFF_CAP = 50
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
-SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise"})  # the kinds whose calls end with a checked structured report
+# the kinds whose calls end with a checked structured report
+SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure"})
 
 
 def call(ctx, ask: dict, pair: dict) -> dict:
@@ -175,9 +176,9 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
     """The gate's record of the call res as what, with the routed load of a build or fix; a premium call is charged
     to the Fable week, its cap when its cost is unknown (a stall), the most it could have cost."""
     line, report = res.get("line", ""), res.get("report")
-    why = line if what in RUNS and (what != "review" or line.startswith("Verdict:")) else ""
+    why = line if what in RUNS and what != "review" else ""
     if report and what in RUNS:
-        why = (report["reason"] or {}).get("why") or report["result"]
+        why = _report_why(report)
     args = SimpleNamespace(  # build-check.py record's options
         phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool="claude-code", model=pair["model"], effort=pair["effort"],
         exit_code=res["exit"], tokens=_number(res["tokens"]), cost=_number(res["cost"]),
@@ -196,6 +197,14 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         say(f"stage {what}: {logged['result']}{outside}")
     ctx.routing.charge(pair, _number(res["cost"]), what)
     return logged
+
+
+def _report_why(report):
+    """A gate record's why from a checked report: a review's verdict and blocking count, else its reason or result."""
+    if "verdict" in report:
+        blocking = sum(f["severity"] == "blocking" for f in report["findings"])
+        return f"{report['verdict']}, {blocking} blocking"
+    return (report["reason"] or {}).get("why") or report["result"]
 
 
 def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:

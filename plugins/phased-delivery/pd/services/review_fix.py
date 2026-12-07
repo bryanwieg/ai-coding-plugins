@@ -18,9 +18,10 @@ from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_lin
 from pd.rules.load import needs
 from pd.rules.routing import is_top
 from pd.services.calls import call, keep_handoff, keep_patch, record_charged, route, stage_pair
-from pd.services.gate import PRACTICE_KINDS, Declined, review_problems
+from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
+from pd.services.review_report import report_problems, write_review
 from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
                                      say, utc)
 
@@ -72,7 +73,7 @@ def _review(ctx, rnd, passes):
 
 
 def _pass(ctx, stages, kind, rnd, standard=False):
-    """One review pass, which writes its review file; a premium one stopped at its cap reruns once on the standard
+    """One review pass, whose report the driver writes as its review file; a premium one stopped at its cap reruns once on the standard
     review pick. The reuse pass and a practice round 2 call no model: the file has no findings, _review adds the
     driver's."""
     name = NAMES[(kind, rnd)]
@@ -80,19 +81,18 @@ def _pass(ctx, stages, kind, rnd, standard=False):
     if kind == "reuse" or (kind != "conformance" and rnd == 2):
         save_json(path, {"findings": [], "verdict": "ready"})
         return None
-    lines, routed = (_conformance(ctx, stages, path) if kind == "conformance"
+    lines, routed = (_conformance(ctx, stages) if kind == "conformance"
                      else _practice(ctx, stages, (kind, rnd)))
     pair = route(ctx, "review", {}, {}) if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     ask = _ask(name[:-5], kind, None, lines, "review")
     res = _review_call(ctx, ask, pair)
-    invalid = "" if res["exit"] else _invalid(path, name)
+    invalid = "" if res["exit"] else report_problems(path)
     if invalid:
-        say(f"{name[:-5]}: invalid file; again, told its problems")
-        if os.path.isfile(path):
-            os.remove(path)
-        res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last file's problems: {invalid}"]}, pair)
-        again = "" if res["exit"] else _invalid(path, name)
+        say(f"{name[:-5]}: invalid report; again, told its problems")
+        os.remove(path)
+        res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]}, pair)
+        again = "" if res["exit"] else report_problems(path)
         if again:
             raise Halt("review-invalid", again)
     if res["exit"] == 8 and pair["premium"] and not standard:
@@ -104,34 +104,26 @@ def _pass(ctx, stages, kind, rnd, standard=False):
 
 
 def _review_call(ctx, ask, pair):
-    """One review call, charged: its result; a call that failed to run halts."""
-    path = os.path.join(ctx.pdir, ask["label"] + ".json")  # a pass's label names its file
+    """One review call, charged: its result, its review file written from an exit-0 report; a call that failed to run
+    halts."""
     res = call(ctx, ask, pair)
     keep_handoff(res)
-    if res["exit"] and os.path.isfile(path):
-        os.remove(path)  # a review cut short is not a review; the rerun reviews again
+    if not res["exit"]:
+        write_review(os.path.join(ctx.pdir, ask["label"] + ".json"), res["report"])  # a pass's label names its file
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     record_charged(ctx, "review", pair, res, {})
     return res
 
 
-def _invalid(path, name):
-    """Why the review file at path is not valid, or "": missing or its problems."""
-    if not os.path.isfile(path):
-        return f"the review wrote no {name}"
-    return "; ".join(f"{p['where']}: {p['msg']}" for p in review_problems(path))
-
-
-def _conformance(ctx, stages, path):
+def _conformance(ctx, stages):
     """(lines, pair) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest."""
     suite = _review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
     base = phase_record(ctx)["start_commit"]
     loads = [needs(dimensions(s["brief"], ctx.git, base)) for s in stages.values()]
-    lines = [f"- Review file to write: `{path}`",
-             "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
+    lines = ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
              f"- {suite}"]
     pinned = ctx.settings.get("review_pair")
@@ -143,12 +135,10 @@ def _conformance(ctx, stages, path):
 def _practice(ctx, stages, key):
     """(lines, pair) of a practice pass, key its (kind, round), on the pass pair."""
     kind, rnd = key
-    path = os.path.join(ctx.pdir, NAMES[key])
     mine, unmeasured = _measure(ctx, stages, kind)
     listed = [finding_line(f) for f in mine]
     lines = [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
-             "- Not measured: " + (", ".join(unmeasured) or "none"),
-             f"- Review file to write: `{path}`"]
+             "- Not measured: " + (", ".join(unmeasured) or "none")]
     return lines, route(ctx, "pass", {}, {})
 
 
@@ -176,7 +166,7 @@ def _checked(ctx, key, old):
     kind, rnd = key
     name = NAMES[key]
     path = os.path.join(ctx.pdir, name)
-    invalid = _invalid(path, name)
+    invalid = report_problems(path)
     if invalid:
         raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]

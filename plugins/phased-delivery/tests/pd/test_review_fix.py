@@ -67,11 +67,11 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
         folder = Path(ctx.work) / f"{len(log.calls) + 1:02d}-{label}"
         folder.mkdir()
         (folder / "report.md").write_text(f"done\n\n**Handoff**\n- {label}\n\nResult: {result}\n")
-        edit(top, phase)
+        out = edit(top, phase)
         log.calls.append((ask, pair["model"], folder))
         if label.startswith("review"):
-            return {"exit": 0, "line": "Result: done", "report": None, "edited": False, "stderr": "",
-                    "folder": str(folder), "result": result}
+            return {"exit": 0, "report": out, "edited": False, "stderr": "", "folder": str(folder), "result": result,
+                    **(more[0] if more else {})}
         report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label],
                   **(more[0] if more else {})}
         return {"exit": 0, "report": report, "edited": False, "stderr": "", "folder": str(folder), "result": result}
@@ -88,10 +88,9 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     return ctx, top, phase, log
 
 
-def writes(name, *found):
-    def edit(_top, phase):
-        (phase / name).write_text(json.dumps({"findings": list(found), "verdict": "not-ready"}))
-    return edit
+def reports(*found):
+    """A review call's checked report with those findings."""
+    return lambda _top, _phase: {"findings": list(found), "verdict": "not-ready", "handoff": [], "process": None}
 
 
 def edits(text):
@@ -110,7 +109,7 @@ def measured_finding(kind, level, file, line, edited=True):
 
 
 def test_review_pair_pins_the_conformance_review(tmp_path, monkeypatch):
-    script = [("review", "done", writes("review.json")), ("review-structure", "done", writes("review-structure.json"))]
+    script = [("review", "done", reports()), ("review-structure", "done", reports())]
     ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
     ctx.settings = {**ctx.settings, "review_pair": "opus medium"}
     asked = []
@@ -125,11 +124,9 @@ def test_review_pair_pins_the_conformance_review(tmp_path, monkeypatch):
 
 def test_review_and_fix(tmp_path, monkeypatch):
     dup = {"type": "reuse", "kind": "duplicate", "level": "high"}
-    script = [("review", "done", writes("review.json", finding("01.1", "a.py", 1),
-                                        finding("01.3", "c.py", 2, **dup))),
-              ("review-structure", "done", writes("review-structure.json",
-                                                  finding("01.2", "b.py", 5, type="structure", kind="pattern",
-                                                          level="medium"))),
+    script = [("review", "done", reports(finding("01.1", "a.py", 1), finding("01.3", "c.py", 2, **dup))),
+              ("review-structure", "done", reports(finding("01.2", "b.py", 5, type="structure", kind="pattern",
+                                                           level="medium"))),
               ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n")),
               ("fix-01.3", "failed", nothing), ("fix-01.3", "failed", nothing), ("fix-01.3", "accepted", nothing),
               ("revise", "revised", nothing)]
@@ -188,6 +185,28 @@ def test_review_and_fix(tmp_path, monkeypatch):
     assert list(read_stages(SimpleNamespace(pdir=str(numbered)))) == ["04.1", "04.2", "04.10", "04.11"]
 
 
+def test_cut_short_review_leaves_no_file(tmp_path, monkeypatch):
+    def absent(top, phase):
+        assert not (phase / "review-structure.json").exists()
+        return reports(finding("01.2", "b.py", 5, type="structure", kind="pattern", level="low", size=None))(top, phase)
+
+    capped = {"exit": 8, "report": None}
+    script = [("review-structure", "capped", nothing, capped), ("review-structure", "done", absent),
+              ("review-structure", "failed", nothing, {"exit": 1, "report": None, "stderr": "boom"})]
+    ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    ctx.routing.route = lambda role, needs, asked: {"model": role, "effort": "high", "premium": role == "pass"}
+    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [], "not_measured": []})
+    review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["structure"]}))
+    # the premium call at its cap reruns on the standard review pick, whose report the driver writes
+    assert [model for _a, model, _f in log.calls] == ["pass", "review"]
+    [written] = json.loads((phase / "review-structure.json").read_text())["findings"]
+    assert "size" not in written and "by" not in written
+    (phase / "review-structure.json").unlink()
+    with pytest.raises(review_fix.Halt) as halted:
+        review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["structure"]}))
+    assert halted.value.reason == "build-error" and not (phase / "review-structure.json").exists()
+
+
 def test_finish_steps(tmp_path, monkeypatch):
     ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, [], suite="echo boom; exit 3")
     head = git(top, "rev-parse", "HEAD")
@@ -226,7 +245,7 @@ def test_plan_gap_dropped(tmp_path, monkeypatch):
 def test_practice_passes_without_model(tmp_path, monkeypatch):
     ruling = finding("01.2", "b.py", 1, type="structure", kind="limit", level="high", action="mismeasured")
     ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, [
-        ("review-structure", "done", writes("review-structure.json", ruling))])
+        ("review-structure", "done", reports(ruling))])
     measured = [measured_finding("limit", "high", "b.py", 1), measured_finding("candidate", "low", "b.py", 3, False)]
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": measured, "not_measured": []})
     for rnd in (1, 2):
@@ -244,8 +263,8 @@ def test_practice_passes_without_model(tmp_path, monkeypatch):
 
 def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
     needs_b = {"needs": "b.py", "paths": ["b.py"], "why": "b.py holds it"}
-    script = [("review", "done", writes("review.json", finding("01.1", "a.py", 1))),
-              ("review-structure", "done", writes("review-structure.json")),
+    script = [("review", "done", reports(finding("01.1", "a.py", 1))),
+              ("review-structure", "done", reports()),
               ("fix-01.1", "failed", nothing, {"reason": needs_b}),
               ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs_b}),
               ("fix-01.2", "accepted", nothing)]

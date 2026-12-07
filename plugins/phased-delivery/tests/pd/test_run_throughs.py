@@ -96,15 +96,19 @@ BUILD_ONE = {"files": {"src/one.txt": "one\n"}, "structured": build_report("src/
 BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/two.txt")}
 
 
-def review_step(phase=PHASE, findings=(), verdict="ready"):
-    return {"files": {f"{phase}/review.json": json.dumps({"findings": list(findings), "verdict": verdict})},
-            "report": "Reviewed."}
+def review_report(verdict, *findings):
+    """A conformance or structure pass's structured report, with every finding's optional fields given as null."""
+    nulls = {"size": None, "kind": None, "level": None}
+    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
 
 
-def practice(phase=PHASE, structure=()):
+def review_step(findings=(), verdict="ready"):
+    return review_report(verdict, *findings)
+
+
+def practice(structure=()):
     """The structure pass's step, with those findings; the reuse pass calls no model."""
-    return [{"files": {f"{phase}/review-structure.json": json.dumps({"findings": list(structure), "verdict": "ready"})},
-             "report": "Reviewed.\nVerdict: ready"}]
+    return [review_report("ready", *structure)]
 
 
 REVIEW, PRACTICE = review_step(), practice()
@@ -115,12 +119,6 @@ REFUSED = {"events": [{"type": "rate_limit_event", "written_at": "2026-12-02T23:
     "status": "rejected", "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": 1796255400},
                                              "seven_day": {"utilization": 0.81, "resetsAt": 1796299200}}}}],
            "report": "", "exit": 1}
-
-
-def review_report(verdict, *findings):
-    """A conformance or structure pass's structured report, with every finding's optional fields given as null."""
-    nulls = {"size": None, "kind": None, "level": None}
-    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
 
 
 def practice_finding(kind_type, kind, level, **more):
@@ -349,7 +347,7 @@ def plan_outside(tmp_path):
     (repo / PLAN_DIR).rename(outside)
     git(repo, "commit", "-q", "-am", "move the plan out")
     phase = outside / "01-demo"
-    built(drive(repo, [*HAPPY[:3], review_step(phase), *practice(phase)], phase=phase))
+    built(drive(repo, [*HAPPY[:3], REVIEW, *PRACTICE], phase=phase))
     assert "Status: built" in (phase / "phase.md").read_text()
     assert [s[:4] for s in subjects(repo)[:2]] == ["01.2", "01.1"]
     assert git(repo, "status", "--porcelain") == ""
@@ -404,14 +402,16 @@ def blocked_by_earlier_stage(tmp_path):
     assert "check grep -qx base src/base.txt broken by stage 01.1" in problem, problem
 
 
-INVALID_REVIEW = review_step(verdict="maybe")
+# a structure finding with no kind breaks a practice finding rule
+INVALID_REVIEW = review_step(findings=[{"type": "structure", "severity": "should-fix", "stage": "01.1",
+                                        "file": "src/one.txt", "line": 1, "evidence": "e", "action": "note"}])
 
 
 def invalid_review_retried(tmp_path):
     repo = make_repo(tmp_path)
     built(drive(repo, [*HAPPY[:3], INVALID_REVIEW, REVIEW, *PRACTICE]))
     first, second = call_inputs(tmp_path / "work", "review")
-    assert "maybe" not in first and "maybe" in second, second
+    assert "problems" not in first and "- The last report's problems: /findings/0: kind None" in second, second
 
 
 def invalid_review_twice_halts(tmp_path):
@@ -420,7 +420,7 @@ def invalid_review_twice_halts(tmp_path):
     assert result.returncode == 10 and halt(repo)[0] == "review-invalid", result.stdout + result.stderr
     assert calls(repo) == 5
     first, second = call_inputs(tmp_path / "work", "review")
-    assert "maybe" not in first and "maybe" in second, second
+    assert "problems" not in first and "- The last report's problems: /findings/0: kind None" in second, second
 
 
 SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, review_rounds, review_restart,
@@ -462,7 +462,6 @@ def test_structured_reports_written(tmp_path):
     assert "the contract is wrong" in problem, problem
 
 
-@pytest.mark.xfail(strict=True, reason="02.2 makes the driver write the review files from structured reports")
 def test_review_from_structured_output(tmp_path):
     repo = make_repo(tmp_path)
     bug = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/one.txt", "line": 1,
@@ -477,7 +476,7 @@ def test_review_from_structured_output(tmp_path):
     work = tmp_path / "work"
     for label, kind in (("review", "conformance"), ("review-structure", "structure")):
         folder = [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
-                  if p.name.split("-", 1)[1] == label][-1]
+                  if p.is_dir() and p.name.split("-", 1)[1] == label][-1]
         assert validate(json.loads((folder / "report.json").read_text()), call_schema(kind)) == [], label
     first, second = call_inputs(work, "review-structure")
     assert "- The last report's problems:" not in first and "- The last report's problems:" in second, second

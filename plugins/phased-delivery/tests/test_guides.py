@@ -170,7 +170,7 @@ def test_guides_ask_for_handoff():
     assert all("`handoff`: at most 50 lines" in texts[n] and "`**Handoff**`" not in texts[n]
                for n in ("stage-builder.md", "revise-guide.md"))
     reviewer = texts["phase-reviewer.md"]
-    assert "`**Handoff**`" in reviewer and "at most 50 lines" in reviewer
+    assert "`handoff`: at most 50 lines" in reviewer and "`**Handoff**`" not in reviewer
     assert "pruned summary" in reviewer
     assert "not checked facts" in reviewer
 
@@ -184,8 +184,12 @@ def test_guides_ask_for_process_line():
                for n in ("stage-builder.md", "revise-guide.md"))
     assert "`reason.paths`" in texts["stage-builder.md"] and "outside <path>" not in texts["stage-builder.md"]
     reviewer = texts["phase-reviewer.md"]
-    assert "`Process: <one sentence>`" in reviewer and "`Process: none`" in reviewer
-    assert reviewer.index("`**Handoff**`") < reviewer.index("`Process:") < reviewer.index("end your reply with one line: `Verdict:")
+    structure = " ".join((guides / "structure-reviewer.md").read_text().split())
+    for text in (reviewer, structure):
+        assert all(f"- `{field}`" in text for field in ("findings", "verdict", "handoff", "process")), text
+        assert "`process`: one sentence" in text and "or null for none" in text
+        assert not any(x in text.split("## Report")[1] for x in ("`Process:", "`Verdict:", "`**Handoff**`"))
+    assert "Review file to write" not in reviewer and "Review file to write: `<plan>" not in structure
 
 
 def test_assess_skill():
