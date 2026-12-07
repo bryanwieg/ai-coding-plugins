@@ -263,3 +263,10 @@ def test_dependency_halt():
         "stage 01.2 builds on 01.3, which is not committed"
     committed = {**later, "01.3": DONE}
     assert next_action(state(committed, did("commit", "01.1")))[:2] == ("build", "01.2")
+
+
+def test_every_halt_reason_is_in_the_phase_schema():
+    import json
+    from pathlib import Path
+    schema = json.loads((Path(__file__).parents[2] / "skills/plan-in-phases/phase.schema.json").read_text())
+    assert set(NEXT) <= set(schema["definitions"]["halt_reason"]["enum"])

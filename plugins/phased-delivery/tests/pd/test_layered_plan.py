@@ -63,6 +63,14 @@ def test_outline_stages_check_and_render(tmp_path):
     assert phase_md(tmp_path).count("Brief: written at prepare") == 2
 
 
+def test_outline_stage_names_decisions(tmp_path):
+    # a brief written at prepare keeps the outline's files, so a plan.json id there fails every brief try
+    def cited(f):
+        brief(f, "01.1")["files"][0]["role"] += " (D1)"
+    _, rows, _ = run(tmp_path, changed(layered, outlined, cited))
+    assert [(x["where"], x["kind"]) for x in rows if x["kind"] == "standalone"] == [("01.1/files/0/role", "standalone")]
+
+
 def test_spec_numbers_wait_for_briefs(tmp_path):
     (tmp_path / "rules.md").write_text("Users must log in.\n\n| Measured | Limit |\n|---|---|\n| Tries | 17 |\n")
     for files, extra in ((changed(layered, outlined), ()), (changed(gated), ("--outline-phase", "02"))):

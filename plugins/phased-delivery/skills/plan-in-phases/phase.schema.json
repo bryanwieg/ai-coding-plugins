@@ -5,7 +5,7 @@
     "halt_reason": {"enum": ["revise-failed", "escalated", "revise-capped", "builder-stopped", "brief-changed",
                              "record-changed", "models-stale", "session-only", "build-error", "stalled", "review-capped",
                              "review-invalid", "plan-gap", "question", "fix-failed", "suite-failed",
-                             "practice-unresolved"]}},
+                             "practice-unresolved", "brief-failed", "brief-questions", "dependency"]}},
   "properties": {
     "brief": {"type": "object", "additionalProperties": false,
       "required": ["role", "why", "how", "before", "after", "assumptions", "test_budget", "notes"],

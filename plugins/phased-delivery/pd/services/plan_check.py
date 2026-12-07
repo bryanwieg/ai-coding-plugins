@@ -21,7 +21,7 @@ from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
 from pd.rules.pushback import pushback_problems, routed, tier_mix
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
-                                   spec_number_problems, stage_problems, strings)
+                                   spec_number_problems, stage_problems, standalone_problems, strings)
 from pd.rules.tiers import choose
 from pd.services.load import dimensions
 from pd.services.models import MODELS_TABLE, offered_rows
@@ -248,7 +248,8 @@ def _stage_checked(sid, s, ctx):
     live = stage_status(s) != "done" and ctx["scope"] in (None, s["phase"])
     staged = {**s, "limits": ctx["limits"], "base": ctx["bases"][s["phase"]]}
     if is_outline(s["brief"]):
-        return revised + (_load_problems(sid, staged, ctx)[1] if live else [])
+        own = standalone_problems(s["file"], sid, s["brief"], ctx["ids"])  # the brief keeps the outline's text
+        return revised + (_load_problems(sid, staged, ctx)[1] if live else []) + own
     own = stage_problems(sid, s, ctx["ids"], ctx["docs"])
     repo_found = _repo_problems(sid, staged, ctx) if live else []
     basis, load_cites = _load_problems(sid, staged, ctx) if live else ([], [])
