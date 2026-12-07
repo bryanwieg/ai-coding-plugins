@@ -117,6 +117,12 @@ REFUSED = {"events": [{"type": "rate_limit_event", "written_at": "2026-12-02T23:
            "report": "", "exit": 1}
 
 
+def review_report(verdict, *findings):
+    """A conformance or structure pass's structured report, with every finding's optional fields given as null."""
+    nulls = {"size": None, "kind": None, "level": None}
+    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
+
+
 def practice_finding(kind_type, kind, level, **more):
     return {"type": kind_type, "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
             "evidence": "e", "action": "note", "kind": kind, "level": level, **more}
@@ -454,6 +460,30 @@ def test_structured_reports_written(tmp_path):
     assert stopped["result"] == "rejected" and "the contract is wrong" in stopped["why"], stopped
     [problem] = call_inputs(tmp_path / "work", "revise")
     assert "the contract is wrong" in problem, problem
+
+
+@pytest.mark.xfail(strict=True, reason="02.2 makes the driver write the review files from structured reports")
+def test_review_from_structured_output(tmp_path):
+    repo = make_repo(tmp_path)
+    bug = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/one.txt", "line": 1,
+           "evidence": "e", "action": "note"}
+    broken = {**practice_finding("structure", "pattern", "low", action="note"), "kind": None, "level": None, "size": None}
+    noted = {**practice_finding("structure", "pattern", "low", action="note"), "size": None}
+    steps = [*HAPPY[:3], review_report("not-ready", bug), review_report("ready", broken), review_report("ready", noted)]
+    drive(repo, steps)
+    assert read(repo, "review.json") == {"findings": [bug], "verdict": "not-ready"}
+    assert read(repo, "review-structure.json") == {"findings": [{k: v for k, v in noted.items() if k != "size"}],
+                                                   "verdict": "ready"}
+    work = tmp_path / "work"
+    for label, kind in (("review", "conformance"), ("review-structure", "structure")):
+        folder = [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
+                  if p.name.split("-", 1)[1] == label][-1]
+        assert validate(json.loads((folder / "report.json").read_text()), call_schema(kind)) == [], label
+    first, second = call_inputs(work, "review-structure")
+    assert "- The last report's problems:" not in first and "- The last report's problems:" in second, second
+    twice = make_repo(tmp_path / "twice")
+    result = drive(twice, [*HAPPY[:3], review_report("ready", broken), review_report("ready", broken)])
+    assert result.returncode == 10 and halt(twice)[0] == "review-invalid", result.stdout + result.stderr
 
 
 def test_build_without_structured_report_halts(tmp_path):
