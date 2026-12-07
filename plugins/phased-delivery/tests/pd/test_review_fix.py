@@ -66,7 +66,9 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
         assert ask["label"] == label
         folder = Path(ctx.work) / f"{len(log.calls) + 1:02d}-{label}"
         folder.mkdir()
-        (folder / "report.md").write_text(f"done\n\n**Handoff**\n- {label}\n\nResult: {result}\n")
+        (folder / "inputs.json").write_text(json.dumps({"call": {"label": label, "kind": "fake", "stage": None,
+                                                                  "model": pair["model"], "effort": "high",
+                                                                  "commit": "c0", "started": "t"}}))
         out = edit(top, phase)
         log.calls.append((ask, pair["model"], folder))
         if label.startswith("review"):
@@ -74,6 +76,7 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
                     **(more[0] if more else {})}
         report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label],
                   **(more[0] if more else {})}
+        (folder / "report.json").write_text(json.dumps(report))
         return {"exit": 0, "report": report, "edited": False, "stderr": "", "folder": str(folder), "result": result}
 
     monkeypatch.setattr(review_fix, "call", call)

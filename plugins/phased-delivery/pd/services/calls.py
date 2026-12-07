@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
-from pd.effects.models import UNKNOWN
+from pd.effects.models import UNKNOWN, write_inputs
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
@@ -47,10 +47,11 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
     guide = GUIDES[ask["kind"]]
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
-    inputs, reference, _ = prompt_inputs(record, ask["kind"], ask["sid"])
+    inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
     schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
-    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair | schema}
+    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair | schema,
+           "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
     (result, timed), before = _tries(ctx, job, present)
     records, briefs = _guard(before, ask["keep_briefs"])
@@ -120,12 +121,25 @@ def _one(ctx, job):
     watcher = threading.Thread(target=_follow, args=(label, os.path.join(folder, "progress.log"), done), daemon=True)
     watcher.start()
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
+    _save_inputs(ctx, job, started)
     try:
         result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, call_limits())
     finally:
         done.set()
         watcher.join()
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
+
+
+def _save_inputs(ctx, job, started):
+    """Write the try's inputs.json: the record with the call's metadata and the sizes of its parts."""
+    folder, pair, reference = job["folder"], job["pair"], job["reference"]
+    # write_inputs' text is inputs.md's whole content; Models.call writes the same files again
+    prompt = write_inputs(folder, job["inputs"], reference)
+    meta = {"label": job["label"], "kind": job["kind"], "stage": job["sid"], "model": pair["model"],
+            "effort": pair["effort"], "commit": ctx.git.head(), "started": started}
+    sizes = {"prompt": len(prompt), "reference": None if reference is None else len(reference),
+             "handoffs": len(job["handoffs"])}
+    save_json(os.path.join(folder, "inputs.json"), {"call": meta, **job["record"], "sizes": sizes})
 
 
 def _stall_halt(job, verdict, stalls):
@@ -213,12 +227,14 @@ def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
 
 
 def keep_handoff(res: dict, failed: bool = False) -> None:
-    """Keep the call's handoff as handoff.md in its folder: the checked report's handoff lines; a call without a
-    report, or with an empty list, keeps none."""
+    """Keep the call's handoff as handoff.json, every line with its writer's metadata from inputs.json, and as
+    handoff.md cut to HANDOFF_CAP, in its folder: the checked report's handoff lines; a call without a report, or
+    with an empty list, keeps none."""
     report = res.get("report")
     section = report["handoff"] if report else None
     if not section:
         return
+    _save_handoff(res["folder"], section, failed)
     cut = len(section) - HANDOFF_CAP
     number, name = os.path.basename(res["folder"]).split("-", 1)
     # the call's number tells two rounds' handoffs of one step apart
@@ -226,6 +242,17 @@ def keep_handoff(res: dict, failed: bool = False) -> None:
     kept = [f"Handoff from {label}:", *section[:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])]
     with open(os.path.join(res["folder"], "handoff.md"), "w") as f:
         f.write("\n".join(kept) + "\n")
+
+
+def _save_handoff(folder, lines, failed):
+    """Write folder's handoff.json; the folder lies at <plan folder>/runs/<phase dir>/<stamp>/<NN-label>."""
+    meta = load_json(os.path.join(folder, "inputs.json"))["call"]
+    phase_dir = os.path.dirname(os.path.dirname(folder))
+    plan_dir = os.path.dirname(os.path.dirname(phase_dir))
+    save_json(os.path.join(folder, "handoff.json"), {
+        "folder": os.path.relpath(folder, plan_dir), "label": meta["label"],
+        "phase": os.path.basename(phase_dir).split("-", 1)[0], "stage": meta["stage"], "model": meta["model"],
+        "effort": meta["effort"], "commit": meta["commit"], "failed": failed, "lines": lines})
 
 
 def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> dict:

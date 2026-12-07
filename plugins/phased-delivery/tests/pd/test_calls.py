@@ -190,6 +190,10 @@ REVISED = {"result": "revised", "level": None, "reason": None, "files": [], "ver
            "deviations": [], "handoff": [], "process": None}
 
 
+CALLED = {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": "m", "effort": "high", "commit": "c0",
+          "started": "2026-12-03T10:00:00Z"}
+
+
 def reported(code, structured):
     return lambda folder: (code, "", structured)
 
@@ -248,6 +252,7 @@ def test_handoff_and_why_from_report(tmp_path, monkeypatch):
     for name, report in [("03-build-01.1", {**BUILT, "handoff": lines}), ("04-fix-01.1", {**BUILT, "handoff": []}),
                          ("05-review", None)]:
         (tmp_path / name).mkdir()
+        (tmp_path / name / "inputs.json").write_text(json.dumps({"call": CALLED}))
         calls.keep_handoff({"folder": str(tmp_path / name), "report": report})
     built = (tmp_path / "03-build-01.1" / "handoff.md").read_text().splitlines()
     assert built == ["Handoff from build-01.1 (call 03):", *lines[:50], "(10 more lines cut)"]
@@ -263,3 +268,40 @@ def test_handoff_and_why_from_report(tmp_path, monkeypatch):
         res = calls.call(ctx, ask(label=kind, kind=kind, keep_briefs=False, what=kind), PAIR)
         calls.record_charged(ctx, kind, PAIR, res, {})
     assert [a.why for a in recorded] == ["the spec is wrong", "unchanged"]
+
+
+def test_call_writes_inputs_json(tmp_path, monkeypatch):
+    ctx, top, _, _ = make_ctx(tmp_path, monkeypatch, [refused, done])
+    res = calls.call(ctx, ask(), PAIR)
+    head = subprocess.run(["git", "-C", str(top), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+    record = calls.call_inputs(ctx, "01.1", "build", [])
+    final, rejected = Path(res["folder"]), Path(res["folder"] + ".rejected-1")
+    starts = [json.loads((f / "inputs.json").read_text())["call"]["started"] for f in (rejected, final)]
+    assert starts == ["2026-12-03T10:00:00Z", res["started"]] and starts[0] != starts[1]
+    for folder, started in zip((rejected, final), starts):
+        written = json.loads((folder / "inputs.json").read_text())
+        assert written["call"] == {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": "m",
+                                   "effort": "high", "commit": head, "started": started}
+        assert {k: written[k] for k in ("items", "handoffs", "reference")} == record
+        assert written["sizes"] == {"prompt": len((folder / "inputs.md").read_text()), "reference": None,
+                                    "handoffs": 0}
+
+
+def test_keep_handoff_writes_handoff_json(tmp_path):
+    lines = [f"line {n}" for n in range(60)]
+    folder = tmp_path / "plan" / "runs" / "01-x" / "20261203T100000Z" / "03-build-01.1"
+    folder.mkdir(parents=True)
+    (folder / "inputs.json").write_text(json.dumps({"call": CALLED}))
+    expected = {"folder": "runs/01-x/20261203T100000Z/03-build-01.1", "label": "build-01.1", "phase": "01",
+                "stage": "01.1", "model": "m", "effort": "high", "commit": "c0", "lines": lines}
+    res = {"folder": str(folder), "report": {**BUILT, "handoff": lines}}
+    calls.keep_handoff(res, True)
+    assert json.loads((folder / "handoff.json").read_text()) == {**expected, "failed": True}
+    calls.keep_handoff(res)
+    assert json.loads((folder / "handoff.json").read_text()) == {**expected, "failed": False}
+    for report in (None, {**BUILT, "handoff": []}):
+        empty = folder.parent / "04-fix-01.1"
+        empty.mkdir(exist_ok=True)
+        calls.keep_handoff({"folder": str(empty), "report": report})
+        assert not list(empty.iterdir())
