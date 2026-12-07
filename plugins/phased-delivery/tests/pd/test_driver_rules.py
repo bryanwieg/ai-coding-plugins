@@ -212,6 +212,9 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
      ("brief", "01.1", {"up": 1, "problems": [PROBLEM]})),
     ("brief: the third try", state(OUTLINES, did("brief", "01.1", up=1, problems=[PROBLEM], fresh=True)),
      ("brief", "01.1", {"up": 2, "problems": [PROBLEM]})),
+    ("brief: a retry keeps the earlier tries' problems", state(OUTLINES, did(
+        "brief", "01.1", up=1, shown=[PROBLEM], problems=[{**PROBLEM, "msg": "no files"}, PROBLEM], fresh=True)),
+     ("brief", "01.1", {"up": 2, "problems": [PROBLEM, {**PROBLEM, "msg": "no files"}]})),
     ("brief: the third failure halts", state(OUTLINES, did("brief", "01.1", up=2, problems=[PROBLEM], fresh=True)),
      halted("brief-failed", "prepare", "01.1", "stage 01.1: the brief failed 3 tries: src/a.py: no goal")),
     ("brief: questions halt", state(OUTLINES, did("brief", "01.1", up=0, problems=[], questions=True, fresh=True)),

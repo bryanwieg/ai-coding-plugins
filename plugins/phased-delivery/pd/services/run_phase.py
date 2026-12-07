@@ -162,7 +162,7 @@ def _amend_run(ctx, fields):
 
 
 def _problem_lines(problems):
-    """The plan-check lines of the last try's problems, for its retry."""
+    """The plan-check lines of the earlier tries' problems, for a retry."""
     return ["- Plan-check problems:", *(f"  - {json.dumps(x)}" for x in problems)] if problems else []
 
 

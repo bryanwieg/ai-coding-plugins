@@ -205,15 +205,17 @@ def _first_outline(state):
 
 
 def _brief(sid, run, last, up, problems):
-    """The brief call for sid at ladder step up; fresh and plan_check ride along for the prepare step after."""
-    return Action("brief", sid, {"up": up, "problems": problems, "run": run, "fresh": last["fresh"],
+    """The brief call for sid at ladder step up; fresh and plan_check ride along for the prepare step after, and
+    shown keeps the problems this try sees, since its result's problems replace them."""
+    return Action("brief", sid, {"up": up, "problems": problems, "shown": problems, "run": run, "fresh": last["fresh"],
                                  "plan_check": last.get("plan_check")})
 
 
 def _after_brief(state, last, run):
     """The next brief, the same one again with its problems at the next up, a halt, or the prepare step's rest.
 
-    A failed try carries at least one problem; questions mean the call answered with questions.json.
+    A failed try carries at least one problem, and its retry gets those and every earlier try's; questions mean the
+    call answered with questions.json.
     """
     sid, problems, up = last["stage"], last.get("problems"), last["up"]
     if last.get("questions"):
@@ -224,7 +226,9 @@ def _after_brief(state, last, run):
     if up + 1 >= BRIEF_TRIES:
         text = "; ".join(f"{p['file'] or p['where']}: {p['msg']}" for p in problems)
         return _halt("brief-failed", f"stage {sid}: the brief failed {BRIEF_TRIES} tries: {text}", "prepare", sid)
-    return _brief(sid, run, last, up + 1, problems)
+    # every try starts from the outline, so a retry sees every earlier try's problems, not only the last one's
+    shown = last.get("shown", [])
+    return _brief(sid, run, last, up + 1, [*shown, *(p for p in problems if p not in shown)])
 
 
 def _prepare_reason(brief, plan_failed):
