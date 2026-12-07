@@ -159,3 +159,14 @@ def test_usage_errors(repo):
         (repo / "plan" / "build.json").write_text(json.dumps({**BUILD, key: 5}))
         wrong = plan(repo, [])
         assert wrong.returncode == 2 and "build.json" in wrong.stderr and key in wrong.stderr, wrong.stderr
+
+
+def test_build_finding_citing_a_decision_id_stands_alone(repo):
+    finding = {"type": "gap", "when": "build", "phase": "01", "stage": None, "evidence": "D1 leaves the limit open.",
+               "recommendation": "Settle it in the outline."}
+    result = plan(repo, [LEVEL1, {"structured": {"findings": [finding]}}, *FULL[2:]])
+    assert result.returncode == 0, result.stderr
+    notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"]["notes"]
+    text = PLANNED["plan.json"]["decisions"][0]["text"]
+    assert f'Review round 1, at build: 01: the decision "{text}" leaves the limit open.' in " ".join(notes), notes
+    assert checked(repo) == {"01": 0, "02": 0}

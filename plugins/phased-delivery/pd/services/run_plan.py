@@ -8,6 +8,7 @@ from pd.data.plan import stage_names
 from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
 from pd.rules.plan_driver import PlanState, next_plan_action
+from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
 from pd.services.calls import route
 from pd.services.load import context_lines
@@ -176,10 +177,17 @@ def _noted(ctx, phase, brief):
     reviews = {(r["layer"], r["phase"]): r for r in _planning(ctx)["runs"]
                if r["layer"] in REVIEWS and r["result"] == "accepted"}
     kept = [n for n in brief.get("notes", []) if not n.startswith(NOTE)]
+    decisions = {d["id"]: d["text"] for d in _read(ctx.plan_dir, "plan.json")["decisions"]}
     for run in reviews.values():
-        kept += [f"{NOTE}{f['stage'] or f['phase']}: {f['evidence']} {f['recommendation']}"
+        kept += [_standalone(f"{NOTE}{f['stage'] or f['phase']}: {f['evidence']} {f['recommendation']}", decisions)
                  for f in run.get("findings") or [] if f["when"] == "build" and f.get("phase") == phase]
     return {**brief, "notes": kept}
+
+
+def _standalone(note, decisions):
+    """note with each plan.json decision id a reviewer cited replaced by the decision's text: a phase file stands
+    alone, and plan-check refuses the ids in it."""
+    return PLAN_IDS.sub(lambda m: f"the decision \"{decisions[m[0]]}\"" if m[0] in decisions else m[0], note)
 
 
 def _planning(ctx):
