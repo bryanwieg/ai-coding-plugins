@@ -167,6 +167,7 @@ def test_handoffs_gathered_from_handoff_json(tmp_path):
         record = call_inputs(c, sid, kind, ["- Problem: p"])
         assert [h["folder"] for h in record["handoffs"]] == gathered, kind
         assert [h["failed"] for h in record["handoffs"]] == [False, False, False, True]
+        assert [h["phase"] for h in record["handoffs"]] == ["01", "01", "02", "02"]
         assert all(x["name"] and x["source"] for x in record["items"])
         lines, reference, _ = prompt_inputs(record, kind, sid)
         assert "only markdown" not in "\n".join(lines) + (reference or "")

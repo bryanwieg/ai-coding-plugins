@@ -194,6 +194,14 @@ CALLED = {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": "m",
           "started": "2026-12-03T10:00:00Z"}
 
 
+def plan_ctx(tmp_path):
+    """A ctx of phase 01's run: its plan folder holds plan.json, its phase folder 01-x."""
+    plan = tmp_path / "plan"
+    plan.mkdir(exist_ok=True)
+    (plan / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}]}))
+    return SimpleNamespace(plan_dir=str(plan), pdir=str(plan / "01-x"))
+
+
 def reported(code, structured):
     return lambda folder: (code, "", structured)
 
@@ -249,18 +257,19 @@ def test_report_text():
 
 def test_handoff_and_why_from_report(tmp_path, monkeypatch):
     lines = [f"line {n}" for n in range(60)]
+    kept = plan_ctx(tmp_path)
     for name, report in [("03-build-01.1", {**BUILT, "handoff": lines}), ("04-fix-01.1", {**BUILT, "handoff": []}),
                          ("05-review", None)]:
         (tmp_path / name).mkdir()
         (tmp_path / name / "inputs.json").write_text(json.dumps({"call": CALLED}))
         if report:
             (tmp_path / name / "report.json").write_text(json.dumps(report))
-        calls.keep_handoff({"folder": str(tmp_path / name)})
+        calls.keep_handoff(kept, {"folder": str(tmp_path / name)})
     assert json.loads((tmp_path / "03-build-01.1" / "handoff.json").read_text())["lines"] == lines
     assert not list(tmp_path.glob("*/handoff.md"))
     assert not (tmp_path / "04-fix-01.1" / "handoff.json").exists() and not (tmp_path / "05-review" / "handoff.json").exists()
     (tmp_path / "05-review" / "report.md").write_text("Reviewed.\n\n**Handoff**\n- look at b\n\nVerdict: ready\n")
-    calls.keep_handoff({"folder": str(tmp_path / "05-review")})  # report.md's section is never read
+    calls.keep_handoff(kept, {"folder": str(tmp_path / "05-review")})  # report.md's section is never read
     assert not (tmp_path / "05-review" / "handoff.json").exists()
     escalated = {**REVISED, "result": "escalate", "level": "spec",
                  "reason": {"needs": "n", "paths": [], "why": "the spec is wrong"}}
@@ -298,14 +307,23 @@ def test_keep_handoff_writes_handoff_json(tmp_path):
     expected = {"folder": "runs/01-x/20261203T100000Z/03-build-01.1", "label": "build-01.1", "phase": "01",
                 "stage": "01.1", "model": "m", "effort": "high", "commit": "c0", "lines": lines}
     (folder / "report.json").write_text(json.dumps({**BUILT, "handoff": lines}))
-    res = {"folder": str(folder)}
-    calls.keep_handoff(res, True)
+    ctx, res = plan_ctx(tmp_path), {"folder": str(folder)}
+    calls.keep_handoff(ctx, res, True)
     assert json.loads((folder / "handoff.json").read_text()) == {**expected, "failed": True}
-    calls.keep_handoff(res)
+    calls.keep_handoff(ctx, res)
     assert json.loads((folder / "handoff.json").read_text()) == {**expected, "failed": False}
+    assert not (folder / "handoff.md").exists()
+    # a --work folder outside the plan's runs still records the run's phase
+    work = tmp_path / "elsewhere" / "03-build-01.1"
+    work.mkdir(parents=True)
+    for name in ("inputs.json", "report.json"):
+        (work / name).write_text((folder / name).read_text())
+    calls.keep_handoff(ctx, {"folder": str(work)})
+    assert json.loads((work / "handoff.json").read_text()) == {
+        **expected, "folder": "../elsewhere/03-build-01.1", "failed": False}
     empty = folder.parent / "04-fix-01.1"
     empty.mkdir()
-    calls.keep_handoff({"folder": str(empty)})
+    calls.keep_handoff(ctx, {"folder": str(empty)})
     (empty / "report.json").write_text(json.dumps({**BUILT, "handoff": []}))
-    calls.keep_handoff({"folder": str(empty)})
+    calls.keep_handoff(ctx, {"folder": str(empty)})
     assert [p.name for p in empty.iterdir()] == ["report.json"]

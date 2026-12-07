@@ -23,7 +23,7 @@ from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
 from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
-from pd.services.run_context import Halt, gated, last_line, phase_record, plan_rel, read_stages, restore, say, utc
+from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
 GUIDE_DIR = os.path.join(PLUGIN, "skills", "implement-in-phases")
 REVISE_GUIDE = os.path.join(GUIDE_DIR, "revise-guide.md")
@@ -225,7 +225,7 @@ def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
     return path
 
 
-def keep_handoff(res: dict, failed: bool = False) -> None:
+def keep_handoff(ctx, res: dict, failed: bool = False) -> None:
     """Keep the call's handoff as handoff.json in its folder: every line of the folder's report.json handoff with
     its writer's metadata from inputs.json; a call without a report, or with an empty list, keeps none. The
     50-line cut applies when later inputs are rendered."""
@@ -233,18 +233,16 @@ def keep_handoff(res: dict, failed: bool = False) -> None:
     # the folder's report, not res's: a committed try's res carries only its folder
     section = load_json(path)["handoff"] if os.path.exists(path) else None
     if section:
-        _save_handoff(res["folder"], section, failed)
+        _save_handoff(ctx, res["folder"], {"failed": failed, "lines": section})
 
 
-def _save_handoff(folder, lines, failed):
-    """Write folder's handoff.json; the folder lies at <plan folder>/runs/<phase dir>/<stamp>/<NN-label>."""
+def _save_handoff(ctx, folder, kept):
+    """Write folder's handoff.json: kept's failed flag and lines with the call's metadata; the phase is the run's,
+    as a --work folder may lie outside the plan's runs."""
     meta = load_json(os.path.join(folder, "inputs.json"))["call"]
-    phase_dir = os.path.dirname(os.path.dirname(folder))
-    plan_dir = os.path.dirname(os.path.dirname(phase_dir))
     save_json(os.path.join(folder, "handoff.json"), {
-        "folder": os.path.relpath(folder, plan_dir), "label": meta["label"],
-        "phase": os.path.basename(phase_dir).split("-", 1)[0], "stage": meta["stage"], "model": meta["model"],
-        "effort": meta["effort"], "commit": meta["commit"], "failed": failed, "lines": lines})
+        "folder": os.path.relpath(folder, ctx.plan_dir), "label": meta["label"], "phase": phase_number(ctx),
+        "stage": meta["stage"], "model": meta["model"], "effort": meta["effort"], "commit": meta["commit"], **kept})
 
 
 def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> dict:

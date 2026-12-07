@@ -107,7 +107,7 @@ def _review_call(ctx, ask, pair):
     """One review call, charged: its result, its review file written from an exit-0 report; a call that failed to run
     halts."""
     res = call(ctx, ask, pair)
-    keep_handoff(res)
+    keep_handoff(ctx, res)
     if not res["exit"]:
         write_review(os.path.join(ctx.pdir, ask["label"] + ".json"), res["report"])  # a pass's label names its file
     if res["exit"] not in (0, 8):
@@ -307,7 +307,7 @@ def _fix_try(ctx, fix, at):
     why = (stopped or (res["edited"] and "edited the plan")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
            or _commit(ctx, sid))
-    keep_handoff(res, bool(why))
+    keep_handoff(ctx, res, bool(why))
     if not why:
         return "", {**at, "high": [], "pair": pair, "patch": None}
     kept = keep_patch(ctx, res["folder"], changed(ctx)) if logged["result"] in ("accepted", "failed") else None
@@ -378,7 +378,7 @@ def revise(ctx, ask: dict, pair: dict) -> tuple[str | None, str]:
     """The reviser's call for ask on pair, recorded as ask's what: ('revised' or 'unchanged', or None for an
     escalation or no result; the text an escalation's halt shows). Raises Halt build-error when the call fails."""
     res = call(ctx, ask, pair)
-    keep_handoff(res)
+    keep_handoff(ctx, res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     record_charged(ctx, ask["what"], pair, res, {})

@@ -234,7 +234,7 @@ def _gate(ctx, action):
     code = CODES[logged["result"]]
     committable = code == 0 and not res["edited"] and (res["report"] or {}).get("result") == "done"
     if not committable:
-        keep_handoff(res, True)
+        keep_handoff(ctx, res, True)
     run = {**args["run"], "try": {"folder": res["folder"]}}
     return {"code": code, "attempt": logged, "run": _with_patch(ctx, run, sid, res) if code in (1, 6) else run}
 
@@ -247,9 +247,9 @@ def _commit(ctx, action):
     except Halt as h:
         if h.reason == "brief-changed":
             raise
-        keep_handoff(tried, True)
+        keep_handoff(ctx, tried, True)
         return {"refused": last_line(str(h.__cause__))}
-    keep_handoff(tried)
+    keep_handoff(ctx, tried)
     say(f"stage {sid}: committed {sha}")
     return {}
 

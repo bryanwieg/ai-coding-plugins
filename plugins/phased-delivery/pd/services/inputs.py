@@ -135,18 +135,12 @@ def handoffs(ctx) -> list[dict]:
     phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
     dirs = {p["phase"]: p["dir"] for p in phases}
     mine = next(p for p in phases if p["dir"] == os.path.basename(ctx.pdir))
-    others = itertools.chain.from_iterable(_tagged(d, _since_review(_call_files(_run_folders(ctx, dirs[d]))))
+    others = itertools.chain.from_iterable(_since_review(_call_files(_run_folders(ctx, dirs[d])))
                                            for d in mine["depends_on"])
     works = _run_folders(ctx, os.path.basename(ctx.pdir))
-    own = _tagged(mine["phase"], _call_files(works if ctx.work in works else [*works, ctx.work]))
+    own = _call_files(works if ctx.work in works else [*works, ctx.work])
     # the oldest of other phases go first, as they come first, so a cap drops them first
-    ordered = sorted(others, key=lambda x: _call_order(x[1])) + own
-    # the phase gathered for: a work folder outside the plan's runs gives handoff.json no phase of its own
-    return [{**load_json(p), "phase": phase} for phase, p in ordered]
-
-
-def _tagged(phase, paths):
-    return [(phase, p) for p in paths]
+    return [load_json(p) for p in sorted(others, key=_call_order) + own]
 
 
 def _since_review(paths):
