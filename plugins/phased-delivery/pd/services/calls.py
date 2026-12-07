@@ -31,7 +31,6 @@ GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE,
           "conformance": os.path.join(GUIDE_DIR, "phase-reviewer.md"),
           "structure": os.path.join(GUIDE_DIR, "structure-reviewer.md"),
           "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md")}
-HANDOFF_CAP = 50
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure"})
@@ -227,21 +226,14 @@ def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
 
 
 def keep_handoff(res: dict, failed: bool = False) -> None:
-    """Keep the call's handoff as handoff.json, every line with its writer's metadata from inputs.json, and as
-    handoff.md cut to HANDOFF_CAP, in its folder: the checked report's handoff lines; a call without a report, or
-    with an empty list, keeps none."""
-    report = res.get("report")
-    section = report["handoff"] if report else None
-    if not section:
-        return
-    _save_handoff(res["folder"], section, failed)
-    cut = len(section) - HANDOFF_CAP
-    number, name = os.path.basename(res["folder"]).split("-", 1)
-    # the call's number tells two rounds' handoffs of one step apart
-    label = f"{name} (call {number})" + (" (failed try)" if failed else "")
-    kept = [f"Handoff from {label}:", *section[:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])]
-    with open(os.path.join(res["folder"], "handoff.md"), "w") as f:
-        f.write("\n".join(kept) + "\n")
+    """Keep the call's handoff as handoff.json in its folder: every line of the folder's report.json handoff with
+    its writer's metadata from inputs.json; a call without a report, or with an empty list, keeps none. The
+    50-line cut applies when later inputs are rendered."""
+    path = os.path.join(res["folder"], "report.json")
+    # the folder's report, not res's: a committed try's res carries only its folder
+    section = load_json(path)["handoff"] if os.path.exists(path) else None
+    if section:
+        _save_handoff(res["folder"], section, failed)
 
 
 def _save_handoff(folder, lines, failed):

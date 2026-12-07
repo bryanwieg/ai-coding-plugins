@@ -521,15 +521,15 @@ def inputs_record(folder):
     return json.loads((folder / "inputs.json").read_text())
 
 
-@pytest.mark.xfail(strict=True, reason="inputs.json is written from 03.3 and sourced from 03.4")
 def test_inputs_json_written(tmp_path):
     repo = make_repo(tmp_path)
     built(drive(repo, HANDED))
     folders = [p for p in call_folders(tmp_path / "work") if p.name.split("-", 1)[1] in INPUTS_KINDS]
     assert {p.name.split("-", 1)[1] for p in folders} == set(INPUTS_KINDS)
     shas = git(repo, "rev-list", "--all").split()
-    base, one = git(repo, "rev-list", "--max-parents=0", "HEAD").strip(), git(repo, "log", "-1", "--format=%H",
-                                                                                "--grep=^01.1").strip()
+    # 01.1's build commit, before its fix's
+    base, one = git(repo, "rev-list", "--max-parents=0", "HEAD").strip(), git(repo, "log", "--format=%H",
+                                                                                "--grep=^01.1").split()[-1]
     for folder in folders:
         record, label = inputs_record(folder), folder.name.split("-", 1)[1]
         call = record["call"]
@@ -546,7 +546,6 @@ def test_inputs_json_written(tmp_path):
     assert inputs_record(first)["call"]["commit"] == base and commits["build-01.2"] == one
 
 
-@pytest.mark.xfail(strict=True, reason="handoff.json is written from 03.3 and gathered from 03.4")
 def test_handoff_items_reach_later_calls(tmp_path):
     repo = make_repo(tmp_path)
     built(drive(repo, HANDED))

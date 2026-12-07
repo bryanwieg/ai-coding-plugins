@@ -538,16 +538,20 @@ lines. The phase reviewer's
 dependent phases get. A call without a checked report, or with an empty
 `handoff`, keeps none.
 
-The driver writes it as `handoff.md` in the call's folder, under the phase's
-work folder, headed `Handoff from <call>:` (with `(failed try)` for a try that
-was not committed), and cuts it to 50 lines, noting `(N more lines cut)`.
-Sessions never write it.
+The driver writes it as `handoff.json` in the call's folder, under the phase's
+work folder: every line, with the call's folder, label, phase, stage, model,
+effort and commit, and whether the try failed (was not committed). Sessions
+never write it. Later calls' `inputs.json` gather these items, and an older
+run's handoff.md is not read.
 
-A call's context pack ends with the handoffs it is given: each dependency's
-from its last review on (all of them when it has no review), in call order,
-then the phase's own. Past 300 lines in all, the earliest are dropped first, so
-dependencies' go before the phase's own, and the pack says how many were
-dropped.
+The caps apply when the inputs are rendered: each handoff shows headed
+`Handoff from <call>:` (with `(failed try)` for a failed try), cut to 50
+lines, noting `(N more lines cut)`. A call's context pack ends with the
+handoffs it is given: each dependency's from its last review on (all of them
+when it has no review), in call order, then the phase's own. Past 300 lines in
+all for a review or prepare call, and past 150 lines for a stage call's own
+phase's handoffs, the earliest are dropped first, so dependencies' go before
+the phase's own, and the inputs say how many were dropped.
 
 ## Finish
 
