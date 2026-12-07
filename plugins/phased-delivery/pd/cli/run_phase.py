@@ -21,6 +21,8 @@ import tempfile
 
 import pd.measure
 from pd.data.files import load_json
+from pd.data.plan import stage_names
+from pd.data.records import pinned_start
 from pd.data.settings import load_settings
 from pd.effects.system import Clock, Runner, Tee
 from pd.services import run_phase
@@ -119,7 +121,8 @@ def _reexec_repo_plugin(runner, args, argv):
     pd.cli.run_phase as of that commit (its old driver when it has no pd), extracted under the plan's runs
     folder; otherwise return."""
     git = partial(_git, runner, _toplevel(runner, args.repo))
-    commit = load_json(os.path.join(args.phase_dir, "phase.json"))["record"].get("start_commit") or "HEAD"
+    stages = [load_json(os.path.join(args.phase_dir, n)) for n in stage_names(args.phase_dir)]
+    commit = pinned_start(load_json(os.path.join(args.phase_dir, "phase.json"))["record"], stages) or "HEAD"
     tracked = git("ls-tree", "-r", "--name-only", commit).out.splitlines()
     found = [p for p in tracked if _is_plugin(git, commit, p)]
     if not found:
