@@ -11,6 +11,7 @@ import pytest
 from pd.effects.fakes import FakeClock
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
+from pd.render.call_report import report_text
 from pd.services import calls
 from pd.services.gate import Declined, Refused
 from pd.services.run_context import Halt, context, gated
@@ -213,3 +214,24 @@ def test_call_missing_or_rejected_report(tmp_path, monkeypatch):
     assert results[1]["stderr"] == "the build-01.1 call's report.json fails its schema: : unknown field 'extra'"
     assert results[2]["stderr"] == "" and results[2]["line"] == ""
     assert not list(Path(ctx.work).glob("*/report.json"))
+
+
+def test_report_text():
+    built = report_text("build", {**BUILT, "verified": {"ran": ["pytest"], "read": ["x.py"], "unverified": ["gui"]},
+                                  "deviations": ["none really"]})
+    for part in ("done", "`a.txt`: c", "met: i (h)", "pytest", "x.py", "gui", "none really", "- h", "the packet was long"):
+        assert part in built
+    stopped = report_text("fix", {**BUILT, "result": "stopped", "process": None,
+                                  "reason": {"needs": "a ruling", "paths": ["b.py", "c.py"], "why": "outside the stage"}})
+    assert all(part in stopped for part in ("stopped", "a ruling", "b.py, c.py", "outside the stage")) and "Process" not in stopped
+    unreasoned = report_text("build", {**BUILT, "result": "stopped"})
+    assert "Reason" not in unreasoned
+    revise = {"result": "escalate", "level": "spec", "reason": {"needs": "n", "paths": [], "why": "the spec is wrong"},
+              "files": [{"path": "plan/b.json", "change": "c"}], "verified": BUILT["verified"], "deviations": [],
+              "handoff": [], "process": None}
+    text = report_text("revise", revise)
+    assert all(part in text for part in ("escalate (spec)", "the spec is wrong", "plan/b.json")) and "Done when" not in text
+    finding = {"type": "bug", "severity": "high", "stage": "01.1", "file": "a.py", "line": 3, "evidence": "it breaks",
+               "action": "fix it", "size": None, "kind": None, "level": None}
+    review = report_text("conformance", {"verdict": "not-ready", "findings": [finding], "handoff": ["h2"], "process": "p"})
+    assert all(part in review for part in ("not-ready", "high bug in 01.1 at a.py:3: fix it", "it breaks", "- h2", "p"))
