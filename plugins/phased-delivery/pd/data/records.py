@@ -47,6 +47,12 @@ def brief_hash(brief: dict) -> str:
     return hashlib.sha256(json.dumps(brief, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def pinned_start(record: dict, stages) -> str | None:
+    """The phase record's start_commit once a stage of stages has an attempt; None before, so a phase that halted
+    before building anything starts again from HEAD, with the plugin as of HEAD."""
+    return record.get("start_commit") if any(s["record"].get("attempts") for s in stages) else None
+
+
 def stage_status(stage: dict) -> str:
     """planned, in progress, done, or reopened when the brief's revision is above the committed build's."""
     rec = stage["record"]

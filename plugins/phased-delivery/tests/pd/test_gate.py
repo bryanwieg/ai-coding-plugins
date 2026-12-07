@@ -778,3 +778,19 @@ def test_start_refuses_changed_brief(repo):
     assert refused.returncode == 5, refused.stdout + refused.stderr
     want = revision_problems("01.1", {**stage_file(repo, "01.1"), "file": "01-demo/01.1.json"})
     assert want and [json.loads(x) for x in refused.stdout.splitlines()] == want
+
+
+def test_start_follows_head_until_a_stage_is_tried(repo):
+    def start_commit():
+        return json.loads((repo / PHASE / "phase.json").read_text())["record"]["start_commit"]
+    bc(repo, "start", PHASE)
+    (repo / "src/other.txt").write_text("fixed\n")
+    git(repo, "commit", "-qam", "plugin fix")
+    bc(repo, "start", PHASE)
+    head = git(repo, "rev-parse", "HEAD").strip()
+    assert start_commit() == head
+    build_a(repo)
+    assert record(repo, "01.1").returncode == 0
+    git(repo, "commit", "-q", "--allow-empty", "-m", "later")
+    bc(repo, "start", PHASE)
+    assert start_commit() == head

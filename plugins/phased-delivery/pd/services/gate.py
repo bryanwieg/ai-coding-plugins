@@ -11,7 +11,7 @@ import time
 
 from pd.data import files
 from pd.data.plan import STAGE_FILE, is_outline, load_checked, outline_schema, schema
-from pd.data.records import add_attempt, add_run, pin_revision, stage_status
+from pd.data.records import add_attempt, add_run, pin_revision, pinned_start, stage_status
 from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.load import needs, needs_arg
@@ -65,7 +65,7 @@ class Gate:
         if problems:
             raise Refused(problems, 5 if all(p["kind"] == "revision" for p in problems) else 1)
         now, rec = self.git.changed_paths(), pj["record"]
-        if rec.get("start_commit"):
+        if pinned_start(rec, stages.values()):
             # resume: keep paths changed since the last run, so a restore never deletes or reverts them
             known = set(rec["preexisting"]).union(*map(_brief_files, stages.values()))
             new = self._outside(now, known)[0]

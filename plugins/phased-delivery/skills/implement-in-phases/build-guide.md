@@ -81,8 +81,8 @@ sets it already).
 
 In a repository whose git tracks the phased-delivery plugin itself, the
 driver first re-executes that plugin as of the phase's `start_commit`
-(`HEAD` before the first start), so the phase's own edits to the plugin
-never change the driver building it: it extracts the tracked plugin folder
+(`HEAD` until a stage of the phase has an attempt), so the phase's own
+edits to the plugin never change the driver building it: it extracts the tracked plugin folder
 to `<plan>/runs/<phase dir>/plugin-<short commit>/`, reused when present,
 and prints `plugin: repo at <short commit>` after the `work:` line.
 Untracked copies of the plugin do not count.
@@ -94,8 +94,10 @@ rewrites the `where` of a `code_read` citation whose shows words left the
 cited lines but are found now. A failure halts `revise-failed`.
 
 Every run then runs `build-check.py start`, which validates the phase.
-The first time it writes `start_commit` and the paths already modified
-(`preexisting`); on a rerun it adds the paths modified since, other than
+The first time, and on every rerun while no stage has an attempt, it
+writes `start_commit` as HEAD and the paths already modified
+(`preexisting`), so a phase that halted before building anything starts
+from the plugin fixes committed since; once a stage has an attempt, a rerun adds the paths modified since, other than
 stage files and the plan's, so files the user added or edited between runs
 are never restored. A brief changed without a higher revision halts
 `brief-changed`; any other refusal halts `revise-failed`.
