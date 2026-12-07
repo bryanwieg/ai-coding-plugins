@@ -67,11 +67,12 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
         out = steps.pop(0)(top, Path(folder))
         code, report = out if isinstance(out, tuple) else (0, out)
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, report.splitlines()[-1] if report else "")
+        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, structured(pair, report))
 
     def inputs(_ctx, sid, kind, extra):
         extras.append((kind, sid, list(extra)))
-        return [f"- {kind} {sid}", *extra], None
+        lines = [f"- {kind} {sid}", *extra]
+        return {"items": [{"name": "line", "source": "fake", "text": t} for t in lines], "handoffs": [], "reference": []}
 
     ctx.models = SimpleNamespace(call=model_call)
     ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0, stale=lambda: None, charge=lambda *a: None, route=lambda
@@ -84,6 +85,21 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
     return ctx, top, plan / "01-demo", extras
 
 
+def structured(pair, report):
+    """The structured report a schema kind's scripted Result line stands for, None for any other kind."""
+    if "json_schema" not in pair or not report:
+        return None
+    if "verdict" in pair["json_schema"]["properties"]:  # conformance and structure
+        return {"verdict": report.removeprefix("Verdict: "), "findings": [], "handoff": [], "process": None}
+    word, _, why = report.splitlines()[-1].removeprefix("Result: ").partition(": ")
+    base = {"files": [], "verified": {"ran": [], "read": [], "unverified": []}, "deviations": [], "handoff": [],
+            "process": None}
+    if "done_when" not in pair["json_schema"]["properties"]:  # prepare and revise
+        return {**base, "result": word, "level": None, "reason": None}
+    reason = {"needs": "a ruling", "paths": [], "why": why} if word == "stopped" else None
+    return {**base, "result": word, "reason": reason, "done_when": []}
+
+
 def writes(path, text, report="Result: done"):
     def step(top, _folder):
         (top / path).parent.mkdir(parents=True, exist_ok=True)
@@ -92,8 +108,8 @@ def writes(path, text, report="Result: done"):
     return step
 
 
-def review(name):
-    return writes(f"docs/plan/01-demo/{name}", json.dumps({"findings": [], "verdict": "ready"}), "Verdict: ready")
+def review(_top, _folder):
+    return "Verdict: ready"
 
 
 def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
@@ -102,7 +118,7 @@ def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
         return writes("src/two.txt", "two\n")(top, folder)
 
     script = [lambda top, folder: "Nothing to change.\nResult: unchanged", writes("src/one.txt", "one\n"), stray,
-              writes("src/two.txt", "two\n"), review("review.json"), review("review-structure.json")]
+              writes("src/two.txt", "two\n"), review, review]
     ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [{"status": "open", "text": "t", "evidence": "e"}],
                                   stage("Write two", "after 01.1", "src/two.txt", "test -f src/two.txt"), script)
     assert run_phase.run(ctx) == 0
@@ -126,6 +142,19 @@ def test_loop_over_fakes(tmp_path, monkeypatch, capsys):
                for x in report), out
     assert "Reads: 0 lines beyond the pack, 6 test runs in 6 calls" in report
     assert run_phase.run(ctx) == 0 and "[driver]" not in capsys.readouterr().err  # built: the report only
+
+
+def test_review_record_why(tmp_path, monkeypatch):
+    ctx, _top, phase, _ = make_ctx(tmp_path, monkeypatch, [], stage("Two", "after 01.1", "src/two.txt", "true"), [])
+    ctx.gate.start()
+    blocking = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "a", "line": 1, "evidence": "e",
+                "action": "fix", "size": None, "kind": None, "level": None}
+    report = {"verdict": "not-ready", "findings": [blocking], "handoff": [], "process": None}
+    res = {"exit": 0, "tokens": 10, "cost": 0.5, "seconds": 3, "started": "2026-12-04T10:00:00Z", "report": report}
+    pair = {"name": "M", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": False}
+    calls.record_charged(ctx, "review", pair, res, {})
+    [run] = json.loads((phase / "phase.json").read_text())["record"]["runs"]
+    assert (run["stage"], run["why"]) == ("review", "not-ready, 1 blocking")
 
 
 def test_failed_patch_kept(tmp_path, monkeypatch, capsys):

@@ -19,13 +19,13 @@ FILES = {"src/report.py": "import requests\n\n\n" + LONG + "\n\nbuild_report(req
          "src/main.py": "from tools import alpha, beta, gamma\n\nprint(alpha(), beta(), gamma())\n",
          "tests/test_report.py": LONG.replace("build_report", "test_long"),
          "README.md": "notes\n"}
-REVIEW = {"findings": [{"type": "structure", "kind": "split", "level": "medium", "severity": "should-fix",
+REVIEW = {"findings": [{"type": "structure", "kind": "split", "level": None, "severity": "should-fix",
                         "stage": "phase", "file": "src/report.py", "line": 4, "action": "fix", "size": "stage",
-                        "evidence": "statements 60; moving steps 30-59 out reaches 30"}], "verdict": "ready"}
+                        "evidence": "statements 60; moving steps 30-59 out reaches 30"}], "verdict": "ready",
+          "handoff": [], "process": None}
 MANY = {"src/many.py": "".join(f"def f{i:02d}(x):\n    return x * {i}\n\n\n" for i in range(12))}
-# a suggestion, a failed pass, an invalid review file and an empty review, for the top two hotspots
-STEPS = [{"files": {".audit-reviews/01-structure.json": json.dumps(REVIEW)}}, {"exit": 1},
-         {"files": {".audit-reviews/02-structure.json": "not json"}},
+# a suggestion, a failed pass, no structured report and an empty review file, for the top two hotspots
+STEPS = [{"structured": REVIEW}, {"exit": 1}, {},
          {"files": {".audit-reviews/02-reuse.json": json.dumps({"findings": [], "verdict": "ready"})}}]
 
 
@@ -64,10 +64,10 @@ LISTED = "".join(f"{i + 2}. `src/many.py:{4 * i + 1}` f{i:02d} score 1\n"
 FINDINGS = ("\n## Findings\n\n### src/many.py\n\n"
             + "".join(f"- low unreferenced line {4 * i + 1} f{i:02d}: references 0/1\n" for i in range(12))
             + "\n### src/report.py\n\n- high limit line 4 build_report: statements 60/25\n\n## Not measured\n\nnone\n")
-REVIEWED = ("   - structure suggestion: medium split line 4: statements 60; moving steps 30-59 out reaches 30\n"
+REVIEWED = ("   - structure suggestion: split line 4: statements 60; moving steps 30-59 out reaches 30\n"
             "   - reuse: not reviewed (exit 1)\n2. `src/many.py:1` f00 score 1\n"
-            "   - low unreferenced line 1 f00: references 0/1\n   - structure: not reviewed (no valid review file: "
-            "JSONDecodeError Expecting value: line 1 column 1 (char 0))\n")
+            "   - low unreferenced line 1 f00: references 0/1\n"
+            "   - structure: not reviewed (no valid structured report: must be object, got NoneType)\n")
 
 
 def test_matches_audit(tmp_path, monkeypatch):

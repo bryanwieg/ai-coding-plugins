@@ -10,23 +10,38 @@ from pd.render import inputs as render
 from pd.rules.driver import PASSES
 from pd.services.run_context import phase_record, read_stages
 
-HANDOFFS_CAP, INLINE_HANDOFFS_CAP = 300, 150
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
-def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> tuple[list[str], str | None]:
-    """(inline items, reference text or None) of a call of kind for stage sid (None for a phase-wide call), with
-    the extra lines the loop adds, such as a failed try's patch.
+def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
+    """The inputs record {items, handoffs, reference}, as inputs.json holds it without call and sizes, of a call of
+    kind for stage sid (None for a phase-wide call), with the extra lines the loop adds, such as a failed try's patch.
 
     ctx gives plan_dir, pdir, top (the repository), work (the run's work folder), instructions (the project
     instructions line) and planning (run_context.planning()). Where extra goes, by kind:
     - build: after the reasons of the retry, which the stage's record gives (failed_patch_line among them);
     - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
     - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
-    - conformance, structure and reuse: after the instructions line, up to the pack: the pass's own lines."""
-    if kind in PASSES:
-        return _review(ctx, kind, extra)
-    return _KINDS[kind](ctx, sid, extra)
+    - conformance, structure and reuse: after the instructions line, up to the pack: the pass's own lines.
+    The structure and reuse passes get no handoffs; the others every handoff item, which prompt_inputs caps."""
+    items, sections = _review(ctx, kind, extra) if kind in PASSES else _KINDS[kind](ctx, sid, extra)
+    found = [] if kind in PASSES and kind != "conformance" else handoffs(ctx)
+    shown = "\n\n".join(map(render.handoff_text, found)) or "none"
+    reference = [*sections, _section("Handoffs", "handoff.json of earlier calls", shown)] if sections else []
+    return {"items": items, "handoffs": found, "reference": reference}
+
+
+def _sourced(name, source, lines):
+    return [{"name": name, "source": source, "text": line, "chars": len(line)} for line in lines]
+
+
+def _items(*groups):
+    """The items of (name, source, lines) groups, one item a line, in order."""
+    return list(itertools.chain.from_iterable(_sourced(*g) for g in groups))
+
+
+def _section(title, source, text):
+    return {"title": title, "source": source, "text": text}
 
 
 def _build(ctx, sid, extra):
@@ -36,44 +51,59 @@ def _build(ctx, sid, extra):
     tried = [x for x in attempts if x["revision"] == brief["revision"]]
     high = [f for f in attempts[-1].get("measured", []) if f["level"] == "high"] if attempts else []
     earlier = [render.earlier_line(rec["commit"])] if rec.get("commit") else []
-    return _stage_call(ctx, sid, [ctx.instructions, "- Anything else the brief links to: none", *earlier,
-                                  *render.previous_lines(high, tried), *extra])
+    return _stage_call(ctx, sid, _items(
+        ("instructions", "project instructions", [ctx.instructions]),
+        ("links", "driver", ["- Anything else the brief links to: none"]),
+        ("earlier commit", f"{sid}.json record commit", earlier),
+        ("previous try", f"{sid}.json record attempts", render.previous_lines(high, tried)),
+        ("loop", "driver loop", extra)))
 
 
 def _fix(ctx, sid, extra):
-    return _stage_call(ctx, sid, [ctx.instructions, *extra])
+    return _stage_call(ctx, sid, _items(("instructions", "project instructions", [ctx.instructions]),
+                                        ("findings", "phase review", extra)))
 
 
-def _stage_call(ctx, sid, lines):
-    inline, reference = _split(ctx, sid)
-    return [*lines, render.check_command(PLUGIN, ctx.pdir, sid), "- Stage packet:", "", inline], reference
+def _stage_call(ctx, sid, items):
+    inline, sections = _split(ctx, sid)
+    return [*items, *_items(("check command", "driver", [render.check_command(PLUGIN, ctx.pdir, sid)]),
+                            ("stage packet", f"plan-check.py --packet {sid} and pack", ["- Stage packet:", "", inline]))
+            ], sections
 
 
 def _revise(ctx, sid, extra):
     guides = render.guides_line(os.path.join(PLUGIN, "skills", "plan-in-phases"), PLUGIN, ctx.top)
-    head = [f"- Phase folder: `{ctx.pdir}`", *extra, ctx.instructions, guides]
+    head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), ("problem", "driver loop", extra),
+                  ("instructions", "project instructions", [ctx.instructions]), ("guides", "plugin", [guides]))
     if sid is None:
-        return [*head, "", _phase_pack(ctx, None)], None
-    inline, reference = _split(ctx, sid)
-    return [*head, "- Stage packet:", "", inline], reference
+        return [*head, *_items(("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, None)]))], []
+    inline, sections = _split(ctx, sid)
+    return [*head, *_items(("stage packet", f"plan-check.py --packet {sid} and pack",
+                            ["- Stage packet:", "", inline]))], sections
 
 
 def _review(ctx, kind, extra):
     """The conformance review gets the phase's phase.md and the handoffs, and no Helpers or Headroom; the structure
     and reuse passes no handoffs: each gets what its guide uses."""
     rec = phase_record(ctx)
-    diff = f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"
+    head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]),
+                  ("diff", "phase.json start_commit", [f"- Diff of the phase: `git diff --function-context "
+                                                       f"{rec['start_commit']}`"]))
+    instructions = ("instructions", "project instructions", [ctx.instructions])
     if kind != "conformance":
-        return [f"- Phase folder: `{ctx.pdir}`", diff, ctx.instructions, *extra, "", _phase_pack(ctx, (), False)], None
+        return [*head, *_items(instructions, (kind, "driver", extra),
+                               ("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, ())]))], []
     with open(os.path.join(ctx.pdir, "phase.md")) as f:
         phase_md = f.read()
-    return [f"- Phase folder: `{ctx.pdir}`", diff, render.preexisting_line(rec["preexisting"]), ctx.instructions,
-            *extra, "- The phase's phase.md:", "", phase_md,
-            _phase_pack(ctx, ("helpers", "headroom"))], None
+    return [*head, *_items(("preexisting", "phase.json preexisting", [render.preexisting_line(rec["preexisting"])]),
+                           instructions, (kind, "driver", extra),
+                           ("phase.md", "phase.md", ["- The phase's phase.md:", "", phase_md]),
+                           ("phase pack", "pack of the phase's stages", [_phase_pack(ctx, ("helpers", "headroom"))]))
+            ], []
 
 
 def _split(ctx, sid):
-    """The stage's inline packet, pack and own phase's handoffs, and context.md's text, as split_inputs gives them."""
+    """The stage's inline packet and pack, and context.md's Decisions and Notes sections, as split_inputs gives them."""
     phase = sid.split(".")[0]
     plan = read_plan(ctx.plan_dir)
     base = phase_record(ctx)["start_commit"]
@@ -82,12 +112,9 @@ def _split(ctx, sid):
     # the packet holds its own phase's notes already; only the decisions are narrowed
     packet = ctx.planning.packet(ctx.plan_dir, sid, ctx.top).replace(f"Decisions:\n{every}\n\n", f"Decisions:\n{mine}\n\n", 1)
     pack = ctx.planning.pack(ctx.plan_dir, [sid], ctx.top, base)
-    found = handoffs(ctx)
-    own = render.join_handoffs([text for p, text in found if p == phase], INLINE_HANDOFFS_CAP)
     notes = list(itertools.chain.from_iterable(map(_notes, plan.plan["phases"], plan.phases)))
-    reference = render.reference_text(sid, [("Decisions", every), ("Notes", "\n".join(render.bullets(notes, str))),
-                                            ("Handoffs", "\n\n".join(t for _, t in found) or "none")])
-    return "\n".join([packet, pack]) + own, reference
+    return "\n".join([packet, pack]), [_section("Decisions", "plan.json decisions", every),
+                                       _section("Notes", "phase.json notes", "\n".join(render.bullets(notes, str)))]
 
 
 def _notes(entry, ph):
@@ -95,25 +122,25 @@ def _notes(entry, ph):
     return [f"Phase {entry['phase']}: {n}" for n in ph.phase["brief"]["notes"]]
 
 
-def _phase_pack(ctx, review, with_handoffs=True):
-    """The context pack of the phase's stages (pack's review: None, or the sections a review leaves out), its diff
-    since the phase's start commit, and, with_handoffs, every handoff."""
+def _phase_pack(ctx, review):
+    """The context pack of the phase's stages (pack's review: None, or the sections a review leaves out) and its diff
+    since the phase's start commit."""
     sids = list(read_stages(ctx))
-    pack = ctx.planning.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"],
-                             review=review)
-    return pack + (render.join_handoffs([text for _, text in handoffs(ctx)], HANDOFFS_CAP) if with_handoffs else "")
+    return ctx.planning.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"], review=review)
 
 
-def handoffs(ctx) -> list[tuple[str, str]]:
-    """A call's earlier handoffs as (phase, text): its dependencies' from their last review on, then the phase's own."""
+def handoffs(ctx) -> list[dict]:
+    """A call's earlier handoff.json items: its dependencies' from their last review on, then the phase's own; an
+    older run's handoff.md is not read."""
     phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
     dirs = {p["phase"]: p["dir"] for p in phases}
     mine = next(p for p in phases if p["dir"] == os.path.basename(ctx.pdir))
-    others = [(d, p) for d in mine["depends_on"] for p in _since_review(_call_files(_run_folders(ctx, dirs[d])))]
+    others = itertools.chain.from_iterable(_since_review(_call_files(_run_folders(ctx, dirs[d])))
+                                           for d in mine["depends_on"])
     works = _run_folders(ctx, os.path.basename(ctx.pdir))
-    own = [(mine["phase"], p) for p in _call_files(works if ctx.work in works else [*works, ctx.work])]
+    own = _call_files(works if ctx.work in works else [*works, ctx.work])
     # the oldest of other phases go first, as they come first, so a cap drops them first
-    return [(d, _text(p)) for d, p in sorted(others, key=lambda x: _call_order(x[1])) + own]
+    return [load_json(p) for p in sorted(others, key=_call_order) + own]
 
 
 def _since_review(paths):
@@ -121,21 +148,16 @@ def _since_review(paths):
     return paths[reviews[-1] if reviews else 0:]
 
 
-def _text(path):
-    with open(path, encoding="utf-8") as f:
-        return f.read().rstrip("\n")
-
-
 def _call_order(path):
-    """Sort key of a handoff.md: its work folder (a UTC start), then its call folder's number."""
+    """Sort key of a handoff.json: its work folder (a UTC start), then its call folder's number."""
     folder = os.path.dirname(path)
     name = os.path.basename(folder)
     return os.path.basename(os.path.dirname(folder)), len(name.split("-")[0]), name
 
 
 def _call_files(works):
-    """The handoff.md of every call folder in works that has one, in call order."""
-    found = itertools.chain.from_iterable(glob.glob(os.path.join(glob.escape(w), "*", "handoff.md")) for w in works)
+    """The handoff.json of every call folder in works that has one, in call order."""
+    found = itertools.chain.from_iterable(glob.glob(os.path.join(glob.escape(w), "*", "handoff.json")) for w in works)
     return sorted(found, key=_call_order)
 
 

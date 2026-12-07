@@ -12,15 +12,16 @@ from pd.data.files import load_json, save_json
 from pd.data.plan import read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
-from pd.render.inputs import failed_patch_line, previous_lines
+from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
 from pd.rules import review
-from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line
+from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
 from pd.rules.load import needs
 from pd.rules.routing import is_top
 from pd.services.calls import call, keep_handoff, keep_patch, record_charged, route, stage_pair
-from pd.services.gate import PRACTICE_KINDS, Declined, review_problems
+from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
+from pd.services.review_report import report_problems, write_review
 from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
                                      say, utc)
 
@@ -30,8 +31,7 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
-_STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
-_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False}  # a fix's first try: no step up, no try before it
+_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": []}  # a fix's first try: no step up, no try before it
 
 
 def carry(ctx, action) -> dict:
@@ -73,7 +73,7 @@ def _review(ctx, rnd, passes):
 
 
 def _pass(ctx, stages, kind, rnd, standard=False):
-    """One review pass, which writes its review file; a premium one stopped at its cap reruns once on the standard
+    """One review pass, whose report the driver writes as its review file; a premium one stopped at its cap reruns once on the standard
     review pick. The reuse pass and a practice round 2 call no model: the file has no findings, _review adds the
     driver's."""
     name = NAMES[(kind, rnd)]
@@ -81,19 +81,18 @@ def _pass(ctx, stages, kind, rnd, standard=False):
     if kind == "reuse" or (kind != "conformance" and rnd == 2):
         save_json(path, {"findings": [], "verdict": "ready"})
         return None
-    lines, routed = (_conformance(ctx, stages, path) if kind == "conformance"
+    lines, routed = (_conformance(ctx, stages) if kind == "conformance"
                      else _practice(ctx, stages, (kind, rnd)))
     pair = route(ctx, "review", {}, {}) if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     ask = _ask(name[:-5], kind, None, lines, "review")
     res = _review_call(ctx, ask, pair)
-    invalid = "" if res["exit"] else _invalid(path, name)
+    invalid = "" if res["exit"] else report_problems(path)
     if invalid:
-        say(f"{name[:-5]}: invalid file; again, told its problems")
-        if os.path.isfile(path):
-            os.remove(path)
-        res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last file's problems: {invalid}"]}, pair)
-        again = "" if res["exit"] else _invalid(path, name)
+        say(f"{name[:-5]}: invalid report; again, told its problems")
+        os.remove(path)
+        res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]}, pair)
+        again = "" if res["exit"] else report_problems(path)
         if again:
             raise Halt("review-invalid", again)
     if res["exit"] == 8 and pair["premium"] and not standard:
@@ -105,34 +104,26 @@ def _pass(ctx, stages, kind, rnd, standard=False):
 
 
 def _review_call(ctx, ask, pair):
-    """One review call, charged: its result; a call that failed to run halts."""
-    path = os.path.join(ctx.pdir, ask["label"] + ".json")  # a pass's label names its file
+    """One review call, charged: its result, its review file written from an exit-0 report; a call that failed to run
+    halts."""
     res = call(ctx, ask, pair)
-    keep_handoff(res)
-    if res["exit"] and os.path.isfile(path):
-        os.remove(path)  # a review cut short is not a review; the rerun reviews again
+    keep_handoff(ctx, res)
+    if not res["exit"]:
+        write_review(os.path.join(ctx.pdir, ask["label"] + ".json"), res["report"])  # a pass's label names its file
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     record_charged(ctx, "review", pair, res, {})
     return res
 
 
-def _invalid(path, name):
-    """Why the review file at path is not valid, or "": missing or its problems."""
-    if not os.path.isfile(path):
-        return f"the review wrote no {name}"
-    return "; ".join(f"{p['where']}: {p['msg']}" for p in review_problems(path))
-
-
-def _conformance(ctx, stages, path):
+def _conformance(ctx, stages):
     """(lines, pair) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest."""
     suite = _review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
     base = phase_record(ctx)["start_commit"]
     loads = [needs(dimensions(s["brief"], ctx.git, base)) for s in stages.values()]
-    lines = [f"- Review file to write: `{path}`",
-             "- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
+    lines = ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
              f"- {suite}"]
     pinned = ctx.settings.get("review_pair")
@@ -144,12 +135,10 @@ def _conformance(ctx, stages, path):
 def _practice(ctx, stages, key):
     """(lines, pair) of a practice pass, key its (kind, round), on the pass pair."""
     kind, rnd = key
-    path = os.path.join(ctx.pdir, NAMES[key])
     mine, unmeasured = _measure(ctx, stages, kind)
     listed = [finding_line(f) for f in mine]
     lines = [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
-             "- Not measured: " + (", ".join(unmeasured) or "none"),
-             f"- Review file to write: `{path}`"]
+             "- Not measured: " + (", ".join(unmeasured) or "none")]
     return lines, route(ctx, "pass", {}, {})
 
 
@@ -177,7 +166,7 @@ def _checked(ctx, key, old):
     kind, rnd = key
     name = NAMES[key]
     path = os.path.join(ctx.pdir, name)
-    invalid = _invalid(path, name)
+    invalid = report_problems(path)
     if invalid:
         raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]
@@ -268,13 +257,13 @@ def _ladder(ctx, fix):
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
-        verdict, what = review.after_fix({**fix, "stopped": at["stopped"]}, why, at["high"], stages)
+        verdict, what = review.after_fix({**fix, "stopped": at["stopped"], "outside": at["outside"]}, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
             return what
         if verdict == "halt":
             raise Halt("fix-failed", what)
         if verdict == "move":
-            say(f"fix {fix['stage']}: the fix needs {why.split('outside ', 1)[1].strip()}, which {what['stage']} "
+            say(f"fix {fix['stage']}: the fix needs {', '.join(at['outside'])}, which {what['stage']} "
                 "owns: fixing there")
             fix, at = what, _FIRST
             continue
@@ -289,7 +278,8 @@ def _rung(ctx, fix, at):
     """The next step up the ladder above the last try at whose pair the stage may try, or None when the ladder is
     used up: a ladder moved fewer steps than asked repeats its last pair."""
     sid, up, below = fix["stage"], at["up"] + 1, at["pair"]
-    inputs = call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"]))[0]
+    record = call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"]))
+    inputs = prompt_inputs(record, "fix", sid)[0]
     while True:
         pair = _fix_pair(ctx, fix, up, inputs)
         if (pair["model"], pair["effort"]) == (below["model"], below["effort"]):
@@ -307,16 +297,17 @@ def _fix_try(ctx, fix, at):
     sid, found = fix["stage"], fix["found"]
     extra = _fix_lines(found, at["high"], at["patch"])
     prepared = call_inputs(ctx, sid, "fix", extra)
-    pair = _fix_pair(ctx, fix, at["up"], prepared[0])
+    pair = _fix_pair(ctx, fix, at["up"], prompt_inputs(prepared, "fix", sid)[0])
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
                      "prepared": prepared}, pair)
     logged = record_charged(ctx, sid, pair, res, flags)
-    stopped = _STOPPED.match(res["line"])
-    why = ((stopped and (stopped.group(1) or "the builder stopped")) or (res["edited"] and "edited the plan")
+    report = res["report"] or {}
+    stopped = stop_why(report)
+    why = (stopped or (res["edited"] and "edited the plan")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
            or _commit(ctx, sid))
-    keep_handoff(res, bool(why))
+    keep_handoff(ctx, res, bool(why))
     if not why:
         return "", {**at, "high": [], "pair": pair, "patch": None}
     kept = keep_patch(ctx, res["folder"], changed(ctx)) if logged["result"] in ("accepted", "failed") else None
@@ -325,7 +316,7 @@ def _fix_try(ctx, fix, at):
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
     return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
-                 "stopped": bool(stopped)}
+                 "stopped": bool(stopped), "outside": (report["reason"] or {}).get("paths", []) if stopped else []}
 
 
 def _fix_pair(ctx, fix, up, inputs):
@@ -385,14 +376,16 @@ def _revise(ctx, sid, listed):
 
 def revise(ctx, ask: dict, pair: dict) -> tuple[str | None, str]:
     """The reviser's call for ask on pair, recorded as ask's what: ('revised' or 'unchanged', or None for an
-    escalation or no result; the report's last line). Raises Halt build-error when the call fails."""
+    escalation or no result; the text an escalation's halt shows). Raises Halt build-error when the call fails."""
     res = call(ctx, ask, pair)
-    keep_handoff(res)
+    keep_handoff(ctx, res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     record_charged(ctx, ask["what"], pair, res, {})
-    word = re.fullmatch(r"Result: (revised|unchanged)", res["line"])
-    return word and word.group(1), res["line"]
+    report = res["report"] or {"result": None}
+    if report["result"] == "escalate":
+        return None, f"escalate: {report['level']}: {(report['reason'] or {}).get('why')}"
+    return report["result"], report["result"] or ""
 
 
 def shelve(ctx, passes) -> None:

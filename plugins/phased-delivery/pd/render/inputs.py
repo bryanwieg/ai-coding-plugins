@@ -2,8 +2,12 @@
 them."""
 
 import itertools
+import os
 
 from pd.rules.driver import finding_line
+
+HANDOFF_CAP, INLINE_HANDOFFS_CAP, HANDOFFS_CAP = 50, 150, 300
+STAGE_KINDS = ("build", "fix", "revise")
 
 
 def bullets(items, fmt) -> list[str]:
@@ -25,6 +29,27 @@ def join_handoffs(texts: list[str], cap: int) -> str:
     dropped = next(i for i in range(len(texts) + 1) if sum(sizes[i:]) <= cap)
     note = [f"({dropped} earlier handoffs dropped to keep them under {cap} lines)"] if dropped else []
     return "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(note + texts[dropped:]) if texts else ""
+
+
+def handoff_text(item: dict) -> str:
+    """A handoff.json item under its call's header, cut to HANDOFF_CAP lines with the cut noted."""
+    number, name = os.path.basename(item["folder"]).split("-", 1)
+    cut = len(item["lines"]) - HANDOFF_CAP
+    # the call's number tells two rounds' handoffs of one step apart
+    head = f"Handoff from {name} (call {number})" + (" (failed try)" if item["failed"] else "") + ":"
+    return "\n".join([head, *item["lines"][:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])])
+
+
+def prompt_inputs(record: dict, kind: str, sid: str | None) -> tuple[list[str], str | None, str]:
+    """The record's input lines, context.md text (None without one) and rendered handoffs ('' for none) for a call
+    of kind for stage sid. A stage call inlines its own phase's handoffs under INLINE_HANDOFFS_CAP; a phase-wide
+    call every handoff under HANDOFFS_CAP; each follows the last input item."""
+    staged = kind in STAGE_KINDS and sid is not None
+    found = [h for h in record["handoffs"] if h["phase"] == sid.split(".")[0]] if staged else record["handoffs"]
+    handoffs = join_handoffs([handoff_text(h) for h in found], INLINE_HANDOFFS_CAP if staged else HANDOFFS_CAP)
+    lines = [x["text"] for x in record["items"]]
+    sections = [(x["title"], x["text"]) for x in record["reference"]]
+    return [*lines[:-1], lines[-1] + handoffs], reference_text(sid, sections) if sections else None, handoffs
 
 
 def reference_text(sid: str, sections: list[tuple[str, str]]) -> str:

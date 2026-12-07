@@ -11,9 +11,11 @@ from . import files
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills")
 SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/phase.schema.json",
            "stage": "plan-in-phases/stage.schema.json", "review": "implement-in-phases/review.schema.json",
-           "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json"}
+           "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json",
+           "report": "implement-in-phases/report.schema.json"}
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
+REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure")  # the driver calls with a report
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "kept", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
@@ -132,6 +134,24 @@ def layer_schema(layer: str) -> dict:
         return {**root, "required": ["findings"], "properties": {"findings": {"$ref": "#/definitions/findings"}}}
     # the API refuses a top-level anyOf, so "the answer or questions" is checked by planner_call's verdict
     return {**root, "properties": {**_answers()[layer], "questions": {"$ref": "#/definitions/questions"}}}
+
+
+def call_schema(kind: str) -> dict:
+    """The --json-schema object of a driver call's report for kind; ValueError naming any other kind."""
+    if kind not in REPORT_KINDS:
+        raise ValueError(f"no report kind {kind!r}: one of {', '.join(REPORT_KINDS)}")
+    report = schema("report")
+    # the kinds' $refs resolve against the root, so the shared definitions move there with the review's finding
+    return {**report["kinds"][kind], "definitions": report["definitions"] | {"finding": _report_finding()}}
+
+
+def _report_finding():
+    """review.schema.json's finding without `by`, which only the driver writes; its optional fields required and
+    null when absent, as the --json-schema objects give every field."""
+    finding = schema("review")["properties"]["findings"]["items"]
+    fields = {k: v for k, v in finding["properties"].items() if k != "by"}
+    nullable = {k: {"enum": [*fields[k]["enum"], None]} for k in fields if k not in finding["required"]}
+    return {**finding, "required": list(fields), "properties": fields | nullable}
 
 
 def _answers():

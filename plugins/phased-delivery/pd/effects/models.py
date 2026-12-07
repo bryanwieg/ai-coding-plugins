@@ -2,7 +2,6 @@
 
 import json
 import os
-import re
 import sys
 from functools import partial
 from typing import NamedTuple
@@ -21,7 +20,6 @@ STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 BUILD_TOOLS = ("Bash", "Read", "Edit", "Write", "LSP")
-PROCESS = re.compile(r"^Process: (.*)$", re.MULTILINE)
 
 
 class CallResult(NamedTuple):
@@ -34,7 +32,6 @@ class CallResult(NamedTuple):
     beyond_pack: int | str
     test_runs: int | str
     report: str
-    line: str
     structured: object = None  # the result event's structured_output, from a call given a --json-schema
     cache_read: int | str = UNKNOWN
 
@@ -198,7 +195,7 @@ def _stalled(folder: str, why: str, text: str) -> CallResult:
     write(os.path.join(folder, "stalled"), "")
     write(os.path.join(folder, "stall.md"), text)
     write(os.path.join(folder, "report.md"), "")
-    return CallResult(WATCHDOG[why].exit, *(UNKNOWN,) * 6, "", "")
+    return CallResult(WATCHDOG[why].exit, *(UNKNOWN,) * 6, "")
 
 
 def _result(status: int, results: list, folder: str) -> CallResult:
@@ -210,8 +207,7 @@ def _result(status: int, results: list, folder: str) -> CallResult:
     write(os.path.join(folder, "report.md"), report)
     return CallResult(_exit(status, results), tokens, round(cost, 2) if isinstance(cost, (int, float)) else UNKNOWN,
                       output, round(api_ms / 1000) if isinstance(api_ms, (int, float)) else UNKNOWN,
-                      UNKNOWN, UNKNOWN, report,
-                      _last(PROCESS.sub("", report)), found.get("structured_output"), _cache_read(found))
+                      UNKNOWN, UNKNOWN, report, found.get("structured_output"), _cache_read(found))
 
 
 def _tokens(result: dict) -> tuple:
@@ -250,11 +246,6 @@ def _exit(status: int, results: list) -> int:
     if result.get("is_error") or result.get("subtype") not in (None, "success"):
         return code or 1
     return code
-
-
-def _last(text: str) -> str:
-    lines = [x for x in text.splitlines() if x.strip()]
-    return lines[-1].strip() if lines else ""
 
 
 def _tool_line(block: dict) -> str:

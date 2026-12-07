@@ -3,7 +3,6 @@ no longer measured, what follows a failed fix, and the one restart.
 
 Pure: no file, process or clock access.
 """
-import re
 from typing import NamedTuple
 
 from pd.rules.driver import SIZE_KINDS, practice_line
@@ -11,7 +10,6 @@ from pd.rules.driver import SIZE_KINDS, practice_line
 PRACTICE_TYPES = ("structure", "leftover", "reuse")  # the finding types of build-check's PRACTICE_KINDS
 MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "unreferenced", "residue", "duplicate",
                   "forbidden"}
-_OUTSIDE = re.compile(r"outside (.+)")
 
 
 class FixStep(NamedTuple):
@@ -103,19 +101,19 @@ def describe(f: dict, status: str) -> str:
 
 def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, object]:
     """What follows a fix try of FIX, {stage, found, tries, routed, moved}: tries counts its failed tries before
-    this one, routed is round 1, moved that it was moved to its stage once, stopped that the try's fixer stopped;
+    this one, routed is round 1, moved that it was moved to its stage once, stopped that the try's fixer stopped,
+    outside the paths outside the stage its stopped report needs;
     WHY is the try's failure ('' when it was committed), HIGH its high measured findings.
 
-    Returns ('fixed', None); ('move', the fix moved to the one other stage whose files hold every path a fix
-    stopped `outside` needs); ('up', None), once more one step up; ('climb', problem lines), further up the
+    Returns ('fixed', None); ('move', the fix moved to the one other stage whose files hold every path of
+    outside); ('up', None), once more one step up; ('climb', problem lines), further up the
     ladder and, when it is used up, the lines to the reviser; ('revise', problem lines); or ('halt', the
     fix-failed detail).
     """
     if not why:
         return "fixed", None
-    outside = _OUTSIDE.match(why)
-    if outside:  # no model can fix files the stage does not own: no step up
-        return _elsewhere(fix, [p.strip(" `") for p in outside.group(1).split(",")], stages)
+    if fix["outside"]:  # no model can fix files the stage does not own: no step up
+        return _elsewhere(fix, fix["outside"], stages)
     if fix.get("stopped"):  # the fixer judged the findings: no model further up can change the brief or its files
         first = f"  - the fixer of {fix['stage']} stopped: {why}"
         if fix["routed"]:

@@ -47,8 +47,11 @@ def halted(reason, step, sid=None, detail=None):
                           **({"detail": detail} if detail is not None else {})})
 
 
-GATED = {"fix": False, "down": 0, "call": {"line": "Result: done", "edited": False, "stderr": "signed out"}}
-STOPPED = {**GATED, "call": {**GATED["call"], "line": "Result: stopped: the brief is wrong"}}
+GATED = {"fix": False, "down": 0, "call": {"report": {"result": "done", "reason": None}, "edited": False,
+                                          "stderr": "signed out"}}
+STOPPED = {**GATED, "call": {**GATED["call"], "report": {"result": "stopped", "reason": {
+    "needs": "a new brief", "paths": [], "why": "the brief is wrong"}}}}
+UNREASONED = {**GATED, "call": {**GATED["call"], "report": {"result": "stopped", "reason": None}}}
 EDITED = {**GATED, "call": {**GATED["call"], "edited": True}}
 ATTEMPT = {"measured": [], "outside": ["x.py"]}
 ROUND1 = {("conformance", 1, 0): {}, ("structure", 1, 0): {}}
@@ -116,6 +119,9 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
      state(last=did("gate", "01.2", op="record", code=0, attempt=ATTEMPT,
                     **{**STOPPED, "call": {**STOPPED["call"], "folder": "w/03-build"}})),
      ("gate", "01.2", {"op": "reject", "why": "the brief is wrong (the builder's report: `w/03-build/report.md`)"})),
+    ("builder stopped without a reason", state(last=did("gate", "01.2", op="record", code=0, attempt=ATTEMPT,
+                                                        **UNREASONED)),
+     ("gate", "01.2", {"op": "reject", "why": "the builder stopped"})),
     ("edited the plan: rejected, then built again", state(last=did("gate", "01.2", op="record", code=0, **EDITED)),
      ("gate", "01.2", {"op": "reject", "why": "edited the plan", "then": None})),
     ("rejected, built again", state(last=did("gate", "01.2", op="reject", then=None)), ("build", "01.2", {})),
@@ -206,6 +212,9 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
      ("brief", "01.1", {"up": 1, "problems": [PROBLEM]})),
     ("brief: the third try", state(OUTLINES, did("brief", "01.1", up=1, problems=[PROBLEM], fresh=True)),
      ("brief", "01.1", {"up": 2, "problems": [PROBLEM]})),
+    ("brief: a retry keeps the earlier tries' problems", state(OUTLINES, did(
+        "brief", "01.1", up=1, shown=[PROBLEM], problems=[{**PROBLEM, "msg": "no files"}, PROBLEM], fresh=True)),
+     ("brief", "01.1", {"up": 2, "problems": [PROBLEM, {**PROBLEM, "msg": "no files"}]})),
     ("brief: the third failure halts", state(OUTLINES, did("brief", "01.1", up=2, problems=[PROBLEM], fresh=True)),
      halted("brief-failed", "prepare", "01.1", "stage 01.1: the brief failed 3 tries: src/a.py: no goal")),
     ("brief: questions halt", state(OUTLINES, did("brief", "01.1", up=0, problems=[], questions=True, fresh=True)),

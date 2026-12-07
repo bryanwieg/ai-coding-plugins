@@ -10,7 +10,6 @@ Inputs the orchestrator fills in:
 - Diff of the phase: `<base commit>`, all its stage and fix commits at once
 - Round: `1`
 - Measured findings: the measurer's findings on the phase's files, each with file, line, kind, metric, value, limit and level
-- Review file to write: `<plan>/NN-name/review-structure.json`
 - The context pack of every stage of the phase, with its Definitions, Helpers and Headroom sections
 
 
@@ -20,7 +19,6 @@ plan and no phase diff; the inputs are instead:
 - Audit hotspot: `<file>:<line> <name>`, a function, or a whole file when no name is given, in a copy of the repository
 - Round: `1`
 - Measured findings: the measurer's findings on the hotspot, each with level, kind, line, name, metric, value and limit
-- Review file to write: `<path>`
 
 In an audit, review the hotspot's code in place of the phase's code: every
 rule below that names the phase's code applies to the hotspot. Give every
@@ -132,19 +130,18 @@ it measures the diff after the round-1 fixes, keeps your round-1
 
 ## Report
 
-Write the review file named in the inputs as JSON in
-[review.schema.json](review.schema.json), and nothing else:
+Your final answer is structured output, with these fields and no closing
+lines after it; the driver writes the review file from it:
 
-- `findings`, highest level first, each with `type` `structure`, `kind`,
+- `findings`, highest level first, each with the fields of
+  [review.schema.json](review.schema.json): `type` `structure`, `kind`,
   `level`, `severity`, `stage`, `file`, `line`, `evidence`, `action` and,
-  for `fix` and `remove`, `size`;
+  for `fix` and `remove`, `size`, null when it does not apply. Leave `by`
+  out; only the driver writes it.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
+- `handoff`: lines for the later sessions, `[]` when there is nothing to
+  hand off.
+- `process`: one sentence naming a concern with the plugin's instructions,
+  packet, tools or checks, or null for none.
 
-Leave `by` out; only the driver writes it.
-
-Then, in your reply, one line `Process: <one sentence>` naming a concern
-with the plugin's instructions, packet, tools or checks, or
-`Process: none`. End your reply with one line: `Verdict: ready` or
-`Verdict: not ready`, with the count of blocking findings.
-
-Do not edit any file other than the review file.
+Do not edit any file.

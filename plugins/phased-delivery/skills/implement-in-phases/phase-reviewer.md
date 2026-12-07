@@ -14,7 +14,6 @@ Inputs the orchestrator fills in:
 - Diff of the phase: `<command or base commit, for example git diff <base>>`
 - Edits that were present before the phase and are not part of it: `<list or "none">`
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
-- Review file to write: `<plan>/NN-name/review.json`
 - Stages with no check commands, which only this review checks: `<stage ids or "none">`
 - Stage kinds in this phase: `<levels, such as interfaces, internals, or "none">`
 - Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (build.json's suite, which the driver ran once on the built phase)
@@ -106,8 +105,11 @@ types below are the same for every kind.
 
 ## Report
 
-Write the review file named in the inputs as JSON in
-[review.schema.json](review.schema.json), and nothing else:
+Your final answer is structured output, with these fields and no closing
+lines after it; the driver writes the review file from it. Its findings
+take the fields of [review.schema.json](review.schema.json), each optional
+field null when it does not apply, and no `by`, which only the driver
+writes:
 
 - `findings`, most serious first, each with:
   - `type`: one of the types above;
@@ -137,21 +139,17 @@ Write the review file named in the inputs as JSON in
     change lines.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
-Then, in your reply, a line `**Handoff**` on its own, followed by at most 50
-lines: the phase's pruned summary of the handoffs in your inputs, for the
-phases that depend on it. Keep what holds for later phases, drop what is
-stale, superseded or contradicted by the code, and add your own findings.
-The driver keeps it; leave it out when there is nothing to hand off.
+- `handoff`: at most 50 lines: the phase's pruned summary of the handoffs
+  in your inputs, for the phases that depend on it. Keep what holds for
+  later phases, drop what is stale, superseded or contradicted by the code,
+  and add your own findings. The driver keeps it; leave it empty when there
+  is nothing to hand off.
+- `process`: one sentence naming a concern with the plugin's instructions,
+  packet, tools or checks (how the plugin worked, not the project's code),
+  or null for none.
 
 The handoffs in your inputs are earlier sessions' claims, not checked
 facts: check them against the code, and never cite a handoff alone as a
 finding's evidence. Judge the code, not the handoff.
 
-Then, outside the Handoff section, one line `Process: <one sentence>`
-naming a concern with the plugin's instructions, packet, tools or checks
-(how the plugin worked, not the project's code), or `Process: none`.
-
-Then end your reply with one line: `Verdict: ready` or `Verdict: not
-ready`, with the count of blocking findings.
-
-Do not edit any file other than the review file.
+Do not edit any file.

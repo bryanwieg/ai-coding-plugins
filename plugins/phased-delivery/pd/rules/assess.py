@@ -62,7 +62,7 @@ def _row_line(row):
     needs = needs_arg(found["needs"]) if found else "unknown"
     turn = "unknown" if row["first_turn"] is None else f"{row['first_turn']} tokens"
     size = "unknown" if row["inputs"] is None else f"{row['inputs']} characters"
-    read = "no file" if row["context_read"] is None else ", ".join(row["context_read"]) or "none"
+    read = "unknown" if row["context_read"] is None else ", ".join(row["context_read"]) or "none"
     return (f"- {row['stage']}: dims {dims}; needs {needs}; {row['pair']}; "
             f"{'clean' if row['clean'] else 'not clean'}; first turn {turn}; inputs {size}; context.md read: {read}")
 

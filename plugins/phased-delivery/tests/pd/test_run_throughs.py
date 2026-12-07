@@ -16,6 +16,8 @@ from unittest import mock
 import pytest
 
 from pd.cli import plan_check, run_phase, select_models
+from pd.data.files import validate
+from pd.data.plan import call_schema
 from pd.effects import models, system
 from test_gate import strict_problems
 
@@ -67,21 +69,46 @@ STAGES = {
     "01.2": stage("Write two", "after 01.1", "src/two.txt"),
 }
 
+VERIFIED = {"ran": ["the stage's check"], "read": [], "unverified": []}
+
+
+def build_report(*paths, result="done", reason=None):
+    """A build's or fix's structured report changing paths."""
+    return {"result": result, "reason": reason, "files": [{"path": p, "change": "wrote it"} for p in paths],
+            "done_when": [{"item": "it exists", "met": True, "how": "the check passed"}], "verified": VERIFIED,
+            "deviations": [], "handoff": [], "process": None}
+
+
+def revise_report(result, *paths):
+    """A prepare's or reviser's structured report changing paths."""
+    return {"result": result, "level": None, "reason": None, "files": [{"path": p, "change": "revised"} for p in paths],
+            "verified": VERIFIED, "deviations": [], "handoff": [], "process": None}
+
+
+def stopped_report(why, *paths):
+    """A build's or fix's structured report stopped for why, needing paths."""
+    return build_report(result="stopped", reason={"needs": "a ruling", "paths": list(paths), "why": why})
+
+
 # fake claude steps
-REVISED_NOTHING = {"report": "Nothing to change.\nResult: unchanged"}
-BUILD_ONE = {"files": {"src/one.txt": "one\n"}, "report": "Wrote one.\nResult: done"}
-BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "report": "Wrote two.\nResult: done"}
+REVISED_NOTHING = {"structured": revise_report("unchanged")}
+BUILD_ONE = {"files": {"src/one.txt": "one\n"}, "structured": build_report("src/one.txt")}
+BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/two.txt")}
 
 
-def review_step(phase=PHASE, findings=(), verdict="ready"):
-    return {"files": {f"{phase}/review.json": json.dumps({"findings": list(findings), "verdict": verdict})},
-            "report": "Reviewed."}
+def review_report(verdict, *findings):
+    """A conformance or structure pass's structured report, with every finding's optional fields given as null."""
+    nulls = {"size": None, "kind": None, "level": None}
+    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
 
 
-def practice(phase=PHASE, structure=()):
+def review_step(findings=(), verdict="ready"):
+    return review_report(verdict, *findings)
+
+
+def practice(structure=()):
     """The structure pass's step, with those findings; the reuse pass calls no model."""
-    return [{"files": {f"{phase}/review-structure.json": json.dumps({"findings": list(structure), "verdict": "ready"})},
-             "report": "Reviewed.\nVerdict: ready"}]
+    return [review_report("ready", *structure)]
 
 
 REVIEW, PRACTICE = review_step(), practice()
@@ -182,10 +209,14 @@ def subjects(repo):
     return git(repo, "log", "--format=%s").splitlines()
 
 
+def call_folders(work):
+    """The call folders in work, in call order."""
+    return [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name)) if p.is_dir()]
+
+
 def call_inputs(work, label):
     """The inputs.md of each call folder in work with that label, in call order."""
-    return [(p / "inputs.md").read_text() for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
-            if p.is_dir() and p.name.split("-", 1)[1] == label]
+    return [(p / "inputs.md").read_text() for p in call_folders(work) if p.name.split("-", 1)[1] == label]
 
 
 def built(result):
@@ -256,18 +287,19 @@ def fix_and_move(tmp_path):
     repo = make_repo(tmp_path)
     finding = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
                "evidence": "e", "action": "fix"}
-    outside = {"report": "The fix belongs in two.txt.\nResult: stopped: outside src/two.txt"}
-    fixed = {"files": {"src/two.txt": "two, fixed\n"}, "report": "Fixed.\nResult: done"}
+    outside = {"structured": stopped_report("the fix belongs in two.txt", "src/two.txt")}
+    fixed = {"files": {"src/two.txt": "two, fixed\n"}, "structured": build_report("src/two.txt")}
     result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, outside, fixed])
     built(result)
-    assert "which 01.2 owns: fixing there" in result.stderr and "one step up" not in result.stderr
+    assert "[driver] fix 01.1: the fix needs src/two.txt, which 01.2 owns: fixing there" in result.stderr
+    assert "one step up" not in result.stderr
     assert "src/two.txt" in git(repo, "log", "--grep=Fixes-Stage: 01.2", "--name-only", "--format=")
 
 
 def review_rounds(tmp_path):
     repo = make_repo(tmp_path)
     local = practice_finding("structure", "pattern", "low", action="fix", size="local")
-    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}
     result = drive(repo, [*HAPPY[:4], *practice(structure=[local]), fixed])
     built(result)
     assert calls(repo) == 6  # round 2 calls no model, and there is no round 3
@@ -281,8 +313,8 @@ def review_restart(tmp_path):
     repo = make_repo(tmp_path)
     high = practice_finding("structure", "limit", "high", severity="blocking", action="fix")
     raised = practice(structure=[high])[0]
-    failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
-    raise_one = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "report": "Revised 01.1.\nResult: revised"}
+    failed_fix = {"structured": stopped_report("cannot")}
+    raise_one = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.1.json")}
     # each fixer stops at once: no step up; the reviser reopens 01.1 once
     steps = [*HAPPY[:4], *practice(structure=[high]), failed_fix, raise_one, BUILD_ONE, raised, failed_fix]
     result = drive(repo, steps)
@@ -319,7 +351,7 @@ def plan_outside(tmp_path):
     (repo / PLAN_DIR).rename(outside)
     git(repo, "commit", "-q", "-am", "move the plan out")
     phase = outside / "01-demo"
-    built(drive(repo, [*HAPPY[:3], review_step(phase), *practice(phase)], phase=phase))
+    built(drive(repo, [*HAPPY[:3], REVIEW, *PRACTICE], phase=phase))
     assert "Status: built" in (phase / "phase.md").read_text()
     assert [s[:4] for s in subjects(repo)[:2]] == ["01.2", "01.1"]
     assert git(repo, "status", "--porcelain") == ""
@@ -362,9 +394,10 @@ def blocked_by_earlier_stage(tmp_path):
     one["brief"]["files"].append({"path": "src/base.txt", "action": "edit", "role": "the base", "lines": "under 30"})
     repo = make_repo(tmp_path, {"01.1": one, "01.2": stage("Write two", "after 01.1", "src/two.txt",
                                                            check="grep -qx base src/base.txt")})
-    breaks = {"files": {"src/one.txt": "one\n", "src/base.txt": "broken\n"}, "report": "Wrote one.\nResult: done"}
-    reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "report": "Revised 01.1.\nResult: revised"}
-    repaired = {"files": {"src/base.txt": "base\n"}, "report": "Kept base.\nResult: done"}
+    breaks = {"files": {"src/one.txt": "one\n", "src/base.txt": "broken\n"},
+              "structured": build_report("src/one.txt", "src/base.txt")}
+    reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.1.json")}
+    repaired = {"files": {"src/base.txt": "base\n"}, "structured": build_report("src/base.txt")}
     built(drive(repo, [REVISED_NOTHING, breaks, BUILD_TWO, reopen, repaired, BUILD_TWO, REVIEW, *PRACTICE]))
     blocked, accepted = read(repo, "01.2.json")["record"]["attempts"]
     assert (blocked["result"], blocked["blamed"]["stage"], accepted["result"]) == ("blocked", "01.1", "accepted")
@@ -373,14 +406,16 @@ def blocked_by_earlier_stage(tmp_path):
     assert "check grep -qx base src/base.txt broken by stage 01.1" in problem, problem
 
 
-INVALID_REVIEW = review_step(verdict="maybe")
+# a structure finding with no kind breaks a practice finding rule
+INVALID_REVIEW = review_step(findings=[{"type": "structure", "severity": "should-fix", "stage": "01.1",
+                                        "file": "src/one.txt", "line": 1, "evidence": "e", "action": "note"}])
 
 
 def invalid_review_retried(tmp_path):
     repo = make_repo(tmp_path)
     built(drive(repo, [*HAPPY[:3], INVALID_REVIEW, REVIEW, *PRACTICE]))
     first, second = call_inputs(tmp_path / "work", "review")
-    assert "maybe" not in first and "maybe" in second, second
+    assert "problems" not in first and "- The last report's problems: /findings/0: kind None" in second, second
 
 
 def invalid_review_twice_halts(tmp_path):
@@ -389,7 +424,7 @@ def invalid_review_twice_halts(tmp_path):
     assert result.returncode == 10 and halt(repo)[0] == "review-invalid", result.stdout + result.stderr
     assert calls(repo) == 5
     first, second = call_inputs(tmp_path / "work", "review")
-    assert "maybe" not in first and "maybe" in second, second
+    assert "problems" not in first and "- The last report's problems: /findings/0: kind None" in second, second
 
 
 SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, review_rounds, review_restart,
@@ -400,6 +435,132 @@ SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, rev
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
+
+
+def test_structured_reports_written(tmp_path):
+    repo = make_repo(tmp_path)
+    wrong = {"needs": "a new contract", "paths": [], "why": "the contract is wrong"}
+    finding = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+               "evidence": "e", "action": "fix"}
+    steps = [{"structured": revise_report("unchanged")},
+             {"files": {"src/one.txt": "one\n"}, "structured": build_report(result="stopped", reason=wrong)},
+             {"brief": {PHASE + "/01.1.json": {"revision": 2}},
+              "structured": revise_report("revised", PHASE + "/01.1.json")},
+             {"files": {"src/one.txt": "one\n"}, "structured": build_report("src/one.txt")},
+             {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/two.txt")},
+             review_step(findings=[finding]), *PRACTICE,
+             {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}]
+    result = drive(repo, steps)
+    folders = [p for p in (tmp_path / "work").iterdir()
+               if re.fullmatch(r"\d+-(prepare|revise|build-01\.[12]|fix-01\.1)", p.name)]
+    assert {"prepare", "revise", "build-01.1", "build-01.2", "fix-01.1"} == {p.name.split("-", 1)[1] for p in folders}
+    for folder in folders:
+        report = json.loads((folder / "report.json").read_text())
+        assert validate(report, call_schema(folder.name.split("-")[1])) == [], folder.name
+        text = (folder / "report.md").read_text()
+        assert all(f["path"] in text for f in report["files"]), folder.name
+    built(result)
+    stopped = read(repo, "01.1.json")["record"]["attempts"][0]
+    assert stopped["result"] == "rejected" and "the contract is wrong" in stopped["why"], stopped
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert "the contract is wrong" in problem, problem
+
+
+def test_review_from_structured_output(tmp_path):
+    repo = make_repo(tmp_path)
+    bug = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/one.txt", "line": 1,
+           "evidence": "e", "action": "note"}
+    broken = {**practice_finding("structure", "pattern", "low", action="note"), "kind": None, "level": None, "size": None}
+    noted = {**practice_finding("structure", "pattern", "low", action="note"), "size": None}
+    steps = [*HAPPY[:3], review_report("not-ready", bug), review_report("ready", broken), review_report("ready", noted)]
+    drive(repo, steps)
+    assert read(repo, "review.json") == {"findings": [bug], "verdict": "not-ready"}
+    assert read(repo, "review-structure.json") == {"findings": [{k: v for k, v in noted.items() if k != "size"}],
+                                                   "verdict": "ready"}
+    work = tmp_path / "work"
+    for label, kind in (("review", "conformance"), ("review-structure", "structure")):
+        folder = [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
+                  if p.is_dir() and p.name.split("-", 1)[1] == label][-1]
+        assert validate(json.loads((folder / "report.json").read_text()), call_schema(kind)) == [], label
+    first, second = call_inputs(work, "review-structure")
+    assert "- The last report's problems:" not in first and "- The last report's problems:" in second, second
+    twice = make_repo(tmp_path / "twice")
+    result = drive(twice, [*HAPPY[:3], review_report("ready", broken), review_report("ready", broken)])
+    assert result.returncode == 10 and halt(twice)[0] == "review-invalid", result.stdout + result.stderr
+
+
+def test_build_without_structured_report_halts(tmp_path):
+    repo = make_repo(tmp_path)
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "structured": None}])
+    assert result.returncode == 10, result.stdout + result.stderr
+    found = read(repo, "phase.json")["record"]["halt"]
+    assert (found["reason"], found["stage"]) == ("build-error", "01.1"), found
+    assert "the build-01.1 call exited 0 without its structured report (report.json)" in found["detail"], found
+    assert subjects(repo) == ["base"]
+
+def handed(step, *lines):
+    """The fake claude step with its structured report's handoff lines."""
+    return {**step, "structured": {**step["structured"], "handoff": list(lines)}}
+
+
+WRONG = {"needs": "a new contract", "paths": [], "why": "the contract is wrong"}
+# prepare, a stopped build-01.1 with handoff lines, revise, both builds, review with a finding, structure and its fix
+HANDED = [REVISED_NOTHING,
+          handed({"files": {"src/one.txt": "one\n"}, "structured": build_report(result="stopped", reason=WRONG)},
+                 "one stopped"),
+          {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.1.json")},
+          handed(BUILD_ONE, "one is written", "two may read it"), BUILD_TWO,
+          review_step(findings=[{"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
+                                 "line": 1, "evidence": "e", "action": "fix"}]), *PRACTICE,
+          {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}]
+INPUTS_KINDS = {"prepare": "prepare", "revise": "revise", "build-01.1": "build", "build-01.2": "build",
+                "fix-01.1": "fix", "review": "conformance", "review-structure": "structure"}
+
+
+def inputs_record(folder):
+    return json.loads((folder / "inputs.json").read_text())
+
+
+def test_inputs_json_written(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, HANDED))
+    folders = [p for p in call_folders(tmp_path / "work") if p.name.split("-", 1)[1] in INPUTS_KINDS]
+    assert {p.name.split("-", 1)[1] for p in folders} == set(INPUTS_KINDS)
+    shas = git(repo, "rev-list", "--all").split()
+    # 01.1's build commit, before its fix's
+    base, one = git(repo, "rev-list", "--max-parents=0", "HEAD").strip(), git(repo, "log", "--format=%H",
+                                                                                "--grep=^01.1").split()[-1]
+    for folder in folders:
+        record, label = inputs_record(folder), folder.name.split("-", 1)[1]
+        call = record["call"]
+        assert set(call) == {"label", "kind", "stage", "model", "effort", "commit", "started"}, folder.name
+        assert (call["label"], call["kind"]) == (label, INPUTS_KINDS[label]) and call["commit"] in shas, folder.name
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", call["started"]), call
+        assert record["items"] and all(x["name"] and x["source"] and "text" in x for x in record["items"]), folder.name
+        assert record["sizes"]["prompt"] == len((folder / "inputs.md").read_text()), folder.name
+        if label.startswith("build-"):
+            toc = (folder / "context.md").read_text().split("\n\n")[1]
+            assert re.findall(r"(?m)^\d+\. (.+) \(line \d+\)$", toc) == [x["title"] for x in record["reference"]]
+    commits = {p.name.split("-", 1)[1]: inputs_record(p)["call"]["commit"] for p in folders}  # the last of each
+    first = next(p for p in folders if p.name.endswith("-build-01.1"))
+    assert inputs_record(first)["call"]["commit"] == base and commits["build-01.2"] == one
+
+
+def test_handoff_items_reach_later_calls(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, HANDED))
+    work = tmp_path / "work"
+    accepted = [p for p in call_folders(work) if p.name.endswith("-build-01.1")][-1]
+    [two] = [p for p in call_folders(work) if p.name.endswith("-build-01.2")]
+    ran = inputs_record(accepted)["call"]
+    items = [h for h in inputs_record(two)["handoffs"] if h["label"] == "build-01.1"]
+    assert [(h["failed"], h["lines"]) for h in items] == [(True, ["one stopped"]),
+                                                           (False, ["one is written", "two may read it"])], items
+    item = items[1]
+    assert (item["phase"], item["stage"], item["model"], item["effort"], item["commit"]) == (
+        "01", "01.1", ran["model"], ran["effort"], ran["commit"])
+    shown = (two / "inputs.md").read_text()
+    assert "one is written\ntwo may read it" in shown and "one stopped" in shown, shown
 
 
 def full_table(repo, build=BUILD):
@@ -422,8 +583,8 @@ def test_prepare_and_revise_tiers(tmp_path):
     two["brief"]["model_basis"].update(P=2, J=2)
     repo = make_repo(tmp_path, {"01.1": one, "01.2": two})
     full_table(repo)
-    stopped = {"report": "Cannot.\nResult: stopped: cannot"}
-    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
+    stopped = {"structured": stopped_report("cannot")}
+    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.2.json")}
     built(drive(repo, [REVISED_NOTHING, BUILD_ONE, stopped, revised, BUILD_TWO, REVIEW, *PRACTICE],
                 table=PLUGIN / "models.json"))
     runs = read(repo, "phase.json")["record"]["runs"]
@@ -480,9 +641,9 @@ def test_practice_revise_tier(tmp_path):
     two["brief"]["model_basis"].update(K=2)
     repo = make_repo(tmp_path, {"01.1": STAGES["01.1"], "01.2": two})
     full_table(repo)
-    big = {"files": {"src/two.py": "def f():\n" + "    x = 1\n" * 40}, "report": "Wrote two.\nResult: done"}
-    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
-    small = {"files": {"src/two.py": "x = 1\n"}, "report": "Wrote two.\nResult: done"}
+    big = {"files": {"src/two.py": "def f():\n" + "    x = 1\n" * 40}, "structured": build_report("src/two.py")}
+    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.2.json")}
+    small = {"files": {"src/two.py": "x = 1\n"}, "structured": build_report("src/two.py")}
     built(drive(repo, [REVISED_NOTHING, BUILD_ONE, big, big, revised, small, REVIEW, *PRACTICE],
                 table=PLUGIN / "models.json"))
     runs = read(repo, "phase.json")["record"]["runs"]

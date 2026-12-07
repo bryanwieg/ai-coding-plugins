@@ -1,6 +1,7 @@
 """O4: Models runs claude -p with today's flags and call-folder files, and its watchdog stops a stalled call on the fake clock."""
 
 import json
+from pathlib import Path
 import time
 
 import pytest
@@ -42,6 +43,14 @@ def call(tmp_path, script, reference=None):
     return result, runner, clock, folder
 
 
+def test_structured_output_from_probe_stream(tmp_path):
+    # the stream the real claude CLI wrote for a --json-schema call, ending in its StructuredOutput call
+    lines = (Path(__file__).parents[1] / "fixtures" / "probe-stream.jsonl").read_text().splitlines(keepends=True)
+    result, _, _, _ = call(tmp_path, [Spawn(lines), Completed(0, "", "")])
+    assert result.exit == 0
+    assert result.structured == json.loads(lines[-1])["structured_output"] == {"result": "done", "note": "hello"}
+
+
 def test_call_flags_and_files(tmp_path, monkeypatch):
     # a build session sets its own prefix, which Models keeps (and then logs nothing), as claude-stream.py did
     monkeypatch.delenv("CLAUDE_CODE_SHELL_PREFIX", raising=False)
@@ -65,7 +74,7 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     assert (folder / "report.md").read_text() == "built\n\nResult: done"
     assert (result.exit, result.tokens, result.output_tokens, result.model_seconds) == (0, 100, 20, 61)
     assert result.cost == pytest.approx(1.23)
-    assert result.line == "Result: done"
+    assert result.report == "built\n\nResult: done" and "line" not in result._fields
 
 
 def test_stalls_on_fake_clock(tmp_path, monkeypatch):

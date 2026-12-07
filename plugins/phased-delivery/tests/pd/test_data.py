@@ -162,3 +162,27 @@ def test_round_trip_and_errors(tmp_path):
     check_validate_parity()
     check_paths(tmp_path)
     check_errors(tmp_path)
+
+
+def test_call_schema():
+    """Each kind's --json-schema object: root definitions, no top-level combinator, every key required."""
+    common = {"handoff": [], "process": None}
+    work = {**common, "reason": None, "files": [{"path": "a.py", "change": "c"}], "deviations": [],
+            "verified": {"ran": [], "read": [], "unverified": []}}
+    finding = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "a.py", "line": 1, "evidence": "e",
+               "action": "fix", "size": None, "kind": None, "level": None}
+    review = {**common, "verdict": "not-ready", "findings": [finding]}
+    samples = {"build": {**work, "result": "done", "done_when": [{"item": "i", "met": True, "how": "h"}]},
+               "prepare": {**work, "result": "escalate", "level": "spec",
+                           "reason": {"needs": "n", "paths": ["b.py"], "why": "w"}},
+               "conformance": review}
+    samples |= {"fix": samples["build"], "revise": samples["prepare"], "structure": review}
+    for kind in plan.REPORT_KINDS:
+        found = plan.call_schema(kind)
+        assert "definitions" in found and not {"anyOf", "oneOf", "allOf"} & found.keys(), kind
+        assert set(found["required"]) == samples[kind].keys(), kind
+        assert files.validate(samples[kind], found) == [], kind
+        assert files.validate({**samples[kind], "extra": 1}, found), kind
+        assert files.validate({k: v for k, v in samples[kind].items() if k != "process"}, found), kind
+    with pytest.raises(ValueError, match="'reuse'"):
+        plan.call_schema("reuse")

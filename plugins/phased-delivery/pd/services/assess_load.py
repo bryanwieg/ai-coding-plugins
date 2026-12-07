@@ -39,9 +39,10 @@ def _phase_rows(plan_dir, ph, git):
 def _stage_row(sid, s, folder):
     """One stage's first build, its call in folder."""
     first = first_build(s)
+    size = _inputs_size(folder)
     return {"stage": sid, "name": (first.get("routed") or {}).get("name"),
-            "pair": f"{first['model']} {first['effort']}", "clean": clean(s),
-            "first_turn": _first_turn(folder), "inputs": _inputs_size(folder), "context_read": _context_read(folder)}
+            "pair": f"{first['model']} {first['effort']}", "clean": clean(s), "first_turn": _first_turn(folder),
+            "inputs": size, "context_read": None if size is None else _context_read(folder)}
 
 
 def _stage_load(s, git, base):
@@ -95,19 +96,22 @@ def _first_turn(folder):
 
 
 def _inputs_size(folder):
-    """The characters of folder's inputs.md, or None without one."""
-    path = os.path.join(folder, "inputs.md") if folder else ""
+    """The prompt's characters from folder's inputs.json `sizes.prompt`; None without a usable inputs.json, as for a
+    run from before it, whose inputs.md is ignored."""
+    path = os.path.join(folder, "inputs.json") if folder else ""
     if not os.path.isfile(path):
         return None
-    with open(path, encoding="utf-8") as f:
-        return len(f.read())
+    with open(path, encoding="utf-8", errors="replace") as f:
+        sizes = (json_object(f.read()) or {}).get("sizes")
+    prompt = sizes.get("prompt") if isinstance(sizes, dict) else None
+    return prompt if type(prompt) is int else None
 
 
 def _context_read(folder):
-    """The headings of folder's context.md whose lines its call read; None without context.md."""
-    path = os.path.join(folder, "context.md") if folder else ""
+    """The headings of folder's context.md whose lines its call read; none without context.md."""
+    path = os.path.join(folder, "context.md")
     if not os.path.isfile(path):
-        return None
+        return []
     with open(path, encoding="utf-8") as f:
         text = f.read()
     stream = os.path.join(folder, "stream.jsonl")

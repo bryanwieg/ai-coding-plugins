@@ -11,6 +11,7 @@ import pytest
 from pd.effects.fakes import FakeClock
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
+from pd.render.call_report import report_text
 from pd.services import calls
 from pd.services.gate import Declined, Refused
 from pd.services.run_context import Halt, context, gated
@@ -28,9 +29,10 @@ class FakeModels:
         self.script = list(script)
 
     def call(self, guide, inputs, reference, pair, folder, limits):
-        code, report = self.script.pop(0)(Path(folder))
+        self.pairs = [*getattr(self, "pairs", []), pair]
+        code, report, *structured = self.script.pop(0)(Path(folder))
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, report.splitlines()[-1] if report else "")
+        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, *structured)
 
 
 def git(top, *args):
@@ -67,7 +69,9 @@ def make_ctx(tmp_path, monkeypatch, script):
         return {"stage": a.stage, "result": "error", "outside": []}
 
     ctx.gate = SimpleNamespace(record=record)
-    monkeypatch.setattr(calls, "call_inputs", lambda _ctx, sid, kind, extra: ([f"- Stage: {sid}", *extra], None))
+    monkeypatch.setattr(calls, "call_inputs", lambda _ctx, sid, kind, extra: {
+        "items": [{"name": "line", "source": "fake", "text": t} for t in [f"- Stage: {sid}", *extra]],
+        "handoffs": [], "reference": []})
     return ctx, top, phase, recorded
 
 
@@ -95,7 +99,7 @@ def stalled(code=7):
 
 
 def done(folder):
-    return 0, REPORT
+    return 0, REPORT, BUILT
 
 
 def test_call_reruns(tmp_path, monkeypatch):
@@ -121,20 +125,22 @@ def test_call_reruns(tmp_path, monkeypatch):
 
 
 def test_call_guard(tmp_path, monkeypatch):
-    def revise(folder):
-        stage = folder.parents[3] / "01-x"
-        (stage / "01.1.json").write_text(json.dumps({"brief": {"goal": "new"}, "record": {}}))
-        (stage / "01.2.json").write_text(json.dumps({"brief": {"goal": "added"}, "record": {}}))
-        return 0, REPORT
+    def revise(report):
+        def step(folder):
+            stage = folder.parents[3] / "01-x"
+            (stage / "01.1.json").write_text(json.dumps({"brief": {"goal": "new"}, "record": {}}))
+            (stage / "01.2.json").write_text(json.dumps({"brief": {"goal": "added"}, "record": {}}))
+            return 0, "", report
+        return step
 
     def recorded_by_call(folder):
         stage = folder.parents[3] / "01-x"
         (stage / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": [], "built": "x"}}))
         return 0, REPORT
 
-    ctx, _, phase, _ = make_ctx(tmp_path, monkeypatch, [revise, revise, recorded_by_call])
+    ctx, _, phase, _ = make_ctx(tmp_path, monkeypatch, [revise(BUILT), revise(REVISED), recorded_by_call])
     built = calls.call(ctx, ask(), PAIR)
-    assert built["edited"] and built["line"] == "Result: done" and built["feedback"] == "the packet was long"
+    assert built["edited"] and built["report"] == BUILT and built["feedback"] == "the packet was long"
     assert json.loads((phase / "01.1.json").read_text())["brief"] == {"goal": "g"}
     assert not (phase / "01.2.json").exists()
     revised = calls.call(ctx, ask(label="revise", kind="revise", keep_briefs=False, what="revise"), PAIR)
@@ -175,3 +181,149 @@ def test_gated_and_patch(tmp_path, monkeypatch):
     empty = tmp_path / "none"
     empty.mkdir()
     assert calls.keep_patch(ctx, str(empty), ["plan/01-x/notes.txt"]) is None and not list(empty.iterdir())
+
+
+BUILT = {"result": "done", "reason": None, "files": [{"path": "a.txt", "change": "c"}],
+         "done_when": [{"item": "i", "met": True, "how": "h"}], "verified": {"ran": [], "read": [], "unverified": []},
+         "deviations": [], "handoff": ["h"], "process": "the packet was long"}
+REVISED = {"result": "revised", "level": None, "reason": None, "files": [], "verified": BUILT["verified"],
+           "deviations": [], "handoff": [], "process": None}
+
+
+CALLED = {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": "m", "effort": "high", "commit": "c0",
+          "started": "2026-12-03T10:00:00Z"}
+
+
+def plan_ctx(tmp_path):
+    """A ctx of phase 01's run: its plan folder holds plan.json, its phase folder 01-x."""
+    plan = tmp_path / "plan"
+    plan.mkdir(exist_ok=True)
+    (plan / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}]}))
+    return SimpleNamespace(plan_dir=str(plan), pdir=str(plan / "01-x"))
+
+
+def reported(code, structured):
+    return lambda folder: (code, "", structured)
+
+
+def test_call_structured_report(tmp_path, monkeypatch):
+    ctx, _, _, _ = make_ctx(tmp_path, monkeypatch, [reported(0, BUILT), done])
+    monkeypatch.setattr(calls, "SCHEMA_KINDS", frozenset({"build"}))
+    monkeypatch.setattr(calls, "report_text", lambda kind, report: f"{kind}: {report['result']}\n")
+    res = calls.call(ctx, ask(), PAIR)
+    folder = Path(res["folder"])
+    assert ctx.models.pairs[0] == {**PAIR, "json_schema": calls.call_schema("build")}
+    assert json.loads((folder / "report.json").read_text()) == BUILT
+    assert (folder / "report.md").read_text() == "build: done\n"
+    assert (res["exit"], res["report"], res["feedback"]) == (0, BUILT, "the packet was long") and "line" not in res
+    review = calls.call(ctx, ask(label="review", kind="conformance"), PAIR)
+    assert "json_schema" not in ctx.models.pairs[1] and review["report"] is None
+    assert "line" not in review and "feedback" not in review  # its reply holds a Process line, never read
+    assert not (Path(review["folder"]) / "report.json").exists()
+
+
+def test_call_missing_or_rejected_report(tmp_path, monkeypatch):
+    ctx, _, _, _ = make_ctx(tmp_path, monkeypatch, [reported(0, None), reported(0, {**BUILT, "extra": 1}),
+                                                     reported(8, BUILT)])
+    monkeypatch.setattr(calls, "SCHEMA_KINDS", frozenset({"build"}))
+    results = [calls.call(ctx, ask(), PAIR) for _ in range(3)]
+    assert [(r["exit"], r["report"]) for r in results] == [(1, None), (1, None), (8, None)]
+    assert results[0]["stderr"] == "the build-01.1 call exited 0 without its structured report (report.json)"
+    assert results[1]["stderr"] == "the build-01.1 call's report.json fails its schema: : unknown field 'extra'"
+    assert results[2]["stderr"] == "" and all("line" not in r for r in results)
+    assert not list(Path(ctx.work).glob("*/report.json"))
+
+
+def test_report_text():
+    built = report_text("build", {**BUILT, "verified": {"ran": ["pytest"], "read": ["x.py"], "unverified": ["gui"]},
+                                  "deviations": ["none really"]})
+    for part in ("done", "`a.txt`: c", "met: i (h)", "pytest", "x.py", "gui", "none really", "- h", "the packet was long"):
+        assert part in built
+    stopped = report_text("fix", {**BUILT, "result": "stopped", "process": None,
+                                  "reason": {"needs": "a ruling", "paths": ["b.py", "c.py"], "why": "outside the stage"}})
+    assert all(part in stopped for part in ("stopped", "a ruling", "b.py, c.py", "outside the stage")) and "Process" not in stopped
+    unreasoned = report_text("build", {**BUILT, "result": "stopped"})
+    assert "Reason" not in unreasoned
+    revise = {"result": "escalate", "level": "spec", "reason": {"needs": "n", "paths": [], "why": "the spec is wrong"},
+              "files": [{"path": "plan/b.json", "change": "c"}], "verified": BUILT["verified"], "deviations": [],
+              "handoff": [], "process": None}
+    text = report_text("revise", revise)
+    assert all(part in text for part in ("escalate (spec)", "the spec is wrong", "plan/b.json")) and "Done when" not in text
+    finding = {"type": "bug", "severity": "high", "stage": "01.1", "file": "a.py", "line": 3, "evidence": "it breaks",
+               "action": "fix it", "size": None, "kind": None, "level": None}
+    review = report_text("conformance", {"verdict": "not-ready", "findings": [finding], "handoff": ["h2"], "process": "p"})
+    assert all(part in review for part in ("not-ready", "high bug in 01.1 at a.py:3: fix it", "it breaks", "- h2", "p"))
+
+
+def test_handoff_and_why_from_report(tmp_path, monkeypatch):
+    lines = [f"line {n}" for n in range(60)]
+    kept = plan_ctx(tmp_path)
+    for name, report in [("03-build-01.1", {**BUILT, "handoff": lines}), ("04-fix-01.1", {**BUILT, "handoff": []}),
+                         ("05-review", None)]:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "inputs.json").write_text(json.dumps({"call": CALLED}))
+        if report:
+            (tmp_path / name / "report.json").write_text(json.dumps(report))
+        calls.keep_handoff(kept, {"folder": str(tmp_path / name)})
+    assert json.loads((tmp_path / "03-build-01.1" / "handoff.json").read_text())["lines"] == lines
+    assert not list(tmp_path.glob("*/handoff.md"))
+    assert not (tmp_path / "04-fix-01.1" / "handoff.json").exists() and not (tmp_path / "05-review" / "handoff.json").exists()
+    (tmp_path / "05-review" / "report.md").write_text("Reviewed.\n\n**Handoff**\n- look at b\n\nVerdict: ready\n")
+    calls.keep_handoff(kept, {"folder": str(tmp_path / "05-review")})  # report.md's section is never read
+    assert not (tmp_path / "05-review" / "handoff.json").exists()
+    escalated = {**REVISED, "result": "escalate", "level": "spec",
+                 "reason": {"needs": "n", "paths": [], "why": "the spec is wrong"}}
+    unchanged = {**REVISED, "result": "unchanged"}
+    ctx, _, _, recorded = make_ctx(tmp_path, monkeypatch, [reported(0, escalated), reported(0, unchanged)])
+    for kind in ("revise", "prepare"):
+        res = calls.call(ctx, ask(label=kind, kind=kind, keep_briefs=False, what=kind), PAIR)
+        calls.record_charged(ctx, kind, PAIR, res, {})
+    assert [a.why for a in recorded] == ["the spec is wrong", "unchanged"]
+
+
+def test_call_writes_inputs_json(tmp_path, monkeypatch):
+    ctx, top, _, _ = make_ctx(tmp_path, monkeypatch, [refused, done])
+    res = calls.call(ctx, ask(), PAIR)
+    head = subprocess.run(["git", "-C", str(top), "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+    record = calls.call_inputs(ctx, "01.1", "build", [])
+    final, rejected = Path(res["folder"]), Path(res["folder"] + ".rejected-1")
+    starts = [json.loads((f / "inputs.json").read_text())["call"]["started"] for f in (rejected, final)]
+    assert starts == ["2026-12-03T10:00:00Z", res["started"]] and starts[0] != starts[1]
+    for folder, started in zip((rejected, final), starts):
+        written = json.loads((folder / "inputs.json").read_text())
+        assert written["call"] == {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": "m",
+                                   "effort": "high", "commit": head, "started": started}
+        assert {k: written[k] for k in ("items", "handoffs", "reference")} == record
+        assert written["sizes"] == {"prompt": len((folder / "inputs.md").read_text()), "reference": None,
+                                    "handoffs": 0}
+
+
+def test_keep_handoff_writes_handoff_json(tmp_path):
+    lines = [f"line {n}" for n in range(60)]
+    folder = tmp_path / "plan" / "runs" / "01-x" / "20261203T100000Z" / "03-build-01.1"
+    folder.mkdir(parents=True)
+    (folder / "inputs.json").write_text(json.dumps({"call": CALLED}))
+    expected = {"folder": "runs/01-x/20261203T100000Z/03-build-01.1", "label": "build-01.1", "phase": "01",
+                "stage": "01.1", "model": "m", "effort": "high", "commit": "c0", "lines": lines}
+    (folder / "report.json").write_text(json.dumps({**BUILT, "handoff": lines}))
+    ctx, res = plan_ctx(tmp_path), {"folder": str(folder)}
+    calls.keep_handoff(ctx, res, True)
+    assert json.loads((folder / "handoff.json").read_text()) == {**expected, "failed": True}
+    calls.keep_handoff(ctx, res)
+    assert json.loads((folder / "handoff.json").read_text()) == {**expected, "failed": False}
+    assert not (folder / "handoff.md").exists()
+    # a --work folder outside the plan's runs still records the run's phase
+    work = tmp_path / "elsewhere" / "03-build-01.1"
+    work.mkdir(parents=True)
+    for name in ("inputs.json", "report.json"):
+        (work / name).write_text((folder / name).read_text())
+    calls.keep_handoff(ctx, {"folder": str(work)})
+    assert json.loads((work / "handoff.json").read_text()) == {
+        **expected, "folder": "../elsewhere/03-build-01.1", "failed": False}
+    empty = folder.parent / "04-fix-01.1"
+    empty.mkdir()
+    calls.keep_handoff(ctx, {"folder": str(empty)})
+    (empty / "report.json").write_text(json.dumps({**BUILT, "handoff": []}))
+    calls.keep_handoff(ctx, {"folder": str(empty)})
+    assert [p.name for p in empty.iterdir()] == ["report.json"]

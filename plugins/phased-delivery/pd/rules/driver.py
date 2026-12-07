@@ -111,7 +111,6 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
                    "outside the stage's files.")
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-_STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
 _STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "commit": "build",
          "review": "review", "fix": "fix", "finish": "finish"}
 
@@ -206,15 +205,17 @@ def _first_outline(state):
 
 
 def _brief(sid, run, last, up, problems):
-    """The brief call for sid at ladder step up; fresh and plan_check ride along for the prepare step after."""
-    return Action("brief", sid, {"up": up, "problems": problems, "run": run, "fresh": last["fresh"],
+    """The brief call for sid at ladder step up; fresh and plan_check ride along for the prepare step after, and
+    shown keeps the problems this try sees, since its result's problems replace them."""
+    return Action("brief", sid, {"up": up, "problems": problems, "shown": problems, "run": run, "fresh": last["fresh"],
                                  "plan_check": last.get("plan_check")})
 
 
 def _after_brief(state, last, run):
     """The next brief, the same one again with its problems at the next up, a halt, or the prepare step's rest.
 
-    A failed try carries at least one problem; questions mean the call answered with questions.json.
+    A failed try carries at least one problem, and its retry gets those and every earlier try's; questions mean the
+    call answered with questions.json.
     """
     sid, problems, up = last["stage"], last.get("problems"), last["up"]
     if last.get("questions"):
@@ -225,7 +226,9 @@ def _after_brief(state, last, run):
     if up + 1 >= BRIEF_TRIES:
         text = "; ".join(f"{p['file'] or p['where']}: {p['msg']}" for p in problems)
         return _halt("brief-failed", f"stage {sid}: the brief failed {BRIEF_TRIES} tries: {text}", "prepare", sid)
-    return _brief(sid, run, last, up + 1, problems)
+    # every try starts from the outline, so a retry sees every earlier try's problems, not only the last one's
+    shown = last.get("shown", [])
+    return _brief(sid, run, last, up + 1, [*shown, *(p for p in problems if p not in shown)])
 
 
 def _prepare_reason(brief, plan_failed):
@@ -376,10 +379,10 @@ def _after_gate(state, last, run):
     if last["code"] == 4:
         return _halt("build-error", call.get("stderr", ""), "build", sid)
     accepted = last["code"] == 0
-    stopped = _STOPPED.match(call.get("line", ""))
+    stopped = stop_why(call.get("report") or {})
     if stopped or (accepted and call.get("edited")):
-        why = (stopped.group(1) or "the builder stopped") if stopped else "edited the plan"
-        if stopped and call.get("folder"):  # the stop line names what; the report says why
+        why = stopped or "edited the plan"
+        if stopped and call.get("folder"):  # the report's reason says why; report.md the rest
             why += f" (the builder's report: `{call['folder']}/report.md`)"
         then = _failed(sid, run, "builder-stopped", why, _high(last["attempt"])) if stopped else None
         return Action("gate", sid, {"op": "reject", "why": why, "then": then, "run": run}) if accepted else then
@@ -390,6 +393,13 @@ def _after_gate(state, last, run):
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
         return _failed(sid, run, None, "its build reached its budget", [])
     return _stages(state, run, restore=last["attempt"]["outside"])
+
+
+def stop_why(report: dict) -> str | None:
+    """Why the builder's report stopped, None when it did not."""
+    if report.get("result") != "stopped":
+        return None
+    return (report["reason"] or {}).get("why") or "the builder stopped"
 
 
 def _with_run(action, run):

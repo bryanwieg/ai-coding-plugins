@@ -6,7 +6,7 @@ import os
 
 from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
-from pd.render.inputs import failed_patch_line
+from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.load import needs
@@ -162,7 +162,7 @@ def _amend_run(ctx, fields):
 
 
 def _problem_lines(problems):
-    """The plan-check lines of the last try's problems, for its retry."""
+    """The plan-check lines of the earlier tries' problems, for a retry."""
     return ["- Plan-check problems:", *(f"  - {json.dumps(x)}" for x in problems)] if problems else []
 
 
@@ -208,7 +208,7 @@ def _build(ctx, action):
     prepared = call_inputs(ctx, sid, "build", extra)
     pins = ctx.settings.get("stage_pairs", {})
     steps = {"up": args["up"], "down": args["down"], **({"pinned": pins[sid]} if sid in pins else {})}
-    pair = stage_pair(ctx, brief, prepared[0], steps)
+    pair = stage_pair(ctx, brief, prompt_inputs(prepared, "build", sid)[0], steps)
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}
@@ -232,9 +232,9 @@ def _gate(ctx, action):
         return {"run": _with_patch(ctx, args["run"], sid, res)}
     logged = record_charged(ctx, sid, res["pair"], res, res["flags"])
     code = CODES[logged["result"]]
-    committable = code == 0 and not res["edited"] and not res["line"].startswith("Result: stopped")
+    committable = code == 0 and not res["edited"] and (res["report"] or {}).get("result") == "done"
     if not committable:
-        keep_handoff(res, True)
+        keep_handoff(ctx, res, True)
     run = {**args["run"], "try": {"folder": res["folder"]}}
     return {"code": code, "attempt": logged, "run": _with_patch(ctx, run, sid, res) if code in (1, 6) else run}
 
@@ -247,9 +247,9 @@ def _commit(ctx, action):
     except Halt as h:
         if h.reason == "brief-changed":
             raise
-        keep_handoff(tried, True)
+        keep_handoff(ctx, tried, True)
         return {"refused": last_line(str(h.__cause__))}
-    keep_handoff(tried)
+    keep_handoff(ctx, tried)
     say(f"stage {sid}: committed {sha}")
     return {}
 
