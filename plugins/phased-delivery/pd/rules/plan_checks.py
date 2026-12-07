@@ -35,7 +35,7 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
                       + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
     kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else []
     uncovered = [] if outline else _uncovered(plan, stages)  # tests are not an outline field
-    return (_numbering(plan) + _decisions(plan) + _registry(plan, names, present)
+    return (_numbering(plan) + _decisions(plan) + _registry(plan, names, present) + _plan_shapes(plan)
             + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
             + _phase_depends(plan, stages, contracts) + kinds + uncovered + _outcome_tests(plan, stages, pos))
 
@@ -68,6 +68,16 @@ def _decisions(plan):
     return found
 
 
+def _over_shape(c):
+    return f"{c['name']}: shape is {len(c['shape'])} chars > {SHAPE_MAX[c['kind']]} for {c['kind']}"
+
+
+def _plan_shapes(plan):
+    # the outline copies plan.json's contracts verbatim, so their shapes are limited where they are written
+    over = [(ph["phase"], c) for ph in plan["phases"] for c in ph.get("provides", [])]
+    return [problem(F, num, "shape", _over_shape(c)) for num, c in over if len(c["shape"]) > SHAPE_MAX[c["kind"]]]
+
+
 def _registry(plan, names, present):
     found = [problem(F, name, "registry", f"{name}: more than one provider; a name in uses must resolve to exactly "
                                           "one stage's provides or one existing entry")
@@ -91,8 +101,7 @@ def _contracts(stages, contracts, pos):
         found += [problem(G, w, "order", f"{c['name']}: provided by {w}, used by {u}, which is not built after it")
                   for u in c["users"] if pos[w] >= pos[u]]
         if len(c["shape"]) > SHAPE_MAX[c["kind"]]:
-            found.append(problem(G, w, "shape", f"{c['name']}: shape is {len(c['shape'])} chars > "
-                                                f"{SHAPE_MAX[c['kind']]} for {c['kind']}"))
+            found.append(problem(G, w, "shape", _over_shape(c)))
         if c["kind"] == "other":
             found.append(problem(G, w, "other", f"{c['name']}: kind other"
                                                 + ("" if c.get("other_reason") else " without other_reason")))

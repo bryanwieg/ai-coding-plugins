@@ -91,6 +91,11 @@ def test_plan_only_check(tmp_path):
     plan["phases"][0]["files"] = []
     code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
     assert code == 1 and errors(rows) == {"schema"}, rows
+    # the outline copies plan.json's contracts verbatim, so their shape limit is checked here
+    plan = changed(layered)["plan.json"]
+    plan["phases"][0]["provides"][0]["shape"] = "x" * 201
+    code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
+    assert code == 1 and errors(rows) == {"shape"} and [x["where"] for x in rows if x["kind"] == "shape"] == ["01"], rows
 
 
 def gated(f):
