@@ -160,9 +160,15 @@ def _answers():
     plan = {k: v for k, v in schema("plan").items() if k != "definitions"}
     item = {"type": "object", "additionalProperties": False, "required": ["id", "brief"],
             "properties": {"id": {"type": "string", "pattern": r"^\d\d\.\d+$"}, "brief": _outline_brief(stage)}}
-    return {"plan": {"plan": plan}, "brief": {"brief": stage},
+    return {"plan": {"plan": plan}, "brief": {"brief": _without(stage, "files")},
             "outline": {"phase": schema("phase")["properties"]["brief"],
                         "stages": {"type": "array", "minItems": 1, "items": item}}}
+
+
+def _without(stage, key):
+    """The stage brief schema less key, which the driver copies from the outline."""
+    return {**stage, "required": [k for k in stage["required"] if k != key],
+            "properties": {k: v for k, v in stage["properties"].items() if k != key}}
 
 
 def _outline_brief(stage):

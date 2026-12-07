@@ -157,6 +157,12 @@ def docs(sid):
     return stage("docs", "first", "under 30", [{"path": f"docs/{sid}.md", "action": "create", "role": "r"}], [], [])
 
 
+def foreign_decision(f):
+    """A docs phase 02 with its own decision D2, which phase 01's file does not define."""
+    work_phase(f)
+    f["plan.json"]["decisions"].append({"id": "D2", "text": "Docs come last.", "reason": "r", "phases": ["02"]})
+
+
 def phased(depends, stages):
     """Phase 01 is the example's, later phases NN-p, the last of them docs; depends: phase -> depends_on."""
     def change(f):
@@ -265,8 +271,8 @@ ERRORS = [
      (), {"quote"}, True),
     ("cite shows other text", append("01.2", "context", "code_read", STALE), (), {"cite"}, True),
     ("cite past the end", append("01.2", "context", "code_read", cite("app/views.py:9", "x")), (), {"cite"}, True),
-    ("note names a decision", lambda f: f[P1 + "phase.json"]["brief"]["notes"].append("Follows D1."),
-     (), {"standalone"}, True),
+    ("note names another phase's decision", lambda f: (
+        kinds("interfaces", "internals")(f), foreign_decision(f), f[P1 + "phase.json"]["brief"]["notes"].append("Follows D2.")), (), {"standalone"}, False),
     ("stage id outside its phase", lambda f: f.update({P1 + "02.1.json": f[P1 + "01.2.json"]}), (), {"id"}, True),
     ("use without provider", lambda f: brief(f, "01.1")["provides"].clear(), (), {"ref"}, True),
     ("outcome test without outcome", lambda f: brief(f, "01.2")["tests"][0].pop("outcome"), (),
@@ -330,6 +336,7 @@ PASSES = [
     ("built small phase", small_phase(True), ()),
     ("phases declared", deps(["01"], ["check_rate"]), ()),
     ("split stage order", split_stage, ()),
+    ("note names its phase's decision", lambda f: f[P1 + "phase.json"]["brief"]["notes"].append("Follows D1."), ()),
 ]
 NEWER_ATTEMPT = {"revision": 1, "n": 1, "fix": False, "tool": "claude-code", "model": "opus", "effort": "high",
                  "exit": 0, "tokens": None, "cost": None, "cap": None, "tool_calls": None, "premium": False,
@@ -446,7 +453,7 @@ def test_renders_plan_and_phase(tmp_path):
     for line in ("# Phase 01: rate limit", "## 01.1 limiter", "## 01.2 wire it in",
                  "| 01.2 | g | coding:0,comprehension:0,context:0,thinking:1 | after 01.1 | planned |",
                  "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429",
-                 "- Counts live in memory. Reason: single process",
+                 "- D1: Counts live in memory. Reason: single process",
                  "- `app/ratelimit.py` (create, 30-150): holds check_rate",
                  "- `app/views.py` (edit, under 30): login calls check_rate", LOAD_01_2):
         assert line in md, line

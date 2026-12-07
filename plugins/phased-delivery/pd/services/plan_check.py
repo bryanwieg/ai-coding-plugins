@@ -145,13 +145,13 @@ def _plan_checked(plan_dir, plan, opts):
     phases = [(ph, pj, found) for ph, ((pj, found), _) in zip(plan["phases"], loads)]
     stages = flatten(phases)
     loaded, settings = _plan_settings(repo, plan_dir)
-    ctx = {**opts, "ids": {x["id"] for x in plan["decisions"]}, **loaded,
+    ctx = {**opts, "decisions": plan["decisions"], **loaded,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
-    phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], ctx["ids"]) for ph, pj, _ in phases if pj]
+    phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], _foreign(ctx, ph["phase"])) for ph, pj, _ in phases if pj]
     briefless = outline or any(is_outline(s["brief"]) for s in stages.values())  # an outline holds no done_when yet
     return phases, (sum((found for _, found in loads), []) + planned
                     + spec_number_problems(opts["raw"].get("spec", ""), stages, briefless) + settings + list(staged)
@@ -239,6 +239,11 @@ def _plan_code(plan):
     return [problem("plan.json", path, "code", m.group(0)[:80]) for path, text in texts if (m := CODEY.search(text))]
 
 
+def _foreign(ctx, phase):
+    """The decision ids phase's file does not define: those of the decisions of other phases only."""
+    return {x["id"] for x in ctx["decisions"] if "all" not in x["phases"] and phase not in x["phases"]}
+
+
 def _stage_checked(sid, s, ctx):
     """Stage sid's revision problems and, but in outline mode, its brief's, with its checks against the repository
     placed where plan-check places them; an outline stage's load citations alone."""
@@ -248,9 +253,9 @@ def _stage_checked(sid, s, ctx):
     live = stage_status(s) != "done" and ctx["scope"] in (None, s["phase"])
     staged = {**s, "limits": ctx["limits"], "base": ctx["bases"][s["phase"]]}
     if is_outline(s["brief"]):
-        own = standalone_problems(s["file"], sid, s["brief"], ctx["ids"])  # the brief keeps the outline's text
+        own = standalone_problems(s["file"], sid, s["brief"], _foreign(ctx, s["phase"]))  # the brief keeps the outline's text
         return revised + (_load_problems(sid, staged, ctx)[1] if live else []) + own
-    own = stage_problems(sid, s, ctx["ids"], ctx["docs"])
+    own = stage_problems(sid, s, _foreign(ctx, s["phase"]), ctx["docs"])
     repo_found = _repo_problems(sid, staged, ctx) if live else []
     basis, load_cites = _load_problems(sid, staged, ctx) if live else ([], [])
     return (revised + _kinds(own, {"length", "tests", "quote"}) + repo_found + _kinds(own, {"code"}) + basis

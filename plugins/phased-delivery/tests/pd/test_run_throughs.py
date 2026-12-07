@@ -616,7 +616,9 @@ def test_prepare_writes_outline_briefs(tmp_path):
     before = read(repo, "01.2.json")["brief"]
     # the first brief changes a locked field and fails its gate; the retry sees the outline and the problem
     stage_file, between = repo / PHASE / "01.1.json", tmp_path / "between.json"
-    retry = {"structured": {"brief": full}, "run": [f"cp '{stage_file}' '{between}'"]}
+    # the retry leaves out files, which the driver copies from the outline
+    retry = {"structured": {"brief": {k: v for k, v in full.items() if k != "files"}},
+             "run": [f"cp '{stage_file}' '{between}'"]}
     result = drive(repo, [{"structured": {"brief": {**full, "title": "Renamed"}}}, retry, *HAPPY])
     built(result)
     assert calls(repo) == len(HAPPY) + 2

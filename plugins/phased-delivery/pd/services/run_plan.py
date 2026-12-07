@@ -7,6 +7,7 @@ import os
 from pd.data.plan import stage_names
 from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
+from pd.rules.plan import derived_depends
 from pd.rules.plan_driver import PlanState, next_plan_action
 from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
@@ -152,7 +153,18 @@ def _write_outline(ctx, phase, out):
     save_json(os.path.join(d, "phase.json"), {"brief": _noted(ctx, phase, out["phase"]), "record": {}})
     for s in out["stages"]:
         save_json(os.path.join(d, f"{s['id']}.json"), {"brief": s["brief"], "record": {}})
+    _set_depends(ctx, phase)
     return _errors(gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, _docs(ctx), phase))
+
+
+def _set_depends(ctx, phase):
+    """Once phase is outlined its depends_on follows from its stages' uses, so the script sets it."""
+    plan = _read(ctx.plan_dir, "plan.json")
+    depends = derived_depends(plan, phase, _phases(ctx.plan_dir, plan))
+    for ph in plan["phases"]:
+        if ph["phase"] == phase:
+            ph["depends_on"] = depends
+    save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
 
 
 def _final_check(ctx):

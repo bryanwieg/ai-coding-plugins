@@ -1,7 +1,7 @@
 """O5: the plan-wide checks are pd.rules functions, tested by tables of small plans with no file access."""
 
 from pd.rules.mode import bounds, plan_parts, score
-from pd.rules.plan import build_positions
+from pd.rules.plan import build_positions, derived_depends
 from pd.rules.plan_checks import plan_problems
 from pd.rules.stage_shape import shape_problems
 
@@ -99,3 +99,11 @@ def test_mode_tables():
     parts = plan_parts(plan(), [stages(provider, stage("01.2"))])
     assert [(p["kind"], p["changes"], p["listed"], p["lines"]) for p in parts] == [
         ("interface", ["f"], {"app/z.py"}, "30-150"), ("new", [], set(), "30-150")]
+
+
+def test_derived_depends():
+    phases = [{"phase": "01", "kind": "work", "provides": [{"name": "a"}]}, {"phase": "02", "kind": "work"},
+              {"phase": "03", "kind": "work", "provides": [{"name": "c"}]}, {"phase": "04", "kind": "docs"}]
+    outlined = {"02": {"02.1": {"brief": {"provides": [{"name": "b"}], "uses": ["a", "c", "login"]}}}}
+    assert derived_depends({"phases": phases}, "02", outlined) == ["01"]
+    assert derived_depends({"phases": phases}, "04", outlined) == ["01", "02", "03"]

@@ -4,7 +4,8 @@ plan of test_pd_plan_check."""
 import itertools
 
 import pytest
-from test_pd_plan_check import FILES, P1, PHASE, brief, changed, docs, errors, kinds, phase_md, phased, run, work
+from test_pd_plan_check import (FILES, P1, PHASE, brief, changed, docs, errors, foreign_decision, kinds, phase_md, phased,
+                                 run, work)
 
 from pd.data.files import validate
 from pd.data.plan import layer_schema
@@ -63,12 +64,16 @@ def test_outline_stages_check_and_render(tmp_path):
     assert phase_md(tmp_path).count("Brief: written at prepare") == 2
 
 
-def test_outline_stage_names_decisions(tmp_path):
-    # a brief written at prepare keeps the outline's files, so a plan.json id there fails every brief try
-    def cited(f):
-        brief(f, "01.1")["files"][0]["role"] += " (D1)"
-    _, rows, _ = run(tmp_path, changed(layered, outlined, cited))
-    assert [(x["where"], x["kind"]) for x in rows if x["kind"] == "standalone"] == [("01.1/files/0/role", "standalone")]
+@pytest.mark.parametrize("cited, flagged", [("D2", True), ("D1", False)])
+def test_outline_stage_names_decisions(tmp_path, cited, flagged):
+    # a brief written at prepare keeps the outline's files, so another phase's id there fails every brief try;
+    # phase.md shows its own decisions' ids, so those may be cited
+    def cite(f):
+        foreign_decision(f)
+        brief(f, "01.1")["files"][0]["role"] += f" ({cited})"
+    _, rows, _ = run(tmp_path, changed(layered, outlined, cite))
+    assert [(x["where"], x["kind"]) for x in rows if x["kind"] == "standalone"] == \
+        [("01.1/files/0/role", "standalone")] * flagged
 
 
 def test_spec_numbers_wait_for_briefs(tmp_path):
@@ -86,6 +91,11 @@ def test_plan_only_check(tmp_path):
     plan["phases"][0]["files"] = []
     code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
     assert code == 1 and errors(rows) == {"schema"}, rows
+    # the outline copies plan.json's contracts verbatim, so their shape limit is checked here
+    plan = changed(layered)["plan.json"]
+    plan["phases"][0]["provides"][0]["shape"] = "x" * 201
+    code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
+    assert code == 1 and errors(rows) == {"shape"} and [x["where"] for x in rows if x["kind"] == "shape"] == ["01"], rows
 
 
 def gated(f):
@@ -139,7 +149,7 @@ def test_layer_schemas():
     f = changed(layered, outlined)
     finding = {"type": "bug", "when": "now", "phase": "01", "stage": None, "evidence": "e", "recommendation": "r"}
     question = {"question": "q", "options": ["a", "b"], "recommendation": "a", "why": "w"}
-    samples = {"plan": {"plan": f["plan.json"]}, "brief": {"brief": brief(FILES, "01.1"), "questions": [question]},
+    samples = {"plan": {"plan": f["plan.json"]}, "brief": {"brief": {k: v for k, v in brief(FILES, "01.1").items() if k != "files"}, "questions": [question]},
                "outline": {"phase": PHASE["brief"], "stages": [{"id": "01.2", "brief": brief(f, "01.2")}]},
                "architecture": {"findings": [finding]}, "outline-review": {"findings": []}}
     for layer, sample in samples.items():

@@ -7,7 +7,7 @@ from pd.rules.stage_checks import problem
 
 F = "plan.json"
 CONTRACTS = "phase-contracts"
-PLAN_ONLY = frozenset({"id", "phase", "departure", "ref", "registry"})  # plan.json's own rules, which need no stage
+PLAN_ONLY = frozenset({"id", "phase", "departure", "ref", "registry", "shape"})  # plan.json's own rules, which need no stage
 
 
 def layer_problems(plan: dict, stages: dict) -> list[dict]:
