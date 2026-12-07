@@ -35,7 +35,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     job = {"ask": ask, "label": label, "folder": folder, "guide": _prefix(ctx.work),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS}}
     result, tried = _tries(ctx, job)
-    verdict = "rejected" if tried["outside"] else _verdict(result)
+    verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"])
     _record(ctx, job, result, {**tried, "result": verdict})
     return {"exit": result.exit, "result": verdict, "output": result.structured, "tokens": result.tokens,
             "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
@@ -120,10 +120,14 @@ def _bytes(path):
         return f.read()
 
 
-def _verdict(result):
-    if result.exit != 0 or not isinstance(result.structured, dict):
+def _verdict(result, layer):
+    """error, questions or accepted: an accepted output holds every answer field of its layer."""
+    out = result.structured
+    if result.exit != 0 or not isinstance(out, dict):
         return "error"
-    return "questions" if "questions" in result.structured else "accepted"
+    if "questions" in out:
+        return "questions"
+    return "accepted" if set(layer_schema(layer)["properties"]) - {"questions"} <= set(out) else "error"
 
 
 def _record(ctx, job, result, outcome):

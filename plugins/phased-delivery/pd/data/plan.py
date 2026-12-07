@@ -130,9 +130,8 @@ def layer_schema(layer: str) -> dict:
     root = {"type": "object", "additionalProperties": False, "definitions": defs}
     if layer in ("architecture", "outline-review"):
         return {**root, "required": ["findings"], "properties": {"findings": {"$ref": "#/definitions/findings"}}}
-    answer = _answers()[layer]
-    return {**root, "properties": {**answer, "questions": {"$ref": "#/definitions/questions"}},
-            "anyOf": [{"required": list(answer)}, {"required": ["questions"]}]}
+    # the API refuses a top-level anyOf, so "the answer or questions" is checked by planner_call's verdict
+    return {**root, "properties": {**_answers()[layer], "questions": {"$ref": "#/definitions/questions"}}}
 
 
 def _answers():
