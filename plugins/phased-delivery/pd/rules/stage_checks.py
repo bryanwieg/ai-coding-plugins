@@ -45,7 +45,7 @@ def stage_problems(sid: str, s: dict, ids: set[str], docs: dict[str, str]) -> li
              for path, text in strings({k: v for k, v in b.items() if k != "checks"})
              if not (path.startswith("/provides") and path.endswith("/shape")) and CODEY.search(text)]
     return [*_lengths(sid, file, b), *_unit_tests(sid, file, b), *quotes, *codey, *_load(sid, file, b),
-            *_standalone(file, sid, b, ids)]
+            *standalone_problems(file, sid, b, ids)]
 
 
 def _lengths(sid, file, b):
@@ -111,7 +111,8 @@ def _load(sid, file, b):
     return targets
 
 
-def _standalone(file, where, data, ids):
+def standalone_problems(file: str, where: str, data: object, ids: set[str]) -> list[dict]:
+    """Problems of data's strings citing a plan.json decision id in ids or the .plan folder."""
     found = []
     for path, text in strings(data):
         m = next((m for m in PLAN_IDS.finditer(text) if m.group(0) in ids), None)
@@ -126,7 +127,7 @@ def _standalone(file, where, data, ids):
 def phase_problems(file: str, brief: dict, ids: set[str]) -> list[dict]:
     """The problems of a phase file's brief."""
     counts = [(k, len(re.findall(r"[.!?](?:\s|$)", brief[k]))) for k in ("before", "after")]
-    return [*_standalone(file, "", brief, ids),
+    return [*standalone_problems(file, "", brief, ids),
             *[problem(file, k, "length", f"{k} has {n} sentences > {SENTENCES_MAX}") for k, n in counts if n > SENTENCES_MAX]]
 
 
