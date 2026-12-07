@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
 
-from pd.render.inputs import failed_patch_line
+from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.services.inputs import PLUGIN, call_inputs
 from pd.services.run_context import planning
 
@@ -73,6 +73,17 @@ def unloaded_call(found):
     return [unloaded(line) for line in lines], reference and unloaded(reference)
 
 
+def rendered(c, sid, kind, extra):
+    """call_inputs' record of the call, checked for its keys, rendered through prompt_inputs: (lines, context.md)."""
+    record = call_inputs(c, sid, kind, extra)
+    assert set(record) == {"items", "handoffs", "reference"} and record["handoffs"] == []
+    assert all(x["name"] and x["source"] for x in record["items"])
+    assert all(x["title"] and x["source"] for x in record["reference"])
+    lines, reference, handoffs = prompt_inputs(record, kind, sid)
+    assert handoffs == ""
+    return lines, reference
+
+
 def captured(c, key, base, check=""):
     """The old output stored under key, with the fixture's repository, the plugin, its base commit and check filled in."""
     text = json.dumps(OLD[key])
@@ -100,33 +111,33 @@ def test_inputs_match(tmp_path):
     built = [c.instructions, "- Anything else the brief links to: none",
              f"- Earlier commit: `{'0' * 40}` built this stage from an earlier brief; rebuild it against the brief "
              "in the packet", *captured(c, "previous", base), patch, check, "- Stage packet:", "", split]
-    assert unloaded_call(call_inputs(c, "02.1", "build", [patch])) == unloaded_call((built, reference))
+    assert unloaded_call(rendered(c, "02.1", "build", [patch])) == unloaded_call((built, reference))
     assert built[3:5] == ["- Previous try failed: check failed", "  - test -f src/two.txt\n    no two\n    at all"]
 
     fixed = captured(c, "fixed", base, check)
     at = fixed.index(check)
-    assert unloaded_call(call_inputs(c, "02.1", "fix", [*fixed[1:at], patch])) == unloaded_call(
+    assert unloaded_call(rendered(c, "02.1", "fix", [*fixed[1:at], patch])) == unloaded_call(
         ([*fixed[:at], patch, check, *fixed[at + 1:]], reference))
 
     guides = (f"- The plugin's guides (absolute paths): `{PLUGIN}/skills/plan-in-phases` holds revising.md and the "
               f"field guides; the plan check is `PYTHONPATH={PLUGIN} python3 -m pd.cli.plan_check`; the repository is "
               f"`{c.top}`")
     head = [f"- Phase folder: `{c.pdir}`", "- Problem: p", c.instructions, guides]
-    assert unloaded_call(call_inputs(c, "02.1", "revise", ["- Problem: p"])) == unloaded_call(
+    assert unloaded_call(rendered(c, "02.1", "revise", ["- Problem: p"])) == unloaded_call(
         ([*head, "- Stage packet:", "", split], reference))
     whole = captured(c, "context", base)
-    assert call_inputs(c, None, "prepare", ["- Problem: p"]) == ([*head, "", whole], None)
+    assert rendered(c, None, "prepare", ["- Problem: p"]) == ([*head, "", whole], None)
 
     start = json.loads((tmp_path / "repo" / PLAN_DIR / "02-docs/phase.json").read_text())["record"]["start_commit"]
     review = [f"- Phase folder: `{c.pdir}`", f"- Diff of the phase: `git diff --function-context {start}`"]
     pre = "- Edits that were present before the phase and are not part of it: `src/old.txt`"
     # the conformance review gets phase.md and the handoffs, without Helpers and Headroom; the passes no handoffs
     (Path(c.pdir) / "phase.md").write_text("# Phase 02: docs\n")
-    items, none = call_inputs(c, None, "conformance", ["- x"])
+    items, none = rendered(c, None, "conformance", ["- x"])
     assert none is None and items[:-1] == [*review, pre, c.instructions, "- x", "- The phase's phase.md:", "",
                                            "# Phase 02: docs\n"]
     assert "Helpers:" in whole and "Headroom:" in whole and "Helpers:" not in items[-1] and "Headroom:" not in items[-1]
     assert "after the review" in whole and items[-1].endswith(whole[whole.index("Changes since"):])
-    items, none = call_inputs(c, None, "reuse", ["- y"])
+    items, none = rendered(c, None, "reuse", ["- y"])
     assert items[:-1] == [*review, c.instructions, "- y", ""] and whole.startswith(items[-1])
     assert "Headroom:" in items[-1] and "after the review" not in items[-1]

@@ -14,8 +14,8 @@ HANDOFFS_CAP, INLINE_HANDOFFS_CAP = 300, 150
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
-def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> tuple[list[str], str | None]:
-    """(inline items, reference text or None) of a call of kind for stage sid (None for a phase-wide call), with
+def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
+    """The inputs record {items, handoffs, reference}, as inputs.json holds it without call and sizes, of a call of kind for stage sid (None for a phase-wide call), with
     the extra lines the loop adds, such as a failed try's patch.
 
     ctx gives plan_dir, pdir, top (the repository), work (the run's work folder), instructions (the project
@@ -24,9 +24,11 @@ def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> tuple[list
     - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
     - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
     - conformance, structure and reuse: after the instructions line, up to the pack: the pass's own lines."""
-    if kind in PASSES:
-        return _review(ctx, kind, extra)
-    return _KINDS[kind](ctx, sid, extra)
+    lines, reference = _review(ctx, kind, extra) if kind in PASSES else _KINDS[kind](ctx, sid, extra)
+    # shortcut: one item per prompt line and the whole context.md as one reference entry, until 03.4 sources them
+    items = [{"name": "line", "source": "call_inputs", "text": line} for line in lines]
+    sections = [{"title": "context.md", "source": "call_inputs", "text": reference}] if reference else []
+    return {"items": items, "handoffs": [], "reference": sections}
 
 
 def _build(ctx, sid, extra):

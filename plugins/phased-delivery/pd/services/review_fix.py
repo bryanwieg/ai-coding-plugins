@@ -12,7 +12,7 @@ from pd.data.files import load_json, save_json
 from pd.data.plan import read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
-from pd.render.inputs import failed_patch_line, previous_lines
+from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
 from pd.rules.load import needs
@@ -278,7 +278,8 @@ def _rung(ctx, fix, at):
     """The next step up the ladder above the last try at whose pair the stage may try, or None when the ladder is
     used up: a ladder moved fewer steps than asked repeats its last pair."""
     sid, up, below = fix["stage"], at["up"] + 1, at["pair"]
-    inputs = call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"]))[0]
+    record = call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"]))
+    inputs = prompt_inputs(record, "fix", sid)[0]
     while True:
         pair = _fix_pair(ctx, fix, up, inputs)
         if (pair["model"], pair["effort"]) == (below["model"], below["effort"]):
@@ -296,7 +297,7 @@ def _fix_try(ctx, fix, at):
     sid, found = fix["stage"], fix["found"]
     extra = _fix_lines(found, at["high"], at["patch"])
     prepared = call_inputs(ctx, sid, "fix", extra)
-    pair = _fix_pair(ctx, fix, at["up"], prepared[0])
+    pair = _fix_pair(ctx, fix, at["up"], prompt_inputs(prepared, "fix", sid)[0])
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
                      "prepared": prepared}, pair)

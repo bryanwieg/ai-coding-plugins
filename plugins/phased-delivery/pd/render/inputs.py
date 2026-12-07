@@ -27,6 +27,14 @@ def join_handoffs(texts: list[str], cap: int) -> str:
     return "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(note + texts[dropped:]) if texts else ""
 
 
+def prompt_inputs(record: dict, kind: str, sid: str | None) -> tuple[list[str], str | None, str]:
+    """The record's input lines, context.md text (None without one) and rendered handoffs ('' for none) for a call
+    of kind for stage sid."""
+    # shortcut: gives back what call_inputs carries, until 03.4 renders the sourced items and handoffs
+    lines = [x["text"] for x in record["items"]]
+    return lines, record["reference"][0]["text"] if record["reference"] else None, ""
+
+
 def reference_text(sid: str, sections: list[tuple[str, str]]) -> str:
     """context.md: sections, (title, text) pairs, under numbered headings listed with their first lines at the top."""
     blocks = [[f"## {n}. {title}", "", *text.rstrip("\n").splitlines(), ""] for n, (title, text) in enumerate(sections, 1)]

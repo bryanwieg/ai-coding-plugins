@@ -71,7 +71,8 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
 
     def inputs(_ctx, sid, kind, extra):
         extras.append((kind, sid, list(extra)))
-        return [f"- {kind} {sid}", *extra], None
+        lines = [f"- {kind} {sid}", *extra]
+        return {"items": [{"name": "line", "source": "fake", "text": t} for t in lines], "handoffs": [], "reference": []}
 
     ctx.models = SimpleNamespace(call=model_call)
     ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0, stale=lambda: None, charge=lambda *a: None, route=lambda

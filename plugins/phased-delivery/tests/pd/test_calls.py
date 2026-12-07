@@ -69,7 +69,9 @@ def make_ctx(tmp_path, monkeypatch, script):
         return {"stage": a.stage, "result": "error", "outside": []}
 
     ctx.gate = SimpleNamespace(record=record)
-    monkeypatch.setattr(calls, "call_inputs", lambda _ctx, sid, kind, extra: ([f"- Stage: {sid}", *extra], None))
+    monkeypatch.setattr(calls, "call_inputs", lambda _ctx, sid, kind, extra: {
+        "items": [{"name": "line", "source": "fake", "text": t} for t in [f"- Stage: {sid}", *extra]],
+        "handoffs": [], "reference": []})
     return ctx, top, phase, recorded
 
 

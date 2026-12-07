@@ -209,10 +209,14 @@ def subjects(repo):
     return git(repo, "log", "--format=%s").splitlines()
 
 
+def call_folders(work):
+    """The call folders in work, in call order."""
+    return [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name)) if p.is_dir()]
+
+
 def call_inputs(work, label):
     """The inputs.md of each call folder in work with that label, in call order."""
-    return [(p / "inputs.md").read_text() for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
-            if p.is_dir() and p.name.split("-", 1)[1] == label]
+    return [(p / "inputs.md").read_text() for p in call_folders(work) if p.name.split("-", 1)[1] == label]
 
 
 def built(result):
@@ -493,6 +497,72 @@ def test_build_without_structured_report_halts(tmp_path):
     assert (found["reason"], found["stage"]) == ("build-error", "01.1"), found
     assert "the build-01.1 call exited 0 without its structured report (report.json)" in found["detail"], found
     assert subjects(repo) == ["base"]
+
+def handed(step, *lines):
+    """The fake claude step with its structured report's handoff lines."""
+    return {**step, "structured": {**step["structured"], "handoff": list(lines)}}
+
+
+WRONG = {"needs": "a new contract", "paths": [], "why": "the contract is wrong"}
+# prepare, a stopped build-01.1 with handoff lines, revise, both builds, review with a finding, structure and its fix
+HANDED = [REVISED_NOTHING,
+          handed({"files": {"src/one.txt": "one\n"}, "structured": build_report(result="stopped", reason=WRONG)},
+                 "one stopped"),
+          {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.1.json")},
+          handed(BUILD_ONE, "one is written", "two may read it"), BUILD_TWO,
+          review_step(findings=[{"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt",
+                                 "line": 1, "evidence": "e", "action": "fix"}]), *PRACTICE,
+          {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}]
+INPUTS_KINDS = {"prepare": "prepare", "revise": "revise", "build-01.1": "build", "build-01.2": "build",
+                "fix-01.1": "fix", "review": "conformance", "review-structure": "structure"}
+
+
+def inputs_record(folder):
+    return json.loads((folder / "inputs.json").read_text())
+
+
+@pytest.mark.xfail(strict=True, reason="inputs.json is written from 03.3 and sourced from 03.4")
+def test_inputs_json_written(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, HANDED))
+    folders = [p for p in call_folders(tmp_path / "work") if p.name.split("-", 1)[1] in INPUTS_KINDS]
+    assert {p.name.split("-", 1)[1] for p in folders} == set(INPUTS_KINDS)
+    shas = git(repo, "rev-list", "--all").split()
+    base, one = git(repo, "rev-list", "--max-parents=0", "HEAD").strip(), git(repo, "log", "-1", "--format=%H",
+                                                                                "--grep=^01.1").strip()
+    for folder in folders:
+        record, label = inputs_record(folder), folder.name.split("-", 1)[1]
+        call = record["call"]
+        assert set(call) == {"label", "kind", "stage", "model", "effort", "commit", "started"}, folder.name
+        assert (call["label"], call["kind"]) == (label, INPUTS_KINDS[label]) and call["commit"] in shas, folder.name
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", call["started"]), call
+        assert record["items"] and all(x["name"] and x["source"] and "text" in x for x in record["items"]), folder.name
+        assert record["sizes"]["prompt"] == len((folder / "inputs.md").read_text()), folder.name
+        if label.startswith("build-"):
+            toc = (folder / "context.md").read_text().split("\n\n")[1]
+            assert re.findall(r"(?m)^\d+\. (.+) \(line \d+\)$", toc) == [x["title"] for x in record["reference"]]
+    commits = {p.name.split("-", 1)[1]: inputs_record(p)["call"]["commit"] for p in folders}  # the last of each
+    first = next(p for p in folders if p.name.endswith("-build-01.1"))
+    assert inputs_record(first)["call"]["commit"] == base and commits["build-01.2"] == one
+
+
+@pytest.mark.xfail(strict=True, reason="handoff.json is written from 03.3 and gathered from 03.4")
+def test_handoff_items_reach_later_calls(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, HANDED))
+    work = tmp_path / "work"
+    accepted = [p for p in call_folders(work) if p.name.endswith("-build-01.1")][-1]
+    [two] = [p for p in call_folders(work) if p.name.endswith("-build-01.2")]
+    ran = inputs_record(accepted)["call"]
+    items = [h for h in inputs_record(two)["handoffs"] if h["label"] == "build-01.1"]
+    assert [(h["failed"], h["lines"]) for h in items] == [(True, ["one stopped"]),
+                                                           (False, ["one is written", "two may read it"])], items
+    item = items[1]
+    assert (item["phase"], item["stage"], item["model"], item["effort"], item["commit"]) == (
+        "01", "01.1", ran["model"], ran["effort"], ran["commit"])
+    shown = (two / "inputs.md").read_text()
+    assert "one is written\ntwo may read it" in shown and "one stopped" in shown, shown
+
 
 def full_table(repo, build=BUILD):
     """The repository's models.md from haiku, sonnet and opus on the plugin's table, and its build.json, committed."""

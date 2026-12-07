@@ -598,3 +598,21 @@ def test_planning_calls_section(tmp_path):
                              repo / PLAN_DIR / "plan.json", "--report"], capture_output=True, text=True)
     assert report.returncode == 0, report.stderr
     assert "Planning calls:" in report.stdout and "Boundary rejections: 1" in report.stdout
+
+
+@pytest.mark.xfail(strict=True, reason="assess-run reads inputs.json from 03.2")
+def test_load_lines_read_inputs_json(tmp_path):
+    """O7: the load line takes the inputs' size from inputs.json; an old run folder's sizes and reads are unknown."""
+    new, old = tmp_path / "new", tmp_path / "old"
+    for plan in (new, old):
+        write_plan(plan, {"01.1": [tried("d")]})
+        (plan / "runs" / "01-a" / "20261201T000000Z" / "01-build-01.1").mkdir(parents=True)
+    folder = "runs/01-a/20261201T000000Z/01-build-01.1"
+    (new / folder / "inputs.json").write_text(json.dumps({"sizes": {"prompt": 1234, "reference": None, "handoffs": 0}}))
+    (new / folder / "inputs.md").write_text("## Inputs\n")
+    (old / folder / "inputs.md").write_text("## Inputs\n")
+    (old / folder / "context.md").write_text("# Reference for 01.1\n")
+    sheets = [pd_assess(p, "--repo", tmp_path, "--transcripts", tmp_path / "none") for p in (new, old)]
+    assert [s.returncode for s in sheets] == [0, 0], [s.stderr for s in sheets]
+    assert "; inputs 1234 characters;" in sheets[0].stdout, sheets[0].stdout
+    assert "; inputs unknown; context.md read: unknown" in sheets[1].stdout, sheets[1].stdout

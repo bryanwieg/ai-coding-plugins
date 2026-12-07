@@ -18,6 +18,7 @@ from pd.rules.load import needs
 from pd.rules.tiers import highest
 from pd.data.plan import STAGE_FILE, call_schema
 from pd.render.call_report import report_text
+from pd.render.inputs import prompt_inputs
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
@@ -45,7 +46,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
     guide = GUIDES[ask["kind"]]
-    inputs, reference = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
+    record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
+    inputs, reference, _ = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
     schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
     job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair | schema}

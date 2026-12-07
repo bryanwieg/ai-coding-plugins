@@ -79,7 +79,8 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     monkeypatch.setattr(review_fix, "call", call)
     monkeypatch.setattr(review_fix, "record_charged",
                         lambda _c, what, pair, res, flags: {"result": res["result"], "measured": [], "outside": []})
-    monkeypatch.setattr(review_fix, "call_inputs", lambda _c, sid, kind, extra: (list(extra), None))
+    monkeypatch.setattr(review_fix, "call_inputs", lambda _c, sid, kind, extra: {
+        "items": [{"name": "line", "source": "fake", "text": t} for t in extra], "handoffs": [], "reference": []})
     monkeypatch.setattr(review_fix, "stage_pair", lambda _c, brief, inputs, steps, found: {
         "model": f"m{min(steps['up'], 3)}", "effort": "high", "premium": False})
     monkeypatch.setattr(review_fix, "dimensions", lambda *a: {})
