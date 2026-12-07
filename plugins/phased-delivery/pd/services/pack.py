@@ -44,8 +44,16 @@ def pack(plan_dir: str, sids: list[str], repo: str, base: str, review: tuple[str
 
 
 def _context(briefs, key):
-    """The briefs' context entries under key, in order."""
-    return list(itertools.chain.from_iterable(b["context"][key] for b in briefs))
+    """The briefs' context entries under key, in order; an outline, which has no context yet, gives its load
+    citations as the code it reads."""
+    return list(itertools.chain.from_iterable(b["context"][key] if "context" in b else _outline(b, key) for b in briefs))
+
+
+def _outline(brief, key):
+    if key != "code_read":
+        return []
+    load = brief["load"]
+    return [*([load["pattern"]] if load["pattern"] else []), *load["relies_on"]]
 
 
 def _test_helpers(top, files):

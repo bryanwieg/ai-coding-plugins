@@ -357,3 +357,11 @@ def test_relocate_leaves_stage(tmp_path, where, record):
     (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\nLIMIT = 5\n")
     assert relocate(str(tmp_path / "plan"), "01", str(tmp_path), base) == (0, [], [])
     assert (tmp_path / "plan" / P1 / "01.2.json").read_text() == before
+
+
+def test_pack_of_outline_stages(tmp_path):
+    # a phase reviser at prepare packs stages that hold outlines only: their load citations stand for code_read
+    from test_layered_plan import layered, outlined
+    _, base = planned(tmp_path, changed(layered, outlined), {"app/views.py": "def login():\n    return 1\n"})
+    text = packed(tmp_path, base, sids=("01.1", "01.2"))
+    assert "Not found:\nnone\n" in text and "### app/views.py:1-2\n1: def login():\n" in text
