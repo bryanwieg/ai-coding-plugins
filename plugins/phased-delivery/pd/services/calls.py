@@ -2,7 +2,6 @@
 reruns with their undo, the plan-files guard after it, and the record, patch and handoff kept of a try."""
 
 import os
-import re
 import sys
 import threading
 import time
@@ -10,7 +9,7 @@ from types import SimpleNamespace
 
 from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
-from pd.effects.models import PROCESS, UNKNOWN
+from pd.effects.models import UNKNOWN
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
@@ -39,8 +38,8 @@ SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "s
 
 def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, and prepared: call_inputs' result
-    when the caller built it to route the call) on pair: {exit, tokens, cost, line (the report's last), report (the
-    checked report.json, None for a kind given no schema), feedback?, stderr, edited, folder, started,
+    when the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None
+    for a kind given no schema or a call cut short), feedback?, stderr, edited, folder, started,
     seconds, ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
@@ -66,10 +65,10 @@ def call(ctx, ask: dict, pair: dict) -> dict:
 
 def _reported(ask, result, folder):
     """The call's report fields: a schema kind's exit-0 output checked where it enters, report.json and report.md
-    written for an accepted one, exit 1 and the stderr line naming report.json otherwise; today's line and
-    feedback for any other kind or a call cut short."""
+    written for an accepted one, exit 1 and the stderr line naming report.json otherwise; no report for any other
+    kind or a call cut short."""
     if ask["kind"] not in SCHEMA_KINDS or result.exit != 0:
-        return {"line": result.line, "report": None, **process_feedback(result.report)}
+        return {"report": None}
     output = result.structured
     if output is None:
         return {"exit": 1, "report": None,
@@ -166,19 +165,11 @@ def _follow(label, path, done):
                 print(f"[{label}] {line.decode()}", file=sys.stderr, flush=True)
 
 
-def process_feedback(text: str) -> dict:
-    """The report's last Process line, trimmed: {} for none, any case, or no line."""
-    found = [x.strip() for x in PROCESS.findall(text)]
-    return {"feedback": found[-1]} if found and found[-1] and found[-1].lower() != "none" else {}
-
-
 def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
     """The gate's record of the call res as what, with the routed load of a build or fix; a premium call is charged
     to the Fable week, its cap when its cost is unknown (a stall), the most it could have cost."""
-    line, report = res.get("line", ""), res.get("report")
-    why = line if what in RUNS and what != "review" else ""
-    if report and what in RUNS:
-        why = _report_why(report)
+    report = res.get("report")
+    why = _report_why(report) if report and what in RUNS else ""
     args = SimpleNamespace(  # build-check.py record's options
         phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool="claude-code", model=pair["model"], effort=pair["effort"],
         exit_code=res["exit"], tokens=_number(res["tokens"]), cost=_number(res["cost"]),
@@ -220,11 +211,11 @@ def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
 
 
 def keep_handoff(res: dict, failed: bool = False) -> None:
-    """Keep the call's handoff as handoff.md in its folder: the checked report's handoff lines, else the report.md
-    Handoff section of a call without one; an empty list or a report.md without the section keeps none."""
+    """Keep the call's handoff as handoff.md in its folder: the checked report's handoff lines; a call without a
+    report, or with an empty list, keeps none."""
     report = res.get("report")
-    section = (report["handoff"] or None) if report else _handoff_section(res["folder"])
-    if section is None:
+    section = report["handoff"] if report else None
+    if not section:
         return
     cut = len(section) - HANDOFF_CAP
     number, name = os.path.basename(res["folder"]).split("-", 1)
@@ -233,21 +224,6 @@ def keep_handoff(res: dict, failed: bool = False) -> None:
     kept = [f"Handoff from {label}:", *section[:HANDOFF_CAP], *([f"({cut} more lines cut)"] if cut > 0 else [])]
     with open(os.path.join(res["folder"], "handoff.md"), "w") as f:
         f.write("\n".join(kept) + "\n")
-
-
-def _handoff_section(folder):
-    """The lines of report.md's Handoff section, None without one."""
-    path = os.path.join(folder, "report.md")
-    if not os.path.isfile(path):
-        return None
-    with open(path) as f:
-        lines = f.read().rstrip().splitlines()
-    marks = [i for i, x in enumerate(lines) if x.strip() == "**Handoff**"]
-    if not marks:
-        return None
-    body = "\n".join(x for x in lines[marks[0] + 1:] if not PROCESS.match(x)).rstrip().splitlines()
-    end = len(body) - 1 if body and re.match(r"(Result|Verdict):", body[-1]) else len(body)
-    return "\n".join(body[:end]).strip("\n").splitlines()
 
 
 def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> dict:

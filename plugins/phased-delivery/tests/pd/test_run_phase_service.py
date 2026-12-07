@@ -67,8 +67,7 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
         out = steps.pop(0)(top, Path(folder))
         code, report = out if isinstance(out, tuple) else (0, out)
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, report.splitlines()[-1] if report else "",
-                          structured(pair, report))
+        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, structured(pair, report))
 
     def inputs(_ctx, sid, kind, extra):
         extras.append((kind, sid, list(extra)))

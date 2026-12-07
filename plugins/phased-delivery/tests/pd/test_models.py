@@ -74,7 +74,7 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     assert (folder / "report.md").read_text() == "built\n\nResult: done"
     assert (result.exit, result.tokens, result.output_tokens, result.model_seconds) == (0, 100, 20, 61)
     assert result.cost == pytest.approx(1.23)
-    assert result.line == "Result: done"
+    assert result.report == "built\n\nResult: done" and "line" not in result._fields
 
 
 def test_stalls_on_fake_clock(tmp_path, monkeypatch):

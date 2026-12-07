@@ -32,8 +32,7 @@ class FakeModels:
         self.pairs = [*getattr(self, "pairs", []), pair]
         code, report, *structured = self.script.pop(0)(Path(folder))
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, report.splitlines()[-1] if report else "",
-                          *structured)
+        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, *structured)
 
 
 def git(top, *args):
@@ -205,7 +204,8 @@ def test_call_structured_report(tmp_path, monkeypatch):
     assert (res["exit"], res["report"], res["feedback"]) == (0, BUILT, "the packet was long") and "line" not in res
     review = calls.call(ctx, ask(label="review", kind="conformance"), PAIR)
     assert "json_schema" not in ctx.models.pairs[1] and review["report"] is None
-    assert review["line"] == "Result: done" and not (Path(review["folder"]) / "report.json").exists()
+    assert "line" not in review and "feedback" not in review  # its reply holds a Process line, never read
+    assert not (Path(review["folder"]) / "report.json").exists()
 
 
 def test_call_missing_or_rejected_report(tmp_path, monkeypatch):
@@ -216,7 +216,7 @@ def test_call_missing_or_rejected_report(tmp_path, monkeypatch):
     assert [(r["exit"], r["report"]) for r in results] == [(1, None), (1, None), (8, None)]
     assert results[0]["stderr"] == "the build-01.1 call exited 0 without its structured report (report.json)"
     assert results[1]["stderr"] == "the build-01.1 call's report.json fails its schema: : unknown field 'extra'"
-    assert results[2]["stderr"] == "" and results[2]["line"] == ""
+    assert results[2]["stderr"] == "" and all("line" not in r for r in results)
     assert not list(Path(ctx.work).glob("*/report.json"))
 
 
@@ -251,8 +251,8 @@ def test_handoff_and_why_from_report(tmp_path, monkeypatch):
     assert built == ["Handoff from build-01.1 (call 03):", *lines[:50], "(10 more lines cut)"]
     assert not (tmp_path / "04-fix-01.1" / "handoff.md").exists() and not (tmp_path / "05-review" / "handoff.md").exists()
     (tmp_path / "05-review" / "report.md").write_text("Reviewed.\n\n**Handoff**\n- look at b\n\nVerdict: ready\n")
-    calls.keep_handoff({"folder": str(tmp_path / "05-review"), "report": None})
-    assert (tmp_path / "05-review" / "handoff.md").read_text() == "Handoff from review (call 05):\n- look at b\n"
+    calls.keep_handoff({"folder": str(tmp_path / "05-review"), "report": None})  # report.md's section is never read
+    assert not (tmp_path / "05-review" / "handoff.md").exists()
     escalated = {**REVISED, "result": "escalate", "level": "spec",
                  "reason": {"needs": "n", "paths": [], "why": "the spec is wrong"}}
     unchanged = {**REVISED, "result": "unchanged"}

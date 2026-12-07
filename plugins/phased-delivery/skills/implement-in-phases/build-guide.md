@@ -452,9 +452,11 @@ function), and one pass of its own:
   kind once, in level order), the phase's `phase.md` and, last, the context
   pack of every stage of the phase without Helpers and Headroom, its diff
   also made with `--function-context`, and the earlier calls' handoffs; it
-  writes `review.json`;
+  gives its report as structured output, from which the driver writes
+  `review.json`;
 - structure: [structure-reviewer.md](structure-reviewer.md), with the
-  whole context pack and no handoffs, writing `review-structure.json`;
+  whole context pack and no handoffs, reporting the same way for
+  `review-structure.json`;
 - leftovers and reuse: no call; the driver writes `review-reuse.json` with
   only its own measured findings, a `candidate` among them noted.
 
@@ -466,11 +468,14 @@ measurer cannot see, marks a measured one `mismeasured` with the line that
 shows the count, and looks for a better alternative: one that lowers a
 measured value, raises none past its limit and keeps behaviour. The driver
 rules on the measured findings by the reviewer guides' decision table and
-adds its own (`by: driver`). Every file must match `review.schema.json`;
-a review stopped at its cap halts `review-capped`. A pass whose file is
-missing or fails the schema is called once more, with the problems in its
-inputs under `- The last file's problems:`; a valid second file goes on to
-the fixes, an invalid second file halts `review-invalid`.
+adds its own (`by: driver`). The driver checks each report's `verdict`,
+`findings`, `handoff` and `process` against the report schema and writes the
+file from it, leaving out a finding's null `size`, `kind` or `level`; the
+file must match `review.schema.json`. A report that breaks a practice
+finding rule is called once more, with the problems in its inputs under
+`- The last report's problems:`; a valid second report goes on to the fixes,
+an invalid second one halts `review-invalid`. A review stopped at its cap
+halts `review-capped`.
 
 Round 2 runs again only the practice passes whose round-1 file has an
 entry, into `review-structure-r2.json` and `review-reuse-r2.json`, and
@@ -527,11 +532,11 @@ reruns; a second such halt on the stage stops for the user.
 A builder's or reviser's
 ([stage-builder.md](stage-builder.md), [revise-guide.md](revise-guide.md))
 `handoff` field, at most 50 lines for later sessions, goes to the later calls
-of its phase. A review pass's report may end with a line `**Handoff**` on its
-own, then at most 50 lines. The phase reviewer's
+of its phase. A review pass's report has the same `handoff` field, at most 50
+lines. The phase reviewer's
 ([phase-reviewer.md](phase-reviewer.md)) is the phase's pruned summary, which
-dependent phases get. The section ends before the report's last line
-(`Result:` or `Verdict:`) or at the end; a report without one keeps none.
+dependent phases get. A call without a checked report, or with an empty
+`handoff`, keeps none.
 
 The driver writes it as `handoff.md` in the call's folder, under the phase's
 work folder, headed `Handoff from <call>:` (with `(failed try)` for a try that
