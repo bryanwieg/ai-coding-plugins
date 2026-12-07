@@ -89,7 +89,9 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   must stay true), `semantics` (each of `concurrency`, `ordering`, `format`,
   `trust_boundary`, `secrets` and `permissions` the change touches),
   `after_run` (`true` when a step depends on what a run shows) and `retires`
-  (each path, option or format the stage removes). Each citation is checked against the file, so cite lines you read.
+  (each path, option or format the stage removes). Each citation is checked against the file: a `shows` is one run of words
+  copied exactly from the cited lines, never a paraphrase or two passages
+  joined, so cite lines you read.
 
 **Needs, kept and answers.** For each stage above tier 0, plan-check prints a
 `needs` line per need above 0, naming the facts behind it (`01.2:
