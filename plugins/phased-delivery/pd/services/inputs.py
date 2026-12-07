@@ -32,7 +32,7 @@ def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
 
 
 def _sourced(name, source, lines):
-    return [{"name": name, "source": source, "text": line} for line in lines]
+    return [{"name": name, "source": source, "text": line, "chars": len(line)} for line in lines]
 
 
 def _items(*groups):
