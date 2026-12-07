@@ -4,7 +4,8 @@ plan of test_pd_plan_check."""
 import itertools
 
 import pytest
-from test_pd_plan_check import FILES, P1, PHASE, brief, changed, docs, errors, kinds, phase_md, phased, run, work
+from test_pd_plan_check import (FILES, P1, PHASE, brief, changed, docs, errors, foreign_decision, kinds, phase_md, phased,
+                                 run, work)
 
 from pd.data.files import validate
 from pd.data.plan import layer_schema
@@ -63,12 +64,16 @@ def test_outline_stages_check_and_render(tmp_path):
     assert phase_md(tmp_path).count("Brief: written at prepare") == 2
 
 
-def test_outline_stage_names_decisions(tmp_path):
-    # a brief written at prepare keeps the outline's files, so a plan.json id there fails every brief try
-    def cited(f):
-        brief(f, "01.1")["files"][0]["role"] += " (D1)"
-    _, rows, _ = run(tmp_path, changed(layered, outlined, cited))
-    assert [(x["where"], x["kind"]) for x in rows if x["kind"] == "standalone"] == [("01.1/files/0/role", "standalone")]
+@pytest.mark.parametrize("cited, flagged", [("D2", True), ("D1", False)])
+def test_outline_stage_names_decisions(tmp_path, cited, flagged):
+    # a brief written at prepare keeps the outline's files, so another phase's id there fails every brief try;
+    # phase.md shows its own decisions' ids, so those may be cited
+    def cite(f):
+        foreign_decision(f)
+        brief(f, "01.1")["files"][0]["role"] += f" ({cited})"
+    _, rows, _ = run(tmp_path, changed(layered, outlined, cite))
+    assert [(x["where"], x["kind"]) for x in rows if x["kind"] == "standalone"] == \
+        [("01.1/files/0/role", "standalone")] * flagged
 
 
 def test_spec_numbers_wait_for_briefs(tmp_path):

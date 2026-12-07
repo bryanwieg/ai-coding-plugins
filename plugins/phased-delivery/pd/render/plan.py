@@ -89,12 +89,13 @@ def _outline_lines(sid, s, contracts):
 
 
 def _decision_note(x):
+    # the id is shown so a stage brief may cite its phase's own decisions by it
     line = f"{x['text']} Reason: {x['reason']}"
     if not x.get("departs_from"):
-        return line
+        return f"{x['id']}: {line}"
     src = x["departs_from"]
     tag = "Assumed (user unavailable)" if x.get("user_answer") == "assumed" else "User's answer"
-    return f"{tag}, departs from the {src['doc']} ({src['section']}: \"{src['quote']}\"): {line}"
+    return f"{x['id']}: {tag}, departs from the {src['doc']} ({src['section']}: \"{src['quote']}\"): {line}"
 
 
 def _stage_row(sid, s):
