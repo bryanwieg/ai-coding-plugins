@@ -140,7 +140,18 @@ def call_schema(kind: str) -> dict:
     """The --json-schema object of a driver call's report for kind; ValueError naming any other kind."""
     if kind not in REPORT_KINDS:
         raise ValueError(f"no report kind {kind!r}: one of {', '.join(REPORT_KINDS)}")
-    return {"type": "object"}  # mock until 01.2 builds it as layer_schema does
+    report = schema("report")
+    # the kinds' $refs resolve against the root, so the shared definitions move there with the review's finding
+    return {**report["kinds"][kind], "definitions": report["definitions"] | {"finding": _report_finding()}}
+
+
+def _report_finding():
+    """review.schema.json's finding without `by`, which only the driver writes; its optional fields required and
+    null when absent, as the --json-schema objects give every field."""
+    finding = schema("review")["properties"]["findings"]["items"]
+    fields = {k: v for k, v in finding["properties"].items() if k != "by"}
+    nullable = {k: {"enum": [*fields[k]["enum"], None]} for k in fields if k not in finding["required"]}
+    return {**finding, "required": list(fields), "properties": fields | nullable}
 
 
 def _answers():

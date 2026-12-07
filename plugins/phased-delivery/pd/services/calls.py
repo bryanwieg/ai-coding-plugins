@@ -8,7 +8,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-from pd.data.files import load_json, save_json
+from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
 from pd.effects.models import PROCESS, UNKNOWN
 from pd.effects.usage import rejected, wait_under_limit
@@ -17,7 +17,8 @@ from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.rules.load import needs
 from pd.rules.tiers import highest
-from pd.data.plan import STAGE_FILE
+from pd.data.plan import STAGE_FILE, call_schema
+from pd.render.call_report import report_text
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
@@ -32,6 +33,7 @@ GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE,
           "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md")}
 HANDOFF_CAP = 50
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
+SCHEMA_KINDS = frozenset()  # the kinds whose calls end with a checked structured report
 
 
 def call(ctx, ask: dict, pair: dict) -> dict:
@@ -45,7 +47,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     guide = GUIDES[ask["kind"]]
     inputs, reference = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
-    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair}
+    schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
+    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair | schema}
     present = _plan_files(ctx.plan_dir)
     (result, timed), before = _tries(ctx, job, present)
     records, briefs = _guard(before, ask["keep_briefs"])
@@ -55,9 +58,30 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         raise Halt("record-changed", f"the {ask['label']} call changed a record; its directions: {guide}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
-    return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "line": result.line, "report": None,
-            **process_feedback(result.report), "stderr": stderr, "edited": briefs or bool(added), "folder": folder,
-            **timed, **_counts(result)}
+    return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
+            "edited": briefs or bool(added), "folder": folder, **timed, **_counts(result),
+            **_reported(ask, result, folder)}
+
+
+def _reported(ask, result, folder):
+    """The call's report fields: a schema kind's exit-0 output checked where it enters, report.json and report.md
+    written for an accepted one, exit 1 and the stderr line naming report.json otherwise; today's line and
+    feedback for any other kind or a call cut short."""
+    if ask["kind"] not in SCHEMA_KINDS or result.exit != 0:
+        return {"line": result.line, "report": None, **process_feedback(result.report)}
+    output = result.structured
+    if output is None:
+        return {"exit": 1, "report": None,
+                "stderr": f"the {ask['label']} call exited 0 without its structured report (report.json)"}
+    problems = validate(output, call_schema(ask["kind"]))
+    if problems:
+        field, problem = problems[0]
+        return {"exit": 1, "report": None,
+                "stderr": f"the {ask['label']} call's report.json fails its schema: {field}: {problem}"}
+    save_json(os.path.join(folder, "report.json"), output)
+    with open(os.path.join(folder, "report.md"), "w") as f:
+        f.write(report_text(ask["kind"], output))
+    return {"report": output, **({"feedback": output["process"]} if output["process"] else {})}
 
 
 def _tries(ctx, job, present):

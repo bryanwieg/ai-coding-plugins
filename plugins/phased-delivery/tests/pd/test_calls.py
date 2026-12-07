@@ -28,9 +28,11 @@ class FakeModels:
         self.script = list(script)
 
     def call(self, guide, inputs, reference, pair, folder, limits):
-        code, report = self.script.pop(0)(Path(folder))
+        self.pairs = [*getattr(self, "pairs", []), pair]
+        code, report, *structured = self.script.pop(0)(Path(folder))
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, report.splitlines()[-1] if report else "")
+        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, report.splitlines()[-1] if report else "",
+                          *structured)
 
 
 def git(top, *args):
@@ -175,3 +177,39 @@ def test_gated_and_patch(tmp_path, monkeypatch):
     empty = tmp_path / "none"
     empty.mkdir()
     assert calls.keep_patch(ctx, str(empty), ["plan/01-x/notes.txt"]) is None and not list(empty.iterdir())
+
+
+BUILT = {"result": "done", "reason": None, "files": [{"path": "a.txt", "change": "c"}],
+         "done_when": [{"item": "i", "met": True, "how": "h"}], "verified": {"ran": [], "read": [], "unverified": []},
+         "deviations": [], "handoff": ["h"], "process": "the packet was long"}
+
+
+def reported(code, structured):
+    return lambda folder: (code, "", structured)
+
+
+def test_call_structured_report(tmp_path, monkeypatch):
+    ctx, _, _, _ = make_ctx(tmp_path, monkeypatch, [reported(0, BUILT), done])
+    monkeypatch.setattr(calls, "SCHEMA_KINDS", frozenset({"build"}))
+    monkeypatch.setattr(calls, "report_text", lambda kind, report: f"{kind}: {report['result']}\n")
+    res = calls.call(ctx, ask(), PAIR)
+    folder = Path(res["folder"])
+    assert ctx.models.pairs[0] == {**PAIR, "json_schema": calls.call_schema("build")}
+    assert json.loads((folder / "report.json").read_text()) == BUILT
+    assert (folder / "report.md").read_text() == "build: done\n"
+    assert (res["exit"], res["report"], res["feedback"]) == (0, BUILT, "the packet was long") and "line" not in res
+    review = calls.call(ctx, ask(label="review", kind="conformance"), PAIR)
+    assert "json_schema" not in ctx.models.pairs[1] and review["report"] is None
+    assert review["line"] == "Result: done" and not (Path(review["folder"]) / "report.json").exists()
+
+
+def test_call_missing_or_rejected_report(tmp_path, monkeypatch):
+    ctx, _, _, _ = make_ctx(tmp_path, monkeypatch, [reported(0, None), reported(0, {**BUILT, "extra": 1}),
+                                                     reported(8, BUILT)])
+    monkeypatch.setattr(calls, "SCHEMA_KINDS", frozenset({"build"}))
+    results = [calls.call(ctx, ask(), PAIR) for _ in range(3)]
+    assert [(r["exit"], r["report"]) for r in results] == [(1, None), (1, None), (8, None)]
+    assert results[0]["stderr"] == "the build-01.1 call exited 0 without its structured report (report.json)"
+    assert results[1]["stderr"] == "the build-01.1 call's report.json fails its schema: : unknown field 'extra'"
+    assert results[2]["stderr"] == "" and results[2]["line"] == ""
+    assert not list(Path(ctx.work).glob("*/report.json"))
