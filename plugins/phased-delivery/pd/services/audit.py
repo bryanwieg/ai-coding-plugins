@@ -13,7 +13,7 @@ from pd.effects.models import Models
 from pd.effects.system import Clock, Runner
 from pd.measure import git, measure
 from pd.render.audit import finding_line
-from pd.services.calls import GUIDES, call_limits
+from pd.services.calls import GUIDES, SCHEMA_KINDS, call_limits
 
 WEIGHTS = {"low": 1, "medium": 3, "high": 9}
 # Every first import of a third-party package would be an outside_import: nothing is added in an audit.
@@ -66,7 +66,7 @@ def _review(top: str, spots: list[dict], pair: dict) -> list[list[str]]:
                 os.makedirs(out)
                 # Inside the copy, where the call may write; the copy is removed with the temporary folder.
                 review = os.path.join(copy, ".audit-reviews", f"{os.path.basename(out)}.json")
-                path = None if kind == "structure" else review
+                path = None if kind in SCHEMA_KINDS else review
                 result = models.call(GUIDES[kind], _pass_inputs(spot, path), None, _pass_pair(kind, pair), out,
                                      call_limits())
                 lines += _pass_lines(kind, result, path)
@@ -83,7 +83,7 @@ def _copied(top: str, copy: str) -> None:
 
 def _pass_pair(kind: str, pair: dict) -> dict:
     """The pair of kind's pass: the structure pass answers in structured output, the reuse pass in its file."""
-    return {**pair, "json_schema": call_schema(kind)} if kind == "structure" else pair
+    return {**pair, "json_schema": call_schema(kind)} if kind in SCHEMA_KINDS else pair
 
 
 def _pass_inputs(spot: dict, path: str | None) -> list[str]:
