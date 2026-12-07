@@ -158,7 +158,7 @@ None.
 
 ### model-c high
 
-- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; first turn unknown; inputs unknown; context.md read: no file
+- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; first turn unknown; inputs unknown; context.md read: unknown
 
 Clean first builds by highest need: 0 0 of 1
 Clean first builds by routed name: model-c high 0 of 1
@@ -254,8 +254,8 @@ None.
 
 ### model-c high
 
-- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; first turn unknown; inputs unknown; context.md read: no file
-- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; first turn unknown; inputs unknown; context.md read: no file
+- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; first turn unknown; inputs unknown; context.md read: unknown
+- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; first turn unknown; inputs unknown; context.md read: unknown
 
 Clean first builds by highest need: 0 1 of 2
 Clean first builds by routed name: model-c high 1 of 2
@@ -600,7 +600,6 @@ def test_planning_calls_section(tmp_path):
     assert "Planning calls:" in report.stdout and "Boundary rejections: 1" in report.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="assess-run reads inputs.json from 03.2")
 def test_load_lines_read_inputs_json(tmp_path):
     """O7: the load line takes the inputs' size from inputs.json; an old run folder's sizes and reads are unknown."""
     new, old = tmp_path / "new", tmp_path / "old"
