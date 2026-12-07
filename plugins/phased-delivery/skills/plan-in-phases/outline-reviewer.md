@@ -93,7 +93,8 @@ Mark each finding with when it must be dealt with:
   a stage split or merge, a stage kind or order, a contract in `provides` or
   `uses`, a `keep` the code contradicts, an outcome test placed where it
   cannot pass. The planner revises once and the outline is not reviewed
-  again; a revise that fails its gate halts the plan.
+  again; a revise that fails its gate is retried with the gate's problems
+  and halts the plan after three tries.
 - `build`: the mistake stays inside one stage and level 3 settles it against
   the code: a `load` fact or `kept` reason that is wrong without changing the
   stage's tier. The driver records it in the phase's `notes`.

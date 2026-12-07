@@ -19,11 +19,11 @@ PLAN_NEXT = {
     **NEXT,
     "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
                  "in the spec or the design, then rerun; the layer that asked is called again.",
-    "plan-failed": "plan.json did not pass its gate in three tries, or its revise after the architecture review "
-                   "failed: read the problems in the detail, settle their cause with the user in the spec or the "
-                   "design, then rerun.",
-    "outline-failed": "A phase's outline did not pass its gate in three tries, or its revise after the outline review "
-                      "failed: read the problems in the detail, settle their cause with the user in the spec, the "
+    "plan-failed": "plan.json, or its revise after the architecture review, did not pass its gate in three tries: "
+                   "read the problems in the detail, settle their cause with the user in the spec or the design, "
+                   "then rerun.",
+    "outline-failed": "A phase's outline, or its revise after the outline review, did not pass its gate in three "
+                      "tries: read the problems in the detail, settle their cause with the user in the spec, the "
                       "design or plan.json, then rerun.",
 }
 
@@ -156,8 +156,12 @@ def _after_call(state, last, run):
         return _forward(state, run, {})
     layer, phase, gated = last["layer"], last["phase"], last.get("problems")
     problems = gated or [_try_problem(last)]
-    if last.get("review"):  # D6: one revise after a review; a second failure halts
-        return _halt(FAILED[layer], f"the revise after the review failed: {_text(problems)}", layer, phase)
+    if last.get("review"):  # D6: one revise after a review, retried with its gate problems up to TRIES
+        tries = run["tries"].get(_key(layer, phase), 0) + 1
+        if not gated or tries >= TRIES:
+            return _halt(FAILED[layer], f"the revise after the review failed: {_text(problems)}", layer, phase)
+        run = {**run, "tries": {**run["tries"], _key(layer, phase): tries}}
+        return _call("revise", phase, run, {"review": True, "findings": last["findings"], "problems": problems})
     if layer == "outline" and gated:  # a depends problem is fixed in plan.json, which the outline call cannot edit
         return _retry(state, run, _first_home(state, problems), last["kind"])
     return _retry(state, run, (layer, phase, problems), last["kind"])
