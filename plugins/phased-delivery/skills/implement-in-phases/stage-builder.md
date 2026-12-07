@@ -221,28 +221,27 @@ it.
 
 ## Report
 
-End with this report: no closing lines after its result line, and no
-choices for the user outside a stop.
+Your final answer is structured output, with these fields and no closing
+lines after it, and no choices for the user outside a stop:
 
-- Files changed, one line each on what changed.
-- Each "Done when" item: met or not, and how you know.
-- What you verified by running something versus only by reading code, and
-  what you could not verify.
-- Deviations from the brief, or "none".
-- Stops and questions, or "none".
-- A line `**Handoff**` on its own, then at most 50 lines for the later
-  sessions of this phase and of the phases that depend on it: findings
-  the diff does not show, decisions made inside the brief, where the helpers
-  and tests you needed live. Not a summary of the diff. The driver keeps
-  it; leave the section out when there is nothing to hand off.
-- Just before the last line, outside the Handoff section, one line
-  `Process: <one sentence>` naming a concern with the plugin's
-  instructions, packet, tools or checks (how the plugin worked, not the
-  project's code), or `Process: none`.
-- Last line, exactly one of:
-  - `Result: done`
-  - `Result: stopped: <why>` when you stopped and reported instead of
-    finishing (the brief is wrong or cannot be built).
+- `result`: `done`, or `stopped` when you stopped and reported instead of
+  finishing (the brief is wrong or cannot be built).
+- `reason`: null unless `result` is `stopped`; then `needs` (what is
+  needed), `paths` (the files outside the stage's files that the work needs,
+  `[]` when none) and `why` (the problem, options and a recommendation).
+- `files`: each file changed, as `path` and `change`.
+- `done_when`: each "Done when" item, as `item`, `met` and `how` you know.
+- `verified`: `ran` (what you verified by running something), `read` (what
+  only by reading code) and `unverified` (what you could not verify).
+- `deviations`: deviations from the brief, `[]` for none.
+- `handoff`: at most 50 lines for the later sessions of this phase and of
+  the phases that depend on it: findings the diff does not show, decisions
+  made inside the brief, where the helpers and tests you needed live. Not a
+  summary of the diff. The driver keeps it; leave it empty when there is
+  nothing to hand off.
+- `process`: one sentence naming a concern with the plugin's instructions,
+  packet, tools or checks (how the plugin worked, not the project's code),
+  or null for none.
 
 ## Fixing review findings
 
@@ -271,9 +270,8 @@ Everything above applies, with these changes:
   existing test file, and repair the tests a suite failure or a `test`
   finding names. Nothing else outside the stage's files.
 - If a finding is wrong, stop and report. If its fix needs files outside
-  the stage's files and those test files, stop with the result line
-  `Result: stopped: outside <path>, <path>` naming every file the fix
-  needs: the driver gives the findings to the stage that owns those
-  files, or to the reviser.
-- Report as above, with each finding's action in place of the "Done when"
-  items, and end with the same result line.
+  the stage's files and those test files, stop with `result` `stopped` and
+  every file the fix needs in `reason.paths`: the driver gives the findings
+  to the stage that owns those files, or to the reviser.
+- Report as above, with each finding's action as a `done_when` item in place
+  of the "Done when" items.

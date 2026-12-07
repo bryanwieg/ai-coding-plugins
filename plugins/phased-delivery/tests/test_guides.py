@@ -167,20 +167,24 @@ def test_guides_ask_for_handoff():
     guides = ROOT / "skills" / "implement-in-phases"
     texts = {n: " ".join((guides / n).read_text().split())
              for n in ("stage-builder.md", "revise-guide.md", "phase-reviewer.md")}
-    assert all("`**Handoff**`" in t and "at most 50 lines" in t for t in texts.values())
-    assert "pruned summary" in texts["phase-reviewer.md"]
-    assert "not checked facts" in texts["phase-reviewer.md"]
+    assert all("`handoff`: at most 50 lines" in texts[n] and "`**Handoff**`" not in texts[n]
+               for n in ("stage-builder.md", "revise-guide.md"))
+    reviewer = texts["phase-reviewer.md"]
+    assert "`**Handoff**`" in reviewer and "at most 50 lines" in reviewer
+    assert "pruned summary" in reviewer
+    assert "not checked facts" in reviewer
 
 
 def test_guides_ask_for_process_line():
     guides = ROOT / "skills" / "implement-in-phases"
     texts = {n: " ".join((guides / n).read_text().split())
              for n in ("stage-builder.md", "revise-guide.md", "phase-reviewer.md")}
-    assert all("`Process: <one sentence>`" in t and "`Process: none`" in t for t in texts.values())
-    result_last = ("Last line, exactly one of", "End the report with exactly one of these as its last line")
-    assert texts["stage-builder.md"].index("`Process:") < texts["stage-builder.md"].index(result_last[0])
-    assert texts["revise-guide.md"].index("`Process:") < texts["revise-guide.md"].index(result_last[1])
+    assert all("`process`: one sentence" in texts[n] and "or null for none" in texts[n]
+               and "`Process:" not in texts[n] and "`Result:" not in texts[n]
+               for n in ("stage-builder.md", "revise-guide.md"))
+    assert "`reason.paths`" in texts["stage-builder.md"] and "outside <path>" not in texts["stage-builder.md"]
     reviewer = texts["phase-reviewer.md"]
+    assert "`Process: <one sentence>`" in reviewer and "`Process: none`" in reviewer
     assert reviewer.index("`**Handoff**`") < reviewer.index("`Process:") < reviewer.index("end your reply with one line: `Verdict:")
 
 

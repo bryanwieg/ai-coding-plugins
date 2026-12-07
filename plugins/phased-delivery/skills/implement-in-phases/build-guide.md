@@ -117,7 +117,7 @@ driver then prepares it:
    `prepare` pick (`route --role prepare`, one tier below the build pick for
    the highest of each need across the phase's stages), with "none" as the problem and the
    context pack of every stage of the phase after its inputs, and records
-   the run as `prepare` (records from before the rename say `revise`). A report without `Result: revised` or `Result: unchanged` halts
+   the run as `prepare` (records from before the rename say `revise`). A report whose `result` is `escalate`, or none, halts
    `escalated`; a revised plan that fails `plan-check.py` halts
    `revise-failed`.
 
@@ -242,8 +242,8 @@ parallel. For each:
      holds for every model call, not only builds;
    - error (a build exit other than 0, 7, 8 and 10; not a try of the
      pair): halt `build-error`;
-   - the builder's report ends `Result: stopped`: the attempt is rejected
-     and the stage revised. A builder that edited the plan is rejected and
+   - the builder's report has `result` `stopped`: the attempt is rejected
+     and the stage revised, with `reason.why` as the problem. A builder that edited the plan is rejected and
      the stage routed again.
 6. **Commit.** Only the stage's changed files, with the subject `NN.n
    <title>` and the trailers `stage-stats.sh` reads (Stage, Plan, Needs
@@ -390,7 +390,9 @@ The driver runs every stage, fix, review and revise call as a headless
   always passed so that prefix stays the same. The call's inputs are sent as
   the prompt.
 - The call's folder keeps `prompt.md` (guide and inputs together, for
-  reading), `report.md` (the final message), `stream.jsonl`, `stderr.txt`,
+  reading), `report.json` (the checked structured
+  output of a build, fix, prepare or revise call) and `report.md` (the final
+  message, or rendered from `report.json`), `stream.jsonl`, `stderr.txt`,
   `live.log` (`tail -f` it to watch the call), `progress.log` (one line per
   event), `commands/NN.log` (each command's output, capped by
   `CLAUDE_BUILD_LOG_CAP`, default 50 MB) and, when the call stalls,
@@ -499,8 +501,8 @@ by its pass, round and index:
   When the reviser revises, the review restarts: once per phase, only the
   files of the passes whose fix failed are set aside, the stage is rebuilt
   and the phase reviewed again. After that one restart a failed fix is
-  noted. A fixer's `Result: stopped` on any try ends the fix, with no call
-  one tier up: a stop naming outside paths moves once to the one other
+  noted. A fixer's `result` `stopped` on any try ends the fix, with no call
+  one tier up: a stop with `reason.paths` moves once to the one other
   stage whose files hold them all; any other stop sends the findings to
   the reviser in round 1; in round 2 they are noted. A fix that
   fails with no such finding, edits the plan or changes none of the
@@ -522,10 +524,11 @@ reruns; a second such halt on the stage stops for the user.
 
 ## Handoffs
 
-A report may end with a line `**Handoff**` on its own, then at most 50 lines
-for later sessions. A builder's or reviser's
+A builder's or reviser's
 ([stage-builder.md](stage-builder.md), [revise-guide.md](revise-guide.md))
-goes to the later calls of its phase. The phase reviewer's
+`handoff` field, at most 50 lines for later sessions, goes to the later calls
+of its phase. A review pass's report may end with a line `**Handoff**` on its
+own, then at most 50 lines. The phase reviewer's
 ([phase-reviewer.md](phase-reviewer.md)) is the phase's pruned summary, which
 dependent phases get. The section ends before the report's last line
 (`Result:` or `Verdict:`) or at the end; a report without one keeps none.

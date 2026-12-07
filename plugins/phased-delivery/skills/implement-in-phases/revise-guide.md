@@ -188,26 +188,26 @@ resume, `start` keeps the existing record.
 
 ## Report
 
-- Each stage file changed or added: what changed and why, and its new
-  revision.
-- Assumptions checked, with the evidence.
-- Whether `plan-check.py` ran, and its summary line.
-- A line `**Handoff**` on its own, then at most 50 lines for the later
-  sessions of this phase and of the phases that depend on it: findings
-  the diff does not show, decisions made in the revision, where the helpers
-  and tests you needed live. Not a summary of the diff. The driver keeps
-  it; leave the section out when there is nothing to hand off.
+Your final answer is structured output, with these fields:
 
-Just before the last line, outside the Handoff section, write one line
-`Process: <one sentence>` naming a concern with the plugin's instructions,
-packet, tools or checks (how the plugin worked, not the project's code), or
-`Process: none`.
-
-End the report with exactly one of these as its last line; a missing line
-counts as escalate:
-
-- `Result: revised`: stage files edited, revisions raised, `plan-check.py`
-  reports no error (or not run, and said so above).
-- `Result: unchanged`: nothing needed to change.
-- `Result: escalate <phase|spec|design>: <why>`: nothing was changed;
-  `phase` means the fix is above this phase.
+- `result`: `revised` (stage files edited, revisions raised, `plan-check.py`
+  reports no error, or not run and said so in `verified`), `unchanged`
+  (nothing needed to change) or `escalate` (nothing was changed). A missing
+  report counts as escalate.
+- `level`: for `escalate` only, `phase`, `spec` or `design`, where `phase`
+  means the fix is above this phase; null otherwise.
+- `reason`: for `escalate` only, `needs` (what is needed), `paths` (the
+  files it needs, `[]` when none) and `why`; null otherwise.
+- `files`: each stage file changed or added, as `path` and `change` (what
+  changed and why, and its new revision).
+- `verified`: `ran` (whether `plan-check.py` ran, and its summary line),
+  `read` (the assumptions checked, with the evidence) and `unverified`.
+- `deviations`: deviations from the problem or the brief, `[]` for none.
+- `handoff`: at most 50 lines for the later sessions of this phase and of
+  the phases that depend on it: findings the diff does not show, decisions
+  made in the revision, where the helpers and tests you needed live. Not a
+  summary of the diff. The driver keeps it; leave it empty when there is
+  nothing to hand off.
+- `process`: one sentence naming a concern with the plugin's instructions,
+  packet, tools or checks (how the plugin worked, not the project's code),
+  or null for none.
