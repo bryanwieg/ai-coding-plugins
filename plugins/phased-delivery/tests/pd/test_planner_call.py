@@ -86,3 +86,9 @@ def test_boundary_and_plan_files_restored(ctx, monkeypatch):
     assert (top / "notes.txt").read_text() == "theirs\n"
     [recorded] = json.loads((top / "plan" / "planning.json").read_text())["runs"]
     assert (recorded["result"], recorded["outside"]) == ("rejected", found["outside"])
+
+
+def test_output_without_its_answer_is_an_error(ctx, monkeypatch):
+    ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"]}
+    [found], _ = run(ctx, monkeypatch, [{"structured": {}}], [ask])
+    assert found["result"] == "error"

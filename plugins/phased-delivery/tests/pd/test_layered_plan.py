@@ -137,6 +137,7 @@ def test_layer_schemas():
     for layer, sample in samples.items():
         assert validate(sample, layer_schema(layer)) == [], layer
         assert validate({**sample, "extra": 1}, layer_schema(layer)), layer
+        assert not {"anyOf", "oneOf", "allOf"} & set(layer_schema(layer)), layer  # the API refuses them at the top
     stage = {"id": "01.1", "brief": brief(FILES, "01.1")}
     assert validate({"phase": PHASE["brief"], "stages": [stage]}, layer_schema("outline"))
     with pytest.raises(ValueError, match="other"):
