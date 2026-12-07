@@ -170,3 +170,12 @@ def test_build_finding_citing_a_decision_id_stands_alone(repo):
     text = PLANNED["plan.json"]["decisions"][0]["text"]
     assert f'Review round 1, at build: 01: the decision "{text}" leaves the limit open.' in " ".join(notes), notes
     assert checked(repo) == {"01": 0, "02": 0}
+
+
+def test_outline_sets_depends_on(repo):
+    wrong = {**PLANNED["plan.json"], "phases": [{**ph, "depends_on": []} for ph in PLANNED["plan.json"]["phases"]]}
+    result = plan(repo, [{"structured": {"plan": wrong}}, *FULL[1:]])
+    assert result.returncode == 0, result.stderr
+    phases = json.loads((repo / "plan" / "plan.json").read_text())["phases"]
+    assert [ph["depends_on"] for ph in phases] == [[], ["01"]]
+    assert checked(repo) == {"01": 0, "02": 0}

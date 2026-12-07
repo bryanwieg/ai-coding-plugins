@@ -61,7 +61,8 @@ Settle each field in the order below, from the spec and the code you read.
     user-facing behaviour, independent of the other phases where it can be.
     `depends_on` lists every earlier phase whose contracts its stages use, and
     only those; the order puts each phase after what it depends on, and each
-    phase leaves the repository in a state the user can inspect.
+    phase leaves the repository in a state the user can inspect. Once a phase
+    is outlined, the driver resets its `depends_on` from its stages' `uses`.
   - A work phase pays its own prepare, review, passes and suite, so it holds
     work worth that. Once the phases are outlined, the full `plan-check.py`
     reports `small-phase` for a work phase whose stages' `files`, estimated by
@@ -117,8 +118,6 @@ Each of these has failed a plan before; check the answer against each.
   `provides` with a contract no other phase or outcome uses.
 - An outcome with no phase, or with a phase whose outline cannot reach its
   entry point; an outcome whose check cannot be run.
-- A `depends_on` that lists a phase the stages use nothing from, or omits one
-  they do.
 - A quote that is not in the document word for word; a departure from the spec
   recorded without `user_answer`.
 

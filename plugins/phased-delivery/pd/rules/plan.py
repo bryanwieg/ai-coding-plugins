@@ -40,6 +40,18 @@ def registry(stages: dict) -> list[dict]:
             for sid, c in brief_items(stages, "provides")]
 
 
+def derived_depends(plan: dict, phase: str, outlined: dict[str, dict]) -> list[str]:
+    """phase's depends_on from its stages' uses: the earlier phases providing a contract they use, in plan.json or an
+    outlined stage, or every work phase for the docs phase; outlined is {phase: {stage id: stage file}}."""
+    if next(ph for ph in plan["phases"] if ph["phase"] == phase)["kind"] == "docs":
+        return [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
+    provider = {c["name"]: ph["phase"] for ph in plan["phases"] for c in ph.get("provides", [])}
+    for n, found in outlined.items():
+        provider |= {c["name"]: n for s in found.values() for c in s["brief"]["provides"]}
+    uses = {u for s in outlined.get(phase, {}).values() for u in s["brief"]["uses"]}
+    return sorted({provider[u] for u in uses if provider.get(u, phase) < phase})
+
+
 def brief_items(stages: dict, field: str):
     """(stage id, item) for each item of each stage brief's list field, in plan order."""
     for sid, s in stages.items():
