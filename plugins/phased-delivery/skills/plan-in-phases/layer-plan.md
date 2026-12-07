@@ -75,7 +75,10 @@ Settle each field in the order below, from the spec and the code you read.
     `shape` is the exact outside view, such as a full typed signature for a
     function or class, or method, path, inputs and every status for a route;
     `used_by` names only users outside the plan's stages: existing non-test
-    files, `user` or `disk`. One contract per `name`, and no two phases
+    files, `user` or `disk`. A `shape` is at most 200 characters for a
+    function, class, error, test-helper or other, 300 for a config, event or
+    cli, 400 for a format and 500 for a route; plan-check counts them, and a
+    longer shape describes internals. One contract per `name`, and no two phases
     provide the same name. List a contract by the name its providing stage
     will use. Another phase's stage using a contract the phase does not list
     is a `phase-contracts` problem.

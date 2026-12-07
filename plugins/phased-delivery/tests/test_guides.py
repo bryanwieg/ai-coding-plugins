@@ -317,3 +317,15 @@ def test_skills_name_the_planning_halts():
     guide = " ".join((ROOT / "skills" / "implement-in-phases" / "build-guide.md").read_text().split())
     assert [t for t in ("`brief-failed`", "`brief-questions`", "written at prepare") if t not in build] == []
     assert [t for t in ("`brief-failed`", "`brief-questions`", "outline stages") if t not in guide] == []
+
+
+def test_planning_guides_state_shape_limits():
+    from pd.rules.plan_checks import SHAPE_MAX
+    for name in ("layer-plan.md", "layer-outline.md"):
+        text = " ".join((ROOT / "skills" / "plan-in-phases" / name).read_text().split())
+        m = re.search(r"A `shape` is at most (.+?); plan-check counts them", text)
+        assert m, name
+        parts = re.split(r"(\d+)(?: characters)? for an? ", m.group(1))[1:]
+        stated = {k: int(n) for n, kinds in zip(parts[::2], parts[1::2])
+                  for k in re.split(r", | or ", re.sub(r",? and $|, $", "", kinds))}
+        assert stated == SHAPE_MAX, name

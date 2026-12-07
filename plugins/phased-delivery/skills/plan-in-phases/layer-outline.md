@@ -63,7 +63,12 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   also needs `other_reason`), `shape`, the exact outside view such as a typed
   signature or a route's inputs and every status, and `used_by`, which names
   only users outside the plan's stages (existing non-test files, `user` or
-  `disk`). One contract per name, and no two stages provide the same name. In a phase with an opening stage, that stage
+  `disk`).
+  A `shape` is at most 200 characters for a function, class, error,
+  test-helper or other, 300 for a config, event or cli, 400 for a format
+  and 500 for a route; plan-check counts them, and a longer shape describes
+  internals.
+  One contract per name, and no two stages provide the same name. In a phase with an opening stage, that stage
   provides every contract of plan.json's phase entry that a later stage uses,
   with mock bodies, and a later stage keeps each signature.
 - `uses`: the names of contracts the stage relies on, each provided by an
