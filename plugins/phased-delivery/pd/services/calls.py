@@ -36,8 +36,9 @@ COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 
 def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, and prepared: call_inputs' result
-    when the caller built it to route the call) on pair: {exit, tokens, cost, line (the report's last), feedback?,
-    stderr, edited, folder, started, seconds, ...counts}.
+    when the caller built it to route the call) on pair: {exit, tokens, cost, line (the report's last), report (the
+    checked report.json, None for a kind given no schema), feedback?, stderr, edited, folder, started,
+    seconds, ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
@@ -54,7 +55,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         raise Halt("record-changed", f"the {ask['label']} call changed a record; its directions: {guide}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
-    return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "line": result.line,
+    return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "line": result.line, "report": None,
             **process_feedback(result.report), "stderr": stderr, "edited": briefs or bool(added), "folder": folder,
             **timed, **_counts(result)}
 

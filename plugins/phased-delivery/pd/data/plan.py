@@ -11,9 +11,11 @@ from . import files
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills")
 SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/phase.schema.json",
            "stage": "plan-in-phases/stage.schema.json", "review": "implement-in-phases/review.schema.json",
-           "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json"}
+           "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json",
+           "report": "implement-in-phases/report.schema.json"}
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
+REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure")  # the driver calls with a report
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "kept", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
@@ -132,6 +134,13 @@ def layer_schema(layer: str) -> dict:
         return {**root, "required": ["findings"], "properties": {"findings": {"$ref": "#/definitions/findings"}}}
     # the API refuses a top-level anyOf, so "the answer or questions" is checked by planner_call's verdict
     return {**root, "properties": {**_answers()[layer], "questions": {"$ref": "#/definitions/questions"}}}
+
+
+def call_schema(kind: str) -> dict:
+    """The --json-schema object of a driver call's report for kind; ValueError naming any other kind."""
+    if kind not in REPORT_KINDS:
+        raise ValueError(f"no report kind {kind!r}: one of {', '.join(REPORT_KINDS)}")
+    return {"type": "object"}  # mock until 01.2 builds it as layer_schema does
 
 
 def _answers():

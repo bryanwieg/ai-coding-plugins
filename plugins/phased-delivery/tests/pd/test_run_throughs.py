@@ -16,6 +16,8 @@ from unittest import mock
 import pytest
 
 from pd.cli import plan_check, run_phase, select_models
+from pd.data.files import validate
+from pd.data.plan import call_schema
 from pd.effects import models, system
 from test_gate import strict_problems
 
@@ -401,6 +403,62 @@ SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, rev
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 
+
+VERIFIED = {"ran": ["the stage's check"], "read": [], "unverified": []}
+
+
+def build_report(*paths, result="done", reason=None):
+    """A build's or fix's structured report changing paths."""
+    return {"result": result, "reason": reason, "files": [{"path": p, "change": "wrote it"} for p in paths],
+            "done_when": [{"item": "it exists", "met": True, "how": "the check passed"}], "verified": VERIFIED,
+            "deviations": [], "handoff": [], "process": None}
+
+
+def revise_report(result, *paths):
+    """A prepare's or reviser's structured report changing paths."""
+    return {"result": result, "level": None, "reason": None, "files": [{"path": p, "change": "revised"} for p in paths],
+            "verified": VERIFIED, "deviations": [], "handoff": [], "process": None}
+
+
+@pytest.mark.xfail(strict=True, reason="the mocks write no report.json until 01.2, 01.3 and 01.5")
+def test_structured_reports_written(tmp_path):
+    repo = make_repo(tmp_path)
+    wrong = {"needs": "a new contract", "paths": [], "why": "the contract is wrong"}
+    finding = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+               "evidence": "e", "action": "fix"}
+    steps = [{"structured": revise_report("unchanged")},
+             {"structured": build_report(result="stopped", reason=wrong)},
+             {"brief": {PHASE + "/01.1.json": {"revision": 2}},
+              "structured": revise_report("revised", PHASE + "/01.1.json")},
+             {"files": {"src/one.txt": "one\n"}, "structured": build_report("src/one.txt")},
+             {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/two.txt")},
+             review_step(findings=[finding]), *PRACTICE,
+             {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}]
+    result = drive(repo, steps)
+    folders = [p for p in (tmp_path / "work").iterdir()
+               if re.fullmatch(r"\d+-(prepare|revise|build-01\.[12]|fix-01\.1)", p.name)]
+    assert {"prepare", "revise", "build-01.1", "build-01.2", "fix-01.1"} == {p.name.split("-", 1)[1] for p in folders}
+    for folder in folders:
+        report = json.loads((folder / "report.json").read_text())
+        assert validate(report, call_schema(folder.name.split("-")[1])) == [], folder.name
+        text = (folder / "report.md").read_text()
+        assert all(f["path"] in text for f in report["files"]), folder.name
+    built(result)
+    stopped = read(repo, "01.1.json")["record"]["attempts"][0]
+    assert stopped["result"] == "rejected" and "the contract is wrong" in stopped["why"], stopped
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert "the contract is wrong" in problem, problem
+
+
+@pytest.mark.xfail(strict=True, reason="the mocks check no structured report until 01.2 and 01.5")
+def test_build_without_structured_report_halts(tmp_path):
+    repo = make_repo(tmp_path)
+    result = drive(repo, [{**REVISED_NOTHING, "structured": revise_report("unchanged")}, BUILD_ONE])
+    assert result.returncode == 10, result.stdout + result.stderr
+    found = read(repo, "phase.json")["record"]["halt"]
+    assert (found["reason"], found["stage"]) == ("build-error", "01.1"), found
+    assert "the build-01.1 call exited 0 without its structured report (report.json)" in found["detail"], found
+    assert subjects(repo) == ["base"]
 
 def full_table(repo, build=BUILD):
     """The repository's models.md from haiku, sonnet and opus on the plugin's table, and its build.json, committed."""
