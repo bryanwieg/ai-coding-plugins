@@ -329,3 +329,9 @@ def test_planning_guides_state_shape_limits():
         stated = {k: int(n) for n, kinds in zip(parts[::2], parts[1::2])
                   for k in re.split(r", | or ", re.sub(r",? and $|, $", "", kinds))}
         assert stated == SHAPE_MAX, name
+
+
+def test_outline_guide_says_shows_is_copied():
+    # plan-check finds a shows text only as one run of the cited lines' words
+    text = " ".join((ROOT / "skills" / "plan-in-phases" / "layer-outline.md").read_text().split())
+    assert "a `shows` is one run of words copied exactly from the cited lines" in text

@@ -306,7 +306,7 @@ def _cite_msg(x, s, git):
         return None
     if not os.path.exists(os.path.join(git.top, m.group(1))):
         return f"{m.group(1)}: no such file"
-    return f"{cite} does not show {shows!r}; cite the lines that do"
+    return f"{cite} does not show {shows!r}; copy shows exactly from the cited lines, one run of their words"
 
 
 def _script_tests(b, ctx):

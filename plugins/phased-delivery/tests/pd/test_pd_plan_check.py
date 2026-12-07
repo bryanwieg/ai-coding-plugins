@@ -593,7 +593,7 @@ def test_cite_resolves_by_shows(tmp_path):
     assert run(tmp_path, changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend(kept)))[0] == 0
     code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2")["context"]["code_read"].extend(kept + lost)))
     assert code == 1 and [x["msg"] for x in rows if x["kind"] == "cite"] == [
-        "app/limit.py:9 does not show 'def gone'; cite the lines that do", "app/missing.py: no such file"], rows
+        "app/limit.py:9 does not show 'def gone'; copy shows exactly from the cited lines, one run of their words", "app/missing.py: no such file"], rows
 
 
 def test_load_measured_in_repo_option(tmp_path):
