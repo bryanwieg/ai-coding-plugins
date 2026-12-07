@@ -69,10 +69,31 @@ STAGES = {
     "01.2": stage("Write two", "after 01.1", "src/two.txt"),
 }
 
+VERIFIED = {"ran": ["the stage's check"], "read": [], "unverified": []}
+
+
+def build_report(*paths, result="done", reason=None):
+    """A build's or fix's structured report changing paths."""
+    return {"result": result, "reason": reason, "files": [{"path": p, "change": "wrote it"} for p in paths],
+            "done_when": [{"item": "it exists", "met": True, "how": "the check passed"}], "verified": VERIFIED,
+            "deviations": [], "handoff": [], "process": None}
+
+
+def revise_report(result, *paths):
+    """A prepare's or reviser's structured report changing paths."""
+    return {"result": result, "level": None, "reason": None, "files": [{"path": p, "change": "revised"} for p in paths],
+            "verified": VERIFIED, "deviations": [], "handoff": [], "process": None}
+
+
+def stopped_report(why, *paths):
+    """A build's or fix's structured report stopped for why, needing paths."""
+    return build_report(result="stopped", reason={"needs": "a ruling", "paths": list(paths), "why": why})
+
+
 # fake claude steps
-REVISED_NOTHING = {"report": "Nothing to change.\nResult: unchanged"}
-BUILD_ONE = {"files": {"src/one.txt": "one\n"}, "report": "Wrote one.\nResult: done"}
-BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "report": "Wrote two.\nResult: done"}
+REVISED_NOTHING = {"structured": revise_report("unchanged")}
+BUILD_ONE = {"files": {"src/one.txt": "one\n"}, "structured": build_report("src/one.txt")}
+BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/two.txt")}
 
 
 def review_step(phase=PHASE, findings=(), verdict="ready"):
@@ -258,8 +279,8 @@ def fix_and_move(tmp_path):
     repo = make_repo(tmp_path)
     finding = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
                "evidence": "e", "action": "fix"}
-    outside = {"report": "The fix belongs in two.txt.\nResult: stopped: outside src/two.txt"}
-    fixed = {"files": {"src/two.txt": "two, fixed\n"}, "report": "Fixed.\nResult: done"}
+    outside = {"structured": stopped_report("the fix belongs in two.txt", "src/two.txt")}
+    fixed = {"files": {"src/two.txt": "two, fixed\n"}, "structured": build_report("src/two.txt")}
     result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, outside, fixed])
     built(result)
     assert "which 01.2 owns: fixing there" in result.stderr and "one step up" not in result.stderr
@@ -269,7 +290,7 @@ def fix_and_move(tmp_path):
 def review_rounds(tmp_path):
     repo = make_repo(tmp_path)
     local = practice_finding("structure", "pattern", "low", action="fix", size="local")
-    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "report": "Fixed.\nResult: done"}
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}
     result = drive(repo, [*HAPPY[:4], *practice(structure=[local]), fixed])
     built(result)
     assert calls(repo) == 6  # round 2 calls no model, and there is no round 3
@@ -283,8 +304,8 @@ def review_restart(tmp_path):
     repo = make_repo(tmp_path)
     high = practice_finding("structure", "limit", "high", severity="blocking", action="fix")
     raised = practice(structure=[high])[0]
-    failed_fix = {"report": "Tried.\nResult: stopped: cannot"}
-    raise_one = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "report": "Revised 01.1.\nResult: revised"}
+    failed_fix = {"structured": stopped_report("cannot")}
+    raise_one = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.1.json")}
     # each fixer stops at once: no step up; the reviser reopens 01.1 once
     steps = [*HAPPY[:4], *practice(structure=[high]), failed_fix, raise_one, BUILD_ONE, raised, failed_fix]
     result = drive(repo, steps)
@@ -364,9 +385,10 @@ def blocked_by_earlier_stage(tmp_path):
     one["brief"]["files"].append({"path": "src/base.txt", "action": "edit", "role": "the base", "lines": "under 30"})
     repo = make_repo(tmp_path, {"01.1": one, "01.2": stage("Write two", "after 01.1", "src/two.txt",
                                                            check="grep -qx base src/base.txt")})
-    breaks = {"files": {"src/one.txt": "one\n", "src/base.txt": "broken\n"}, "report": "Wrote one.\nResult: done"}
-    reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "report": "Revised 01.1.\nResult: revised"}
-    repaired = {"files": {"src/base.txt": "base\n"}, "report": "Kept base.\nResult: done"}
+    breaks = {"files": {"src/one.txt": "one\n", "src/base.txt": "broken\n"},
+              "structured": build_report("src/one.txt", "src/base.txt")}
+    reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.1.json")}
+    repaired = {"files": {"src/base.txt": "base\n"}, "structured": build_report("src/base.txt")}
     built(drive(repo, [REVISED_NOTHING, breaks, BUILD_TWO, reopen, repaired, BUILD_TWO, REVIEW, *PRACTICE]))
     blocked, accepted = read(repo, "01.2.json")["record"]["attempts"]
     assert (blocked["result"], blocked["blamed"]["stage"], accepted["result"]) == ("blocked", "01.1", "accepted")
@@ -404,30 +426,13 @@ def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 
 
-VERIFIED = {"ran": ["the stage's check"], "read": [], "unverified": []}
-
-
-def build_report(*paths, result="done", reason=None):
-    """A build's or fix's structured report changing paths."""
-    return {"result": result, "reason": reason, "files": [{"path": p, "change": "wrote it"} for p in paths],
-            "done_when": [{"item": "it exists", "met": True, "how": "the check passed"}], "verified": VERIFIED,
-            "deviations": [], "handoff": [], "process": None}
-
-
-def revise_report(result, *paths):
-    """A prepare's or reviser's structured report changing paths."""
-    return {"result": result, "level": None, "reason": None, "files": [{"path": p, "change": "revised"} for p in paths],
-            "verified": VERIFIED, "deviations": [], "handoff": [], "process": None}
-
-
-@pytest.mark.xfail(strict=True, reason="the mocks write no report.json until 01.2, 01.3 and 01.5")
 def test_structured_reports_written(tmp_path):
     repo = make_repo(tmp_path)
     wrong = {"needs": "a new contract", "paths": [], "why": "the contract is wrong"}
     finding = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
                "evidence": "e", "action": "fix"}
     steps = [{"structured": revise_report("unchanged")},
-             {"structured": build_report(result="stopped", reason=wrong)},
+             {"files": {"src/one.txt": "one\n"}, "structured": build_report(result="stopped", reason=wrong)},
              {"brief": {PHASE + "/01.1.json": {"revision": 2}},
               "structured": revise_report("revised", PHASE + "/01.1.json")},
              {"files": {"src/one.txt": "one\n"}, "structured": build_report("src/one.txt")},
@@ -450,10 +455,9 @@ def test_structured_reports_written(tmp_path):
     assert "the contract is wrong" in problem, problem
 
 
-@pytest.mark.xfail(strict=True, reason="the mocks check no structured report until 01.2 and 01.5")
 def test_build_without_structured_report_halts(tmp_path):
     repo = make_repo(tmp_path)
-    result = drive(repo, [{**REVISED_NOTHING, "structured": revise_report("unchanged")}, BUILD_ONE])
+    result = drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "structured": None}])
     assert result.returncode == 10, result.stdout + result.stderr
     found = read(repo, "phase.json")["record"]["halt"]
     assert (found["reason"], found["stage"]) == ("build-error", "01.1"), found
@@ -480,8 +484,8 @@ def test_prepare_and_revise_tiers(tmp_path):
     two["brief"]["model_basis"].update(P=2, J=2)
     repo = make_repo(tmp_path, {"01.1": one, "01.2": two})
     full_table(repo)
-    stopped = {"report": "Cannot.\nResult: stopped: cannot"}
-    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
+    stopped = {"structured": stopped_report("cannot")}
+    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.2.json")}
     built(drive(repo, [REVISED_NOTHING, BUILD_ONE, stopped, revised, BUILD_TWO, REVIEW, *PRACTICE],
                 table=PLUGIN / "models.json"))
     runs = read(repo, "phase.json")["record"]["runs"]
@@ -538,9 +542,9 @@ def test_practice_revise_tier(tmp_path):
     two["brief"]["model_basis"].update(K=2)
     repo = make_repo(tmp_path, {"01.1": STAGES["01.1"], "01.2": two})
     full_table(repo)
-    big = {"files": {"src/two.py": "def f():\n" + "    x = 1\n" * 40}, "report": "Wrote two.\nResult: done"}
-    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "report": "Revised 01.2.\nResult: revised"}
-    small = {"files": {"src/two.py": "x = 1\n"}, "report": "Wrote two.\nResult: done"}
+    big = {"files": {"src/two.py": "def f():\n" + "    x = 1\n" * 40}, "structured": build_report("src/two.py")}
+    revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}}, "structured": revise_report("revised", PHASE + "/01.2.json")}
+    small = {"files": {"src/two.py": "x = 1\n"}, "structured": build_report("src/two.py")}
     built(drive(repo, [REVISED_NOTHING, BUILD_ONE, big, big, revised, small, REVIEW, *PRACTICE],
                 table=PLUGIN / "models.json"))
     runs = read(repo, "phase.json")["record"]["runs"]

@@ -22,8 +22,9 @@ HIGH = {"level": "high", "kind": "limit", "file": "src/big.py", "line": 1, "name
 HIGH_LINE = "  - high limit src/big.py:1 big statements 42/25: new; base: new code"
 
 
-def fixing(found=(LIMIT,), tries=0, routed=True, moved=False, sid="01.1"):
-    return {"stage": sid, "found": list(found), "tries": tries, "routed": routed, "moved": moved}
+def fixing(found=(LIMIT,), tries=0, routed=True, moved=False, sid="01.1", outside=()):
+    return {"stage": sid, "found": list(found), "tries": tries, "routed": routed, "moved": moved,
+            "outside": list(outside)}
 
 
 ROWS = [  # old test, the decision, what it decides
@@ -39,14 +40,16 @@ ROWS = [  # old test, the decision, what it decides
     ("fix_tests_allowed_for_bug_findings: test", lambda: fix_tests([finding(), finding("test")]), True),
     ("fix_tests_allowed_for_bug_findings: other", lambda: fix_tests([finding()]), False),
     ("fix_outside_moves_to_owning_stage",
-     lambda: after_fix(fixing([finding("bug")]), "outside src/two.txt", [], STAGES),
-     ("move", fixing([finding("bug", sid="01.2")], moved=True, sid="01.2"))),
+     lambda: after_fix(fixing([finding("bug")], outside=["src/two.txt"]), "w", [], STAGES),
+     ("move", fixing([finding("bug", sid="01.2")], moved=True, sid="01.2", outside=["src/two.txt"]))),
+    ("fix_outside_moves_to_owning_stage: the why text alone moves nothing",
+     lambda: after_fix(fixing([finding("bug")]), "outside src/two.txt", [], STAGES), ("up", None)),
     ("fix_outside_moves_to_owning_stage: moved once only",
-     lambda: after_fix(fixing([finding("bug", sid="01.2")], moved=True, sid="01.2"), "outside `src/one.txt`", [],
+     lambda: after_fix(fixing([finding("bug", sid="01.2")], moved=True, sid="01.2", outside=["src/one.txt"]), "w", [],
                        STAGES),
      ("revise", ["  - the fix of 01.2 needs src/one.txt, outside its files and not all in one other stage"])),
     ("fix_outside_moves_to_owning_stage: no owner in round 2",
-     lambda: after_fix(fixing([finding()], routed=False), "outside src/one.txt, src/two.txt", [], STAGES),
+     lambda: after_fix(fixing([finding()], routed=False, outside=["src/one.txt", "src/two.txt"]), "w", [], STAGES),
      ("halt", "  - the fix of 01.1 needs src/one.txt, src/two.txt, outside its files and not all in one other "
               "stage\nopen: fix `unneeded-code` in 01.1 at src/one.txt:1: e")),
     ("three_review_passes: mismeasured", lambda: first_state(("structure", 2, 0), finding(action="mismeasured")),
@@ -143,8 +146,8 @@ def test_stopped_fix_rows():
     stop = {**fixing(found, routed=False), "stopped": True}
     assert after_fix(stop, "cannot", [], STAGES) == ("halt", "\n".join([stopped_line, *practiced]))
     # an outside stop in round 2 and a failed try's halt list practice findings as practiced_line does
-    moved = fixing(found, routed=False, moved=True)
-    assert after_fix({**moved, "stopped": True}, "outside src/two.txt", [], STAGES) == (
+    moved = fixing(found, routed=False, moved=True, outside=["src/two.txt"])
+    assert after_fix({**moved, "stopped": True}, "w", [], STAGES) == (
         "halt", "\n".join(["  - the fix of 01.1 needs src/two.txt, outside its files and not all in one other stage",
                            *practiced]))
     assert after_fix(fixing(found, tries=1, routed=False), "cannot", [], STAGES) == (

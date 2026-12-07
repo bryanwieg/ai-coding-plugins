@@ -47,8 +47,11 @@ def halted(reason, step, sid=None, detail=None):
                           **({"detail": detail} if detail is not None else {})})
 
 
-GATED = {"fix": False, "down": 0, "call": {"line": "Result: done", "edited": False, "stderr": "signed out"}}
-STOPPED = {**GATED, "call": {**GATED["call"], "line": "Result: stopped: the brief is wrong"}}
+GATED = {"fix": False, "down": 0, "call": {"report": {"result": "done", "reason": None}, "edited": False,
+                                          "stderr": "signed out"}}
+STOPPED = {**GATED, "call": {**GATED["call"], "report": {"result": "stopped", "reason": {
+    "needs": "a new brief", "paths": [], "why": "the brief is wrong"}}}}
+UNREASONED = {**GATED, "call": {**GATED["call"], "report": {"result": "stopped", "reason": None}}}
 EDITED = {**GATED, "call": {**GATED["call"], "edited": True}}
 ATTEMPT = {"measured": [], "outside": ["x.py"]}
 ROUND1 = {("conformance", 1, 0): {}, ("structure", 1, 0): {}}
@@ -116,6 +119,9 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
      state(last=did("gate", "01.2", op="record", code=0, attempt=ATTEMPT,
                     **{**STOPPED, "call": {**STOPPED["call"], "folder": "w/03-build"}})),
      ("gate", "01.2", {"op": "reject", "why": "the brief is wrong (the builder's report: `w/03-build/report.md`)"})),
+    ("builder stopped without a reason", state(last=did("gate", "01.2", op="record", code=0, attempt=ATTEMPT,
+                                                        **UNREASONED)),
+     ("gate", "01.2", {"op": "reject", "why": "the builder stopped"})),
     ("edited the plan: rejected, then built again", state(last=did("gate", "01.2", op="record", code=0, **EDITED)),
      ("gate", "01.2", {"op": "reject", "why": "edited the plan", "then": None})),
     ("rejected, built again", state(last=did("gate", "01.2", op="reject", then=None)), ("build", "01.2", {})),

@@ -30,8 +30,7 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
-_STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
-_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False}  # a fix's first try: no step up, no try before it
+_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": []}  # a fix's first try: no step up, no try before it
 
 
 def carry(ctx, action) -> dict:
@@ -268,13 +267,13 @@ def _ladder(ctx, fix):
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
-        verdict, what = review.after_fix({**fix, "stopped": at["stopped"]}, why, at["high"], stages)
+        verdict, what = review.after_fix({**fix, "stopped": at["stopped"], "outside": at["outside"]}, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
             return what
         if verdict == "halt":
             raise Halt("fix-failed", what)
         if verdict == "move":
-            say(f"fix {fix['stage']}: the fix needs {why.split('outside ', 1)[1].strip()}, which {what['stage']} "
+            say(f"fix {fix['stage']}: the fix needs {', '.join(at['outside'])}, which {what['stage']} "
                 "owns: fixing there")
             fix, at = what, _FIRST
             continue
@@ -312,8 +311,9 @@ def _fix_try(ctx, fix, at):
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
                      "prepared": prepared}, pair)
     logged = record_charged(ctx, sid, pair, res, flags)
-    stopped = _STOPPED.match(res["line"])
-    why = ((stopped and (stopped.group(1) or "the builder stopped")) or (res["edited"] and "edited the plan")
+    report = res["report"] or {}
+    stopped, reason = report.get("result") == "stopped", report.get("reason") or {}
+    why = ((stopped and (reason.get("why") or "the builder stopped")) or (res["edited"] and "edited the plan")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
            or _commit(ctx, sid))
     keep_handoff(res, bool(why))
@@ -325,7 +325,7 @@ def _fix_try(ctx, fix, at):
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
     return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
-                 "stopped": bool(stopped)}
+                 "stopped": stopped, "outside": reason.get("paths", [])}
 
 
 def _fix_pair(ctx, fix, up, inputs):
@@ -385,14 +385,16 @@ def _revise(ctx, sid, listed):
 
 def revise(ctx, ask: dict, pair: dict) -> tuple[str | None, str]:
     """The reviser's call for ask on pair, recorded as ask's what: ('revised' or 'unchanged', or None for an
-    escalation or no result; the report's last line). Raises Halt build-error when the call fails."""
+    escalation or no result; the text an escalation's halt shows). Raises Halt build-error when the call fails."""
     res = call(ctx, ask, pair)
     keep_handoff(res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     record_charged(ctx, ask["what"], pair, res, {})
-    word = re.fullmatch(r"Result: (revised|unchanged)", res["line"])
-    return word and word.group(1), res["line"]
+    report = res["report"] or {"result": None}
+    if report["result"] == "escalate":
+        return None, f"escalate: {report['level']}: {(report['reason'] or {}).get('why')}"
+    return report["result"], report["result"] or ""
 
 
 def shelve(ctx, passes) -> None:

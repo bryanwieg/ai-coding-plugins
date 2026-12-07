@@ -232,7 +232,7 @@ def _gate(ctx, action):
         return {"run": _with_patch(ctx, args["run"], sid, res)}
     logged = record_charged(ctx, sid, res["pair"], res, res["flags"])
     code = CODES[logged["result"]]
-    committable = code == 0 and not res["edited"] and not res["line"].startswith("Result: stopped")
+    committable = code == 0 and not res["edited"] and (res["report"] or {}).get("result") == "done"
     if not committable:
         keep_handoff(res, True)
     run = {**args["run"], "try": {"folder": res["folder"]}}

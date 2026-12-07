@@ -111,7 +111,6 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
                    "outside the stage's files.")
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-_STOPPED = re.compile(r"Result: stopped:?\s*(.*)")
 _STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "commit": "build",
          "review": "review", "fix": "fix", "finish": "finish"}
 
@@ -376,10 +375,10 @@ def _after_gate(state, last, run):
     if last["code"] == 4:
         return _halt("build-error", call.get("stderr", ""), "build", sid)
     accepted = last["code"] == 0
-    stopped = _STOPPED.match(call.get("line", ""))
+    stopped = _stop_why(call.get("report") or {})
     if stopped or (accepted and call.get("edited")):
-        why = (stopped.group(1) or "the builder stopped") if stopped else "edited the plan"
-        if stopped and call.get("folder"):  # the stop line names what; the report says why
+        why = stopped or "edited the plan"
+        if stopped and call.get("folder"):  # the report's reason says why; report.md the rest
             why += f" (the builder's report: `{call['folder']}/report.md`)"
         then = _failed(sid, run, "builder-stopped", why, _high(last["attempt"])) if stopped else None
         return Action("gate", sid, {"op": "reject", "why": why, "then": then, "run": run}) if accepted else then
@@ -390,6 +389,13 @@ def _after_gate(state, last, run):
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
         return _failed(sid, run, None, "its build reached its budget", [])
     return _stages(state, run, restore=last["attempt"]["outside"])
+
+
+def _stop_why(report):
+    """Why the builder's report stopped, None when it did not."""
+    if report.get("result") != "stopped":
+        return None
+    return (report["reason"] or {}).get("why") or "the builder stopped"
 
 
 def _with_run(action, run):

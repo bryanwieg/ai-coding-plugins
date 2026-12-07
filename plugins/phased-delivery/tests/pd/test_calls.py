@@ -98,7 +98,7 @@ def stalled(code=7):
 
 
 def done(folder):
-    return 0, REPORT
+    return 0, REPORT, BUILT
 
 
 def test_call_reruns(tmp_path, monkeypatch):
@@ -124,20 +124,22 @@ def test_call_reruns(tmp_path, monkeypatch):
 
 
 def test_call_guard(tmp_path, monkeypatch):
-    def revise(folder):
-        stage = folder.parents[3] / "01-x"
-        (stage / "01.1.json").write_text(json.dumps({"brief": {"goal": "new"}, "record": {}}))
-        (stage / "01.2.json").write_text(json.dumps({"brief": {"goal": "added"}, "record": {}}))
-        return 0, REPORT
+    def revise(report):
+        def step(folder):
+            stage = folder.parents[3] / "01-x"
+            (stage / "01.1.json").write_text(json.dumps({"brief": {"goal": "new"}, "record": {}}))
+            (stage / "01.2.json").write_text(json.dumps({"brief": {"goal": "added"}, "record": {}}))
+            return 0, "", report
+        return step
 
     def recorded_by_call(folder):
         stage = folder.parents[3] / "01-x"
         (stage / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": [], "built": "x"}}))
         return 0, REPORT
 
-    ctx, _, phase, _ = make_ctx(tmp_path, monkeypatch, [revise, revise, recorded_by_call])
+    ctx, _, phase, _ = make_ctx(tmp_path, monkeypatch, [revise(BUILT), revise(REVISED), recorded_by_call])
     built = calls.call(ctx, ask(), PAIR)
-    assert built["edited"] and built["line"] == "Result: done" and built["feedback"] == "the packet was long"
+    assert built["edited"] and built["report"] == BUILT and built["feedback"] == "the packet was long"
     assert json.loads((phase / "01.1.json").read_text())["brief"] == {"goal": "g"}
     assert not (phase / "01.2.json").exists()
     revised = calls.call(ctx, ask(label="revise", kind="revise", keep_briefs=False, what="revise"), PAIR)
@@ -183,6 +185,8 @@ def test_gated_and_patch(tmp_path, monkeypatch):
 BUILT = {"result": "done", "reason": None, "files": [{"path": "a.txt", "change": "c"}],
          "done_when": [{"item": "i", "met": True, "how": "h"}], "verified": {"ran": [], "read": [], "unverified": []},
          "deviations": [], "handoff": ["h"], "process": "the packet was long"}
+REVISED = {"result": "revised", "level": None, "reason": None, "files": [], "verified": BUILT["verified"],
+           "deviations": [], "handoff": [], "process": None}
 
 
 def reported(code, structured):
@@ -235,3 +239,25 @@ def test_report_text():
                "action": "fix it", "size": None, "kind": None, "level": None}
     review = report_text("conformance", {"verdict": "not-ready", "findings": [finding], "handoff": ["h2"], "process": "p"})
     assert all(part in review for part in ("not-ready", "high bug in 01.1 at a.py:3: fix it", "it breaks", "- h2", "p"))
+
+
+def test_handoff_and_why_from_report(tmp_path, monkeypatch):
+    lines = [f"line {n}" for n in range(60)]
+    for name, report in [("03-build-01.1", {**BUILT, "handoff": lines}), ("04-fix-01.1", {**BUILT, "handoff": []}),
+                         ("05-review", None)]:
+        (tmp_path / name).mkdir()
+        calls.keep_handoff({"folder": str(tmp_path / name), "report": report})
+    built = (tmp_path / "03-build-01.1" / "handoff.md").read_text().splitlines()
+    assert built == ["Handoff from build-01.1 (call 03):", *lines[:50], "(10 more lines cut)"]
+    assert not (tmp_path / "04-fix-01.1" / "handoff.md").exists() and not (tmp_path / "05-review" / "handoff.md").exists()
+    (tmp_path / "05-review" / "report.md").write_text("Reviewed.\n\n**Handoff**\n- look at b\n\nVerdict: ready\n")
+    calls.keep_handoff({"folder": str(tmp_path / "05-review"), "report": None})
+    assert (tmp_path / "05-review" / "handoff.md").read_text() == "Handoff from review (call 05):\n- look at b\n"
+    escalated = {**REVISED, "result": "escalate", "level": "spec",
+                 "reason": {"needs": "n", "paths": [], "why": "the spec is wrong"}}
+    unchanged = {**REVISED, "result": "unchanged"}
+    ctx, _, _, recorded = make_ctx(tmp_path, monkeypatch, [reported(0, escalated), reported(0, unchanged)])
+    for kind in ("revise", "prepare"):
+        res = calls.call(ctx, ask(label=kind, kind=kind, keep_briefs=False, what=kind), PAIR)
+        calls.record_charged(ctx, kind, PAIR, res, {})
+    assert [a.why for a in recorded] == ["the spec is wrong", "unchanged"]

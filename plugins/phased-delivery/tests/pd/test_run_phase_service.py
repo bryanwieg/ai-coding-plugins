@@ -67,7 +67,8 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
         out = steps.pop(0)(top, Path(folder))
         code, report = out if isinstance(out, tuple) else (0, out)
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, report.splitlines()[-1] if report else "")
+        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, report.splitlines()[-1] if report else "",
+                          structured(pair, report))
 
     def inputs(_ctx, sid, kind, extra):
         extras.append((kind, sid, list(extra)))
@@ -82,6 +83,19 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
     monkeypatch.setattr(calls, "call_inputs", inputs)
     monkeypatch.setattr(run_phase, "call_inputs", inputs)
     return ctx, top, plan / "01-demo", extras
+
+
+def structured(pair, report):
+    """The structured report a schema kind's scripted Result line stands for, None for any other kind."""
+    if "json_schema" not in pair or not report:
+        return None
+    word, _, why = report.splitlines()[-1].removeprefix("Result: ").partition(": ")
+    base = {"files": [], "verified": {"ran": [], "read": [], "unverified": []}, "deviations": [], "handoff": [],
+            "process": None}
+    if "done_when" not in pair["json_schema"]["properties"]:  # prepare and revise
+        return {**base, "result": word, "level": None, "reason": None}
+    reason = {"needs": "a ruling", "paths": [], "why": why} if word == "stopped" else None
+    return {**base, "result": word, "reason": reason, "done_when": []}
 
 
 def writes(path, text, report="Result: done"):

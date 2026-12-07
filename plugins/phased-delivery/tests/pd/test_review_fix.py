@@ -69,8 +69,11 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
         (folder / "report.md").write_text(f"done\n\n**Handoff**\n- {label}\n\nResult: {result}\n")
         edit(top, phase)
         log.calls.append((ask, pair["model"], folder))
-        line = f"Result: {result}" if label == "revise" else "Result: done"
-        return {"exit": 0, "line": line, "edited": False, "stderr": "", "folder": str(folder), "result": result}
+        if label.startswith("review"):
+            return {"exit": 0, "line": "Result: done", "report": None, "edited": False, "stderr": "",
+                    "folder": str(folder), "result": result}
+        report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label]}
+        return {"exit": 0, "report": report, "edited": False, "stderr": "", "folder": str(folder), "result": result}
 
     monkeypatch.setattr(review_fix, "call", call)
     monkeypatch.setattr(review_fix, "record_charged",
