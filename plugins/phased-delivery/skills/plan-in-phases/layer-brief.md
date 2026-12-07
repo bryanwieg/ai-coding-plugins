@@ -20,11 +20,11 @@ The driver fills in these lines, in this order, each present when it applies:
 The stage file holds the outline's brief. Read the code its `files`, `uses`
 and `load` name as it is now, since earlier stages have changed it, then write
 the whole brief in this field order: `revision`, `title`, `kind`, `order`,
-`files`, `provides`, `uses`, `goal`, `context`, `behaviour`,
+`provides`, `uses`, `goal`, `context`, `behaviour`,
 `external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`,
-`kept`, `answers`.
+`kept`, `answers`. The driver copies `files` from the outline.
 
-**Kept unchanged:** `revision`, `title`, `kind`, `order`, `files`, `provides`,
+**Kept unchanged:** `revision`, `title`, `kind`, `order`, `provides`,
 `uses` and each outcome entry of `tests`. A change to one of these is a
 contract or structure change; stop and ask under Output.
 

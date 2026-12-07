@@ -149,7 +149,7 @@ def test_layer_schemas():
     f = changed(layered, outlined)
     finding = {"type": "bug", "when": "now", "phase": "01", "stage": None, "evidence": "e", "recommendation": "r"}
     question = {"question": "q", "options": ["a", "b"], "recommendation": "a", "why": "w"}
-    samples = {"plan": {"plan": f["plan.json"]}, "brief": {"brief": brief(FILES, "01.1"), "questions": [question]},
+    samples = {"plan": {"plan": f["plan.json"]}, "brief": {"brief": {k: v for k, v in brief(FILES, "01.1").items() if k != "files"}, "questions": [question]},
                "outline": {"phase": PHASE["brief"], "stages": [{"id": "01.2", "brief": brief(f, "01.2")}]},
                "architecture": {"findings": [finding]}, "outline-review": {"findings": []}}
     for layer, sample in samples.items():
