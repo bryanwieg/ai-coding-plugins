@@ -13,13 +13,18 @@ from pd.data import files
 from pd.data.plan import RecordedPhase, stage_names
 from pd.effects.models import USAGE_KEYS
 from pd.effects.system import Runner
-from pd.render.assess import calls, record_sections, seconds_of, sheet
+from pd.render.assess import calls, planning_calls, record_sections, seconds_of, sheet
+from pd.render.models import tier_name
+from pd.render.planning import run_line
 from pd.services.assess_load import load_lines
+from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.review_fix import NAMES
+from pd.services.run_plan import REVIEWS
 from pd.services.stats import work_report
 
 WINDOWS = ("Planning", "Build session")
-REVIEWER = ("Plan reviewer directions", "plan-reviewer.md")  # a plan review's first user message names one
+REVIEWER = ("Architecture reviewer directions", "Outline reviewer directions", "architecture-reviewer.md",
+            "outline-reviewer.md")  # a plan review's first user message names one
 
 
 class _Unit(NamedTuple):
@@ -50,9 +55,11 @@ def _recorded_phase(plan_dir, entry):
                          stages, reviews)
 
 
-def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, transcripts: str) -> list[str]:
+def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, transcripts: str,
+                   planning: dict | None) -> list[str]:
     """The Planning sessions body: the transcripts under transcripts that name plan_dir, before and during the build,
-    each session from its first mention of the plan."""
+    each session from its first mention of the plan; the plan reviews from planning, when not None, as run-plan.py's
+    reviews are headless calls no transcript holds as a subagent."""
     absolute = os.path.abspath(plan_dir)
     paths = sorted({absolute, os.path.relpath(absolute, os.path.abspath(repo))}, key=len, reverse=True)
     names = re.compile("(?:" + "|".join(map(re.escape, paths)) + ")(?![A-Za-z0-9_-])")
@@ -65,7 +72,8 @@ def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, transc
     skipped = sum(map(_skipped, read))
     units = list(itertools.chain.from_iterable(
         _session_units(r, names, window) for r in read))
-    lines = [*itertools.chain.from_iterable(_window_lines(units, w) for w in WINDOWS), *_review_lines(units, names)]
+    reviews = _review_lines(units, names) if planning is None else _planned_reviews(planning["runs"])
+    lines = [*itertools.chain.from_iterable(_window_lines(units, w) for w in WINDOWS), *reviews]
     return lines[1:] + ([f"skipped lines: {skipped}"] if skipped else [])
 
 
@@ -189,6 +197,12 @@ def _review_lines(units, names):
     return ["", f"Plan reviews: {len(found)} rounds", *(f"{i}. {r}" for i, r in enumerate(found, 1))]
 
 
+def _planned_reviews(runs):
+    """One plan review round per architecture or outline-review call of planning.json, in call order."""
+    found = [x for x in runs if x["layer"] in REVIEWS]
+    return ["", f"Plan reviews: {len(found)} rounds", *(f"{i}. {run_line(x)}" for i, x in enumerate(found, 1))]
+
+
 def _plan_review(path, lines, names):
     """'path: description, model effort, tokens N, Verdict: ...' when path reviews this plan, else None."""
     asked = next((raw for raw, e in lines if e and e.get("type") == "user"), "")
@@ -250,6 +264,18 @@ def _latest(repo, commits):
 def fact_sheet(plan_dir: str, repo: str, transcripts: str) -> str:
     """The whole fact sheet of the plan in plan_dir; OSError or ValueError on an unreadable plan.json."""
     plan, phases = read_recorded(plan_dir)
-    bodies = [*record_sections(plan, phases), planning_lines(phases, plan_dir, repo, transcripts),
-              load_lines(plan_dir, phases, repo)]
+    planning_path = os.path.join(plan_dir, "planning.json")
+    planning = files.load_json(planning_path) if os.path.isfile(planning_path) else None
+    bodies = [*record_sections(plan, phases), planning_lines(phases, plan_dir, repo, transcripts, planning),
+              planning_calls(planning, phases, _built_tiers(plan_dir)), load_lines(plan_dir, phases, repo)]
     return sheet(plan["description"], bodies, work_text(phases, repo))
+
+
+def _built_tiers(plan_dir):
+    """{(tool model, effort): tier name} of the rows the plan's models-available.json offers; none when it is missing
+    or offers no standard row of the plugin's models.json."""
+    try:
+        rows = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
+    except ValueError:
+        return {}
+    return {(r["tool_model"], r["effort"]): tier_name(r) for r in rows}

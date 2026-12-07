@@ -1,0 +1,161 @@
+"""Run-throughs of pd.cli.run_plan with the fake claude over one repository fixture: the rate-limit plan of
+test_pd_plan_check, answered by the planner calls as structured output."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from unittest import mock
+
+import pytest
+from test_layered_plan import LOAD, OUTLINE_KEYS, layered
+from test_pd_plan_check import P1, SPEC, changed
+from test_run_throughs import BUILD, fake_env, git
+
+from pd.cli import plan_check, run_plan, select_models
+from pd.data.files import validate
+from pd.data.plan import schema
+
+PLUGIN = Path(__file__).resolve().parents[2]
+TABLE = PLUGIN / "models.json"
+AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
+             "models": [{"id": m, "efforts": ["low", "medium", "high"]} for m in ("haiku", "sonnet", "opus")]}
+PLANNED = changed(layered)
+REVIEW = {"structured": {"findings": []}}
+QUESTION = {"question": "Where do counts live?", "options": ["memory", "redis"], "recommendation": "memory",
+            "why": "one process"}
+
+
+def outline(phase_dir):
+    """The outline call's answer for the phase in phase_dir of PLANNED: its brief and outline stages."""
+    stages = []
+    for name in sorted(n for n in PLANNED if n.startswith(phase_dir) and not n.endswith("phase.json")):
+        b = {**PLANNED[name]["brief"], "load": LOAD, "kept": [], "answers": []}
+        b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]
+        stages.append({"id": name[len(phase_dir):-5], "brief": {k: b[k] for k in OUTLINE_KEYS}})
+    return {"structured": {"phase": PLANNED[phase_dir + "phase.json"]["brief"], "stages": stages}}
+
+
+LEVEL1 = {"structured": {"plan": PLANNED["plan.json"]}}
+FULL = [LEVEL1, REVIEW, outline(P1), REVIEW, outline("02-p/"), REVIEW]
+QUICK = [LEVEL1, outline(P1), outline("02-p/")]
+
+
+@pytest.fixture(scope="module")
+def base(tmp_path_factory):
+    """The repository the runs share: app/views.py, spec.md and a plan folder with its models.md and build.json."""
+    r = tmp_path_factory.mktemp("base") / "repo"
+    (r / "app").mkdir(parents=True)
+    (r / "plan").mkdir()
+    (r / "app" / "views.py").write_text("def login():\n    return render()\n")
+    (r / "spec.md").write_text(SPEC)
+    (r / "plan" / "models-available.json").write_text(json.dumps(AVAILABLE))
+    (r / "plan" / "build.json").write_text(json.dumps(BUILD))
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        assert select_models.main([str(r / "plan" / "models-available.json"), "--table", str(TABLE),
+                                   "--out", str(r / "plan" / "models.md")]) == 0
+    git(r, "init", "-q")
+    git(r, "add", ".")
+    git(r, "commit", "-q", "-m", "base")
+    return r
+
+
+@pytest.fixture
+def repo(base, tmp_path):
+    return Path(shutil.copytree(base, tmp_path / "repo", symlinks=True))
+
+
+def plan(repo, steps, *extra, spec=True):
+    """pd.cli.run_plan on repo's plan folder with the fake claude taking steps, in this process; spec False leaves
+    out --spec."""
+    env = {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}
+    given = ("--spec", repo / "spec.md") if spec else ()
+    args = [str(x) for x in (repo / "plan", *given, "--repo", repo, "--table", TABLE, "--work", repo.parent / "work",
+                             *extra)]
+    out, err = io.StringIO(), io.StringIO()
+    with (mock.patch.dict(os.environ, env), contextlib.chdir(repo), contextlib.redirect_stdout(out),
+          contextlib.redirect_stderr(err)):
+        try:
+            code = run_plan.main(args)
+        except SystemExit as e:
+            code = e.code if isinstance(e.code, int) else 1
+    return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
+
+
+def prompts(repo):
+    """Each fake claude call's prompt, in order."""
+    path = repo.parent / "steps.json.calls"
+    return [json.loads(line)[-1] for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def planning(repo):
+    return json.loads((repo / "plan" / "planning.json").read_text())
+
+
+def checked(repo):
+    """Each phase of plan.json with plan-check --phase's exit status."""
+    phases = json.loads((repo / "plan" / "plan.json").read_text())["phases"]
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return {p["phase"]: plan_check.main([str(repo / "plan"), "--repo", str(repo), "--spec", str(repo / "spec.md"),
+                                             "--phase", p["phase"]]) for p in phases}
+
+
+def test_run_plan_writes_checked_plan(repo):
+    result = plan(repo, FULL)
+    assert result.returncode == 0, result.stderr
+    assert checked(repo) == {"01": 0, "02": 0}
+    assert (repo / "plan" / P1 / "phase.json").exists() and (repo / "plan" / "02-p" / "phase.json").exists()
+    runs = planning(repo)["runs"]
+    assert len(runs) == len(prompts(repo)) == len(FULL)
+    assert [x["result"] for x in runs] == ["accepted"] * len(FULL)
+    assert all(x["layer"] in result.stdout and x["role"] in result.stdout and x["model"] in result.stdout
+               for x in runs), result.stdout
+
+
+def test_run_plan_quick_skips_reviews(repo):
+    result = plan(repo, QUICK, "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    assert [x["layer"] for x in planning(repo)["runs"]] == ["plan", "outline", "outline"]
+    assert not any(re.search(r"- Layer: (architecture|outline-review)", p) for p in prompts(repo))
+    assert checked(repo) == {"01": 0, "02": 0}
+
+
+def test_run_plan_questions_halt_and_resume(repo):
+    result = plan(repo, [{"structured": {"questions": [QUESTION]}}])
+    assert result.returncode == 10, result.stderr
+    asked = json.loads((repo / "plan" / "questions.json").read_text())
+    assert (asked["layer"], asked["phase"], asked["stage"]) == ("plan", None, None)
+    assert validate(asked["questions"], {**schema("planner"), "$ref": "#/definitions/questions"}) == []
+    assert planning(repo)["halt"]
+    result = plan(repo, FULL)
+    assert result.returncode == 0, result.stderr
+    assert "- Layer: plan" in prompts(repo)[0]
+
+
+def test_layer_change_outside_plan_dir_rejected(repo):
+    result = plan(repo, [{**LEVEL1, "files": {"app/outside.txt": "x\n"}}, *FULL])
+    assert result.returncode == 0, result.stderr
+    assert not (repo / "app" / "outside.txt").exists()
+    runs = planning(repo)["runs"]
+    assert (runs[0]["layer"], runs[0]["result"], runs[0]["outside"]) == ("plan", "rejected", ["app/outside.txt"])
+    assert runs[1]["layer"] == "plan" and re.search(r"plan\b.*\bup 1\b", result.stderr), result.stderr
+    report = plan(repo, [], "--report")
+    assert re.search(r"Boundary rejections: 1\b", report.stdout), report.stdout
+
+
+def test_usage_errors(repo):
+    no_spec = plan(repo, [], spec=False)
+    assert no_spec.returncode == 2 and "--spec" in no_spec.stderr
+    for name in ("models-available.json", "build.json"):
+        moved = repo / "plan" / name
+        moved.rename(repo / name)
+        missing = plan(repo, [])
+        assert missing.returncode == 2 and name in missing.stderr, missing.stderr
+        (repo / name).rename(moved)
+    for key in ("plan_pair", "outline_pair"):
+        (repo / "plan" / "build.json").write_text(json.dumps({**BUILD, key: 5}))
+        wrong = plan(repo, [])
+        assert wrong.returncode == 2 and "build.json" in wrong.stderr and key in wrong.stderr, wrong.stderr

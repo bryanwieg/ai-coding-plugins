@@ -6,7 +6,7 @@ from pd.data.records import brief_hash
 from pd.rules.citations import norm
 
 WARNINGS = {"checks-scope", "code", "length", "load-pattern", "other", "order-hint", "over-limit", "script-tests",
-            "spec-numbers", "tier-near"}
+            "spec-numbers"}
 RUN_ACTIONS = ("writes", "turns on")  # the test actions whose test the stage's checks must run
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6

@@ -6,11 +6,12 @@ import itertools
 import time
 
 from pd.data.plan import RecordedPhase
+from pd.render.planning import candidates_line, kept_line, run_line, tiers_line
 from pd.render.stats import TITLE
 
 # format contract: the assess skill names the fact sheet's sections
 SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings", "Process feedback",
-            "Planning sessions", "Load and routing", TITLE)
+            "Planning sessions", "Planning calls", "Load and routing", TITLE)
 
 
 def record_sections(plan: dict, phases: list[RecordedPhase]) -> list[list[str]]:
@@ -23,6 +24,65 @@ def sheet(description: str, bodies: list[list[str]], work: str | None) -> str:
     """The fact sheet of the plan described by description: each body under its section, then the work report."""
     parts = [_section(title, body) for title, body in zip(SECTIONS, bodies)]
     return f"# Assessment facts: {description}\n\n" + "\n\n".join([*parts, work or _section(TITLE, [])]) + "\n"
+
+
+def planning_calls(planning: dict | None, phases: list[RecordedPhase], tiers: dict) -> list[str]:
+    """The Planning calls body, none without planning.json: each call and the sums per layer, the briefs' candidates
+    and kept facts, boundary rejections, the tier mix as planned and as built, and first-try failures by the tier of
+    the brief call that wrote each stage's brief; tiers maps a build's (model, effort) to its tier name."""
+    if planning is None:
+        return []
+    runs = planning["runs"]
+    stages = list(itertools.chain.from_iterable(ph.stages.items() for ph in phases))
+    briefs = [(sid, s["brief"]) for sid, s in stages]
+    built = [(sid, tiers.get((a["model"], a["effort"]), "unknown"), a) for sid, a in _first_builds(phases).items()]
+    layers = dict.fromkeys(x["layer"] for x in runs)
+    return [*(f"- {run_line(x)}" for x in runs), *(_layer_line(layer, runs) for layer in layers),
+            f"- Boundary rejections: {sum(x['result'] == 'rejected' for x in runs)}",
+            f"- {candidates_line(briefs)}", f"- {kept_line(briefs)}",
+            f"- {tiers_line(planning.get('planned_tiers') or {})}", _built_line(built), _writer_line(built, runs)]
+
+
+def _first_builds(phases):
+    """{stage id: its first build attempt} of the stages built at least once."""
+    found = {}
+    for sid, a in _tries(phases):
+        if not a["fix"]:
+            found.setdefault(sid, a)
+    return found
+
+
+def _layer_line(layer, runs):
+    mine = [x for x in runs if x["layer"] == layer]
+    return (f"- Layer {layer}: {len(mine)} calls, tokens {_total(mine, 'tokens', '{}')}, cache read "
+            f"{_total(mine, 'cache_read', '{}')}, cost {_total(mine, 'cost', '${:.2f}')}, "
+            f"seconds {_total(mine, 'seconds', '{}')}")
+
+
+def _total(entries, key, fmt):
+    # a stalled or uncosted call records "unknown", not a number
+    known = [x[key] for x in entries if isinstance(x[key], (int, float))]
+    missing = len(entries) - len(known)
+    return fmt.format(sum(known)) + (f" ({missing} unknown)" if missing else "")
+
+
+def _built_line(built):
+    counts = Counter(tier for _, tier, _ in built)
+    return "- Tiers as built: " + (", ".join(f"{t}: {n}" for t, n in sorted(counts.items())) or "none")
+
+
+def _writer_line(built, runs):
+    """First-try failures over first builds, grouped by the tier of the stage's last accepted brief call."""
+    writers = {x["stage"]: _tier_label(x["tier"]) for x in runs if x["layer"] == "brief" and x["result"] == "accepted"}
+    groups = {}
+    for sid, _, a in built:
+        groups.setdefault(writers.get(sid, "unknown"), []).append(a["result"] != "accepted")
+    found = ", ".join(f"{t}: {sum(g)} of {len(g)}" for t, g in sorted(groups.items()))
+    return "- First-try failures by brief writer's tier: " + (found or "none")
+
+
+def _tier_label(tier):
+    return "premium" if tier is None else str(tier)
 
 
 def seconds_of(stamp: str) -> int:

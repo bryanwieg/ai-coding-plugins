@@ -30,7 +30,13 @@ def test_levels_are_stage_kinds():
             if ph in " ".join(p.read_text().lower().split())]
     assert hits == []
     plan_dir = ROOT / "skills" / "plan-in-phases"
-    assert (plan_dir / "stage-kinds.md").exists() and not (plan_dir / "phase-kinds.md").exists()
+    retired = ["plan-guide.md", "phase-guide.md", "stage-kinds.md", "test-planning.md", "plan-reviewer.md",
+               "phase-kinds.md"]
+    assert [n for n in retired if (plan_dir / n).exists()] == []
+    assert all((plan_dir / f"{n}.md").exists() for n in PLANNING)
+
+
+PLANNING = ["layer-plan", "layer-outline", "layer-brief", "architecture-reviewer", "outline-reviewer"]
 
 
 def test_coding_direction_only_for_builders():
@@ -54,8 +60,7 @@ def test_coding_direction_only_for_builders():
     assert "Reuse:" not in report
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
                                                            "structure-reviewer.md", "reuse-reviewer.md")] + \
-             [skills / "plan-in-phases" / n for n in ("plan-guide.md", "phase-guide.md", "test-planning.md",
-                                                      "stage-kinds.md", "plan-reviewer.md")]
+             [skills / "plan-in-phases" / f"{n}.md" for n in PLANNING]
     coding = ["within the measured limits", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
     hits = [(p.name, c) for p in others for c in coding if c in " ".join(p.read_text().lower().split())]
@@ -115,12 +120,14 @@ def test_reviser_practice_rules():
 
 def test_reviewer_stance():
     phase = " ".join((ROOT / "skills" / "implement-in-phases" / "phase-reviewer.md").read_text().split())
-    plan = " ".join((ROOT / "skills" / "plan-in-phases" / "plan-reviewer.md").read_text().split())
+    plan_dir = ROOT / "skills" / "plan-in-phases"
+    architecture, outline = (" ".join((plan_dir / n).read_text().split())
+                             for n in ("architecture-reviewer.md", "outline-reviewer.md"))
     stance = ["can be improved", "better alternative", "Do not argue that"]
-    assert [(n, s) for n, g in (("phase", phase), ("plan", plan)) for s in stance if s not in g] == []
+    assert [(n, s) for n, g in (("phase", phase), ("architecture", architecture), ("outline", outline)) for s in stance if s not in g] == []
     removed = ["a structure you would have chosen differently", "does not need to be perfect",
                "code nothing calls, an option or wrapper", "plainly needs"]
-    assert [r for r in removed if r in phase + plan] == []
+    assert [r for r in removed if r in phase + architecture + outline] == []
     assert "(collapsing it into its caller)" in phase
 
 def test_driver_command_not_redirected():
@@ -200,6 +207,8 @@ def test_report_keywords():
     columns = set(re.findall(r"`([A-Z][A-Za-z /]*)`", assess + implement))
     audit_sections = re.findall(r"`## ([^`]+)`", audit)
     assert "Work by model" in sections and "Clean" in columns and audit_sections == ["Not measured"]
+    report = "scripts/run-plan.py <plan dir> --spec <spec> --report >> work-report.md"
+    assert "Planning calls" in sections and report in implement
     assert set(sections) <= set(assess_render.SECTIONS)
     assert columns <= set(stats_render.COLUMNS)
     assert set(audit_sections) <= set(audit_render.SECTIONS)
@@ -261,3 +270,50 @@ def test_named_scripts_exist():
 
 def test_readme_names_existing_scripts():
     assert not any(script_problems(ROOT.parents[1] / "README.md"))
+
+
+class TermsMissing(AssertionError):
+    """A guide's body lacks its key terms; its stage has not written it yet."""
+
+
+def unwritten(*terms):
+    return pytest.param(*terms, marks=pytest.mark.xfail(raises=TermsMissing, strict=True))
+
+
+PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Problems", "Findings"]
+OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems", "Findings"]
+PLANNING_TERMS = [
+    ("layer-plan", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], PLAN_INPUTS,
+     ["jumping to code", "interfaces first", "pattern"]),
+    ("layer-outline", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
+     ["jumping to code", "splitting one behaviour", "padding uses"]),
+    ("layer-brief", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"],
+     ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Plan-check problems"],
+     ["ignoring the needs lines", "padding uses", "answers"]),
+    ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
+     ["Layer", "Plan folder", "Spec", "Design", "Problems"], ["whole module in one stage", "pattern"]),
+    ("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
+     ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems"], ["padding uses", "split candidate"]),
+]
+
+
+@pytest.mark.parametrize("name, sections, inputs, terms", PLANNING_TERMS)
+def test_planning_guides_terms(name, sections, inputs, terms):
+    path = ROOT / "skills" / "plan-in-phases" / f"{name}.md"
+    text = path.read_text()
+    assert [h for h in re.findall(r"^## (.+)$", text, re.M)] == sections
+    listed = re.findall(r"^- ([\w-]+(?: [\w-]+)?):", text.split("## Inputs")[1].split("\n## ")[0], re.M)
+    assert listed == inputs
+    missing = [t for t in terms if t not in " ".join(text.split())]
+    if missing:
+        raise TermsMissing(missing)
+
+
+def test_skills_name_the_planning_halts():
+    plan = " ".join((ROOT / "skills" / "plan-in-phases" / "SKILL.md").read_text().split())
+    build = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
+    assert [t for t in ("run-plan.py", "questions.json", "`questions`", "`plan-failed`", "`outline-failed`", "plan_pair",
+                        "outline_pair", "--size", "--allow-fable", "--report") if t not in plan] == []
+    guide = " ".join((ROOT / "skills" / "implement-in-phases" / "build-guide.md").read_text().split())
+    assert [t for t in ("`brief-failed`", "`brief-questions`", "written at prepare") if t not in build] == []
+    assert [t for t in ("`brief-failed`", "`brief-questions`", "outline stages") if t not in guide] == []

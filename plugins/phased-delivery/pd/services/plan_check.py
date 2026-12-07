@@ -8,25 +8,27 @@ import re
 from typing import NamedTuple
 
 from pd.data.files import load_json
-from pd.data.plan import is_test, load_checked, read_plan_files, schema, stage_names
+from pd.data.plan import is_outline, is_test, load_checked, outline_schema, read_plan_files, schema, stage_names
 from pd.data.records import stage_status
 from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_overview, render_phase
 from pd.rules.citations import WHERE, norm
-from pd.rules.load import NEEDS, needs
+from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_problems
+from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
+from pd.rules.pushback import pushback_problems, routed, tier_mix
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, strings)
-from pd.rules.tiers import TOP_THINKING, choose, meets
+from pd.rules.tiers import choose
 from pd.services.load import dimensions
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.sources import over_limit_problems, relocated
 
-FORMAT = 2
-OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
+LAYERED = 3  # a layered plan, which must answer its stages' load facts and routing candidates
+FORMATS = (2, LAYERED)
 FIXTURE = re.compile(r"(?:[\w.-]+/)*fixtures/[\w-]+(?:[./][\w-]+)*")  # a path under a fixtures folder
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 # the Tier column is the build rule's pick with no steps and no premium room, so it reads no usage
@@ -34,11 +36,12 @@ STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 class Checked(NamedTuple):
-    """A check's problems, the files it rendered and the documents whose quotes it checked."""
+    """A check's problems, the files it rendered, the documents whose quotes it checked and the plan's tier mix."""
 
     problems: list[dict]
     rendered: list[str]
     quotes: list[str]
+    tiers: dict = {}
 
 
 def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
@@ -46,29 +49,61 @@ def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, 
 
     OSError for a missing plan.json, a scope none of its phases or an unreadable spec or design.
     """
+    return _checked(plan_dir, repo, docs, {"outline": outline, "scope": scope, "gate": False})
+
+
+def check_outline_phase(plan_dir: str, repo: str, docs: dict[str, str | None], phase: str) -> Checked:
+    """The level-2 gate of a layered plan: plan.json and phase's phase.json and outline stages, with their load facts
+    and routing candidates and the coverage of phase's outcomes; other phases' files unchecked, nothing rendered.
+    OSError as check."""
+    return _checked(plan_dir, repo, docs, {"outline": False, "scope": phase, "gate": True})
+
+
+def _checked(plan_dir, repo, docs, mode):
+    """check's or, with mode's gate, check_outline_phase's result; mode holds outline and scope."""
+    fmt, plan, loaded, raw = _opened(plan_dir, repo, docs)
+    scope = mode["scope"]
+    if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
+        raise OSError(f"phase {scope} is not a phase of the plan")
+    if not plan:
+        return Checked(loaded, [], sorted(raw))
+    git = Git(repo, Runner())
+    phases, found = _plan_checked(plan_dir, plan, {"git": git, "raw": raw, **mode, "layered": fmt == LAYERED})
+    every = loaded + found + (layer_problems(plan, flatten(phases)) if fmt == LAYERED else [])
+    problems = outline_phase_problems(plan, flatten(phases), every, scope) if mode["gate"] else every
+    clean = [n for n in _clean(phases, problems) if not mode["gate"] or n == scope]
+    staged = with_tiers(plan_dir, with_loads(git, phases, clean))
+    stages = flatten(staged)
+    rendered = write(plan_dir, plan, staged, clean) if clean and not mode["gate"] else []
+    return Checked(problems + pushback_problems(stages, fmt == LAYERED, scope), rendered, sorted(raw),
+                   tier_mix(stages))
+
+
+def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked:
+    """Check plan.json alone, reading no phase folder and rendering nothing; OSError as check."""
+    fmt, plan, loaded, raw = _opened(plan_dir, repo, docs)
+    if not plan:
+        return Checked(loaded, [], sorted(raw))
+    own = plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, True, ""))
+    contracts = layer_problems(plan, {}) if fmt == LAYERED else []
+    return Checked(_with_quotes(plan, own, {k: norm(v) for k, v in raw.items()}) + _plan_code(plan) + contracts,
+                   [], sorted(raw))
+
+
+def _opened(plan_dir, repo, docs):
+    """(plan.json's format, plan.json or None, its problems, the spec's and design's raw text)."""
     plan_path = os.path.join(plan_dir, "plan.json")
     if not os.path.exists(plan_path):
         raise OSError(f"missing {plan_path}")
     fmt = _plan_format(plan_path)
-    if fmt != FORMAT:
+    if fmt not in FORMATS:
         # an older plan fails on every field that changed; one error says what to do instead
-        return Checked([problem("plan.json", "/format", "format",
-                                f'plan format {fmt}, current {FORMAT}: convert it as revising.md "Older plans" says')],
-                       [], [])
+        current = " or ".join(map(str, FORMATS))
+        msg = f'plan format {fmt}, current {current}: convert it as revising.md "Older plans" says'
+        return fmt, None, [problem("plan.json", "/format", "format", msg)], {}
     plan, loaded = load_checked(plan_path, schema("plan"), "plan.json")
-    if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
-        raise OSError(f"--phase {scope} is not a phase of the plan")
     named = {k: os.path.join(repo, v) for k, v in (plan or {}).get("docs", {}).items()}
-    raw = _read_docs({k: docs.get(k) or named.get(k) for k in ("spec", "design")})
-    if not plan:
-        return Checked(loaded, [], sorted(raw))
-    git = Git(repo, Runner())
-    phases, found = _plan_checked(plan_dir, plan, {"git": git, "raw": raw, "outline": outline, "scope": scope})
-    problems = loaded + found
-    clean = _clean(phases, problems)
-    staged = with_tiers(plan_dir, with_loads(git, phases, clean))
-    return Checked(problems + _near_problems(staged), write(plan_dir, plan, staged, clean) if clean else [],
-                   sorted(raw))
+    return fmt, plan, loaded, _read_docs({k: docs.get(k) or named.get(k) for k in ("spec", "design")})
 
 
 def _clean(phases, problems):
@@ -80,12 +115,12 @@ def _clean(phases, problems):
 
 
 def _plan_format(path):
-    """plan.json's format, 1 when it names none; the current one when it is not a JSON object, for load to report."""
+    """plan.json's format, 1 when it names none; a current one when it is not a JSON object, for load to report."""
     try:
         data = load_json(path)
     except ValueError:
-        return FORMAT
-    return data.get("format", 1) if isinstance(data, dict) else FORMAT
+        return LAYERED
+    return data.get("format", 1) if isinstance(data, dict) else LAYERED
 
 
 def _read_docs(paths):
@@ -105,8 +140,7 @@ def _plan_checked(plan_dir, plan, opts):
     phase's rules)."""
     git, outline = opts["git"], opts["outline"]
     repo = git.top
-    stage_schema = _outline_schema() if outline else schema("stage")
-    schemas = (None if outline else schema("phase"), stage_schema)
+    schemas = (None if outline else schema("phase"), lambda path: _stage_schema(path, opts))
     loads = [_load_phase(plan_dir, ph, schemas) for ph in plan["phases"]]
     phases = [(ph, pj, found) for ph, ((pj, found), _) in zip(plan["phases"], loads)]
     stages = flatten(phases)
@@ -118,19 +152,30 @@ def _plan_checked(plan_dir, plan, opts):
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], ctx["ids"]) for ph, pj, _ in phases if pj]
+    briefless = outline or any(is_outline(s["brief"]) for s in stages.values())  # an outline holds no done_when yet
     return phases, (sum((found for _, found in loads), []) + planned
-                    + spec_number_problems(opts["raw"].get("spec", ""), stages, outline) + settings + list(staged)
+                    + spec_number_problems(opts["raw"].get("spec", ""), stages, briefless) + settings + list(staged)
                     + sum(phased, []))
 
 
-def _outline_schema():
-    stage = schema("stage")
-    brief = {**stage["properties"]["brief"], "required": OUTLINE}
-    return {**stage, "properties": {**stage["properties"], "brief": brief}}
+def _stage_schema(path, opts):
+    """The outline schema in outline mode or for a layered plan's stage file holding an outline, else the stage's."""
+    if opts["outline"] or (opts["layered"] and _holds_outline(path)):
+        return outline_schema()
+    return schema("stage")
+
+
+def _holds_outline(path):
+    try:
+        brief = load_json(path).get("brief")
+    except (ValueError, AttributeError):
+        return False  # load_checked reports it
+    return isinstance(brief, dict) and is_outline(brief)
 
 
 def _load_phase(plan_dir, ph, schemas):
-    """((phase.json or None, {stage id: stage file}), problems); with no phase schema, the stage files only."""
+    """((phase.json or None, {stage id: stage file}), problems); with no phase schema, the stage files only; schemas'
+    second item gives a stage file's schema from its path."""
     pdir, num, name = os.path.join(plan_dir, ph["dir"]), ph["phase"], ph["dir"]
     if not os.path.isdir(pdir):
         return (None, {}), [problem(f"{name}/phase.json", "-", "missing", f"phase folder {name} not written yet")]
@@ -141,7 +186,7 @@ def _load_phase(plan_dir, ph, schemas):
     empty = [] if names else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
     strays = [problem(f"{name}/{n}", n[:-5], "id", f"stage {n[:-5]} is in the folder of phase {num}")
               for n in names if not n.startswith(num + ".")]
-    loaded = {n[:-5]: load_checked(os.path.join(pdir, n), stage_schema, f"{name}/{n}")
+    loaded = {n[:-5]: load_checked(os.path.join(pdir, n), stage_schema(os.path.join(pdir, n)), f"{name}/{n}")
               for n in names if n.startswith(num + ".")}
     stage_found = sum((found for _, found in loaded.values()), [])
     return (pj, {sid: s for sid, (s, _) in loaded.items() if s is not None}), problems + empty + strays + stage_found
@@ -196,13 +241,15 @@ def _plan_code(plan):
 
 def _stage_checked(sid, s, ctx):
     """Stage sid's revision problems and, but in outline mode, its brief's, with its checks against the repository
-    placed where plan-check places them."""
+    placed where plan-check places them; an outline stage's load citations alone."""
     revised = revision_problems(sid, s)
     if ctx["outline"]:
         return revised
     live = stage_status(s) != "done" and ctx["scope"] in (None, s["phase"])
-    own = stage_problems(sid, s, ctx["ids"], ctx["docs"])
     staged = {**s, "limits": ctx["limits"], "base": ctx["bases"][s["phase"]]}
+    if is_outline(s["brief"]):
+        return revised + (_load_problems(sid, staged, ctx)[1] if live else [])
+    own = stage_problems(sid, s, ctx["ids"], ctx["docs"])
     repo_found = _repo_problems(sid, staged, ctx) if live else []
     basis, load_cites = _load_problems(sid, staged, ctx) if live else ([], [])
     return (revised + _kinds(own, {"length", "tests", "quote"}) + repo_found + _kinds(own, {"code"}) + basis
@@ -310,10 +357,15 @@ def check_phase(plan_dir: str, repo: str, phase: str) -> tuple[int, list[str]]:
         checked = check(plan_dir, repo, {"spec": None, "design": None}, False, phase)
     except OSError as e:
         return 2, [str(e)]
-    errors = [x for x in checked.problems if x["level"] == "error"]
-    summary = {"errors": len(errors), "warnings": len(checked.problems) - len(errors),
-               "rendered": checked.rendered, "quotes_checked": checked.quotes}
-    return (1 if errors else 0), [json.dumps(x) for x in checked.problems] + [json.dumps({"summary": summary})]
+    found = summary(checked)
+    return (1 if found["errors"] else 0), [json.dumps(x) for x in checked.problems] + [json.dumps({"summary": found})]
+
+
+def summary(checked: Checked) -> dict:
+    """The summary line plan-check prints after the problems: needs lines count as neither errors nor warnings."""
+    levels = [x["level"] for x in checked.problems]
+    return {"errors": levels.count("error"), "warnings": levels.count("warning"), "rendered": checked.rendered,
+            "quotes_checked": checked.quotes, "tiers": checked.tiers}
 
 
 def phase_bases(git: Git, phases: list[tuple[dict, dict | None, dict]]) -> dict[str, str | None]:
@@ -337,7 +389,7 @@ def _with_dims(git, base, found):
 
 
 def with_tiers(plan_dir: str, phases: list) -> list:
-    """The phases, each stage with dims given its tier row and its near miss, when the plan folder's
+    """The phases, each stage with dims given its tier row, load facts and routing candidates, when the plan folder's
     models-available.json offers a standard row of the plugin's models.json; else the phases as they are."""
     try:
         rows = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
@@ -351,32 +403,8 @@ def _stage_tiers(rows, found):
 
 
 def _tiered(rows, s):
-    stage_needs = needs(s["dims"])
-    pick, _ = choose(rows, "build", stage_needs, STILL, False)
-    return {**s, "tier": pick, "near": _near(rows, stage_needs, pick["tier"])}
-
-
-def _near(rows, stage_needs, tier):
-    """(the cheapest standard tier below tier with a row short of stage_needs by one level of one need, that need),
-    or None."""
-    lower = sorted((r for r in rows if not r["premium"] and r["tier"] < tier), key=lambda r: r["tier"])
-    return next(((r["tier"], k) for r in lower if (k := _one_short(r, stage_needs))), None)
-
-
-def _one_short(row, stage_needs):
-    """The need the row would meet one level lower, with thinking capped as the tier rules' row match caps it."""
-    capped = {**stage_needs, "thinking": min(stage_needs["thinking"], TOP_THINKING)}
-    return next((k for k in NEEDS if meets(row, {**capped, k: capped[k] - 1})), None)
-
-
-def _near_problems(phases):
-    return [_near_problem(sid, s) for sid, s in flatten(phases).items() if s.get("near")]
-
-
-def _near_problem(sid, s):
-    tier, need = s["near"]
-    return problem(s["file"], sid, "tier-near", f"stage {sid} routes to tier {s['tier']['tier']}; tier {tier} meets "
-                                                f"its needs but for {need}, one level short")
+    pick, _ = choose(rows, "build", needs(s["dims"]), STILL, False)
+    return {**s, "tier": pick, **routed(rows, s["brief"], s["dims"], pick["tier"])}
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:

@@ -75,6 +75,10 @@ None.
 
 Plan reviews: 0 rounds
 
+## Planning calls
+
+None.
+
 ## Load and routing
 
 None.
@@ -145,6 +149,10 @@ None.
 None.
 
 Plan reviews: 0 rounds
+
+## Planning calls
+
+None.
 
 ## Load and routing
 
@@ -237,6 +245,10 @@ None.
 None.
 
 Plan reviews: 0 rounds
+
+## Planning calls
+
+None.
 
 ## Load and routing
 
@@ -414,13 +426,13 @@ def review_transcripts(folder, start, end, plan_dir):
                        answer(start - 2900, "r2", "m-a", 5, effort=None), "not json",
                        answer(start, "r3", "m-b", 7, ms=500), answer(end + 3600, "r4", "m-a", 9)])
     subs = main.with_suffix("") / "subagents"
-    write_jsonl(subs / "agent-r1.jsonl", [said(start - 2000, "Read /x/plan-in-phases/plan-reviewer.md; plan docs/plan"),
+    write_jsonl(subs / "agent-r1.jsonl", [said(start - 2000, "Read /x/plan-in-phases/architecture-reviewer.md; plan docs/plan"),
                                           answer(start - 1990, "q1", "m-r", 50, text="Found two.\nVerdict: revise")])
     (subs / "agent-r1.meta.json").write_text(json.dumps({"description": "Plan review 1", "model": "opus",
                                                          "effort": "high"}))
-    write_jsonl(subs / "agent-r2.jsonl", [said(start - 1000, f"# Plan reviewer directions\nPlan: {plan_dir}"),
+    write_jsonl(subs / "agent-r2.jsonl", [said(start - 1000, f"# Outline reviewer directions\nPlan: {plan_dir}"),
                                           answer(start - 990, "q2", "m-r", 60, text="Fine.\nVerdict: approve")])
-    write_jsonl(subs / "agent-other.jsonl", [said(start - 500, "# Plan reviewer directions\nPlan: docs/other"),
+    write_jsonl(subs / "agent-other.jsonl", [said(start - 500, "# Architecture reviewer directions\nPlan: docs/other"),
                                              answer(start - 490, "q3", "m-r", 70, text="Verdict: approve")])
     write_jsonl(subs / "agent-early.jsonl", [said(start - 7000, "look around"), answer(start - 6990, "q4", "m-early", 80)])
     write_jsonl(folder / "s2.jsonl", [said(start - 100, "plan docs/plan-other"), answer(start - 90, "x", "m-x", 3)])
@@ -479,7 +491,7 @@ def test_planning_lines(tmp_path):
 
     def lines():
         _, phases = read_recorded(plan_dir)
-        found = planning_lines(phases, plan_dir, str(repo), str(transcripts))
+        found = planning_lines(phases, plan_dir, str(repo), str(transcripts), None)
         return found, work_text(phases, str(repo))
 
     assert lines() == ([f"unknown: no transcript under {transcripts} names {plan_dir}"], None)
@@ -534,3 +546,55 @@ def test_bad_phase_file_is_not_plan_json(tmp_path):
     (tmp_path / "01-a" / "phase.json").write_text("{bad")
     result = pd_assess(tmp_path, "--repo", tmp_path, "--transcripts", tmp_path / "none")
     assert result.returncode != 2 and "phase.json" in result.stderr and "cannot read" not in result.stderr
+
+
+def planning_run(layer, stage, tier, result="accepted", **fields):
+    """One planning.json call of layer for stage (None for a phase or plan call) by a model of tier."""
+    return {"layer": layer, "phase": "01", "stage": stage, "role": "r", "model": "m", "effort": "high", "tier": tier,
+            "tokens": 100, "cache_read": 40, "cost": 0.5, "seconds": 30, "started": at(0), "result": result,
+            "gate": None, "findings": None, "outside": [], **fields}
+
+
+# assess-run.py's Planning calls lines for the plan test_planning_calls_section records
+PLANNING_CALLS = """- architecture 01: r m high, tier 3, 100 tokens, 40 cache read, $0.50, 30s, accepted, 0 findings
+- brief 01.1: r m high, tier 0, 100 tokens, 40 cache read, $0.50, 30s, failed, gate 1 problems
+- brief 01.1: r m high, tier 1, 100 tokens, 40 cache read, $0.50, 30s, accepted
+- brief 01.2: r m high, tier None, ? tokens, 40 cache read, ?, 30s, accepted
+- brief 01.2: r m high, tier 1, 100 tokens, 40 cache read, $0.50, 30s, rejected
+- Layer architecture: 1 calls, tokens 100, cache read 40, cost $0.50, seconds 30
+- Layer brief: 4 calls, tokens 300 (1 unknown), cache read 160, cost $1.50 (1 unknown), seconds 120
+- Boundary rejections: 1
+- Candidates: band-edge keep 1
+- Kept facts: 01.1 after_run (reads the suite)
+- Tiers as planned: 1: 2; estimated build cost: 4
+- Tiers as built: 1: 1, 3: 1
+- First-try failures by brief writer's tier: 1: 1 of 1, premium: 0 of 1"""
+
+
+def test_planning_calls_section(tmp_path):
+    offered = [{"id": f"claude-{m}-5-5", "efforts": ["high"]} for m in ("sonnet", "opus")]
+    planning = {"runs": [planning_run("architecture", None, 3, findings=[]),
+                         planning_run("brief", "01.1", 0, "failed", gate=["x"]), planning_run("brief", "01.1", 1),
+                         planning_run("brief", "01.2", None, tokens="unknown", cost="unknown"),
+                         planning_run("brief", "01.2", 1, "rejected", outside=["src/x.py"])],
+                "halt": None, "halts": [], "planned_tiers": {"1": {"stages": 2, "cost": 4}}}
+    repo = make_repo(tmp_path, more={"planning.json": planning, "models-available.json": {
+        "tool": "claude", "subagent_model_choice": "allowed", "models": offered}})
+    attempts = {"01.1": [{**tried("claude-sonnet-5-5"), "result": "build-error"}], "01.2": [tried("claude-opus-5-5")]}
+    for sid, tries in attempts.items():
+        doc = read(repo, f"{sid}.json")
+        brief = {**doc["brief"], "kept": [{"fact": "after_run", "reason": "reads the suite"}]} if sid == "01.1" else {
+            **doc["brief"], "answers": [{"candidate": "band-edge", "answer": "keep", "reason": "one contract"}]}
+        (repo / PHASE / f"{sid}.json").write_text(json.dumps({"brief": brief, "record": {"attempts": tries}}))
+    write_jsonl(tmp_path / "transcripts" / "s1.jsonl", [said(0, f"plan {repo / PLAN_DIR}"), answer(1, "r1", "m-a", 9)])
+    found = pd_assess(repo / PLAN_DIR, "--repo", repo, "--transcripts", tmp_path / "transcripts")
+    assert found.returncode == 0, found.stderr
+    section = found.stdout.split("## Planning calls\n\n")[1].split("\n\n## ")[0]
+    assert section == PLANNING_CALLS
+    reviews = "Plan reviews: 1 rounds\n1. architecture 01: r m high, tier 3, 100 tokens, 40 cache read, $0.50, 30s, " \
+              "accepted, 0 findings\n"
+    assert reviews in found.stdout.split("## Planning sessions")[1]
+    report = subprocess.run([sys.executable, PLUGIN / "scripts" / "run-plan.py", repo / PLAN_DIR, "--spec",
+                             repo / PLAN_DIR / "plan.json", "--report"], capture_output=True, text=True)
+    assert report.returncode == 0, report.stderr
+    assert "Planning calls:" in report.stdout and "Boundary rejections: 1" in report.stdout

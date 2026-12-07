@@ -7,11 +7,11 @@ import math
 
 from pd.rules.tiers import week_left
 
-ROLES = ("build", "fix", "review", "top", "pass", "prepare", "revise")
+ROLES = ("build", "fix", "review", "top", "pass", "prepare", "revise", "plan", "outline")
 ROUTED_AS = {"fix": "build"}  # a fix is routed as a build of its stage
-NEEDS_ROLES = ("build", "prepare", "revise")  # the roles routed by their needs
+NEEDS_ROLES = ("build", "prepare", "revise", "plan", "outline")  # the roles routed by their needs
 NO_NEEDS = {"coding": 0, "comprehension": 0, "context": 0, "thinking": 0}
-CAP_TOKENS = {"pass": 400000, "review": 1000000, "top": 1000000}
+CAP_TOKENS = {"pass": 400000, "review": 1000000, "top": 1000000, "plan": 1000000, "outline": 1000000}
 BUILD_CAP = (150000, 1500000)
 TOKENS_PER_PROMPT = 15  # 95th percentile of build tokens per prompt token and change size was 12.9
 MIN_CAP_USD = 0.25

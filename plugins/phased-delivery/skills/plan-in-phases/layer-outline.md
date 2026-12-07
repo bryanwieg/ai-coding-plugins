@@ -1,0 +1,164 @@
+# Level 2: phase outline directions
+
+## Your layer
+
+Write one phase's outline, the second of three layers: the phase brief and
+its stages, each with kind, files, provides, uses, load facts, the outcome
+tests and the answers to plan-check's needs lines. Level 1 settled the phase's
+contracts and files in plan.json; level 3 writes each stage's goal, context,
+behaviour, checks and the rest of its brief later, against the code as it is
+then. Write none of those here. Read the code the phase's files and contracts name, since the
+load facts you record are checked against it.
+
+The phase's name, kind, contracts and files come from plan.json and are not
+changed here; a stage uses them as given. When the outline needs one changed,
+stop and ask under Output.
+
+## Inputs
+
+The driver fills in these lines, in this order, each present when it applies:
+
+- Layer: `outline`
+- Phase: the phase's number, NN
+- Plan folder: the plan folder's path
+- Spec: the specification's path
+- Design: the design document's path
+- Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
+- Findings: the architecture review's `build` findings for this phase, on every outline call, and the outline review's `now` findings on a revise, each followed by one JSON bullet per item
+
+## What to settle
+
+Settle the phase brief first, then each stage in build order.
+
+**The phase brief** (`phase`): `role`, `why` and `how` in one or two sentences each; `before` and
+`after` as things the user can inspect, at most 6 sentences each; `assumptions`
+checked against the code, each `verified` with its `path:line` or `open` with
+how and when it is checked; `test_budget`, the project's own when it sets one,
+else about a minute for one stage's tests and a few minutes for the suite, with
+tests that are slow by nature marked; and `notes`, empty at this layer.
+
+**Each stage**, numbered NN.1 upward, with these fields of its brief:
+
+- `revision`: `1`. `title`: a few words.
+- `kind`: the stage's level: `skeleton` (files, wiring, inactive until
+  integration), `interfaces` (every contract as a signature with a mock body),
+  `internals` (the real logic of one area), `integration` (switches the work on
+  and retires the old path) or `docs`, or adjacent levels joined by `+`
+  (`skeleton+interfaces`). A work phase
+  with two or more internals stages opens with one `skeleton+interfaces` stage
+  covering the whole phase, so every contract has its signature and mock body
+  before any logic is written. Then one `internals` stage per module or area,
+  an `integration` stage when the phase switches something on, `docs` in the
+  docs phase only.
+- `order`: `first`, `after NN.n` or `parallel with NN.n`; order a stage after
+  the stage it depends on, not after the previous one by habit.
+- `files`: every path the stage changes, with `action`, `role` and `lines`
+  (`under 30`, `30-150` or `over 150`) as the phase's `files` in plan.json
+  give them. Stages that run in parallel share no file. A stage weighs 0.5, 2 or 5
+  per edited file by its `lines` (half that for a created or deleted file) and
+  may not pass 12; an internals stage adds up to about 100-300 changed lines.
+- `provides`: each contract the stage builds that another stage, existing code
+  or the user uses, once by name, with `kind` (`function`, `class`, `route`,
+  `format`, `config`, `error`, `event`, `cli`, `test-helper` or `other`, which
+  also needs `other_reason`), `shape`, the exact outside view such as a typed
+  signature or a route's inputs and every status, and `used_by`, which names
+  only users outside the plan's stages (existing non-test files, `user` or
+  `disk`). One contract per name, and no two stages provide the same name. In a phase with an opening stage, that stage
+  provides every contract of plan.json's phase entry that a later stage uses,
+  with mock bodies, and a later stage keeps each signature.
+- `uses`: the names of contracts the stage relies on, each provided by an
+  earlier stage or listed in plan.json's `existing`.
+- `tests`: only the outcome tests: for
+  each outcome of plan.json whose `phase` is this one, one entry with `kind`
+  `outcome`, `action` `writes` and `outcome` its id in the stage that
+  writes it (the opening stage, marked expected-fail while mocks stand in),
+  and the same `test` with `turns on` in the stage that makes it pass. Name
+  the test as `path::name`. An outcome test is written once and made to pass
+  once. Other tests are level 3's.
+- `load`: the facts each stage's needs are computed from, all six fields,
+  recorded from the code you read:
+  `pattern` (`{"where": "path:line-line", "shows": "..."}` for the existing
+  code the change copies, or `null` only when you searched and found none near
+  enough), `choices` (`algorithm`, `data_structure`, both or `[]`), `relies_on`
+  (each `{"where", "shows", "fact"}` about code outside the stage's files that
+  must stay true), `semantics` (each of `concurrency`, `ordering`, `format`,
+  `trust_boundary`, `secrets` and `permissions` the change touches),
+  `after_run` (`true` when a step depends on what a run shows) and `retires`
+  (each path, option or format the stage removes). Each citation is checked against the file, so cite lines you read.
+
+**Needs, kept and answers.** For each stage above tier 0, plan-check prints a
+`needs` line per need above 0, naming the facts behind it (`01.2:
+comprehension 1 from span 5 = 2 modules + 2 uses + format`), and finds the
+routing candidates that hold. [model-selection.md](model-selection.md) holds
+the needs and their items, and the lines and candidates; read it for the
+meaning of each. Answer what the check prints:
+
+- `kept`: `{"fact": "after_run", "reason": "the step reads the suite's
+  output"}` for each declared fact printed in a stage's needs line: no-pattern
+  when it counts, `after_run`, each `semantics` entry that counts (`format`,
+  `trust_boundary`, `secrets`, `permissions`), each `relies_on` file no check
+  covers, and `retires`. `fact` is the key as plan-check prints it; `reason`
+  is a non-empty string that says why the fact stays, not that it holds.
+  Modules, contracts, untested files and the behaviour count are printed but
+  need no entry.
+- `answers`: `{"candidate": "band-edge", "answer": "keep", "reason": "one
+  contract"}` for each candidate that holds. `candidate` is one of
+  `one-fact`, `band-edge`, `unconnected`, `no-pattern-crossing` and
+  `internals-modules`. `answer` is one of: `split` (the stage is split in this
+  outline, each part dropping a tier and keeping its own contract and test),
+  `pattern found` (the stage's `load.pattern` now names the code it copies),
+  `fact dropped` (the fact no longer holds and is gone from `load`), or `keep`
+  (a non-empty `reason` that names the contract or file tying the parts).
+- Change the stage when the answer is `split`, `pattern found` or `fact
+  dropped`: the answers are checked against the stage as written. An entry
+  naming a fact or candidate that no longer holds is ignored, so a revise may
+  leave it.
+
+**Revise and retry.** On `Problems`, fix each line at its file and stage and
+change nothing else. On `Findings`, settle each architecture `build` finding
+in the outline's stages (it is on the first call too), and on a revise change
+what each outline `now` finding's recommendation names, then re-answer any
+needs line or candidate the change moved. Raise a stage's `revision` only when
+its brief was already built.
+
+## Known failures
+
+Each of these has failed an outline before; check the answer against each.
+
+- A failure of jumping to code: a `shape`, `files` role, `provides` entry or
+  `load` fact that holds a function body, an expression, a statement order or
+  a private helper, or a stage that begins logic before the contracts exist.
+  Write the outside view only; level 3 and the builder write the rest.
+- Writing a whole module in one stage instead of interfaces first, then
+  internals per module: a stage of kind `internals` or `skeleton+internals`
+  that provides a module's contracts and builds their logic together, or one
+  `internals` stage spanning two modules that share no contract. The opening
+  `skeleton+interfaces` stage provides every contract with mock bodies, and
+  each later `internals` stage replaces the mocks of one module.
+- Defaulting `pattern` to `null` without searching the repository for code of
+  the same kind. A `null` that plan-check's `load-pattern` warning contradicts
+  raises the stage's coding need for nothing.
+- A failure of splitting one behaviour over several stages, or one contract over
+  several `provides` names, so that no one stage's test shows it, or so that
+  a stage's contract is half of what its users need.
+- A failure of padding uses: a name in `uses` that the stage's files never call, or in
+  `provides` that nothing outside the stage uses. Each raises the stage's span
+  and its needs.
+- Ignoring the needs lines: no `kept` entry for a declared fact a line names,
+  no `answers` entry for a candidate that holds, a `kept` reason that restates
+  the fact (`"after_run": "after_run is true"`), or a `keep` answer whose
+  reason names no contract or file.
+- Dropping a load fact to lower a need: a `relies_on`, `semantics` entry,
+  `after_run` or `retires` that the stage's work shows and the outline leaves
+  out. The outline review reads the code against them.
+- An outcome of this phase with no `writes` entry, a `turns on` entry in a
+  stage built before the one that writes the test, or a test name that is not
+  `path::name`.
+- A stage over weight 12, or two parallel stages that list the same file.
+
+## Output
+
+One JSON object matching the call's schema: `phase`, the phase brief, and
+`stages`, each an `id` (NN.n) and its outline brief; or `questions`, each
+with its options, a recommendation and why. The driver writes the files; edit
+no file.

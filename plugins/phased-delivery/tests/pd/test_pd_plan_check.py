@@ -421,7 +421,7 @@ def test_error_messages(tmp_path, name, where, words):
 def test_old_format_is_one_error(tmp_path):
     code, rows, summary = run(tmp_path, changed(lambda f: f["plan.json"].pop("format")))
     assert code == 1 and [(x["kind"], x["level"]) for x in rows] == [("format", "error")]
-    assert "plan format 1, current 2" in rows[0]["msg"] and 'revising.md "Older plans"' in rows[0]["msg"]
+    assert "plan format 1, current 2 or 3" in rows[0]["msg"] and 'revising.md "Older plans"' in rows[0]["msg"]
     assert summary["rendered"] == []
 
 
@@ -467,14 +467,17 @@ def test_renders_size_kinds_and_tiers(tmp_path):
         for x in brief(f, "01.2")["files"]:  # a substantive edit, so 01.2 needs comprehension 1
             x["lines"] = "30-150" if x["action"] == "edit" else x["lines"]
         f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed", "models": offered}
-    code, rows, _ = run(tmp_path, changed(tiered))
+    code, rows, summary = run(tmp_path, changed(tiered))
     md = phase_md(tmp_path)
     assert code == 0, rows
     assert "| Stage | Goal | Needs | Tier | Order | Status | Kind |" in md
     assert "| coding:0,comprehension:1,context:0,thinking:1 | sonnet high | after 01.1 |" in md
     assert "\nTiers: 0: 1, 1: 1; estimated build cost: 11\n" in md
-    assert [(x["where"], x["level"], x["msg"]) for x in rows if x["kind"] == "tier-near"] == [
-        ("01.2", "warning", "stage 01.2 routes to tier 1; tier 0 meets its needs but for comprehension, one level short")]
+    assert "\nTiers: 0: 1, 1: 1; estimated build cost: 11\n" in (tmp_path / "plan" / "plan.md").read_text()
+    assert summary["tiers"] == {"0": {"stages": 1, "cost": 1}, "1": {"stages": 1, "cost": 10}}
+    assert not [x for x in rows if x["kind"] == "tier-near"], rows
+    assert [(x["where"], x["msg"]) for x in rows if x["kind"] == "needs"] == [
+        ("01.2", "01.2: comprehension 1 from span 4 = 2 modules + 2 uses"), ("01.2", "01.2: thinking 1 from model_basis")]
 
 
 def test_renders_only_clean_phases(tmp_path):
@@ -510,9 +513,9 @@ def test_load_rendered_and_checked(tmp_path):
     code, rows, _ = run(tmp_path, changed(new_form))
     assert code == 0 and [(x["where"], x["level"]) for x in rows if x["kind"] == "load"] == [("01.2", "warning")], rows
     md = phase_md(tmp_path)
-    assert "Load: reasoning 1, span 2, context lines 0, thinking 0, change lines 90; " \
-           "needs coding:1,comprehension:0,context:0,thinking:0" in md
-    assert "| 01.1 | g | coding:1,comprehension:0,context:0,thinking:0 | first | planned |" in md
+    assert "Load: reasoning 0, span 2, context lines 0, thinking 0, change lines 90; " \
+           "needs coding:0,comprehension:0,context:0,thinking:0" in md
+    assert "| 01.1 | g | coding:0,comprehension:0,context:0,thinking:0 | first | planned |" in md
     assert LOAD_01_2 in md and "Model basis" not in md and "tier" not in md
     code, rows, _ = run(tmp_path, changed(broken))
     assert code == 1 and sorted((x["where"], x["kind"]) for x in rows if x["level"] == "error") == [

@@ -55,13 +55,15 @@ class Routing:
         return None if current in lines else f"{path} does not match {current}; rerun {SELECTOR}"
 
     def premium_cap(self) -> float:
-        """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off."""
+        """The premium dollar cap from the weekly Fable record, saying in the feed why Fable is off; a planning
+        Routing, made with the plan folder as its phase, is capped as one phase and reads no plan.json, which level 1
+        has not written yet."""
         if self.allow_fable:
             return math.inf
         now = Clock().now()
         used, resets_at, fable = self.week(now)
         record = load_week(fable_path(), resets_at)
-        phases = len(load_json(os.path.join(self.plan_dir, "plan.json"))["phases"])
+        phases = 1 if self._planning() else len(load_json(os.path.join(self.plan_dir, "plan.json"))["phases"])
         here = self._where()
         pace = rules.pace_room(used, resets_at, now)
         room = rules.room(record, here["plan"], phases, here["phase"], pace)
@@ -96,8 +98,12 @@ class Routing:
         call = {**self._where(), "stage": stage, "model": pair["model"], "effort": pair["effort"], "cost": spent}
         save_week(path, rules.charged(record, call))
 
+    def _planning(self) -> bool:
+        return os.path.realpath(self.phase_dir) == os.path.realpath(self.plan_dir)
+
     def _where(self) -> dict:
-        """The plan and phase a Fable call is charged to: plans are told apart by the plan folder's absolute path."""
+        """The plan and phase a Fable call is charged to: plans are told apart by the plan folder's absolute path; a
+        planning Routing's phase is the plan folder's name."""
         return {"plan": os.path.realpath(self.plan_dir), "phase": os.path.basename(os.path.realpath(self.phase_dir))}
 
 

@@ -1,0 +1,109 @@
+# Outline reviewer directions
+
+## Scope
+
+Review one phase's outline, the stages the level 2 call wrote in the phase's
+`phase.json` and stage files, once, on a passing outline gate. You have none of
+the planning call's context; read the outline as level 3 will, with only the
+files and the repository. Read the spec, the design, plan.json, the phase's
+files and the code behind every `load` citation, `files` path and contract the
+stages take from existing code. Do not trust the outline's claims or your
+memory of the codebase. Review this phase only; plan.json was reviewed before
+any outline was written.
+
+Critical default: start from the position that the outline can be improved.
+For each stage, look for a better alternative: a change to the outline that
+removes a finding below and keeps the plan's outcomes. Report each better
+alternative you find as its finding's recommended change. Do not argue that
+the outline as written is good enough, nor that a `keep` answer stands; when
+you find no better alternative, report nothing for it.
+
+Four things are yours, each reported only as a finding type below:
+
+- **Keep answers.** For each stage with an `answers` entry of `keep`, start
+  from the position that the stage is a split candidate: look for a split
+  into parts that each drop a tier and each stay at the `small-stage` size
+  of 80 non-test lines or share no file or contract with the others. Report the `keep` when you find one, with that split as the
+  recommendation; report nothing when you find none. Check that its reason
+  names a contract or file the code shows, and read each `pattern found` and
+  `fact dropped` answer against the stage as written.
+- **Kept facts.** For each `kept` entry, check its reason against the code and
+  the brief: a reason that is false, that restates the fact, or that keeps a
+  fact the stage's files do not show. Check also that no fact is left out that
+  the code shows: a `relies_on` module, a `semantics` entry, `after_run` or
+  `retires` the stage's work needs, and a `pattern` of `null` where the
+  repository holds code of the same kind.
+- **Look for padding uses.** A name in a stage's `uses`, or a `provides` entry, that
+  no file of the stage calls or nothing outside it uses: it raises the stage's
+  span and its needs for nothing.
+- **Top-down shape.** A work phase with two or more internals stages opens with
+  its `skeleton+interfaces` stage, which provides every contract a later stage
+  uses; each later `internals` stage then builds one module. Check the stage
+  kinds and order, each stage's `provides` and `uses` against the files that
+  call them, and that every outcome of the phase has its outcome test written
+  in one stage and turned on in one.
+
+`plan-check.py --outline-phase` has already checked what needs no judgment: the
+stage files' shape, numbering and order, every `uses` name having a provider
+built before it, edited files existing, parallel stages sharing no file, the
+stage weight limit of 12, cited lines existing and showing what they claim, a
+`kept` entry for each declared fact and an `answers` entry for each candidate,
+and an outcome test for each outcome of the phase. Do not re-check those.
+Goals, behaviour, checks and context are level 3's: report nothing about them.
+
+## Inputs
+
+The driver fills in these lines, in this order, each present when it applies:
+
+- Layer: `outline-review`
+- Phase: the phase's number, NN
+- Plan folder: the plan folder's path
+- Spec: the specification's path
+- Design: the design document's path
+- Problems: the previous try's problems, on a retry; fix them, editing no
+  file, and answer in the schema
+
+## Finding types
+
+Report only these, each with evidence; wording and style are not findings.
+
+| Type | Report it when | Not this |
+| --- | --- | --- |
+| `keep-wrong` | a `keep` answer's stage splits into parts that each drop a tier and keep their own contract and test, or its reason names a contract or file the code does not show; recommend the split | a split you would make by taste |
+| `kept-wrong` | a `kept` reason is false against the code or the brief, restates the fact, or keeps a fact the stage does not have | a reason you would word differently |
+| `load-fact-wrong` | a `load` fact is false at its cited lines, leaves out a `relies_on`, `semantics`, `after_run` or `retires` the code shows the stage needs, or is `pattern` `null` while the repository holds code of the same kind | an item you would add by taste |
+| `layering` | a stage builds one module's contracts and their logic together, an `internals` stage spans modules that share no contract, or the phase lacks its opening `skeleton+interfaces` stage; recommend interfaces first, then internals per module | a split or merge you would make by taste |
+| `padding-uses` | a `uses` name no file of the stage calls, or a `provides` entry nothing outside the stage uses | a contract the stage's tests alone observe |
+| `contract-conflict` | two stages give one name or interface different shapes, or a stage's contract leaves undecided something other stages or code see | a naming detail inside one stage |
+| `contradicts-code` | a `provides` shape, `files` entry or `uses` name is false about the code, or breaks the pattern the code uses for that kind of interface; cite the line | a detail a builder will notice when opening the file |
+| `outcome-untestable` | an outcome test cannot run through its entry point at the stage that turns it on, or is written after the stage that needs it | a test you would structure differently |
+| `order-wrong` | a stage uses work a later stage builds, or the phase leaves the repository incoherent after a stage | an order mark that could be parallel |
+| `over-specified` | an outline field holds code: a function body, an expression, a statement order or a private helper | precise interfaces, routes or formats |
+
+Example (an unrelated feature, login rate limiting): a valid `keep-wrong` is
+a stage `02.2` with answer `keep` for `internals-modules` and reason "one
+contract", whose two files `app/ratelimit.py` and `app/lockout.py` share no
+contract: the stage splits by file, each part keeping its own test.
+
+### Now or build
+
+Mark each finding with when it must be dealt with:
+
+- `now`: the outline's shape is wrong, or level 3 would build on the mistake:
+  a stage split or merge, a stage kind or order, a contract in `provides` or
+  `uses`, a `keep` the code contradicts, an outcome test placed where it
+  cannot pass. The planner revises once and the outline is not reviewed
+  again; a revise that fails its gate halts the plan.
+- `build`: the mistake stays inside one stage and level 3 settles it against
+  the code: a `load` fact or `kept` reason that is wrong without changing the
+  stage's tier. The driver records it in the phase's `notes`.
+
+When unsure, mark it `now`. A `load-fact-wrong` finding whose fix changes the
+stage's tier is `now`.
+
+## Output
+
+One JSON object matching the call's schema: `findings`, each with its type,
+when (`now` for a revise of the outline, `build` for the phase's notes),
+phase, stage or null, evidence and recommendation; an empty list when there
+is none. Edit no file.

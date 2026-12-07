@@ -104,16 +104,18 @@ def git(repo, *args):
                           capture_output=True, text=True, check=True).stdout
 
 
-def make_repo(tmp_path, stages=STAGES):
-    """A git repository with one commit holding the plan with phase 01 of stages; files already in it are kept."""
+def make_repo(tmp_path, stages=STAGES, plan=PLAN, more=None):
+    """A git repository with one commit holding plan with phase 01 of stages and the plan folder's more files; files
+    already in it are kept."""
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True, exist_ok=True)
     (r / PHASE).mkdir(parents=True)
     (r / "src/base.txt").write_text("base\n")
     (r / "spec.md").write_text("Goals: one and two exist.\n")
-    files = {"plan.json": PLAN, "models-available.json": AVAILABLE, "build.json": BUILD,
-             "01-demo/phase.json": PHASE_JSON, **{f"01-demo/{sid}.json": s for sid, s in stages.items()}}
+    files = {"plan.json": plan, "models-available.json": AVAILABLE, "build.json": BUILD,
+             "01-demo/phase.json": PHASE_JSON, **{f"01-demo/{sid}.json": s for sid, s in stages.items()}, **(more or {})}
     for name, data in files.items():
+        (r / PLAN_DIR / name).parent.mkdir(exist_ok=True)
         (r / PLAN_DIR / name).write_text(json.dumps(data))
     plan = r / PLAN_DIR
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -430,6 +432,45 @@ def test_prepare_and_revise_tiers(tmp_path):
     assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][0] == ("sonnet", "high")
     trailers = git(repo, "log", "--grep=Stage: 01.1", "--format=%B")
     assert "Model: sonnet" in trailers and "Effort: high" in trailers, trailers
+
+
+def test_prepare_writes_outline_briefs(tmp_path):
+    # format 3: 01.1 holds only its outline, so one brief call writes its brief before any build; 01.2's full brief
+    # gets none and is left as it was; docs phase 02 is not run
+    load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "relies_on": [], "semantics": [],
+            "after_run": False, "retires": []}
+    layered = {"load": load, "kept": [], "answers": []}
+    full = {**{k: v for k, v in STAGES["01.1"]["brief"].items() if k != "model_basis"}, **layered, "kind": "interfaces"}
+    outline = {k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load", "kept",
+                                    "answers", "tests")}
+    two = {k: v for k, v in STAGES["01.2"]["brief"].items() if k != "model_basis"}
+    listed = [{"path": f"src/{n}.txt", "action": "create", "lines": "under 30"} for n in ("one", "two")]
+    plan = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
+            "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
+                       {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    notes = stage("Write notes", "first", "docs/notes.md")
+    repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}},
+                                "01.2": {"brief": {**two, **layered, "kind": "internals"}, "record": {}}}, plan,
+                     {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": notes})
+    before = read(repo, "01.2.json")["brief"]
+    # the first brief changes a locked field and fails its gate; the retry sees the outline and the problem
+    stage_file, between = repo / PHASE / "01.1.json", tmp_path / "between.json"
+    retry = {"structured": {"brief": full}, "run": [f"cp '{stage_file}' '{between}'"]}
+    result = drive(repo, [{"structured": {"brief": {**full, "title": "Renamed"}}}, retry, *HAPPY])
+    built(result)
+    assert calls(repo) == len(HAPPY) + 2
+    assert json.loads(between.read_text())["brief"] == outline
+    first, second = call_inputs(tmp_path / "work", "brief-01.1")
+    assert "- Plan-check problems:" not in first and "- Plan-check problems:" in second, second
+    in_order(result, ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption",
+                      "[driver] stage 01.1: build"])
+    brief = [x for x in result.stderr.splitlines() if x.startswith("[driver] brief")]
+    assert result.stderr.index(brief[0]) < result.stderr.index("[driver] prepare: an open assumption"), result.stderr
+    assert read(repo, "01.1.json")["brief"] == full
+    assert read(repo, "01.2.json")["brief"] == before
+    runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
+    assert [(x["layer"], x["stage"], x["result"], bool(x["gate"])) for x in runs] == [
+        ("brief", "01.1", "failed", True), ("brief", "01.1", "accepted", False)]
 
 
 def test_practice_revise_tier(tmp_path):

@@ -13,7 +13,9 @@
 #    "events": [EVENT],                 JSON events printed after the edits, before the sleep
 #    "sleep":  SECONDS,                 silence after the edits, before the result
 #    "exit":   N,                       the exit status (default 0)
-#    "cost":   USD}                     total_cost_usd (default 0.01)
+#    "cost":   USD,                     total_cost_usd (default 0.01)
+#    "structured": VALUE,               the result event's structured_output, as with --json-schema
+#    "cache_read": N}                   the cache read tokens, in the result event's modelUsage
 # Paths are relative to the directory claude runs in, the repository. It
 # prints one assistant event (a thinking summary and a tool call, for the
 # driver's live feed) and the result event claude-build.sh parses. A call past the last step
@@ -57,7 +59,13 @@ usage = {"input_tokens": 100, "output_tokens": 5, "cache_read_input_tokens": 100
 print(json.dumps({"type": "assistant", "message": {"content": [
     {"type": "thinking", "thinking": "fake thinking"},
     {"type": "tool_use", "name": "Bash", "input": {"command": "true"}}]}}))
-print(json.dumps({"type": "result", "subtype": "success", "result": step.get("report", ""), "usage": usage,
-                  "total_cost_usd": step.get("cost", 0.01), "duration_api_ms": 2000}))
+result = {"type": "result", "subtype": "success", "result": step.get("report", ""), "usage": usage,
+          "total_cost_usd": step.get("cost", 0.01), "duration_api_ms": 2000}
+if "structured" in step:
+    result["structured_output"] = step["structured"]
+if "cache_read" in step:
+    result["modelUsage"] = {"fake": {"inputTokens": 100, "outputTokens": 5,
+                                     "cacheReadInputTokens": step["cache_read"], "cacheCreationInputTokens": 20}}
+print(json.dumps(result))
 sys.exit(step.get("exit", 0))
 PY

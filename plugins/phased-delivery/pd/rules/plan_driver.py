@@ -1,0 +1,241 @@
+"""The plan driver's decisions: the next planning step from the plan folder's state.
+
+Pure: no file, process or clock access; the loop in pd.services.run_plan reads the state and carries out each
+action.
+"""
+from typing import NamedTuple
+
+from pd.rules.driver import NEXT, Action
+from pd.rules.plan import brief_items
+
+# The steps an action names, in the order a plan takes them.
+KINDS = ("plan", "architecture", "revise", "outline", "outline-review", "finish", "halt")
+TRIES = 3  # D4: a layer's tries in a run, up 0, 1 and 2
+FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
+          "outline-review": "outline-failed"}
+
+# What the session does about each plan halt before rerunning the driver.
+PLAN_NEXT = {
+    **NEXT,
+    "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
+                 "in the spec or the design, then rerun; the layer that asked is called again.",
+    "plan-failed": "plan.json did not pass its gate in three tries, or its revise after the architecture review "
+                   "failed: read the problems in the detail, settle their cause with the user in the spec or the "
+                   "design, then rerun.",
+    "outline-failed": "A phase's outline did not pass its gate in three tries, or its revise after the outline review "
+                      "failed: read the problems in the detail, settle their cause with the user in the spec, the "
+                      "design or plan.json, then rerun.",
+}
+
+
+class PlanState(NamedTuple):
+    """What the next planning step is decided from.
+
+    plan: plan.json, None before level 1 wrote it; phases: {phase number: {stage id: stage file}} of each phase
+    folder holding a phase.json; planning: planning.json, its runs' gate the gate's errors and findings the
+    review's; last: the previous action's outcome, None at the start of a run; size: full or quick; settings:
+    build.json's keys.
+
+    last is the previous action's args with its kind, updated by what carrying it out found: result (planner_call's,
+    failed when the gate failed), problems (the gate's or the last full check's errors), findings (a review's),
+    questions, outside; a halt the effects raised goes in as halt: {reason, detail}. args["run"] carries the run's
+    tries: {layer key: failed tries}.
+    """
+    plan: dict | None
+    phases: dict
+    planning: dict
+    last: dict | None
+    size: str
+    settings: dict
+
+
+def next_plan_action(state: PlanState) -> Action:
+    """The next planning step for state; a call's args hold its layer, phase and up, a halt's its reason, detail,
+    step and next text."""
+    last = state.last
+    if last and last.get("halt"):
+        return _halt(last["halt"]["reason"], last["halt"]["detail"], last.get("layer"), last.get("phase"))
+    if last is None:  # a rerun means the session has handled the halt: the tries start again
+        return _forward(state, {"tries": {}}, {})
+    run = last["run"]
+    if last["kind"] == "finish":
+        return _after_check(state, last, run)
+    if last["result"] == "questions":
+        return _halt("questions", f"the {last['layer']} call asked {len(last['questions'])} questions",
+                     last["layer"], last["phase"], questions=last["questions"])
+    if last["kind"] in ("architecture", "outline-review"):
+        return _after_review(state, last, run)
+    return _after_call(state, last, run)
+
+
+def _halt(reason, detail, layer, phase, **extra):
+    return Action("halt", None, {"reason": reason, "detail": detail, "step": layer, "layer": layer, "phase": phase,
+                                 "stage": None, "next": PLAN_NEXT[reason], **extra})
+
+
+def _key(layer, phase):
+    return layer if phase is None else f"{layer} {phase}"
+
+
+def _layer_of(kind, phase):
+    if kind != "revise":
+        return kind
+    return "plan" if phase is None else "outline"
+
+
+def _call(kind, phase, run, extra):
+    layer = _layer_of(kind, phase)
+    up = run["tries"].get(_key(layer, phase), 0)
+    return Action(kind, None, {"layer": layer, "phase": phase, "up": up, "run": run, **extra})
+
+
+def _last(runs, layer, phase, accepted):
+    """The index of the last run of layer for phase, of an accepted one when accepted; -1 when there is none."""
+    found = [i for i, x in enumerate(runs) if (x["layer"], x.get("phase")) == (layer, phase)
+             and (x["result"] == "accepted" or not accepted)]
+    return found[-1] if found else -1
+
+
+def _done(planning, layer, phase):
+    """The last accepted run of layer for phase in planning.json, None when there is none."""
+    at = _last(planning.get("runs", []), layer, phase, True)
+    return planning["runs"][at] if at >= 0 else None
+
+
+def _result(planning, layer, phase):
+    """The result of the last run of layer for phase in planning.json, None when there is none."""
+    runs = planning.get("runs", [])
+    at = _last(runs, layer, phase, False)
+    return runs[at]["result"] if at >= 0 else None
+
+
+def _unrevised(planning, review, layer, phase):
+    """The now findings of the last accepted review run of phase when no accepted run of layer followed it: its
+    revise has not passed yet, as after a halt."""
+    runs = planning.get("runs", [])
+    at = _last(runs, review, phase, True)
+    if at < 0 or _last(runs, layer, phase, True) > at:
+        return []
+    return [f for f in runs[at].get("findings") or [] if f["when"] == "now"]
+
+
+def _kept(planning, phase):
+    """D6: the architecture review's build findings for phase, which go to its outline."""
+    review = _done(planning, "architecture", None) or {}
+    return [f for f in review.get("findings") or [] if f["when"] == "build" and f["phase"] == phase]
+
+
+def _revise(phase, now, run, extra):
+    return _call("revise", phase, run, {**extra, "review": True, "findings": now})
+
+
+def _forward(state, run, extra):
+    """The first step not taken yet: level 1, its review and revise, then each phase's outline, its review and
+    revise, then the check."""
+    full, planning = state.size == "full", state.planning
+    if state.plan is None:
+        return _call("plan", None, run, extra)
+    if now := _unrevised(planning, "architecture", "plan", None):
+        return _revise(None, now, run, extra)
+    if _result(planning, "plan", None) not in (None, "accepted"):  # a plan.json that failed its gate, as after a halt
+        return _call("plan", None, run, extra)
+    if full and _done(planning, "architecture", None) is None:
+        return _call("architecture", None, run, extra)
+    for n in [ph["phase"] for ph in state.plan["phases"]]:
+        if now := _unrevised(planning, "outline-review", "outline", n):
+            return _revise(n, now, run, extra)
+        if n not in state.phases or _result(planning, "outline", n) != "accepted":
+            return _call("outline", n, run, {**extra, "findings": _kept(planning, n)})
+        if full and _done(planning, "outline-review", n) is None:
+            return _call("outline-review", n, run, extra)
+    return Action("finish", None, {"step": "check", "run": run, **extra})
+
+
+def _after_call(state, last, run):
+    if last["result"] == "accepted":
+        return _forward(state, run, {})
+    layer, phase, gated = last["layer"], last["phase"], last.get("problems")
+    problems = gated or [_try_problem(last)]
+    if last.get("review"):  # D6: one revise after a review; a second failure halts
+        return _halt(FAILED[layer], f"the revise after the review failed: {_text(problems)}", layer, phase)
+    if layer == "outline" and gated:  # a depends problem is fixed in plan.json, which the outline call cannot edit
+        return _retry(state, run, _first_home(state, problems), last["kind"])
+    return _retry(state, run, (layer, phase, problems), last["kind"])
+
+
+def _after_review(state, last, run):
+    if last["result"] != "accepted":
+        return _retry(state, run, (last["layer"], last["phase"], [_try_problem(last)]), last["kind"])
+    findings = last.get("findings") or []
+    now = [f for f in findings if f["when"] == "now"]
+    build = [f for f in findings if f["when"] == "build"]
+    # D6: an outline review's build findings go into its phase's notes; the architecture review's to the outlines
+    extra = {"notes": build} if build and last["kind"] == "outline-review" else {}
+    if now:
+        return _revise(last["phase"], now, run, extra)
+    return _forward(state, run, extra)
+
+
+def _after_check(state, last, run):
+    problems = last.get("problems") or []
+    if last["step"] == "report" or not problems:
+        return Action("finish", None, {"step": "report", "run": run})
+    return _retry(state, run, _first_home(state, problems), "finish")
+
+
+def _retry(state, run, target, kind):
+    """The target layer again at its next up with its problems, an outline with its kept build findings too, or its
+    halt after its last try."""
+    layer, phase, problems = target
+    key = _key(layer, phase)
+    tries = run["tries"].get(key, 0) + 1
+    if tries >= TRIES:
+        return _halt(FAILED[layer], f"{key} failed {tries} tries: {_text(problems)}", layer, phase)
+    again = "revise" if layer == "plan" and kind != "plan" else layer
+    kept = {"findings": _kept(state.planning, phase)} if layer == "outline" else {}
+    return _call(again, phase, {**run, "tries": {**run["tries"], key: tries}}, {"problems": problems, **kept})
+
+
+def _try_problem(last):
+    """A failed try with no gate problems as one: rejected for its changes, or a call that gave no usable output."""
+    outside = last.get("outside") or []
+    changed = f": it changed {', '.join(outside)}, and planning calls change nothing" if outside else ""
+    return {"file": "", "where": _key(last["layer"], last["phase"]), "kind": last["result"],
+            "msg": f"the last try was {last['result']}{changed}"}
+
+
+def _text(problems):
+    return "; ".join(f"{p['file'] or p['where']}: {p['msg']}" for p in problems)
+
+
+def _first_home(state, problems):
+    """(layer, phase, its problems) of the first layer, plan before each phase in order, where a problem's fix
+    lives."""
+    homes = [_home(state, p) for p in problems]
+    order = [("plan", None), *(("outline", ph["phase"]) for ph in state.plan["phases"])]
+    layer, phase = next(h for h in order if h in homes)
+    return layer, phase, [p for p, h in zip(problems, homes) if h == (layer, phase)]
+
+
+def _home(state, p):
+    """(layer, phase) where p's fix lives, not the file p names."""
+    plan = state.plan
+    if p["kind"] == "coverage":
+        return _outline_of(plan, next((x.get("phase") for x in plan["outcomes"] if x["id"] == p["where"]), None))
+    if p["kind"] == "registry":  # the later stage provider; an existing entry has no outline to fix
+        providers = sorted(n for n, stages in state.phases.items() if p["where"] in _provided(stages))
+        return _outline_of(plan, providers[-1] if providers else None)
+    if p["kind"] == "depends":
+        return "plan", None
+    return _outline_of(plan, next((ph["phase"] for ph in plan["phases"] if p["file"].startswith(ph["dir"] + "/")),
+                                  None))
+
+
+def _provided(stages):
+    return {c["name"] for _, c in brief_items(stages, "provides")}
+
+
+def _outline_of(plan, phase):
+    if phase in [ph["phase"] for ph in plan["phases"]]:
+        return "outline", phase
+    return "plan", None

@@ -59,6 +59,16 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
     (ROWS, "prepare", needs(1, 2, 0, 0), asked(), False, ("sonnet", "high")),
     (ROWS, "prepare", LOW, asked(), True, ("sonnet", "high")),
     (ROWS, "prepare", needs(0, 0, 0, 0), asked(), True, ("sonnet", "high")),
+    (ROWS, "prepare", HIGH, asked(up=1), False, ("opus", "high")),
+    (ROWS, "prepare", LOW, asked(up=1), False, ("opus", "medium")),
+    (ROWS, "prepare", HIGH, asked(up=3), False, ("opus", "high")),  # never past the top standard tier
+    (ROWS, "plan", None, asked(), False, ("opus", "high")),
+    (ROWS, "plan", None, asked(up=1, cap=20.0), False, ("opus", "high")),
+    (ROWS, "plan", None, asked(up=2), False, ("opus", "high")),
+    (ROWS, "plan", None, asked(up=2, cap=20.0), False, ("fable", "medium")),
+    (ROWS, "outline", LOW, asked(), False, ("sonnet", "high")),
+    (ROWS, "outline", LOW, asked(up=1), False, ("opus", "medium")),
+    (ROWS, "outline", HIGH, asked(), False, ("opus", "high")),
     (ROWS, "revise", LOW, asked(), False, ("opus", "medium")),
     (ROWS, "revise", TOP, asked(up=2), False, ("opus", "medium")),
     (ROWS, "revise", LOW, asked(), True, ("opus", "medium")),
@@ -74,6 +84,13 @@ def test_choose_table(rows, role, given, asking, fast, want):
 def test_review_pair_not_offered():
     with pytest.raises(ValueError, match="review_pair 'opus low' is not an offered row"):
         tiers.choose(ROWS, "review", None, {**asked(), "pinned": "opus low"}, False)
+
+
+@pytest.mark.parametrize("role,key", [("plan", "plan_pair"), ("outline", "outline_pair"), ("build", "stage_pairs")])
+def test_pin_names_its_key(role, key):
+    assert key in tiers.choose(ROWS, role, MID, {**asked(), "pinned": "sonnet high"}, False)[1]
+    with pytest.raises(ValueError, match=f"^{key} 'opus low' is not an offered row"):
+        tiers.choose(ROWS, role, MID, {**asked(), "pinned": "opus low"}, False)
 
 
 @pytest.mark.parametrize("used, resets_at, want", [

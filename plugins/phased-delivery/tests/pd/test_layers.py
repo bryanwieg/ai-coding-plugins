@@ -127,8 +127,8 @@ def test_audit_clean(monkeypatch):
 
 
 def test_scripts_hold_entry_points_only():
-    entry = {f"{n}.py" for n in ("run-phase", "build-check", "plan-check", "select-models", "plan-mode", "assess-run",
-                                 "audit", "usage_gate", "claude-usage")}
+    entry = {f"{n}.py" for n in ("run-phase", "run-plan", "build-check", "plan-check", "select-models", "plan-mode",
+                                 "assess-run", "audit", "usage_gate", "claude-usage")}
     kept = {"pd_command.py", "shell-log.sh", "stage-stats.sh", "codex-build.sh", "codex-usage.py"}
     held = {p.name for p in SCRIPTS.iterdir() if p.name != "__pycache__"}
     assert held - entry - kept == set()

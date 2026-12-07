@@ -9,7 +9,7 @@ def att(result, revision=1, commit=None, why="w", measured=()):
 
 
 def stage(order="first", attempts=(), commit=None, revision=1, **brief):
-    return {"brief": {"revision": revision, "order": order, "files": [{"path": "src/a.py"}], **brief},
+    return {"brief": {"revision": revision, "order": order, "goal": "g", "files": [{"path": "src/a.py"}], **brief},
             "record": {"attempts": list(attempts), **({"commit": commit} if commit else {})}}
 
 
@@ -18,6 +18,18 @@ TWO = {"01.1": DONE, "01.2": stage("after 01.1")}
 HIGH = {"level": "high", "kind": "limit", "file": "src/a.py", "line": 3, "name": "f", "metric": "statements",
         "value": 30, "limit": 25, "detail": "was 20", "edited": True}
 LISTED = "  - high limit src/a.py:3 f statements 30/25: was 20; base: was 20"
+
+
+
+
+def outline(order="first"):
+    """A stage file holding an outline only: the brief without its goal."""
+    return {**stage(order), "brief": {k: v for k, v in stage(order)["brief"].items() if k != "goal"}}
+
+
+FULL = stage()
+OUTLINES = {"01.1": outline(), "01.2": outline("after 01.1")}
+PROBLEM = {"file": "src/a.py", "where": "01.1", "kind": "brief", "msg": "no goal"}
 
 
 def state(stages=TWO, last=None, suite="", assumptions=(), notes=(), **record):
@@ -174,6 +186,42 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
     ("a plan gap", state(last=did("finish", step="settle", asked=["asked: g"], gap=True)),
      halted("plan-gap", "review", None, "asked: g")),
     ("finished", state(last=did("finish", step="finish"), built=True), ("finish", None, {"step": "report"})),
+    ("brief: the first outline in build order, before the prepare review", state(
+        OUTLINES, did("prepare", step="check", fresh=True), assumptions=[{"status": "open"}]),
+     ("brief", "01.1", {"up": 0, "problems": [], "fresh": True})),
+    ("brief: a plan-check that failed goes to the prepare review", state(
+        OUTLINES, did("prepare", step="check", fresh=True, plan_check="E1")),
+     ("revise", None, {"say": "prepare: plan-check failed"})),
+    ("brief: after the prepare review, the outlines first", state(
+        OUTLINES, did("revise", what="prepare", word="revised")), ("brief", "01.1", {"up": 0, "fresh": False})),
+    ("brief: after an unchanged prepare review, the outlines first", state(
+        OUTLINES, did("revise", what="prepare", word="unchanged")), ("brief", "01.1", {"up": 0, "fresh": False})),
+    ("brief: a rerun writes the briefs left", state(OUTLINES, did("prepare", step="check", fresh=False)),
+     ("brief", "01.1", {"up": 0, "fresh": False})),
+    ("brief: the next outline after one is written", state(
+        {**OUTLINES, "01.1": FULL}, did("brief", "01.1", up=0, problems=[], fresh=True)),
+     ("brief", "01.2", {"up": 0, "problems": []})),
+    ("brief: a failed gate again at the next up with its problems", state(
+        OUTLINES, did("brief", "01.1", up=0, problems=[PROBLEM], fresh=True)),
+     ("brief", "01.1", {"up": 1, "problems": [PROBLEM]})),
+    ("brief: the third try", state(OUTLINES, did("brief", "01.1", up=1, problems=[PROBLEM], fresh=True)),
+     ("brief", "01.1", {"up": 2, "problems": [PROBLEM]})),
+    ("brief: the third failure halts", state(OUTLINES, did("brief", "01.1", up=2, problems=[PROBLEM], fresh=True)),
+     halted("brief-failed", "prepare", "01.1", "stage 01.1: the brief failed 3 tries: src/a.py: no goal")),
+    ("brief: questions halt", state(OUTLINES, did("brief", "01.1", up=0, problems=[], questions=True, fresh=True)),
+     halted("brief-questions", "prepare", "01.1", "stage 01.1: the brief call asked questions, in questions.json")),
+    ("brief: none left, the prepare review", state(
+        {"01.1": FULL, "01.2": FULL}, did("brief", "01.2", up=0, problems=[], fresh=True),
+        assumptions=[{"status": "open"}]), ("revise", None, {"say": "prepare: an open assumption"})),
+    ("brief: none left, the builds", state(
+        {"01.1": FULL, "01.2": FULL}, did("brief", "01.2", up=0, problems=[], fresh=True)),
+     ("build", "01.1", {"say": "prepare: skipped (nothing unresolved)"})),
+    ("brief: none left on a rerun, the builds", state(
+        {"01.1": FULL, "01.2": FULL}, did("brief", "01.2", up=0, problems=[], fresh=False)), ("build", "01.1", {})),
+    ("brief: full briefs need none", state({"01.1": FULL}, did("prepare", step="check", fresh=True)),
+     ("build", "01.1", {"say": "prepare: skipped (nothing unresolved)"})),
+    ("brief: a halt in the call is reported at prepare", state(last=did("brief", "01.1", halt={
+        "reason": "build-error", "detail": "signed out"})), halted("build-error", "prepare", "01.1", "signed out")),
 ]
 
 

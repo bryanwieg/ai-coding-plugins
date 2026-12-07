@@ -20,6 +20,7 @@ SHELL_LOG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path
 STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+BUILD_TOOLS = ("Bash", "Read", "Edit", "Write", "LSP")
 PROCESS = re.compile(r"^Process: (.*)$", re.MULTILINE)
 
 
@@ -34,6 +35,8 @@ class CallResult(NamedTuple):
     test_runs: int | str
     report: str
     line: str
+    structured: object = None  # the result event's structured_output, from a call given a --json-schema
+    cache_read: int | str = UNKNOWN
 
 
 class Models:
@@ -48,7 +51,8 @@ class Models:
 
     def call(self, guide: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
              limits: dict) -> CallResult:
-        """Run one call with the directions file guide and the input lines, at pair's model, effort and cap_usd.
+        """Run one call with the directions file guide and the input lines, at pair's model, effort and cap_usd;
+        pair's json_schema, when given, is the output's --json-schema and its tools the call's tools.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
         limits maps each watchdog state and "hung" to its seconds without progress (pd.rules.watchdog).
@@ -57,9 +61,11 @@ class Models:
         with open(guide) as g:
             write(os.path.join(folder, "prompt.md"), g.read() + given)  # the whole call, for reading
         settings, think = self._fixed_flags()
+        schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
-               "--max-budget-usd", str(pair["cap_usd"]), "--settings", settings,
-               "--tools", "Bash,Read,Edit,Write,LSP", "--strict-mcp-config", "--disable-slash-commands", *think,
+               "--max-budget-usd", str(pair["cap_usd"]), "--settings", settings, *schema,
+               "--tools", ",".join(pair.get("tools", BUILD_TOOLS)), "--strict-mcp-config", "--disable-slash-commands",
+               *think,
                "--append-system-prompt-file", os.path.abspath(guide), "--exclude-dynamic-system-prompt-sections",
                "--permission-mode", os.environ.get("CLAUDE_BUILD_PERMISSIONS") or "acceptEdits",
                "--no-session-persistence", "--output-format", "stream-json", "--verbose",
@@ -205,19 +211,28 @@ def _result(status: int, results: list, folder: str) -> CallResult:
     return CallResult(_exit(status, results), tokens, round(cost, 2) if isinstance(cost, (int, float)) else UNKNOWN,
                       output, round(api_ms / 1000) if isinstance(api_ms, (int, float)) else UNKNOWN,
                       UNKNOWN, UNKNOWN, report,
-                      _last(PROCESS.sub("", report)))
+                      _last(PROCESS.sub("", report)), found.get("structured_output"), _cache_read(found))
 
 
 def _tokens(result: dict) -> tuple:
     """(all tokens, output tokens): modelUsage covers every model and is filled even when a budget stop leaves
     usage at zero; usage is the fallback."""
+    return _counted(result, MODEL_KEYS, USAGE_KEYS), _counted(result, ("outputTokens",), ("output_tokens",))
+
+
+def _cache_read(result: dict) -> int | str:
+    """The cache read tokens of every model, counted as _tokens counts."""
+    return _counted(result, ("cacheReadInputTokens",), ("cache_read_input_tokens",))
+
+
+def _counted(result: dict, model_keys: tuple, usage_keys: tuple) -> int | str:
+    """The keys summed over the modelUsage rows, else usage's usage_keys, else UNKNOWN."""
     models, usage = result.get("modelUsage"), result.get("usage")
     if isinstance(models, dict) and models:
-        rows = [m for m in models.values() if isinstance(m, dict)]
-        return sum(_total(m, MODEL_KEYS) for m in rows), sum(m.get("outputTokens") or 0 for m in rows)
+        return sum(_total(m, model_keys) for m in models.values() if isinstance(m, dict))
     if isinstance(usage, dict):
-        return _total(usage, USAGE_KEYS), usage.get("output_tokens") or 0
-    return UNKNOWN, UNKNOWN
+        return _total(usage, usage_keys)
+    return UNKNOWN
 
 
 def _total(counts: dict, keys: tuple) -> int:
