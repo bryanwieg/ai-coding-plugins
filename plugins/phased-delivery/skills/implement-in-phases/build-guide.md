@@ -541,8 +541,7 @@ dependent phases get. A call without a checked report, or with an empty
 The driver writes it as `handoff.json` in the call's folder, under the phase's
 work folder: every line, with the call's folder, label, phase, stage, model,
 effort and commit, and whether the try failed (was not committed). Sessions
-never write it. Later calls' `inputs.json` gather these items, and an older
-run's handoff.md is not read.
+never write it. Later calls' `inputs.json` gather these items.
 
 The caps apply when the inputs are rendered: each handoff shows headed
 `Handoff from <call>:` (with `(failed try)` for a failed try), cut to 50
