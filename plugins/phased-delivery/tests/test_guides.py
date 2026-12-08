@@ -212,7 +212,6 @@ class TermsMissing(AssertionError):
     """A guide's body lacks its key terms; its stage has not written it yet."""
 
 
-@pytest.mark.xfail(raises=TermsMissing, strict=True)  # until 02.5 writes the audit skill
 def test_report_keywords():
     skills = ROOT / "skills"
     assess, implement, audit = (" ".join((skills / d / "SKILL.md").read_text().split())

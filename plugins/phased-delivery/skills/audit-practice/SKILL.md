@@ -29,7 +29,15 @@ ${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-
 
 where `<repo>` is the basename of the repository's top folder and the date
 today's (UTC). If that file exists, use `-2`, `-3` and so on before `.md`.
-Create the folders as needed. Then run, from any folder:
+Create the folders as needed.
+
+Read the audited repository's `.phased-delivery/helpers.json`. When its
+`linters` list is not empty, show the user each entry's `files` and
+`command`, and ask whether the audit may run them: a command can be any
+program, and this repository may not be the user's own. Pass `--no-lint`
+unless the user agrees; with no answer, pass it. When the file is missing or
+has no `linters`, ask nothing and leave `--no-lint` out. Then run, from any
+folder:
 
 ```sh
 python3 <plugin>/scripts/audit.py --repo <repo top> --review \
@@ -39,8 +47,9 @@ python3 <plugin>/scripts/audit.py --repo <repo top> --review \
 `<plugin>` is this skill's folder two levels up. audit.py routes every
 review call with the `pass` role (`select-models.py route --role pass`). Add `--hotspots N` only
 when the user asks for a number other than 10. The measured part always
-covers every listed non-test `.py` and `.go` file; the review covers the
-top N hotspots, one structure and one reuse call each, every call in a
+covers every listed non-test `.py` and `.go` file, and, unless `--no-lint`
+is passed, runs the registry's `linters` on the listed files their globs
+match; the review covers the top N hotspots, one structure and one reuse call each, every call in a
 temporary copy of the repository's files.
 
 Exit 2 means an invalid `.phased-delivery/helpers.json`, an `--out`
@@ -55,7 +64,8 @@ Delete the temporary folder. Tell the user, in at most 10 lines:
 - the report's path;
 - the top 3 hotspots with their scores;
 - the count of passes the report notes as not reviewed, if any;
-- the files listed under `## Not measured`, if any.
+- the files listed under `## Not measured`, if any;
+- the modules listed under `## Helper candidates`, if any.
 
 The report stays in the assessments folder, outside git; do not commit or
 copy it into the repository.
