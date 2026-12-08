@@ -35,6 +35,9 @@ The driver fills in these lines, in this order, each present when it applies:
 - Plan folder: the plan folder's path
 - Spec: the specification's path
 - Design: the design document's path
+- Self-hosted: each phase before the last that edits a schema of the
+  plan's own files (plan, phase or stage) in the phased-delivery plugin
+  this repository tracks, and the schema's path
 - Problems: the previous try's problems, on a retry; fix them, editing no
   file, and answer in the schema
 
@@ -57,6 +60,17 @@ The driver fills in these lines, in this order, each present when it applies:
 Example (an unrelated feature, login rate limiting): a valid
 `requirement-uncovered` is spec section 3 "limits apply per address and per
 user name" while no phase's contracts or outcomes mention the user name.
+
+### Self-hosted format changes
+
+When the Self-hosted line is present, the plan changes the format of its own
+files with the plugin that builds it. Each later phase runs the repository's
+plugin as of that phase's start commit, so its plan-check reads stage files
+the older plugin wrote: the done stages of earlier phases and any outline
+written before the change. Report `order-wrong`, `now`, for each named phase
+when no phase, decision or outcome of the plan keeps plan-check passing on
+those files, for example by reading done stages as history or rewriting
+unbuilt outlines in the new format.
 
 ### Now or build
 

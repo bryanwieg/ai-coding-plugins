@@ -1,6 +1,6 @@
 {
   "name": "phased-delivery",
-  "version": "0.45.2",
+  "version": "0.45.3",
   "description": "Plan work as self-contained phases, then implement it phase by phase.",
   "author": {
     "name": "Bryan"
