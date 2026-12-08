@@ -90,9 +90,9 @@ non-empty `reason`. The verdict follows the item's kind (the letter of its
   that ties the parts. Never answer `split`: the stage structure is fixed, so
   a candidate that wants a split is `keep` with its reason, and the problem
   goes to a question.
-- `r` (a file that imports the stage's files): `affected` with the file in
-  `file`, when it is in the stage's `files` or is a `plan-gap`, else
-  `not_affected`.
+- `r` (a file that imports the stage's files): `affected` when the change
+  reaches the reader, with `file` the stage file that handles it or
+  `plan-gap` when no stage file does; else `not_affected`.
 
 `command` is empty unless the verdict is `covered_by_check` or `in_checks`,
 and `file` is empty unless it is `affected`. Answer an item once: an item
