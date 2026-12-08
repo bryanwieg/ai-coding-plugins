@@ -86,7 +86,6 @@ def committed(repo, texts):
 SC2086 = "warning: Double quote to prevent globbing and word splitting. [SC2086]"
 
 
-@pytest.mark.xfail(raises=AssertionError, strict=True)  # until 02.2 lints the audited files
 def test_audit_lints_matching_files(tmp_path, monkeypatch):
     repo, marker, bin_dir = tmp_path / "r", tmp_path / "started", tmp_path / "bin"
     linters = [{"files": "*.sh", "command": ["shellcheck", "-f", "gcc"]}]

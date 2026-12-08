@@ -73,7 +73,8 @@ def main(argv: list[str]) -> int:
     except ValueError as e:
         print(f"{prog}: {e}", file=sys.stderr)
         return 2
-    text = audit_report(audit(top, settings, a.hotspots, pass_pair(a.available, a.table) if a.review else None),
+    audited = {**settings, "linters": []} if a.no_lint else settings
+    text = audit_report(audit(top, audited, a.hotspots, pass_pair(a.available, a.table) if a.review else None),
                         a.hotspots)
     print(text, end="")
     if a.out:

@@ -13,6 +13,7 @@ from pd.effects.models import Models
 from pd.effects.system import Clock, Runner
 from pd.measure import git, measure
 from pd.measure.helper_candidates import helper_candidates
+from pd.measure.lint import linted_by
 from pd.render.audit import finding_line
 from pd.services.calls import GUIDES, SCHEMA_KINDS, call_limits
 
@@ -26,7 +27,8 @@ def audit(top: str, settings: dict, hotspots: int, pair: dict | None) -> dict:
     """{findings, not_measured, hotspots, reviews, candidates}: reviews only with a pair, one list of lines per
     hotspot."""
     listed = _listed(top)
-    paths = [p for p in listed if p.endswith((".py", ".go")) and not is_test(p)]
+    # a file only a linters glob matches is measured too, so measure() lints it
+    paths = [p for p in listed if not is_test(p) and (p.endswith((".py", ".go")) or linted_by(p, settings["linters"]))]
     # The empty tree: every path is absent at the base, so each file is measured as new.
     empty = git(top, "hash-object", "-t", "tree", os.devnull).strip()
     result = measure(top, empty, paths, settings, {"allow": [], "contract_paths": []})
