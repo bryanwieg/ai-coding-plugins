@@ -1,6 +1,7 @@
-"""plan_readers: tracked test files importing a phase's non-test files, listed as reader items with stable ids."""
+"""plan_readers: tracked test files importing a phase's non-test files, listed as reader items with stable ids.
+stage_readers: tracked files outside a stage's files reading a name it changes or retires, one hit per file."""
 
-from pd.services.readers import plan_readers
+from pd.services.readers import plan_readers, stage_readers
 
 
 def write(root, texts):
@@ -36,3 +37,41 @@ def test_plan_readers_keeps_stored_ids(tmp_path):
     assert first == [stored, {"id": "r2", "kind": "reader", "evidence": "tests/test_a.py imports a.py",
                               "rule": "imports", "file": "tests/test_a.py", "phase": "01"}]
     assert plan_readers(str(tmp_path), tracked, {**plan, "readers": first}) == first
+
+
+def brief(files, provides=(), retires=()):
+    return {"files": [{"path": p, "action": a, "role": "", "lines": "under 30"} for p, a in files],
+            "provides": [{"kind": k, "name": n, "shape": "", "used_by": []} for k, n in provides], "uses": [],
+            "load": {"retires": list(retires)}}
+
+
+def test_stage_readers_retired_text(tmp_path):
+    tracked = write(tmp_path, {
+        "tests/test_old.py": "assert cfg['old_limit']\nassert 'old_limit'\n",
+        "tests/test_in_stage.py": "old_limit = 1\n", "tests/test_legacy.py": "# covers legacy.py\n",
+        "tests/test_none.py": "pass\n", "app/uses.py": "old_limit = 2\n"})
+    b = brief([("tests/test_in_stage.py", "edit"), ("app/legacy.py", "delete")], retires=["old_limit"])
+    assert stage_readers(str(tmp_path), tracked, b) == [
+        {"file": "tests/test_legacy.py", "evidence": "names legacy.py", "rule": "tests"},
+        {"file": "tests/test_old.py", "evidence": "names old_limit", "rule": "tests"}]
+
+
+def test_stage_readers_keys_and_docs(tmp_path):
+    tracked = write(tmp_path, {
+        "config.json": '{"why": {\n  "reason": "x"\n}}\n', "notes.txt": "the reason is plain\n",
+        "docs/guide.md": "Call stage_readers to list readers.\n", "docs/other.md": "stage_readers_x only\n"})
+    b = brief([("pd/readers.py", "edit")], provides=[("format", "reason"), ("function", "stage_readers")])
+    assert stage_readers(str(tmp_path), tracked, b) == [
+        {"file": "config.json", "evidence": 'key "reason" under "why"', "rule": "keys"},
+        {"file": "docs/guide.md", "evidence": "names stage_readers", "rule": "docs"}]
+
+
+def test_stage_readers_callers(tmp_path):
+    tracked = write(tmp_path, {
+        "app/__init__.py": "", "app/views.py": "def render():\n    pass\n",
+        "app/main.py": "import app.views\napp.views.render()\n", "app/other.py": "def render():\n    pass\n",
+        "web/page.js": "render();\n", "web/rendering.js": "rendered();\n"})
+    b = brief([("app/views.py", "edit")], provides=[("function", "render")])
+    assert stage_readers(str(tmp_path), tracked, b) == [
+        {"file": "app/main.py", "evidence": "calls render", "rule": "callers"},
+        {"file": "web/page.js", "evidence": "calls render", "rule": "callers"}]
