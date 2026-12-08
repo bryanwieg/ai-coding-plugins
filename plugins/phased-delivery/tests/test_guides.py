@@ -290,6 +290,18 @@ def unwritten(*terms):
     return pytest.param(*terms, marks=pytest.mark.xfail(raises=TermsMissing, strict=True))
 
 
+
+@pytest.mark.xfail(raises=TermsMissing, strict=True)
+def test_guides_describe_linters():
+    skills = ROOT / "skills"
+    wanted = {"plan-in-phases/SKILL.md": ["`linters`", "`files`", "`command`", "`level`"],
+              "implement-in-phases/structure-reviewer.md": ["| `lint` |"]}
+    texts = {name: " ".join((skills / name).read_text().split()) for name in wanted}
+    missing = [(name, t) for name, terms in wanted.items() for t in terms if t not in texts[name]]
+    if missing:
+        raise TermsMissing(missing)
+
+
 PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Problems", "Findings"]
 OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems", "Findings"]
 PLANNING_TERMS = [

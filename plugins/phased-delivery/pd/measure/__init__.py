@@ -24,7 +24,7 @@ from pd.data.files import load_json
 from pd.data.plan import STAGE_FILE, is_test
 from pd.data.settings import load_settings
 
-from . import go_counts, python_items, text
+from . import go_counts, lint, python_items, text
 
 LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "returns": 4, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params", "returns")
@@ -75,10 +75,12 @@ def measure(top, base, paths, settings, scope):
     # forbid is never allowed: only a helper's interface or exempt glob removes it.
     provided = set(scope.get("provided", []))
     findings = [f for f in findings if not (f["kind"] == "unreferenced" and f["name"].rsplit(".", 1)[-1] in provided)]
+    others = [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
+    linted = lint.lint_findings(top, others, settings.get("linters", []), base_text)
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])]
-            + text.forbidden_findings(top, kept, settings["helpers"], base_text),
-            "not_measured": [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
-            + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()]}
+            + text.forbidden_findings(top, kept, settings["helpers"], base_text) + linted["findings"],
+            "not_measured": [p for p in others if p not in linted["covered"]]
+            + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()] + linted["reasons"]}
 
 
 def git(top, *args):

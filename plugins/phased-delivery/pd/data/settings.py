@@ -19,7 +19,7 @@ LIMIT_KEYS = ("statements", "nesting", "branches", "params", "returns", "file_li
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:
-    """{helpers, limits, premium_reviser, reference, fail_level, check_rules} merged; ValueError naming the file and key when invalid."""
+    """{helpers, limits, premium_reviser, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         found.append(_read(os.path.join(plan_dir, "build.json")))
@@ -31,6 +31,7 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
     return {"helpers": list(helpers.values()), "limits": limits,
             "reference": list(itertools.chain.from_iterable(f.get("reference", []) for f in found)),
             "check_rules": list(itertools.chain.from_iterable(f.get("check_rules", []) for f in found)),
+            "linters": list(itertools.chain.from_iterable(f.get("linters", []) for f in found)),
             "premium_reviser": next((f["premium_reviser"] for f in reversed(found) if "premium_reviser" in f), True),
             "fail_level": next((f["fail_level"] for f in reversed(found) if "fail_level" in f), "high")}
 

@@ -68,13 +68,13 @@ def check_settings(tmp_path):
     assert loaded == {"helpers": [{"name": "a", "rules": "use a2", "forbid": [], "interface": {"where": "w", "shows": "s"}},
                                   {"name": "b", "rules": "use b", "forbid": []}],
                       "limits": {"statements": 30, "nesting": 2}, "reference": [], "premium_reviser": False,
-                      "fail_level": "high", "check_rules": [RULE, {"files": "b/*", "tests": "tests/test_b.py"}]}
+                      "fail_level": "high", "check_rules": [RULE, {"files": "b/*", "tests": "tests/test_b.py"}], "linters": []}
     assert loaded["helpers"][0] == {**helper, "rules": "use a2", "forbid": []}
     assert loaded["limits"] == {"statements": 30, "nesting": 2} and loaded["premium_reviser"] is False
     assert settings.load_settings(str(tmp_path), None) == {
         "helpers": [helper, {"name": "b", "rules": "use b", "forbid": []}], "limits": {"statements": 20, "nesting": 2},
-        "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": [RULE]}
-    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": []}
+        "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": [RULE], "linters": []}
+    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": [], "linters": []}
     assert settings.load_settings(str(REPO), None)["check_rules"] == [
         {"files": "plugins/*/skills/*.md", "tests": "plugins/phased-delivery/tests/test_guides.py"}]
     write(tmp_path / "plan" / "build.json", {"limits": {"lines": 3}})
