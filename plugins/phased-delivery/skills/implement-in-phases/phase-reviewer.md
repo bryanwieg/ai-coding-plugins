@@ -128,15 +128,25 @@ writes:
     you would add, or a finding you cannot settle that may need a change,
     for the user) or `note` (you recommend keeping the code as it is and
     the user only needs to know why; it does not halt the phase).
-    A finding, measured or your own, whose change needs files outside its
-    stage's files, renames a contract or makes a change the brief rules out
-    gets action `plan-gap` instead, with that reason in its `evidence`: no
-    fix inside the stage can resolve it.
+    A finding, measured or your own, whose change renames a contract or
+    makes a change the brief rules out gets action `plan-gap` instead, with
+    that reason in its `evidence`: no fix inside the stage can resolve it.
+    One whose change only needs files outside its stage's files keeps `fix`
+    or `remove`, with those paths in `fix_paths`: the driver moves it to the
+    stage that owns them all, or sends it to the reviser.
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`
     fix is routed as a build, with its stage's needs and the finding's
     change lines.
+  - `fix_paths`: every repository path the fix edits, `[]` when no fix is
+    asked (`note`, `question`, `plan-gap`); `removes`: each name the fix
+    deletes (a function, class, field, option or file's contract), written as
+    the code or the plan names it (`Plan.stage_path` or `stage_path`), `[]`
+    for none. Both are required on every finding: before any fixer runs the
+    driver halts `plan-gap` for a removed planned contract and sends a fix
+    whose paths lie in another stage's files to that stage, or to the
+    reviser when no one stage owns them.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
 - `handoff`: at most 50 lines: the phase's pruned summary of the handoffs

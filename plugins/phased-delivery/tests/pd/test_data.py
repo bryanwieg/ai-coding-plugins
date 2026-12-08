@@ -1,6 +1,7 @@
 import hashlib
 import itertools
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -98,7 +99,7 @@ def check_validate_parity():
     captured = [["9:c9273a7fbe9c", "12:4984c4581b8c", "11:01e59fa0d552", "17:4e172027a6db"],
                 ["2:a8adf06c5afe", "11:10b8ab933a62", "4:394dc056e973", "13:fc12a62aafa5"],
                 ["2:a8adf06c5afe", "16:e54f643b0576", "4:394dc056e973", "18:af997fabe7c4"],
-                ["2:b20e7ceb9b89", "5:7edc070177ef", "8:4df4a3621859", "11:5256ee6b0c6b"]]
+                ["2:b20e7ceb9b89", "5:7edc070177ef", "10:d1a0a9b6f0d4", "13:f5fee1cf309d"]]
     for schema_path, want in zip(SCHEMAS, captured, strict=True):
         schema = json.loads(schema_path.read_text())
         found = [digest(files.validate(data, schema)) for data in (
@@ -164,13 +165,31 @@ def test_round_trip_and_errors(tmp_path):
     check_errors(tmp_path)
 
 
+def test_planned_names(tmp_path):
+    copy = tmp_path / "plan"
+    shutil.copytree(FIXTURE, copy)
+    (copy / "01-one" / "phase.json").write_text("{}")
+    assert plan.planned_names(str(copy)) == {"save"}
+    doc, stage = json.loads((copy / "plan.json").read_text()), json.loads((copy / "01-one" / "01.1.json").read_text())
+    one = {"kind": "function", "name": "one", "shape": "one()", "used_by": ["01.2"]}
+    phases = [{**ph, "provides": [{**one, "name": "phased"}]} for ph in doc["phases"]]
+    (copy / "plan.json").write_text(json.dumps({**doc, "phases": phases}))
+    (copy / "01-one" / "01.1.json").write_text(json.dumps(
+        {**stage, "brief": {**stage["brief"], "provides": [one], "uses": ["Plan.stage_path"]}}))
+    assert plan.planned_names(str(copy)) == {"save", "phased", "one", "Plan.stage_path"}
+    bare = {k: v for k, v in stage["brief"].items() if k not in ("provides", "uses")}
+    (copy / "plan.json").write_text(json.dumps({**doc, "existing": []}))
+    (copy / "01-one" / "01.1.json").write_text(json.dumps({**stage, "brief": bare}))
+    assert plan.planned_names(str(copy)) == set()
+
+
 def test_call_schema():
     """Each kind's --json-schema object: root definitions, no top-level combinator, every key required."""
     common = {"handoff": [], "process": None}
     work = {**common, "reason": None, "files": [{"path": "a.py", "change": "c"}], "deviations": [],
             "verified": {"ran": [], "read": [], "unverified": []}}
     finding = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "a.py", "line": 1, "evidence": "e",
-               "action": "fix", "size": None, "kind": None, "level": None}
+               "action": "fix", "fix_paths": ["a.py"], "removes": [], "size": None, "kind": None, "level": None}
     review = {**common, "verdict": "not-ready", "findings": [finding]}
     samples = {"build": {**work, "result": "done", "done_when": [{"item": "i", "met": True, "how": "h"}]},
                "prepare": {**work, "result": "escalate", "level": "spec",

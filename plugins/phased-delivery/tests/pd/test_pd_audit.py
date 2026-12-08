@@ -21,6 +21,7 @@ FILES = {"src/report.py": "import requests\n\n\n" + LONG + "\n\nbuild_report(req
          "README.md": "notes\n"}
 REVIEW = {"findings": [{"type": "structure", "kind": "split", "level": None, "severity": "should-fix",
                         "stage": "phase", "file": "src/report.py", "line": 4, "action": "fix", "size": "stage",
+                        "fix_paths": ["src/report.py"], "removes": [],
                         "evidence": "statements 60; moving steps 30-59 out reaches 30"}], "verdict": "ready",
           "handoff": [], "process": None}
 MANY = {"src/many.py": "".join(f"def f{i:02d}(x):\n    return x * {i}\n\n\n" for i in range(12))}

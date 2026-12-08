@@ -6,7 +6,7 @@ from pd.rules.review import (FixStep, after_fix, after_unfixed, first_state, fix
 
 def finding(type_="unneeded-code", sid="01.1", action="fix", file="src/one.txt", line=1, **more):
     return {"type": type_, "severity": "should-fix", "stage": sid, "file": file, "line": line, "evidence": "e",
-            "action": action, **more}
+            "action": action, "fix_paths": [], "removes": [], **more}
 
 
 def stage(*paths):
@@ -22,6 +22,15 @@ HIGH = {"level": "high", "kind": "limit", "file": "src/big.py", "line": 1, "name
 HIGH_LINE = "  - high limit src/big.py:1 big statements 42/25: new; base: new code"
 
 
+def routed(*found, planned=(), stages=None):
+    return fix_plan({("conformance", 1, i): f for i, f in enumerate(found)}, stages or STAGES, None, set(planned),
+                    "docs/plan")
+
+
+THREE = {**STAGES, "01.3": stage("src/three.txt")}
+C0, C1, C2 = (("conformance", 1, i) for i in range(3))
+
+
 def fixing(found=(LIMIT,), tries=0, routed=True, moved=False, sid="01.1", outside=()):
     return {"stage": sid, "found": list(found), "tries": tries, "routed": routed, "moved": moved,
             "outside": list(outside)}
@@ -29,11 +38,12 @@ def fixing(found=(LIMIT,), tries=0, routed=True, moved=False, sid="01.1", outsid
 
 ROWS = [  # old test, the decision, what it decides
     ("one_fix_call_per_stage",
-     lambda: fix_plan({("conformance", 1, 0): finding(), ("conformance", 1, 1): finding(line=2)}, STAGES, None),
+     lambda: fix_plan({("conformance", 1, 0): finding(), ("conformance", 1, 1): finding(line=2)}, STAGES, None,
+                      set(), "docs/plan"),
      [FixStep("01.1", [("conformance", 1, 0), ("conformance", 1, 1)], "fix")]),
     ("one_fix_call_per_stage: stages in the order of their first finding",
      lambda: fix_plan({("conformance", 1, 0): finding(sid="01.2"), ("conformance", 1, 1): finding(),
-                       ("conformance", 1, 2): finding(sid="01.2", line=3)}, STAGES, None),
+                       ("conformance", 1, 2): finding(sid="01.2", line=3)}, STAGES, None, set(), "docs/plan"),
      [FixStep("01.2", [("conformance", 1, 0), ("conformance", 1, 2)], "fix"),
       FixStep("01.1", [("conformance", 1, 1)], "fix")]),
     ("fix_tests_allowed_for_bug_findings: bug", lambda: fix_tests([finding("bug")]), True),
@@ -64,7 +74,8 @@ ROWS = [  # old test, the decision, what it decides
     ("review_rounds_bounded: conformance round 2", lambda: first_state(("conformance", 2, 0), finding()), "open"),
     ("review_rounds_bounded: a note", lambda: first_state(("conformance", 1, 0), finding(action="note")), "noted"),
     ("review_rounds_bounded: a finding with no stage is not fixed",
-     lambda: fix_plan({("reuse", 1, 0): finding(size="local"), ("reuse", 1, 1): finding(sid="phase")}, STAGES, None),
+     lambda: fix_plan({("reuse", 1, 0): finding(size="local"), ("reuse", 1, 1): finding(sid="phase")}, STAGES, None,
+                      set(), "docs/plan"),
      [FixStep("01.1", [("reuse", 1, 0)], "fix")]),
     ("review_rounds_bounded: asked before, answered now; old statuses kept",
      lambda: round_entries({("reuse", 1, 0): finding(), ("reuse", 1, 1): finding()},
@@ -106,9 +117,47 @@ ROWS = [  # old test, the decision, what it decides
      {("structure", 1, 0)}),
     ("stale_measured_finding_is_not_fixed: fixed with no call, the others fixed per stage",
      lambda: fix_plan({("structure", 1, 0): DRIVER, ("structure", 1, 1): {**DRIVER, "line": 5},
-                       ("conformance", 1, 0): finding(sid="01.2", file="src/two.txt")}, STAGES, {("structure", 1, 1)}),
+                       ("conformance", 1, 0): finding(sid="01.2", file="src/two.txt")}, STAGES, {("structure", 1, 1)},
+                      set(), "docs/plan"),
      [FixStep("01.1", [("structure", 1, 0)], "fixed"), FixStep("01.1", [("structure", 1, 1)], "fix"),
       FixStep("01.2", [("conformance", 1, 0)], "fix")]),
+    ("fix_plan routing: a removed planned name, its last dotted part, is a first plan-gap before fix_paths",
+     lambda: routed(finding(line=2), finding(action="remove", removes=["Plan.stage_path"], fix_paths=["src/two.txt"]),
+                    planned={"stage_path"}),
+     [FixStep("01.1", [C1], "plan-gap"), FixStep("01.1", [C0], "fix")]),
+    ("fix_plan routing: a planned name with its class matches the bare removed name",
+     lambda: routed(finding(), finding(sid="01.2", file="src/two.txt", removes=["stage_path"]),
+                    planned={"Plan.stage_path"}),
+     [FixStep("01.2", [C1], "plan-gap"), FixStep("01.1", [C0], "fix")]),
+    ("fix_plan routing: an unplanned removed name is not a plan-gap",
+     lambda: routed(finding(action="remove", removes=["stage"]), planned={"Plan.stage_path"}),
+     [FixStep("01.1", [C0], "fix")]),
+    ("fix_plan routing: own files, the plan folder, caches and empty fix_paths stay fix",
+     lambda: routed(finding(fix_paths=["src/one.txt", "docs/plan/01/stage.json", "src/__pycache__/one.pyc"]),
+                    finding(line=2)),
+     [FixStep("01.1", [C0, C1], "fix")]),
+    ("fix_plan routing: a test path is owned when the finding may change tests",
+     lambda: routed(finding("bug", fix_paths=["src/one.txt", "tests/test_one.py"])),
+     [FixStep("01.1", [C0], "fix")]),
+    ("fix_plan routing: a test path is outside when the finding may not change tests",
+     lambda: routed(finding(fix_paths=["tests/test_one.py"])),
+     [FixStep("01.1", [C0], "revise")]),
+    ("fix_plan routing: paths of one other stage move the fix there",
+     lambda: routed(finding(fix_paths=["src/two.txt", "docs/plan/01/stage.json"])),
+     [FixStep("01.2", [C0], "move")]),
+    ("fix_plan routing: paths split between its own stage and another join revise",
+     lambda: routed(finding(fix_paths=["src/one.txt", "src/two.txt"])),
+     [FixStep("01.1", [C0], "revise")]),
+    ("fix_plan routing: paths no stage owns, or two stages own, join the conflicts' revise step",
+     lambda: fix_plan({C0: finding(line=9, fix_paths=["src/four.txt"]), ("structure", 1, 0): LIMIT,
+                       ("reuse", 1, 0): {**DUP, "action": "remove"},
+                       C1: finding(sid="01.2", file="src/two.txt", fix_paths=["src/one.txt", "src/three.txt"])},
+                      THREE, None, set(), "docs/plan"),
+     [FixStep("01.1", [C0, ("structure", 1, 0), ("reuse", 1, 0), C1], "revise")]),
+    ("fix_plan routing: a move to a stage with no finding of its own is ordered by the reported stage",
+     lambda: routed(finding(fix_paths=["src/two.txt"]), finding(sid="01.3", file="src/three.txt"), finding(line=2),
+                    stages=THREE),
+     [FixStep("01.1", [C2], "fix"), FixStep("01.2", [C0], "move"), FixStep("01.3", [C1], "fix")]),
     ("phase_suite_before_review: no run yet, the suite runs", lambda: suite_reused([], "h1"), None),
     ("review_reuses_passing_suite: passed on HEAD",
      lambda: suite_reused([{"exit": 0, "head": "h1", "when": "review"}], "h1"), {"exit": 0, "head": "h1",
@@ -127,12 +176,13 @@ def test_conflicts_to_reviser():
     # a structure fix and a reuse remove on line 1 of one file, and a conformance fix elsewhere in that file
     found = {("conformance", 1, 0): finding(line=9), ("structure", 1, 0): LIMIT,
              ("reuse", 1, 0): {**DUP, "action": "remove"}, ("reuse", 1, 1): finding(sid="01.2", file="src/two.txt")}
-    assert fix_plan(found, STAGES, None) == [
+    assert fix_plan(found, STAGES, None, set(), "docs/plan") == [
         FixStep("01.1", [("conformance", 1, 0)], "fix"), FixStep("01.2", [("reuse", 1, 1)], "fix"),
         FixStep("01.1", [("structure", 1, 0), ("reuse", 1, 0)], "revise")]
     # one pass's findings on one line do not conflict
     same = {("reuse", 1, 0): DUP, ("reuse", 1, 1): DUP}
-    assert fix_plan(same, STAGES, None) == [FixStep("01.1", [("reuse", 1, 0), ("reuse", 1, 1)], "fix")]
+    assert fix_plan(same, STAGES, None, set(), "docs/plan") == [
+        FixStep("01.1", [("reuse", 1, 0), ("reuse", 1, 1)], "fix")]
 
 
 def test_stopped_fix_rows():

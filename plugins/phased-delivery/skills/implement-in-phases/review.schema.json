@@ -8,7 +8,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["type", "severity", "stage", "file", "line", "evidence", "action"],
+        "required": ["type", "severity", "stage", "file", "line", "evidence", "action", "fix_paths", "removes"],
         "properties": {
           "type": {"enum": ["untraced-change", "internal-check", "bug", "not-done", "test", "assumption", "rule", "unneeded-code",
                             "structure", "leftover", "reuse"]},
@@ -18,6 +18,8 @@
           "line": {"type": "integer", "minimum": 0},
           "evidence": {"type": "string"},
           "action": {"enum": ["remove", "fix", "plan-gap", "question", "note", "mismeasured"]},
+          "fix_paths": {"type": "array", "items": {"type": "string"}},
+          "removes": {"type": "array", "items": {"type": "string"}},
           "size": {"enum": ["local", "stage"]},
           "kind": {"enum": ["limit", "growth", "split", "dense", "boundary", "pattern", "orphan", "unreferenced",
                             "residue", "duplicate", "forbidden", "candidate", "existing"]},

@@ -9,7 +9,7 @@ import re
 import sys
 
 from pd.data.files import load_json, save_json
-from pd.data.plan import read_review
+from pd.data.plan import planned_names, read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
@@ -201,7 +201,8 @@ def _driver_findings(ctx, kind, reviewed):
              "stage": owner.get(m["file"], "phase"),
              "file": m["file"], "line": m["line"], "action": _table_action(m), "kind": m["kind"], "level": m["level"],
              "evidence": f"{m['level']} {m['kind']} {m['name']} {m['metric']} {m['value']}/{m['limit']}: {m['detail']}",
-             "by": "driver"} for m in kept]
+             "fix_paths": [m["file"]], "removes": [m["name"]] if m["kind"] == "unreferenced" else [], "by": "driver"}
+            for m in kept]
     return sorted(made, key=lambda f: (f["file"], f["line"], f["kind"]))
 
 
@@ -221,9 +222,12 @@ def _fix(ctx, args):
         status = {review.entry_key(x): x["status"] for x in phase_record(ctx).get("findings", [])}
         still = {k: f for k, f in args["found"].items() if status.get(k) == "open"}
         stages = read_stages(ctx)
-        shown = ({(m["file"], m["kind"]) for p in ("structure", "reuse") for m in _measure(ctx, stages, p)[0]}
-                 if review.measured(still) else None)
-        steps = review.fix_plan(still, stages, None if shown is None else review.still_measured(still, shown))
+        shown = ({(m["file"], m["kind"]) for m in itertools.chain.from_iterable(
+            _measure(ctx, stages, p)[0] for p in ("structure", "reuse"))} if review.measured(still) else None)
+        steps = review.fix_plan(still, stages, None if shown is None else review.still_measured(still, shown),
+                                planned_names(ctx.plan_dir), plan_rel(ctx))
+        if steps and steps[0].action == "plan-gap":
+            _plan_gap(ctx, steps, args["found"])
         restart = _fix_step(ctx, steps[0], args) if steps else None
         if restart or not steps:
             return {"restart": restart}
@@ -239,10 +243,12 @@ def _fix_step(ctx, step, args):
         return None
     try:
         if step.action == "revise":
-            return _unfixed(ctx, sid, keys, [review.describe(found[k], "open") for k in keys])
+            return _unfixed(ctx, sid, keys, [f"{review.describe(found[k], 'open')}; fix_paths: "
+                                             f"{', '.join(found[k]['fix_paths'])}" for k in keys])
         say(f"fix {sid}: findings {named}")
-        lines = _ladder(ctx, {"stage": sid, "found": [found[k] for k in keys], "tries": 0, "routed": rnd == 1,
-                              "moved": False})
+        # a moved finding is fixed on the stage owning its fix_paths, and is not moved again
+        lines = _ladder(ctx, {"stage": sid, "found": [{**found[k], "stage": sid} for k in keys], "tries": 0,
+                              "routed": rnd == 1, "moved": step.action == "move"})
         return _unfixed(ctx, sid, keys, lines) if lines else _mark(ctx, keys, "fixed")
     except Halt as h:
         restore(ctx)  # a rerun starts from a clean tree
@@ -250,6 +256,13 @@ def _fix_step(ctx, step, args):
             raise Halt(h.reason, h.detail).at("fix", sid) from None
         say(f"fix {sid}: failed in round 2, noted")
         return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
+
+
+def _plan_gap(ctx, steps, found):
+    """Ask the findings of steps' plan-gap steps and halt plan-gap: only a plan change can settle a removed contract."""
+    keys = list(itertools.chain.from_iterable(s.keys for s in steps if s.action == "plan-gap"))
+    _mark(ctx, keys, "asked")
+    raise Halt("plan-gap", "\n".join(review.describe(found[k], "asked") for k in keys)).at("fix", steps[0].stage)
 
 
 def _ladder(ctx, fix):

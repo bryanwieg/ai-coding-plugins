@@ -1,6 +1,7 @@
 """A plan folder: plan.json, its phase folders with phase.json and stage files, and review files."""
 
 import functools
+import itertools
 import json
 import os
 import re
@@ -79,6 +80,16 @@ def read_plan_files(plan_dir: str) -> tuple[dict, list[tuple[dict, dict, dict]]]
     """(plan.json, [(its phase entry, phase.json, {stage id: stage file})]) as they are, unchecked."""
     plan = files.load_json(os.path.join(plan_dir, "plan.json"))
     return plan, [(ph, *_phase_files(os.path.join(plan_dir, ph["dir"]))) for ph in plan["phases"]]
+
+
+def planned_names(plan_dir: str) -> set[str]:
+    """The names in plan.json's phase `provides` and `existing` and in every stage file's `provides` and `uses`."""
+    plan, phases = read_plan_files(plan_dir)
+    flat = itertools.chain.from_iterable
+    briefs = [s["brief"] for s in flat(stages.values() for _, _, stages in phases)]
+    contracts = [*plan.get("existing", []), *flat(ph.get("provides", []) for ph, _, _ in phases),
+                 *flat(b.get("provides", []) for b in briefs)]
+    return {c["name"] for c in contracts} | set(flat(b.get("uses", []) for b in briefs))
 
 
 def stage_names(pdir: str) -> list[str]:

@@ -493,9 +493,23 @@ stage's next builder sees the last attempt's high findings; a size kind
 or an orphan defined outside the brief's files, goes to the reviser as a
 `practice: stage NN.n` problem, and other kinds climb the builder ladder
 first. A review fix that fails is routed the same way in round 1, and a
-failed fix may restart the review once per phase. A fix whose finding needs
+failed fix may restart the review once per phase. Each review finding
+carries `fix_paths` (the files its fix edits) and `removes` (the names it
+deletes), both required arrays that may be empty, and the script routes
+every finding before any fix try. Test paths a fix may change, caches and
+the plan folder do not count as outside the stage. A finding whose
+`fix_paths` all belong to one other stage moves to that stage with no fix
+try on its own. A finding whose `fix_paths` no single stage holds, whether
+they reach outside every stage or split between its own stage and another,
+goes to the reviser without a fix try, once per phase in round 1 and noted
+after that, as after a stopped fix. A finding whose `removes` names a
+contract in the plan's `existing`, `provides` or `uses` halts `plan-gap` in either
+round, with no fix try, because only a plan change can settle it. A finding
+with empty `fix_paths` still reaches the fixer: a fix whose finding needs
 another stage's files stops with `outside <paths>` and moves, with no step
-up, to the stage that owns them, or to the reviser. Before each stage's fix
+up, to the stage that owns them, or to the reviser, so the routing saves
+tries and the stop stays the guard. A moved fixer that stops goes to the
+reviser. Before each stage's fix
 the driver measures again, and a measured finding an earlier fix resolved is
 marked fixed without a call. The stage's second
 practice revision runs the reviser on the top pair, once per phase, only

@@ -7,7 +7,9 @@
       "file": "pd/data/files.py",
       "line": 12,
       "evidence": "save drops the trailing newline",
-      "action": "fix"
+      "action": "fix",
+      "fix_paths": ["pd/data/files.py"],
+      "removes": []
     }
   ],
   "verdict": "not-ready"

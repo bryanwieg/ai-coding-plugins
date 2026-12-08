@@ -222,10 +222,12 @@ def test_report_keywords():
     assert set(audit_sections) <= set(audit_render.SECTIONS)
 
 
-def test_out_of_reach_is_plan_gap():
+def test_out_of_reach_is_routed():
     guides = ROOT / "skills" / "implement-in-phases"
-    rule = ("whose change needs files outside its stage's files, renames a contract or makes a change "
-            "the brief rules out gets action `plan-gap`")
+    rule = ("whose change renames a contract or makes a change the brief rules out gets action `plan-gap` "
+            "instead, with that reason in its `evidence`: no fix inside the stage can resolve it. One whose "
+            "change only needs files outside its stage's files keeps `fix` or `remove`, with those paths in "
+            "`fix_paths`: the driver moves it to the stage that owns them all, or sends it to the reviser.")
     texts = {n: " ".join((guides / n).read_text().split())
              for n in ("structure-reviewer.md", "reuse-reviewer.md", "phase-reviewer.md")}
     assert [n for n, t in texts.items() if rule not in t] == []
