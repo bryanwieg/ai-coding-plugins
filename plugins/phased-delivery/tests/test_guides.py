@@ -298,8 +298,8 @@ PLANNING_TERMS = [
     ("layer-outline", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
      ["jumping to code", "splitting one behaviour", "padding uses"]),
     ("layer-brief", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"],
-     ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Plan-check problems"],
-     ["ignoring the needs lines", "padding uses", "answers"]),
+     ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Items", "Plan-check problems"],
+     ["ignoring the needs lines", "padding uses", "item_answers"]),
     ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
      ["Layer", "Plan folder", "Spec", "Design", "Problems"], ["whole module in one stage", "pattern"]),
     ("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
@@ -317,6 +317,23 @@ def test_planning_guides_terms(name, sections, inputs, terms):
     missing = [t for t in terms if t not in " ".join(text.split())]
     if missing:
         raise TermsMissing(missing)
+
+
+def test_guides_describe_items():
+    def read(name):
+        return " ".join((ROOT / "skills" / "plan-in-phases" / name).read_text().split())
+    brief, outline, selection, reviewer = (read(n) for n in
+                                           ("layer-brief.md", "layer-outline.md", "model-selection.md", "outline-reviewer.md"))
+    assert brief.index("- Stage file:") < brief.index("- Items:") < brief.index("- Plan-check problems:")
+    assert "`item_answers`. The driver copies" in brief
+    for verdict in ("covered_by_check", "`kept`", "in_checks", "pattern found", "fact dropped", "`keep`", "affected", "not_affected"):
+        assert verdict in brief
+    assert "Never answer `split`" in brief and "once, by its `id`" in brief and "unknown `id`" in brief
+    assert "`answers`" not in brief
+    for name, text in (("outline", outline), ("selection", selection), ("brief", brief)):
+        assert "fact-unanswered" not in text and "`kept` entry" not in text, name
+    assert "`answers`" in outline and "`split`" in outline and "`answers`" in selection
+    assert "Kept facts" not in reviewer and "kept-wrong" not in reviewer and "no fact is left out" in reviewer
 
 
 def test_skills_name_the_planning_halts():
