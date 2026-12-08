@@ -99,11 +99,18 @@ def _route(f, stages, plan_rel):
     """(stage, action) of F by its fix_paths: 'fix' on its stage when the gate's scope leaves none outside, 'move'
     to the one other stage whose scope leaves none of them outside, else 'revise'."""
     sid = f["stage"]
-    owned = [k for k in [sid, *stages]
-             if not scope(f["fix_paths"], stages[k]["brief"], True, fix_tests([f]), plan_rel)[0]]
-    if owned and owned[0] == sid:
+    # outside an empty brief: the paths left once the gate's scope drops caches, the plan folder and allowed tests
+    paths = scope(f["fix_paths"], {"files": []}, True, fix_tests([f]), plan_rel)[0]
+    owner = _owner(paths, {sid: stages[sid], **stages}, None)
+    if owner == sid:
         return sid, "fix"
-    return (owned[0], "move") if owned else (sid, "revise")
+    return (owner, "move") if owner else (sid, "revise")
+
+
+def _owner(paths, stages, skip):
+    """The first stage of STAGES but SKIP whose files hold every path of PATHS, or None."""
+    return next((k for k, o in stages.items() if k != skip and set(paths) <= {f["path"] for f in o["brief"]["files"]}),
+                None)
 
 
 def _by_stage(stage_of, keys, action):
@@ -162,8 +169,7 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
 
 def _elsewhere(fix, paths, stages):
     sid = fix["stage"]
-    owner = None if fix["moved"] else next((k for k, o in stages.items() if k != sid
-                                            and set(paths) <= {f["path"] for f in o["brief"]["files"]}), None)
+    owner = None if fix["moved"] else _owner(paths, stages, sid)
     if owner:
         return "move", {**fix, "stage": owner, "found": [{**f, "stage": owner} for f in fix["found"]], "tries": 0,
                         "moved": True}
