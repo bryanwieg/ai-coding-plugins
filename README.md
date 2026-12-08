@@ -332,7 +332,11 @@ parsed with `ast`; Go with Go's own parser, through `go run` of
 `plugins/phased-delivery/pd/measure/measure-go/main.go`, so measuring Go needs `go` on PATH. Test files
 are never measured: plan-check's test-file pattern, or names ending
 `_test.go`, `_test.py` or `conftest.py`. A file that cannot be parsed is
-listed as not measured with the reason.
+listed as not measured with the reason. A changed file that is not `.py` or
+`.go` and that no `linters` entry covers is listed as the bare path; one whose
+linter could not run (executable missing, timeout, nonzero exit with no report
+line) or whose path starts with `-` (never passed to a linter) is listed as
+`<path>: <reason>`, with no finding and no gate failure.
 
 The measurer yields `{findings, not_measured}` and `checks` exits 1 on a high finding.
 A finding has a `kind`: `limit` (a value the change took past its limit),
@@ -342,8 +346,10 @@ with two `for`s, nested conditional expressions), `boundary`, `duplicate`,
 `orphan` (a definition whose last non-test reference the change removed),
 `unreferenced` (a new definition nothing references), `residue` (unused
 locals, unreachable or commented-out code, one-call forwarders, aliases,
-comments about the change, old names), `forbidden` or `candidate` (a new
-function that may repeat one in its directory). Imports and module-level
+comments about the change, old names), `forbidden`, `candidate` (a new
+function that may repeat one in its directory) or `lint` (a line a `linters`
+command reports, on a changed line only, at the entry's level with the
+command's first word as metric). Imports and module-level
 `_` names count references only in their own file, and a test never keeps
 code alive. A new private function with one caller that hands back more than
 2 values is a medium `split` finding (`private_returns`). A module body and a
@@ -376,6 +382,7 @@ entries win by name or key:
               "interface": {"where": path, "shows": str}, "exempt": [glob]}],
  "limits": {"statements" | "nesting" | "branches" | "params" | "returns" | "file_lines": int > 0},
  "premium_reviser": bool,
+ "linters": [{"files": glob, "command": [str], "level": "low" | "medium" | "high"}],
  "fail_level": "high" | "medium",
  "check_rules": [{"files": glob, "tests": path}]}
 ```
@@ -385,6 +392,12 @@ entries win by name or key:
 fnmatch glob; `*` crosses `/`) when no check command of the stage contains
 the path `tests`; an invalid entry is a settings error. This repository's
 registry requires `tests/test_guides.py` for the skills guides.
+
+`linters` (both files' lists are joined; build.json's entry replaces the
+registry's with the same `files`; `level` defaults to `medium`) runs each
+entry once from the repository root, as an argv list with no shell and all its
+matching changed files appended, and cuts a run off after 120 s. Its `lint`
+findings fail the gate by the `fail_level` rule below like any other.
 
 `fail_level` (default `high`) sets the lowest measured level that fails the
 stage gate: with `medium`, each medium finding counts as high.
@@ -413,7 +426,7 @@ review and its fixes and finishes the phase. Every step is a headless
 plan's `build.json` has four required keys, `instructions`,
 `subject_suffix`, `trailers` and `suite`, the command that runs the
 project's whole test suite from the repository root (`''` for none), and
-the optional practice settings `helpers`, `limits` and `premium_reviser`
+the optional practice settings `helpers`, `limits`, `linters` and `premium_reviser`
 (see Measuring practice) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the ladder
 (a premium pin applies only while the premium cap has room, else the ladder
@@ -693,16 +706,23 @@ ask to audit or measure a project's code quality or find its worst
 functions. It runs
 
 ```
-python3 plugins/phased-delivery/scripts/audit.py --repo DIR [--hotspots N] [--review --available PATH] [--out PATH]
+python3 plugins/phased-delivery/scripts/audit.py --repo DIR [--hotspots N] [--review --available PATH] [--no-lint] [--out PATH]
 ```
 
-which measures every listed non-test `.py` and `.go` file as new code with
+which measures every listed non-test `.py` and `.go` file, plus each file a
+registry `linters` glob matches, as new code (every line counts as new) with
 the repository's registry, ranks hotspots (a function, or a file for
 file-level findings) by their findings weighted low 1, medium 3, high 9,
 and with `--review` has the structure and reuse reviewers suggest refactors
 for the top 10 (`--hotspots N`), each on a temporary copy of the files. The
-report has `## Hotspots`, `## Findings` by file and `## Not measured`; the
-skill saves it to
+report has `## Hotspots`, `## Findings` by file, `## Not measured` and
+`## Helper candidates`, which lists each module (a `.py` file or Go package
+directory) imported by 3 or more non-test files outside its own directory that
+no registry helper's `interface.where` names and no `reference` glob matches,
+with its importers and a draft registry entry. A linter command can be any
+program, so the skill shows the user each registry `linters` entry's `files` and
+`command` first and passes `--no-lint` unless the user agrees; `--no-lint` starts
+no linter and leaves out the files only a `linters` glob adds. The skill saves it to
 `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-DD>.md`.
 It reports only: it never edits, commits or plans in the repository.
 The command runs `pd` (`python3 -m pd.cli.audit`). `audit.py` exits 0 even with high findings, and 2 on an invalid registry, an
