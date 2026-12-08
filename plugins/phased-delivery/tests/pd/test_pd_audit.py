@@ -6,8 +6,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-import pytest
-
 from pd.cli import audit as audit_cli
 from pd.measure.helper_candidates import helper_candidates
 
@@ -107,7 +105,6 @@ def test_audit_lints_matching_files(tmp_path, monkeypatch):
 DRAFT = '{"name": "log", "rules": "", "interface": {"where": "lib/log.py:1", "shows": ""}}'
 
 
-@pytest.mark.xfail(raises=AssertionError, strict=True)  # until 02.4 finds the helper candidates
 def test_audit_lists_helper_candidates(tmp_path):
     repo = tmp_path / "r"
     named = {"name": "named", "rules": "log through it", "forbid": [],

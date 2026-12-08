@@ -1,6 +1,7 @@
 """The audit report audit.py prints."""
 
 import itertools
+import json
 
 # the report's ## section titles, in order; the audit-practice skill names them
 SECTIONS = ("Hotspots", "Findings", "Not measured", "Helper candidates")
@@ -23,6 +24,11 @@ def _file_entry(file: str, found) -> str:
     return f"### {file}\n\n" + "\n".join(map(finding_line, found))
 
 
+def _candidate_entry(candidate: dict) -> str:
+    return (f"### {candidate['module']}\n\n- imported by: {', '.join(candidate['importers'])}\n"
+            f"- draft: {json.dumps(candidate['draft'])}")
+
+
 def audit_report(result: dict, count: int) -> str:
     """The Markdown report of result: its first count hotspots with their review lines, every finding by file, then
     what was not measured, then the helper candidates."""
@@ -31,6 +37,7 @@ def audit_report(result: dict, count: int) -> str:
     by_file = itertools.groupby(sorted(result["findings"], key=lambda f: (f["file"], f["line"])), lambda f: f["file"])
     files = [_file_entry(file, found) for file, found in by_file]
     missing = [f"- {p}" for p in result["not_measured"]]
+    helpers = [_candidate_entry(c) for c in result["candidates"]]
     return "\n\n".join(["# Audit", f"## {SECTIONS[0]}", "\n".join(spots) or "none", f"## {SECTIONS[1]}",
                         *(files or ["none"]), f"## {SECTIONS[2]}", "\n".join(missing) or "none",
-                        f"## {SECTIONS[3]}", "none"]) + "\n"
+                        f"## {SECTIONS[3]}", *(helpers or ["none"])]) + "\n"
