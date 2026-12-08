@@ -45,7 +45,7 @@ def run_go(texts):
     out = json.loads(run.stdout)
     return 0, {"functions": [{**f, "file": paths[f["file"]]} for f in out["functions"]],
                **{part: {paths[p]: v for p, v in out[part].items()}
-                  for part in ("definitions", "identifiers", "lines", "residue")}}
+                  for part in ("definitions", "identifiers", "lines", "residue", "bodies")}}
 
 
 def file_counts(out, key, text):
@@ -56,7 +56,7 @@ def file_counts(out, key, text):
     return {"functions": {f["name"]: {**f, "kwargs": False, "dense": [], "defaults": {},
                                       "private": f["name"].rsplit(".", 1)[-1][:1].islower()} for f in functions},
             "names": names, "residue": residue(functions, out["residue"][key], names, text),
-            "boundary": [], "calls": [],
+            "bodies": out["bodies"][key], "boundary": [], "calls": [],
             "refs": collections.Counter(out["identifiers"][key]), "lines": out["lines"][key]}
 
 

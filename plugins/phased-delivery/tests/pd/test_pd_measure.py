@@ -95,6 +95,8 @@ CONSTANTS = ("import os\n\n" + "".join(f"C{i} = {i}\n" for i in range(40))
 MODES = ("import sys\n\n\nclass Modes:\n" + "".join(f"    if sys.flags.debug == {i}:\n        LEVEL = {i}\n"
                                                     for i in range(11))
          + "\n    def run(self, x):\n        if x:\n            return 1\n        return 0 if self else 2\n")
+GO_TABLE = ("package t\n\nvar level = func(x int) int {\n" + "".join(f"\tif x == {i} {{\n\t\tx++\n\t}}\n" for i in range(11))
+            + "\treturn x\n}\n")
 STATEMENTS = ("limit", "growth")
 DUP = ("duplicate",)
 CAND = ("candidate",)
@@ -246,6 +248,9 @@ CASES = [
     # the class body's branches leave out its method's, which is measured as before
     ("class body", {}, {"src/modes.py": MODES}, {}, False, STATEMENTS,
      [f("limit", "src/modes.py:4", "Modes", "branches", 11, "low")]),
+    # a package-level function literal is measured as the file's `<package>` body
+    ("go package body", {}, {"src/t.go": GO_TABLE}, {"marks": GO}, False, STATEMENTS,
+     [f("limit", "src/t.go:1", "<package>", "branches", 11, "low")]),
 ]
 
 

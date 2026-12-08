@@ -1,5 +1,6 @@
 // Command measure-go prints what measure.py reads of Go files: each function's counted statements, nesting,
-// branches, parameters and returns, and each file's definitions, identifier counts, line count and residue items.
+// branches, parameters and returns, and each file's definitions, identifier counts, line count, residue items and
+// package-level body: the statements, nesting and branches of its declarations' function literals.
 //
 // Usage, from this directory so no measured repository's go.mod applies: go run main.go -- FILE...
 // Exit 1 on a parse error.
@@ -32,6 +33,13 @@ type function struct {
 	Body       string `json:"body"`
 }
 
+type body struct {
+	Line       int `json:"line"`
+	Statements int `json:"statements"`
+	Nesting    int `json:"nesting"`
+	Branches   int `json:"branches"`
+}
+
 type definition struct {
 	Name   string `json:"name"`
 	Line   int    `json:"line"`
@@ -46,11 +54,12 @@ type item struct {
 }
 
 type output struct {
-	Functions   []function                `json:"functions"`
-	Definitions map[string][]definition   `json:"definitions"`
-	Identifiers map[string]map[string]int `json:"identifiers"`
-	Lines       map[string]int            `json:"lines"`
-	Residue     map[string][]item         `json:"residue"`
+	Functions   []function                 `json:"functions"`
+	Definitions map[string][]definition    `json:"definitions"`
+	Identifiers map[string]map[string]int  `json:"identifiers"`
+	Lines       map[string]int             `json:"lines"`
+	Residue     map[string][]item          `json:"residue"`
+	Bodies      map[string]map[string]body `json:"bodies"`
 }
 
 func main() {
@@ -60,7 +69,7 @@ func main() {
 	}
 	fset := token.NewFileSet()
 	out := output{[]function{}, map[string][]definition{}, map[string]map[string]int{}, map[string]int{},
-		map[string][]item{}}
+		map[string][]item{}, map[string]map[string]body{}}
 	for _, path := range args {
 		file, src, err := parse(fset, path)
 		if err != nil {
@@ -72,6 +81,7 @@ func main() {
 		out.Definitions[path], out.Identifiers[path] = measureFile(fset, file)
 		out.Lines[path] = fset.File(file.Pos()).LineCount()
 		out.Residue[path] = append(commentedCode(src, functions), residue(fset, file)...)
+		out.Bodies[path] = map[string]body{"<package>": packageBody(file)}
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -157,8 +167,37 @@ func qualname(d *ast.FuncDecl) string {
 // count gives a function's counts; function literals count toward it, an error return counts nothing and a
 // trailing error result is not one of its returns.
 func count(fset *token.FileSet, path string, d *ast.FuncDecl) function {
+	statements, branches := tally(d.Body)
+	results := d.Type.Results
+	returns := arity(results)
+	if returns > 0 && isIdent(results.List[len(results.List)-1].Type, "error") {
+		returns--
+	}
+	signature := *d
+	signature.Doc, signature.Body = nil, nil
+	return function{path, qualname(d), fset.Position(d.Pos()).Line, fset.Position(d.End()).Line,
+		statements, depth(d.Body, 0), branches, arity(d.Type.Params), returns, render(fset, &signature), render(fset, d.Body)}
+}
+
+// packageBody gives the counts of the file's declarations outside functions, as measure.py's `<module>` body: a
+// declaration is not a statement, the statements and branches of its function literals are.
+func packageBody(file *ast.File) body {
+	b := body{Line: 1}
+	for _, decl := range file.Decls {
+		if d, ok := decl.(*ast.GenDecl); ok {
+			statements, branches := tally(d)
+			b.Statements += statements
+			b.Branches += branches
+			b.Nesting = max(b.Nesting, depth(d, 0))
+		}
+	}
+	return b
+}
+
+// tally counts the statements and branches under n; an error return counts nothing.
+func tally(n ast.Node) (int, int) {
 	statements, branches := 0, 0
-	ast.Inspect(d.Body, func(n ast.Node) bool {
+	ast.Inspect(n, func(n ast.Node) bool {
 		if n == nil || errReturn(n) {
 			return false
 		}
@@ -173,15 +212,7 @@ func count(fset *token.FileSet, path string, d *ast.FuncDecl) function {
 		}
 		return true
 	})
-	results := d.Type.Results
-	returns := arity(results)
-	if returns > 0 && isIdent(results.List[len(results.List)-1].Type, "error") {
-		returns--
-	}
-	signature := *d
-	signature.Doc, signature.Body = nil, nil
-	return function{path, qualname(d), fset.Position(d.Pos()).Line, fset.Position(d.End()).Line,
-		statements, depth(d.Body, 0), branches, arity(d.Type.Params), returns, render(fset, &signature), render(fset, d.Body)}
+	return statements, branches
 }
 
 // arity counts a field list's entries, each name or unnamed type one; nil has none.

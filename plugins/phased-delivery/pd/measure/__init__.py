@@ -232,8 +232,8 @@ def python_findings(olds, news, limits):
 
 
 def body_findings(path, now, was, limits):
-    """Limit and growth findings of a file's module and class bodies, now and was its counts; Go counts have no
-    bodies."""
+    """Limit and growth findings of a file's module and class bodies (a Go file's `<package>` body), now and was its
+    counts."""
     before = (was or {}).get("bodies", {})
     sites = [({"file": path, "line": c["line"], "name": q, "edited": q in before}, c, before.get(q, {}))
              for q, c in now.get("bodies", {}).items()]
