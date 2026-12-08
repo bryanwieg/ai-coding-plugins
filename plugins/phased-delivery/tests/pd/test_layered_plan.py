@@ -131,6 +131,13 @@ def test_outline_phase_gate(tmp_path):
                         "--outline-phase", "02")
     assert code == 0, rows
 
+    def only_01(f):  # 01 outlined alone; check_rate, which plan.json gives phase 01, is used only by phase 02
+        del f["02-p/02.1.json"]
+        f["plan.json"]["outcomes"][0]["phase"] = "01"
+        brief(f, "01.2")["uses"] = []
+    code, rows, _ = run(tmp_path / "only-01", changed(gated, only_01), "--outline-phase", "01")
+    assert "internal" not in {x["kind"] for x in rows}, rows
+
 
 def test_phase_contracts(tmp_path):
     def broken(f):  # 02 lists no files and a contract no stage gives; 01 omits check_rate, which 02.1 uses; O1 in docs
