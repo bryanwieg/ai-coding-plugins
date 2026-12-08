@@ -30,10 +30,10 @@ def stage_readers(top: str, tracked: list[str], brief: dict) -> list[dict]:
 
 
 def _patterns(brief):
-    """The stage's retired, changed and callable names as patterns: retires and deleted files' names, provides and
-    uses, provided functions and classes."""
+    """The stage's retired, changed and callable names as patterns: retires and deleted files' names, provides,
+    provided functions and classes. `uses` names are left out: a stage that only uses a contract does not change it."""
     retired = brief["load"]["retires"] + [os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"]
-    changed = [c["name"] for c in brief["provides"]] + brief["uses"]
+    changed = [c["name"] for c in brief["provides"]]
     called = [c["name"] for c in brief["provides"] if c["kind"] in CALLABLE]
     return {"retired": re.compile(_either(retired)), "quoted": re.compile(rf"([\"'])({_either(changed)})\1"),
             "changed": _word(changed), "called": _word(called)}
@@ -99,7 +99,6 @@ def _callers(path, text, scope):
     if not m or (parsed and not scope["stage"] & set(imported(scope["top"], path))):
         return ""
     return f"calls {m.group(0)}"
-
 
 
 def plan_readers(top: str, tracked: list[str], plan: dict) -> list[dict]:

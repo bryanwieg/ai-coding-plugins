@@ -39,9 +39,9 @@ def test_plan_readers_keeps_stored_ids(tmp_path):
     assert plan_readers(str(tmp_path), tracked, {**plan, "readers": first}) == first
 
 
-def brief(files, provides=(), retires=()):
+def brief(files, provides=(), retires=(), uses=()):
     return {"files": [{"path": p, "action": a, "role": "", "lines": "under 30"} for p, a in files],
-            "provides": [{"kind": k, "name": n, "shape": "", "used_by": []} for k, n in provides], "uses": [],
+            "provides": [{"kind": k, "name": n, "shape": "", "used_by": []} for k, n in provides], "uses": list(uses),
             "load": {"retires": list(retires)}}
 
 
@@ -64,6 +64,9 @@ def test_stage_readers_keys_and_docs(tmp_path):
     assert stage_readers(str(tmp_path), tracked, b) == [
         {"file": "config.json", "evidence": 'key "reason" under "why"', "rule": "keys"},
         {"file": "docs/guide.md", "evidence": "names stage_readers", "rule": "docs"}]
+    used = write(tmp_path / "used", {"config.json": '{"item": 1}\n', "docs/guide.md": "Each item is listed.\n"})
+    only_used = brief([("pd/readers.py", "edit")], provides=[("format", "reason")], uses=["item"])
+    assert stage_readers(str(tmp_path / "used"), used, only_used) == []
 
 
 def test_stage_readers_callers(tmp_path):
