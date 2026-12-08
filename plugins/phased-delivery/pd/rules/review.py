@@ -17,8 +17,8 @@ STEP_RANK = ("plan-gap", "fixed", "fix", "move")
 class FixStep(NamedTuple):
     """One step of a round's fixes: stage the stage id, keys the (pass, round, index) of its findings, and action
     'fix' (a fixer call), 'fixed' (measured no longer, marked without a call), 'move' (a fix on the one other stage
-    owning every path outside the finding's stage), 'revise' (findings whose actions conflict or whose paths no one
-    other stage owns, given to the reviser as one problem) or 'plan-gap' (findings removing a planned contract)."""
+    whose scope holds every `fix_paths` path), 'revise' (findings whose actions conflict or whose outside paths no
+    one other stage holds, given to the reviser as one problem) or 'plan-gap' (findings removing a planned contract)."""
     stage: str
     keys: list
     action: str
