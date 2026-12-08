@@ -22,7 +22,7 @@ from pd.services.plan_check import listed_items
 from pd.services.readers import stage_readers
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
-                                     read_stages, restore, say, utc)
+                                     plan_rel, read_stages, restore, say, utc)
 from pd.services.stats import work_report
 
 # a module import: planner_call imports this module's load_json, so a name import here would be circular
@@ -179,7 +179,10 @@ def _bullets(head, rows):
 def _list_items(ctx, path, dims):
     """The outline stage's items at dims, saved in its record.items before the brief call, which may not change it."""
     s = load_json(path)
-    hits = stage_readers(ctx.top, ctx.git.tracked(), s["brief"])  # the working tree is at the stage's base (D9)
+    plan = plan_rel(ctx) + "/"
+    # the working tree is at the stage's base (D9); the plan's own files name its contracts but never read them
+    tracked = [p for p in ctx.git.tracked() if not p.startswith(plan)]
+    hits = stage_readers(ctx.top, tracked, s["brief"])
     # listed_items lists no readers: stage_items numbers them, without rows, as the r items after listed_items' own
     readers = [i for i in stage_items([], s["brief"], dims, [], hits) if i["kind"] == "reader"]
     items = listed_items(ctx.plan_dir, s["brief"], dims, load_settings(ctx.top, ctx.plan_dir)["check_rules"]) + readers
