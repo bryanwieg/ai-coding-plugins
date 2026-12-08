@@ -23,6 +23,18 @@ def test_old_format_named(tmp_path):
     assert found["level"] == "error" and all(w in found["msg"] for w in ("kept", "fact", "rerun the outline or prepare"))
 
 
+
+def test_old_format_done_stage_read(tmp_path):
+    """A done stage's brief is history: its kept entries with fact are read with no old-format error."""
+    repo = make_repo(tmp_path)
+    doc = read(repo, "01.1.json")
+    old = {**doc["brief"], "kept": [{"fact": "after_run", "reason": "reads the suite"}]}
+    (repo / PHASE / "01.1.json").write_text(json.dumps({**doc, "brief": old, "record": {**doc["record"], "commit": "abc"}}))
+    result = subprocess.run([sys.executable, PLUGIN / "scripts" / "plan-check.py", repo / PLAN_DIR, "--repo", repo],
+                            capture_output=True, text=True)
+    rows = [json.loads(x) for x in result.stdout.splitlines()]
+    assert not [x for x in rows if x.get("kind") == "old-format" or "kept" in x.get("msg", "")], result.stdout
+
 def row(tier, rating):
     return {"tier": tier, "premium": False, "fast": False, "cost": tier,
             "ratings": {k: rating for k in ("coding", "comprehension", "context", "thinking")}}

@@ -182,14 +182,18 @@ def _brief_of(path):
 
 
 def _stage_loaded(path, schema, file):
-    """load_checked's result, a brief whose kept entries hold fact named old-format in place of its schema error."""
+    """load_checked's result, a brief whose kept entries hold fact named old-format in place of its schema error,
+    unless the stage is done."""
     data, found = load_checked(path, schema, file)
     kept = (_brief_of(path) or {}).get("kept")
     if not (isinstance(kept, list) and any(isinstance(x, dict) and "fact" in x for x in kept)):
         return data, found
+    rest = [x for x in found if (x["where"], x["msg"]) != ("/brief", "unknown field 'kept'")]
+    if not rest and stage_status(load_json(path)) == "done":  # a built brief is history: nothing answers it again
+        return load_json(path), []
     old = problem(file, "/brief/kept", "old-format", "kept entries with fact are the old format; rerun the outline or "
                                                      "prepare to answer the brief's items in item_answers")
-    return None, [old, *(x for x in found if (x["where"], x["msg"]) != ("/brief", "unknown field 'kept'"))]
+    return None, [old, *rest]
 
 
 def _load_phase(plan_dir, ph, schemas):
