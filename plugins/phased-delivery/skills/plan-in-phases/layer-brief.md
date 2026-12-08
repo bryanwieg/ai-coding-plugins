@@ -24,7 +24,8 @@ and `load` name as it is now, since earlier stages have changed it, then write
 the whole brief in this field order: `revision`, `title`, `kind`, `order`,
 `provides`, `uses`, `goal`, `context`, `behaviour`,
 `external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`,
-`item_answers`. The driver copies `files` from the outline.
+`item_answers`. The driver copies `files` from the outline, and `kind` when
+it is left out.
 
 **Kept unchanged:** `revision`, `title`, `kind`, `order`, `provides`,
 `uses` and each outcome entry of `tests`. A change to one of these is a

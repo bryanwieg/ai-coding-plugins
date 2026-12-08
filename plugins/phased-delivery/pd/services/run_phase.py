@@ -219,7 +219,8 @@ def _write_brief(ctx, path, brief):
     problems of a changed outline field or test, else the check's errors."""
     s = load_json(path)
     old = s["brief"]
-    brief = {**brief, "files": old["files"]}  # not in the brief's schema: the outline's files stand
+    # files is not in the brief's schema and kind is optional there: a locked field left out keeps the outline's
+    brief = {**{k: old[k] for k in LOCKED if k in old}, **brief, "files": old["files"]}
     sid, file = os.path.basename(path)[:-5], os.path.relpath(path, ctx.plan_dir)
     changed_keys = [k for k in LOCKED if brief.get(k) != old.get(k)]
     lost = [t["test"] for t in old["tests"] if t not in brief.get("tests", [])]
