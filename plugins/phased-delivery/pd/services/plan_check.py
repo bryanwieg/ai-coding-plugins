@@ -9,7 +9,7 @@ import re
 from typing import NamedTuple
 
 from pd.data.files import load_json
-from pd.data.plan import is_outline, is_test, load_checked, outline_schema, read_plan_files, schema, stage_names
+from pd.data.plan import is_outline, load_checked, outline_schema, read_plan_files, schema, stage_names
 from pd.data.records import stage_status
 from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
@@ -27,6 +27,7 @@ from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_message
 from pd.rules.tiers import choose
 from pd.services.load import dimensions
 from pd.services.models import MODELS_TABLE, offered_rows
+from pd.services.script_tests import script_tests
 from pd.services.sources import over_limit_problems, relocated
 
 LAYERED = 3  # a layered plan, which must answer its stages' load facts and routing candidates
@@ -324,7 +325,7 @@ def _repo_problems(sid, s, ctx):
     scoped = [problem(file, sid, "checks-scope", f"check runs all of {', '.join(w)}; select the stage's tests with "
                                                  "::name or -k") for w in whole if w]
     tests = [problem(file, sid, kind, f"{', '.join(missed)} mention {what}; add them to files or checks")
-             for kind, what, missed in _script_tests(b, ctx) if missed]
+             for kind, what, missed in script_tests(b, ctx) if missed]
     return (cites + scoped + tests + _unrun_rules(sid, s, ctx["rules"]) + _unlisted_fixtures(sid, s, ctx)
             + over_limit_problems(sid, s, ctx["git"]))
 
@@ -362,35 +363,6 @@ def _cite_msg(x, s, git):
     if not os.path.exists(os.path.join(git.top, m.group(1))):
         return f"{m.group(1)}: no such file"
     return f"{cite} does not show {shows!r}; copy shows exactly from the cited lines, one run of their words"
-
-
-def _script_tests(b, ctx):
-    """(kind, what, tests) for the tracked test files, named by neither the stage's files nor its checks, naming a
-    non-test file it deletes or edits by over 150 lines (an error: such tests likely break), or that it edits less."""
-    code = [f for f in b["files"] if f["action"] in ("edit", "delete") and not is_test(f["path"])]
-    big = {os.path.basename(f["path"]) for f in code if f["action"] == "delete" or f.get("lines") == "over 150"}
-    small = {os.path.basename(f["path"]) for f in code if f["action"] == "edit"} - big
-    removed = _naming(b, ctx, big)
-    return [("script-tests-removed", "a file it deletes or rewrites", removed),
-            ("script-tests", "an edited file", [t for t in _naming(b, ctx, small) if t not in removed])]
-
-
-def _naming(b, ctx, names):
-    """Tracked test files naming one of names, named by neither the brief's files nor its checks."""
-    if not names:
-        return []
-    named = {f["path"] for f in b["files"]}
-    checks = "\0".join(b["checks"])
-    top = ctx["git"].top
-    candidates = [t for t in ctx["tracked"] if is_test(t) and t not in named and t not in checks
-                  and os.path.isfile(os.path.join(top, t))]
-    pattern = re.compile("|".join(map(re.escape, names)))
-    return sorted(t for t in candidates if pattern.search(_text(os.path.join(top, t))))
-
-
-def _text(path):
-    with open(path, errors="replace") as f:
-        return f.read()
 
 
 def _load_problems(sid, s, ctx):
