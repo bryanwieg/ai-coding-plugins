@@ -12,7 +12,7 @@ from pd.data.plan import is_test
 from pd.measure import module_files, read_text
 
 # The Go import rules of pd/services/sources.py, re-written here: services is a higher layer than measure.
-GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
+GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|((?:[\w.]+\s+)?"[^"]+"))', re.M)
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
 MIN_IMPORTERS = 3
 

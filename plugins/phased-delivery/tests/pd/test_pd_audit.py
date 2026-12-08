@@ -180,9 +180,10 @@ def test_helper_candidates_exclusions(tmp_path):
 def test_helper_candidates_go_package(tmp_path):
     users = {"a/m.go": GO_USER.format("a"), "b/m.go": 'package b\n\nimport "example.com/app/pkg/log"\n',
              "c/m.go": 'package c\n\nimport (\n\tl "example.com/app/pkg/log"\n)\n',
+             "d/m.go": 'package d\n\nimport l "example.com/app/pkg/log"\n',
              "pkg/log/z.go": "package log\n", "pkg/log/c.go": "package log\n", "pkg/log/a_test.go": "package log\n"}
     found = candidates(tmp_path / "1", {"go.mod": GO_MOD, **users})
-    assert found == [{"module": "pkg/log", "importers": ["a/m.go", "b/m.go", "c/m.go"],
+    assert found == [{"module": "pkg/log", "importers": ["a/m.go", "b/m.go", "c/m.go", "d/m.go"],
                       "draft": {"name": "log", "rules": "", "interface": {"where": "pkg/log/c.go:1", "shows": ""}}}]
     assert candidates(tmp_path / "2", users) == []
 
