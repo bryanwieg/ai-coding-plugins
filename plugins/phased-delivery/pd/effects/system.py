@@ -10,6 +10,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import NamedTuple
 
+# claude -p without an entrypoint label was measured to use about 25% more subscription quota per token
+ENTRYPOINT = {"CLAUDE_CODE_ENTRYPOINT": "phased-delivery"}
 STOP_GRACE = 10.0  # seconds a stopped group gets to exit after TERM before KILL
 
 
