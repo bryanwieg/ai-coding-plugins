@@ -58,9 +58,12 @@ def test_stage_readers_retired_text(tmp_path):
     tracked = write(tmp_path, {
         "tests/test_old.py": "assert cfg['old_limit']\nassert 'old_limit'\n",
         "tests/test_in_stage.py": "old_limit = 1\n", "tests/test_legacy.py": "# covers legacy.py\n",
-        "tests/test_none.py": "pass\n", "app/uses.py": "old_limit = 2\n"})
-    b = brief([("tests/test_in_stage.py", "edit"), ("app/legacy.py", "delete")], retires=["old_limit"])
+        "tests/test_none.py": "pass\n", "app/uses.py": "old_limit = 2\n",
+        "tests/test_a.py": "assert 'fact-unanswered' in out\n", "tests/test_prose.py": "the error\n"})
+    b = brief([("tests/test_in_stage.py", "edit"), ("app/legacy.py", "delete")],
+              retires=["the `fact-unanswered` error", "old_limit"])
     assert stage_readers(str(tmp_path), tracked, b) == [
+        {"file": "tests/test_a.py", "evidence": "names fact-unanswered", "rule": "tests"},
         {"file": "tests/test_legacy.py", "evidence": "names legacy.py", "rule": "tests"},
         {"file": "tests/test_old.py", "evidence": "names old_limit", "rule": "tests"}]
 

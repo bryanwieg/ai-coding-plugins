@@ -32,11 +32,17 @@ def stage_readers(top: str, tracked: list[str], brief: dict) -> list[dict]:
 def _patterns(brief):
     """The stage's retired, changed and callable names as patterns: retires and deleted files' names, provides,
     provided functions and classes. `uses` names are left out: a stage that only uses a contract does not change it."""
-    retired = brief["load"]["retires"] + [os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"]
+    named = itertools.chain.from_iterable(map(_names, brief["load"]["retires"]))
+    retired = list(named) + [os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"]
     changed = [c["name"] for c in brief["provides"]]
     called = [c["name"] for c in brief["provides"] if c["kind"] in CALLABLE]
     return {"retired": re.compile(_either(retired)), "quoted": re.compile(rf"([\"'])({_either(changed)})\1"),
             "changed": _word(changed), "called": _word(called)}
+
+
+def _names(entry):
+    # a prose entry names its retired things in backticks; matched whole it would hit nothing
+    return re.findall(r"`([^`]+)`", entry) or [entry]
 
 
 def _either(names):
