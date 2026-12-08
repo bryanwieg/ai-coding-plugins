@@ -338,6 +338,9 @@ PASSES = [
     ("built small phase", small_phase(True), ()),
     ("phases declared", deps(["01"], ["check_rate"]), ()),
     ("split stage order", split_stage, ()),
+    ("existing path deleted by a built stage", lambda f: (
+        f["plan.json"]["existing"][0].update(path="app/gone.py"), f[P1 + "01.1.json"]["record"].update(commit="abc1234"),
+        brief(f, "01.1")["files"].append({"path": "app/gone.py", "action": "delete", "role": "r", "lines": "under 30"})), ()),
     ("note names its phase's decision", lambda f: f[P1 + "phase.json"]["brief"]["notes"].append("Follows D1."), ()),
 ]
 NEWER_ATTEMPT = {"revision": 1, "n": 1, "fix": False, "tool": "claude-code", "model": "opus", "effort": "high",

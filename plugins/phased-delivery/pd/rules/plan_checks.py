@@ -35,8 +35,8 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
                       + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
     kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else []
     uncovered = [] if outline else _uncovered(plan, stages)  # tests are not an outline field
-    return (_numbering(plan) + _decisions(plan) + _registry(plan, names, present) + _plan_shapes(plan)
-            + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
+    return (_numbering(plan) + _decisions(plan) + _registry(plan, names) + _existing_paths(plan, present, stages)
+            + _plan_shapes(plan) + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
             + _phase_depends(plan, stages, contracts) + kinds + uncovered + _outcome_tests(plan, stages, pos))
 
 
@@ -78,7 +78,7 @@ def _plan_shapes(plan):
     return [problem(F, num, "shape", _over_shape(c)) for num, c in over if len(c["shape"]) > SHAPE_MAX[c["kind"]]]
 
 
-def _registry(plan, names, present):
+def _registry(plan, names):
     # caught here, at the plan gate: before outlines no stage provides the name, and an outline cannot edit existing
     rebuilt = {e["name"] for e in plan["existing"]} & {c["name"] for ph in plan["phases"] for c in ph.get("provides", [])}
     found = [problem(F, name, "existing", f"{name}: in existing and in a phase's provides; existing holds no name a "
@@ -86,10 +86,18 @@ def _registry(plan, names, present):
     found += [problem(F, name, "registry", f"{name}: more than one provider; a name in uses must resolve to exactly "
                                            "one stage's provides or one existing entry")
               for name in sorted({n for n in names if names.count(n) > 1} - rebuilt)]
+    return found
+
+
+def _existing_paths(plan, present, stages):
+    # a built stage that deletes an existing entry's file, as planned, leaves no path to find
+    deleted = {f["path"] for sid, f in brief_items(stages, "files")
+               if f["action"] == "delete" and stages[sid]["record"].get("commit")}
+    found = []
     for e in plan["existing"]:
         m = WHERE.fullmatch(e["path"])
         path = m.group(1) if m else e["path"]
-        if path not in present:
+        if path not in present and path not in deleted:
             found.append(problem(F, e["name"], "ref", f"{e['name']}: existing path {path} not found"))
     return found
 
