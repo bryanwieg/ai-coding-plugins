@@ -128,10 +128,12 @@ writes:
     you would add, or a finding you cannot settle that may need a change,
     for the user) or `note` (you recommend keeping the code as it is and
     the user only needs to know why; it does not halt the phase).
-    A finding, measured or your own, whose change needs files outside its
-    stage's files, renames a contract or makes a change the brief rules out
-    gets action `plan-gap` instead, with that reason in its `evidence`: no
-    fix inside the stage can resolve it.
+    A finding, measured or your own, whose change renames a contract or
+    makes a change the brief rules out gets action `plan-gap` instead, with
+    that reason in its `evidence`: no fix inside the stage can resolve it.
+    One whose change only needs files outside its stage's files keeps `fix`
+    or `remove`, with those paths in `fix_paths`: the driver moves it to the
+    stage that owns them all, or sends it to the reviser.
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line
     fix the evidence spells out, a rename), otherwise `stage`. A `local`

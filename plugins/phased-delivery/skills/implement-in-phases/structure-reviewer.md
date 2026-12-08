@@ -114,10 +114,13 @@ Give `kind` and `level`, in the measurer's bands: `high` when the value is
 over 1.5 times its limit, `medium` when over 1.25 times, otherwise `low`;
 `low` for a metric with no limit. A high finding has severity
 `blocking`; others `should-fix`. Use action `fix`, or `remove` when the
-alternative only deletes code. A finding, measured or your own, whose change needs files outside its
-stage's files, renames a contract or makes a change the brief rules out
+alternative only deletes code. A finding, measured or your own, whose change renames a contract or
+makes a change the brief rules out
 gets action `plan-gap` instead, with that reason in its `evidence`: no
-fix inside the stage can resolve it. Give `size`: `local` when the change is in
+fix inside the stage can resolve it. One whose change only needs files
+outside its stage's files keeps `fix` or `remove`, with those paths in
+`fix_paths`: the driver moves it to the stage that owns them all, or
+sends it to the reviser. Give `size`: `local` when the change is in
 one function and leaves nothing to decide, otherwise `stage`. A finding's `stage` is
 the stage whose files its fix changes; a fix that would change files of more than
 one stage gets `phase`.
