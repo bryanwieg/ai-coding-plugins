@@ -100,6 +100,7 @@ def test_audit_lints_matching_files(tmp_path, monkeypatch):
     marker.unlink()
     status, out = pd_audit("--repo", str(repo), "--no-lint")
     assert status == 0 and " lint line " not in out and not marker.exists()
+    assert "## Not measured\n\nnone\n" in out
 
 
 DRAFT = '{"name": "log", "rules": "", "interface": {"where": "lib/log.py:1", "shows": ""}}'
