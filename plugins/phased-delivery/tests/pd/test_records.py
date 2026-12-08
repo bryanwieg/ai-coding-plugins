@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from pd.data import plan, records, settings
+from pd.data import files, plan, records, settings
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plan"
 REPO = Path(__file__).resolve().parents[4]
@@ -68,13 +68,13 @@ def check_settings(tmp_path):
     assert loaded == {"helpers": [{"name": "a", "rules": "use a2", "forbid": [], "interface": {"where": "w", "shows": "s"}},
                                   {"name": "b", "rules": "use b", "forbid": []}],
                       "limits": {"statements": 30, "nesting": 2}, "reference": [], "premium_reviser": False,
-                      "fail_level": "high", "check_rules": [RULE, {"files": "b/*", "tests": "tests/test_b.py"}]}
+                      "fail_level": "high", "check_rules": [RULE, {"files": "b/*", "tests": "tests/test_b.py"}], "linters": []}
     assert loaded["helpers"][0] == {**helper, "rules": "use a2", "forbid": []}
     assert loaded["limits"] == {"statements": 30, "nesting": 2} and loaded["premium_reviser"] is False
     assert settings.load_settings(str(tmp_path), None) == {
         "helpers": [helper, {"name": "b", "rules": "use b", "forbid": []}], "limits": {"statements": 20, "nesting": 2},
-        "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": [RULE]}
-    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": []}
+        "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": [RULE], "linters": []}
+    assert settings.load_settings(str(tmp_path / "none"), None) == {"helpers": [], "limits": {}, "reference": [], "premium_reviser": True, "fail_level": "high", "check_rules": [], "linters": []}
     assert settings.load_settings(str(REPO), None)["check_rules"] == [
         {"files": "plugins/*/skills/*.md", "tests": "plugins/phased-delivery/tests/test_guides.py"}]
     write(tmp_path / "plan" / "build.json", {"limits": {"lines": 3}})
@@ -98,6 +98,12 @@ def check_parity():
              "src/a.py": False, "testing/a.py": False, "plugins/phased-delivery/pd/__init__.py": False}
     for path, want in paths.items():
         assert plan.is_test(path) == want, path
+    lint = {"kind": "lint", "file": "a.sh", "line": 2, "name": "", "metric": "shellcheck", "value": 1, "limit": 0,
+            "level": "medium", "edited": True, "detail": "note: Double quote [SC2086]"}
+    linted = {**stage, "record": {**stage["record"], "attempts": [
+        {**stage["record"]["attempts"][0], "measured": [lint]}]}}
+    assert files.validate(stage, plan.schema("stage")) == []
+    assert files.validate(linted, plan.schema("stage")) == []
 
 
 def test_records_and_settings(tmp_path):

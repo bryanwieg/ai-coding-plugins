@@ -100,7 +100,14 @@ build.json's and the registry's lists are joined. `review_pair: "<model>
 <effort>"`, a row of the plan's `models.md`, pins the phase review and the
 architecture review to that row instead of the `review` or `top` pick, for a
 trial of a cheaper reviewer; the driver halts when no offered row has that
-name.
+name. `linters`, a list of `{files: glob, command: [argv], level}`, runs each
+entry's `command` from the repository root, with each changed non-test file
+matching `files` (an fnmatch glob) that the measurer does not parse
+appended, and gives each
+report line on an added or changed line as a `lint` finding of `level`
+(`low`, `medium` or `high`, default `medium`); build.json's and the
+registry's lists are joined, and a build.json entry replaces the registry's
+entry with the same `files`.
 
 ## Run the plan driver
 

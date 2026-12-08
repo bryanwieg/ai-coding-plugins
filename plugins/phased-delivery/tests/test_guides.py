@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from pd.cli import audit as audit_cli
 from pd.render import assess as assess_render, audit as audit_render, stats as stats_render
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -86,7 +87,7 @@ def test_no_undefined_judgment_words():
 
 def test_practice_reviewer_guides():
     guides = ROOT / "skills" / "implement-in-phases"
-    kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern"],
+    kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"],
              "reuse-reviewer.md": ["orphan", "unreferenced", "residue", "duplicate", "forbidden", "candidate",
                                    "existing"]}
     shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
@@ -207,6 +208,10 @@ def test_assess_skill():
     assert "assess-delivery" in after_last
 
 
+class TermsMissing(AssertionError):
+    """A guide's body lacks its key terms; its stage has not written it yet."""
+
+
 def test_report_keywords():
     skills = ROOT / "skills"
     assess, implement, audit = (" ".join((skills / d / "SKILL.md").read_text().split())
@@ -214,12 +219,16 @@ def test_report_keywords():
     sections = re.search(r"Read every section: ([^.]+)\.", assess).group(1).split(", ")
     columns = set(re.findall(r"`([A-Z][A-Za-z /]*)`", assess + implement))
     audit_sections = re.findall(r"`## ([^`]+)`", audit)
-    assert "Work by model" in sections and "Clean" in columns and audit_sections == ["Not measured"]
+    assert "Work by model" in sections and "Clean" in columns
     report = "scripts/run-plan.py <plan dir> --spec <spec> --report >> work-report.md"
     assert "Planning calls" in sections and report in implement
     assert set(sections) <= set(assess_render.SECTIONS)
     assert columns <= set(stats_render.COLUMNS)
     assert set(audit_sections) <= set(audit_render.SECTIONS)
+    assert audit_cli.parse_args(["--repo", ".", "--no-lint"]).no_lint
+    missing = [t for t in ("linters", "--no-lint") if t not in audit]
+    if audit_sections != ["Not measured", "Helper candidates"] or missing:
+        raise TermsMissing(audit_sections, missing)
 
 
 def test_out_of_reach_is_routed():
@@ -282,12 +291,18 @@ def test_readme_names_existing_scripts():
     assert not any(script_problems(ROOT.parents[1] / "README.md"))
 
 
-class TermsMissing(AssertionError):
-    """A guide's body lacks its key terms; its stage has not written it yet."""
-
-
 def unwritten(*terms):
     return pytest.param(*terms, marks=pytest.mark.xfail(raises=TermsMissing, strict=True))
+
+
+def test_guides_describe_linters():
+    skills = ROOT / "skills"
+    wanted = {"plan-in-phases/SKILL.md": ["`linters`", "`files`", "`command`", "`level`"],
+              "implement-in-phases/structure-reviewer.md": ["| `lint` |"]}
+    texts = {name: " ".join((skills / name).read_text().split()) for name in wanted}
+    missing = [(name, t) for name, terms in wanted.items() for t in terms if t not in texts[name]]
+    if missing:
+        raise TermsMissing(missing)
 
 
 PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Problems", "Findings"]

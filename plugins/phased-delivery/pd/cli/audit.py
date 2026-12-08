@@ -1,12 +1,14 @@
 """Measure a whole repository against the practice limits and rank its hotspots.
 
 Usage:
-  python3 -m pd.cli.audit --repo DIR [--hotspots N] [--review --available PATH [--table PATH]] [--out PATH]
+  python3 -m pd.cli.audit --repo DIR [--hotspots N] [--no-lint] [--review --available PATH [--table PATH]] [--out PATH]
 
 Prints a Markdown report: ## Hotspots (the N files and functions with the
 highest score, default 10), ## Findings (every finding, by file) and
-## Not measured. Every listed non-test .py and .go file is measured as new,
-so no finding compares with a base. A score sums 1 per low, 3 per medium
+## Not measured, then ## Helper candidates. Every listed non-test .py and .go
+file is measured as new, so no finding compares with a base. --no-lint starts
+no command of the registry's linters and leaves out the files only a linters
+glob would add. A score sums 1 per low, 3 per medium
 and 9 per high finding. --out also writes the report to PATH, which must be
 outside DIR. --review runs the structure and reuse reviewer guides headless,
 on the pass role's pick of the models table (--table, default the plugin's
@@ -35,6 +37,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--repo", required=True)
     p.add_argument("--hotspots", type=int, default=10)
+    p.add_argument("--no-lint", action="store_true")
     p.add_argument("--review", action="store_true")
     p.add_argument("--available")
     p.add_argument("--table", default=MODELS_TABLE)
@@ -70,7 +73,8 @@ def main(argv: list[str]) -> int:
     except ValueError as e:
         print(f"{prog}: {e}", file=sys.stderr)
         return 2
-    text = audit_report(audit(top, settings, a.hotspots, pass_pair(a.available, a.table) if a.review else None),
+    audited = {**settings, "linters": []} if a.no_lint else settings
+    text = audit_report(audit(top, audited, a.hotspots, pass_pair(a.available, a.table) if a.review else None),
                         a.hotspots)
     print(text, end="")
     if a.out:
