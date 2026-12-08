@@ -25,7 +25,7 @@ def git(top, *args):
 
 def finding(stage, file, line, **more):
     return {"type": "bug", "severity": "blocking", "stage": stage, "file": file, "line": line, "evidence": "e",
-            "action": "fix", **more}
+            "action": "fix", "fix_paths": [file], "removes": [], **more}
 
 
 def make_ctx(tmp_path, monkeypatch, script, suite=""):

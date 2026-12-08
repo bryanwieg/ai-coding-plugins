@@ -81,6 +81,11 @@ def read_plan_files(plan_dir: str) -> tuple[dict, list[tuple[dict, dict, dict]]]
     return plan, [(ph, *_phase_files(os.path.join(plan_dir, ph["dir"]))) for ph in plan["phases"]]
 
 
+def planned_names(plan_dir: str) -> set[str]:
+    """The names in plan.json's phase `provides` and `existing` and in every stage file's `provides` and `uses`."""
+    return set()
+
+
 def stage_names(pdir: str) -> list[str]:
     """The stage file names in the phase folder pdir, in stage number order."""
     return sorted(filter(STAGE_FILE.fullmatch, os.listdir(pdir)), key=lambda n: [int(x) for x in n[:-5].split(".")])

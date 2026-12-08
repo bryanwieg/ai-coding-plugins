@@ -29,11 +29,12 @@ def fixing(found=(LIMIT,), tries=0, routed=True, moved=False, sid="01.1", outsid
 
 ROWS = [  # old test, the decision, what it decides
     ("one_fix_call_per_stage",
-     lambda: fix_plan({("conformance", 1, 0): finding(), ("conformance", 1, 1): finding(line=2)}, STAGES, None),
+     lambda: fix_plan({("conformance", 1, 0): finding(), ("conformance", 1, 1): finding(line=2)}, STAGES, None,
+                      set(), "docs/plan"),
      [FixStep("01.1", [("conformance", 1, 0), ("conformance", 1, 1)], "fix")]),
     ("one_fix_call_per_stage: stages in the order of their first finding",
      lambda: fix_plan({("conformance", 1, 0): finding(sid="01.2"), ("conformance", 1, 1): finding(),
-                       ("conformance", 1, 2): finding(sid="01.2", line=3)}, STAGES, None),
+                       ("conformance", 1, 2): finding(sid="01.2", line=3)}, STAGES, None, set(), "docs/plan"),
      [FixStep("01.2", [("conformance", 1, 0), ("conformance", 1, 2)], "fix"),
       FixStep("01.1", [("conformance", 1, 1)], "fix")]),
     ("fix_tests_allowed_for_bug_findings: bug", lambda: fix_tests([finding("bug")]), True),
@@ -64,7 +65,8 @@ ROWS = [  # old test, the decision, what it decides
     ("review_rounds_bounded: conformance round 2", lambda: first_state(("conformance", 2, 0), finding()), "open"),
     ("review_rounds_bounded: a note", lambda: first_state(("conformance", 1, 0), finding(action="note")), "noted"),
     ("review_rounds_bounded: a finding with no stage is not fixed",
-     lambda: fix_plan({("reuse", 1, 0): finding(size="local"), ("reuse", 1, 1): finding(sid="phase")}, STAGES, None),
+     lambda: fix_plan({("reuse", 1, 0): finding(size="local"), ("reuse", 1, 1): finding(sid="phase")}, STAGES, None,
+                      set(), "docs/plan"),
      [FixStep("01.1", [("reuse", 1, 0)], "fix")]),
     ("review_rounds_bounded: asked before, answered now; old statuses kept",
      lambda: round_entries({("reuse", 1, 0): finding(), ("reuse", 1, 1): finding()},
@@ -106,7 +108,8 @@ ROWS = [  # old test, the decision, what it decides
      {("structure", 1, 0)}),
     ("stale_measured_finding_is_not_fixed: fixed with no call, the others fixed per stage",
      lambda: fix_plan({("structure", 1, 0): DRIVER, ("structure", 1, 1): {**DRIVER, "line": 5},
-                       ("conformance", 1, 0): finding(sid="01.2", file="src/two.txt")}, STAGES, {("structure", 1, 1)}),
+                       ("conformance", 1, 0): finding(sid="01.2", file="src/two.txt")}, STAGES, {("structure", 1, 1)},
+                      set(), "docs/plan"),
      [FixStep("01.1", [("structure", 1, 0)], "fixed"), FixStep("01.1", [("structure", 1, 1)], "fix"),
       FixStep("01.2", [("conformance", 1, 0)], "fix")]),
     ("phase_suite_before_review: no run yet, the suite runs", lambda: suite_reused([], "h1"), None),
@@ -127,12 +130,13 @@ def test_conflicts_to_reviser():
     # a structure fix and a reuse remove on line 1 of one file, and a conformance fix elsewhere in that file
     found = {("conformance", 1, 0): finding(line=9), ("structure", 1, 0): LIMIT,
              ("reuse", 1, 0): {**DUP, "action": "remove"}, ("reuse", 1, 1): finding(sid="01.2", file="src/two.txt")}
-    assert fix_plan(found, STAGES, None) == [
+    assert fix_plan(found, STAGES, None, set(), "docs/plan") == [
         FixStep("01.1", [("conformance", 1, 0)], "fix"), FixStep("01.2", [("reuse", 1, 1)], "fix"),
         FixStep("01.1", [("structure", 1, 0), ("reuse", 1, 0)], "revise")]
     # one pass's findings on one line do not conflict
     same = {("reuse", 1, 0): DUP, ("reuse", 1, 1): DUP}
-    assert fix_plan(same, STAGES, None) == [FixStep("01.1", [("reuse", 1, 0), ("reuse", 1, 1)], "fix")]
+    assert fix_plan(same, STAGES, None, set(), "docs/plan") == [
+        FixStep("01.1", [("reuse", 1, 0), ("reuse", 1, 1)], "fix")]
 
 
 def test_stopped_fix_rows():

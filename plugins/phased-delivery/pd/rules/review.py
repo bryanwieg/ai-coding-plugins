@@ -14,8 +14,9 @@ MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "un
 
 class FixStep(NamedTuple):
     """One step of a round's fixes: stage the stage id, keys the (pass, round, index) of its findings, and action
-    'fix' (a fixer call), 'fixed' (measured no longer, marked without a call) or 'revise' (findings whose
-    actions conflict, given to the reviser as one problem)."""
+    'fix' (a fixer call), 'fixed' (measured no longer, marked without a call), 'move' (a fix on the one other stage
+    owning every path outside the finding's stage), 'revise' (findings whose actions conflict or whose paths no one
+    other stage owns, given to the reviser as one problem) or 'plan-gap' (findings removing a planned contract)."""
     stage: str
     keys: list
     action: str
@@ -58,11 +59,12 @@ def still_measured(found: dict, shown: set) -> set:
     return {k for k, f in measured(found).items() if (f["file"], f["kind"]) in shown}
 
 
-def fix_plan(found: dict, stages: dict, measured_now: set | None) -> list[FixStep]:
-    """The fix steps of a round's open findings.
+def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[str], plan_rel: str) -> list[FixStep]:
+    """The fix steps of a round's open findings, plan-gap steps first.
 
     found maps (pass, round, index) to a finding; stages maps stage id to stage file; measured_now holds the
-    keys of the measured findings still measured, None when none was measured again. Steps go stage by stage in
+    keys of the measured findings still measured, None when none was measured again; planned holds the plan's
+    contract names; plan_rel is the plan folder relative to the repository. Steps go stage by stage in
     the order of each stage's first finding, its no-longer-measured findings before its fix; conflicting findings
     come last, as one revise step.
     """

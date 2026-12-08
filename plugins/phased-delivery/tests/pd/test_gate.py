@@ -492,7 +492,8 @@ def invalid_json_refused(repo, tmp_path, monkeypatch):
     assert bc(repo, "start", PHASE).returncode == 0
     head = git(repo, "rev-parse", "HEAD")
     review = {"findings": [{"type": "style", "severity": "blocking", "stage": "01.1", "file": "src/a.txt",
-                            "line": 1, "evidence": "x", "action": "fix"}], "verdict": "not-ready"}
+                            "line": 1, "evidence": "x", "action": "fix", "fix_paths": [],
+                            "removes": []}], "verdict": "not-ready"}
     write_json(repo / PHASE / "review.json", review)
     result = bc(repo, "finish", PHASE)
     assert result.returncode == 1
@@ -532,7 +533,8 @@ def finish_reads_pass_files(repo, tmp_path, monkeypatch):
     record(repo, "01.2", "haiku", "high")
     bc(repo, "commit", PHASE, "01.2")
     structure = {"type": "structure", "kind": "limit", "level": "high", "severity": "should-fix", "stage": "01.1",
-                 "file": "src/a.txt", "line": 1, "evidence": "statements 40 of 25", "action": "fix"}
+                 "file": "src/a.txt", "line": 1, "evidence": "statements 40 of 25", "action": "fix",
+                 "fix_paths": ["src/a.txt"], "removes": []}
     write_json(repo / PHASE / "review.json", REVIEW)
     write_json(repo / PHASE / "review-structure-r2.json", {"findings": [structure], "verdict": "not-ready"})
     result = bc(repo, "finish", PHASE)

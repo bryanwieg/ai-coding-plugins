@@ -97,8 +97,9 @@ BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/
 
 
 def review_report(verdict, *findings):
-    """A conformance or structure pass's structured report, with every finding's optional fields given as null."""
-    nulls = {"size": None, "kind": None, "level": None}
+    """A conformance or structure pass's structured report, with every finding's optional fields given as null and
+    its fix_paths and removes, when not given, as empty."""
+    nulls = {"size": None, "kind": None, "level": None, "fix_paths": [], "removes": []}
     return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
 
 
@@ -123,7 +124,7 @@ REFUSED = {"events": [{"type": "rate_limit_event", "written_at": "2026-12-02T23:
 
 def practice_finding(kind_type, kind, level, **more):
     return {"type": kind_type, "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
-            "evidence": "e", "action": "note", "kind": kind, "level": level, **more}
+            "evidence": "e", "action": "note", "kind": kind, "level": level, "fix_paths": [], "removes": [], **more}
 
 
 def git(repo, *args):
@@ -469,7 +470,7 @@ def test_structured_reports_written(tmp_path):
 def test_review_from_structured_output(tmp_path):
     repo = make_repo(tmp_path)
     bug = {"type": "bug", "severity": "blocking", "stage": "01.1", "file": "src/one.txt", "line": 1,
-           "evidence": "e", "action": "note"}
+           "evidence": "e", "action": "note", "fix_paths": [], "removes": []}
     broken = {**practice_finding("structure", "pattern", "low", action="note"), "kind": None, "level": None, "size": None}
     noted = {**practice_finding("structure", "pattern", "low", action="note"), "size": None}
     steps = [*HAPPY[:3], review_report("not-ready", bug), review_report("ready", broken), review_report("ready", noted)]
@@ -487,6 +488,72 @@ def test_review_from_structured_output(tmp_path):
     twice = make_repo(tmp_path / "twice")
     result = drive(twice, [*HAPPY[:3], review_report("ready", broken), review_report("ready", broken)])
     assert result.returncode == 10 and halt(twice)[0] == "review-invalid", result.stdout + result.stderr
+
+
+CONFORMANCE = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file": "src/one.txt", "line": 1,
+               "evidence": "e", "action": "fix"}
+
+
+def call_labels(work):
+    """The labels of the call folders in work, by call number."""
+    return [p.name.split("-", 1)[1] for p in sorted(call_folders(work), key=lambda p: int(p.name.split("-")[0]))]
+
+
+@pytest.mark.xfail(strict=True, reason="fix_plan does not route by fix_paths yet")
+def test_fix_paths_moved(tmp_path):
+    repo = make_repo(tmp_path)
+    fixed = {"files": {"src/two.txt": "two, fixed\n"}, "structured": build_report("src/two.txt")}
+    finding = {**CONFORMANCE, "fix_paths": ["src/two.txt"]}
+    built(drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, fixed]))
+    labels = call_labels(tmp_path / "work")
+    assert [x for x in labels if x.startswith("fix-")] == ["fix-01.2"], labels
+    assert "src/two.txt" in git(repo, "log", "--grep=Fixes-Stage: 01.2", "--name-only", "--format=")
+
+
+@pytest.mark.xfail(strict=True, reason="fix_plan does not route by fix_paths yet")
+def test_fix_paths_outside_revised(tmp_path):
+    repo = make_repo(tmp_path)
+    reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}},
+              "structured": revise_report("revised", PHASE + "/01.1.json")}
+    finding = {**CONFORMANCE, "fix_paths": ["src/three.txt"]}
+    steps = [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, reopen, BUILD_ONE, REVIEW]
+    drive(repo, steps)
+    labels = call_labels(tmp_path / "work")
+    assert "revise" in labels and "fix-01.1" not in labels, labels
+    assert labels[labels.index("review-structure") + 1] == "revise", labels
+    [problem] = call_inputs(tmp_path / "work", "revise")
+    assert "- Problem:" in problem and "src/three.txt" in problem, problem
+    assert read(repo, "phase.json")["record"]["review_restarts"] == 1
+
+
+@pytest.mark.xfail(strict=True, reason="fix_plan does not halt for a removed planned contract yet")
+def test_removes_contract_plan_gap(tmp_path):
+    one = {"kind": "format", "name": "one", "shape": "src/one.txt's text", "used_by": ["disk"]}
+    providing = {**STAGES["01.1"], "brief": {**STAGES["01.1"]["brief"], "provides": [one]}}
+    repo = make_repo(tmp_path, {**STAGES, "01.1": providing})
+    finding = {**CONFORMANCE, "type": "unneeded-code", "action": "remove", "fix_paths": ["src/one.txt"],
+               "removes": ["one"]}
+    result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE])
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert halt(repo) == ("plan-gap", "01.1") and read(repo, "phase.json")["record"]["halt"]["step"] == "fix"
+    assert calls(repo) == 5
+    assert {"index": 0, "status": "asked", "pass": "conformance", "round": 1} in read(repo, "phase.json")["record"][
+        "findings"]
+
+
+def test_review_without_fix_paths(tmp_path):
+    note = {**CONFORMANCE, "action": "note"}
+    for missing in ("fix_paths", "removes"):
+        report = review_step(findings=[note])["structured"]
+        omitted = {"structured": {**report, "findings": [{k: v for k, v in f.items() if k != missing}
+                                                         for f in report["findings"]]}}
+        repo = make_repo(tmp_path / missing)
+        result = drive(repo, [*HAPPY[:3], omitted])
+        assert result.returncode == 10, result.stdout + result.stderr
+        detail = read(repo, "phase.json")["record"]["halt"]["detail"]
+        assert "fails its schema" in detail and f"missing {missing!r}" in detail, detail
+    repo = make_repo(tmp_path / "both")
+    built(drive(repo, [*HAPPY[:3], review_step(findings=[{**note, "fix_paths": [], "removes": []}]), *PRACTICE]))
 
 
 def test_build_without_structured_report_halts(tmp_path):

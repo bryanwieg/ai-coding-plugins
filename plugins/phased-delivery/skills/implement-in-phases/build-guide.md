@@ -485,7 +485,17 @@ round 2 only a `local` fix or remove is built: every other finding there is
 noted, and so is a round-2 fix that fails.
 
 Each finding's status is kept in `record.findings` of `phase.json`, keyed
-by its pass, round and index:
+by its pass, round and index. Every finding carries `fix_paths`, the paths
+its fix edits, and `removes`, the names it deletes; the driver's own
+findings give their `file` and, for an `unreferenced` remove, its name.
+Before any fixer call, each `remove` and `fix` finding on a stage of the
+phase is routed by them: one whose `removes` names a planned contract (a
+name in plan.json's phase `provides` or `existing`, or a stage file's
+`provides` or `uses`) is marked `asked` and halts `plan-gap` at step `fix`,
+before every other fix; one whose `fix_paths` its own stage owns stays a
+fix there; one whose outside paths all lie in one other stage's files is
+moved to that stage at once; any other with outside paths goes to the
+reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
 
 - `remove` and `fix` on a stage of the phase: one fix build per stage, in
   the order of its first finding, with all its findings as the assignment

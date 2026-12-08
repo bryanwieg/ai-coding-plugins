@@ -135,6 +135,12 @@ fix inside the stage can resolve it.
 Give `size`: `local` when the change is in one function and leaves nothing
 to decide, otherwise `stage`. A finding's `stage` is the stage whose files its fix
 changes; a fix that would change files of more than one stage gets `phase`.
+Give every finding `fix_paths`, each repository path its fix edits, and
+`removes`, each name it deletes written as the code or the plan names it
+(`Plan.stage_path` or `stage_path`); `[]` when there is none. Before any
+fixer runs the driver halts `plan-gap` for a removed planned contract and
+sends a fix whose paths lie in another stage's files to that stage, or to
+the reviser when no one stage owns them.
 
 ## Round 2
 
@@ -150,8 +156,8 @@ Write the review file named in the inputs as JSON in
 [review.schema.json](review.schema.json), and nothing else:
 
 - `findings`, highest level first, each with `type`, `kind`, `level`,
-  `severity`, `stage`, `file`, `line`, `evidence`, `action` and, for `fix`
-  and `remove`, `size`;
+  `severity`, `stage`, `file`, `line`, `evidence`, `action`, `fix_paths`,
+  `removes` and, for `fix` and `remove`, `size`;
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
 
 Leave `by` out; only the driver writes it.
