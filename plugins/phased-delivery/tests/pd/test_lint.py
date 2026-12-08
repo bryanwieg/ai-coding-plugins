@@ -97,10 +97,24 @@ def test_invalid_linters_entries_rejected(tmp_path):
     plan = tmp_path / "plan"
     plan.mkdir()
     for entry in ({"files": "*.sh"}, {"files": "*.sh", "command": "shellcheck"},
-                  {**SHELLCHECK, "level": "severe"}):
+                  {**SHELLCHECK, "level": "severe"}, {"files": "*.sh", "command": []}):
         (plan / "build.json").write_text(json.dumps({"linters": [entry]}))
         with pytest.raises(ValueError, match=r"build\.json: linters"):
             settings.load_settings(str(tmp_path), str(plan))
+
+
+def test_same_files_in_one_file_both_kept(tmp_path):
+    root = tmp_path / "repo"
+    committed(root, {}, [{"files": "*.sh", "command": ["shellcheck"]}, {"files": "*.sh", "command": ["shfmt", "-d"]}],
+              {"linters": [{"files": "*.py", "command": ["x"]}]})
+    found = settings.load_settings(str(root), str(root / "docs/plan"))["linters"]
+    assert [x["command"] for x in found] == [["shellcheck"], ["shfmt", "-d"], ["x"]]
+
+
+def test_build_linter_replaces_registry_entry_with_same_files(tmp_path):
+    root = tmp_path / "repo"
+    committed(root, {}, [{"files": "*.sh", "command": ["shellcheck"]}], {"linters": [{**SHELLCHECK, "level": "low"}]})
+    assert settings.load_settings(str(root), str(root / "docs/plan"))["linters"] == [{**SHELLCHECK, "level": "low"}]
 
 
 def test_dash_path_never_passed(tmp_path, monkeypatch):

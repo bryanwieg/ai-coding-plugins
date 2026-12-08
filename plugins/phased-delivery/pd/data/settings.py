@@ -25,19 +25,27 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         found.append(_read(os.path.join(plan_dir, "build.json")))
-    helpers, limits, linters = {}, {}, {}
+    helpers, limits = {}, {}
     for settings in found:
-        for linter in settings.get("linters", []):
-            linters[linter["files"]] = {"level": "medium", **linter}
         for helper in settings.get("helpers", []):
             helpers[helper["name"]] = {**helpers.get(helper["name"], {}), **helper}
         limits.update(settings.get("limits", {}))
     return {"helpers": list(helpers.values()), "limits": limits,
             "reference": list(itertools.chain.from_iterable(f.get("reference", []) for f in found)),
             "check_rules": list(itertools.chain.from_iterable(f.get("check_rules", []) for f in found)),
-            "linters": list(linters.values()),
+            "linters": _merge_linters(found),
             "premium_reviser": next((f["premium_reviser"] for f in reversed(found) if "premium_reviser" in f), True),
             "fail_level": next((f["fail_level"] for f in reversed(found) if "fail_level" in f), "high")}
+
+
+def _merge_linters(found):
+    """Every file's linters in order, each with a level; a registry entry is dropped when a later file has the same files."""
+    merged, later = [], set()
+    for settings in reversed(found):
+        entries = settings.get("linters", [])
+        merged = [{"level": "medium", **x} for x in entries if x["files"] not in later] + merged
+        later |= {x["files"] for x in entries}
+    return merged
 
 
 def _read(path):
@@ -84,8 +92,9 @@ def _check_linters(path, linters):
     if not isinstance(linters, list) or not all(isinstance(x, dict) for x in linters):
         raise ValueError(f"{path}: linters must be a list of objects")
     for i, linter in enumerate(linters):
-        if not isinstance(linter.get("files"), str) or not _is_strings(linter.get("command")):
-            raise ValueError(f"{path}: linters[{i}] needs a string files and a command list of strings")
+        if not isinstance(linter.get("files"), str) or not _is_strings(linter.get("command")) \
+                or not linter["command"]:
+            raise ValueError(f"{path}: linters[{i}] needs a string files and a non-empty command list of strings")
         if linter.get("level", "medium") not in ("low", "medium", "high"):
             raise ValueError(f"{path}: linters[{i}].level must be low, medium or high")
 
