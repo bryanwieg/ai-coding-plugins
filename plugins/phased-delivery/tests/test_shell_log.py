@@ -137,7 +137,8 @@ def test_stop_marker(tmp_path):
     # A TERM to the wrapper goes to the group and, with no NN.stop, the status is the command's.
     hang = f"sleep 30 > /dev/null 2>&1 & echo $! > {server}; echo waiting; sleep 30"
     proc = start(bash_tool(hang), commands)
-    wait_for(lambda: (commands / "02.log").exists() and "waiting" in (commands / "02.log").read_text())
+    # a whole line: the start header holds the command's text, "waiting" included
+    wait_for(lambda: (commands / "02.log").exists() and "waiting" in (commands / "02.log").read_text().splitlines())
     child = int(server.read_text())
     assert os.getpgid(child) == int((commands / "02.pid").read_text())
     proc.terminate()
