@@ -12,8 +12,8 @@ from pd.measure import BODY_METRICS, METRICS, allowed, go_counts, python_parsed,
 from pd.rules.citations import WHERE, located
 from pd.rules.stage_checks import problem
 
-GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
-GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
+GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.MULTILINE)
+GO_MODULE = re.compile(r"^module\s+(\S+)", re.MULTILINE)
 TYPE_NAME = re.compile(r"\b[A-Z]\w*")  # a capitalized name in a contract shape: maybe a repository type
 
 
@@ -47,7 +47,7 @@ def relocated(git: Git, base: str | None, where: str, shows: str,
     now = next(filter(None, (excerpt(git, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
     if now:
         return (*now, None)
-    then = located(path, int(lo), int(hi), _base_lines(git, base, path), lambda: [], shows) if base else None
+    then = located(path, int(lo), int(hi), _base_lines(git, base, path), list, shows) if base else None
     return then and (*then, base)
 
 

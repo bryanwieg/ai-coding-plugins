@@ -17,7 +17,7 @@ from pd.rules.driver import Action
 from pd.services import calls, run_phase
 from pd.services.run_context import context
 
-START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
 PLAN = {"format": 2, "description": "Demo", "goal": "one exists.", "why": "w",
         "size": {"verdict": "full", "evidence": ["two stages"]},
         "outcomes": [{"id": "O1", "title": "one", "observable": "one exists", "how_to_check": "read it",

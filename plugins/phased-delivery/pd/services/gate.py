@@ -5,7 +5,6 @@ import hashlib
 import itertools
 import json
 import os
-import re
 import sys
 import time
 

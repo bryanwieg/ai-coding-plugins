@@ -1,0 +1,7 @@
+# the code is written to 120 columns
+line-length = 120
+
+[lint]
+# ruff's import sorter wraps one name per line; the code wraps aligned under the parenthesis, and one-per-line
+# lists read as duplicate lines to the plugin's own measure
+ignore = ["I001"]

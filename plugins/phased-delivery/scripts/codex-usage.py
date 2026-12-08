@@ -68,7 +68,7 @@ def find_key(value, key):
 
 
 def describe(name, window):
-    resets = datetime.datetime.fromtimestamp(window["resets_at"], datetime.timezone.utc)
+    resets = datetime.datetime.fromtimestamp(window["resets_at"], datetime.UTC)
     return f"{name} {window['used_percent']:g}% used (resets {resets:%Y-%m-%d %H:%M} UTC)"
 
 

@@ -17,7 +17,7 @@ SCREEN_KEYS = {"all models": "seven_day", "Fable": "fable_week"}
 
 
 def _utc(stamp: float) -> str:
-    return f"{datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc):%Y-%m-%d %H:%M} UTC"
+    return f"{datetime.datetime.fromtimestamp(stamp, datetime.UTC):%Y-%m-%d %H:%M} UTC"
 
 
 def _valid(used, resets) -> bool:
@@ -59,11 +59,11 @@ def usage_lines(limits: dict, written: float, now: float) -> tuple[str, int]:
 def _reset_time(text: str, now: float) -> float | None:
     """The UTC time of a /usage reset like 'Dec 10, 12pm' or 'Dec 10, 12:30pm', in the year that puts it at or after
     a day before now; None when it does not parse."""
-    year = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).year
+    year = datetime.datetime.fromtimestamp(now, datetime.UTC).year
     for shape in ("%Y %b %d, %I%p", "%Y %b %d, %I:%M%p"):
         for y in (year, year + 1):
             try:
-                at = datetime.datetime.strptime(f"{y} {text}", shape).replace(tzinfo=datetime.timezone.utc)
+                at = datetime.datetime.strptime(f"{y} {text}", shape).replace(tzinfo=datetime.UTC)
             except ValueError:
                 break
             if at.timestamp() >= now - 86400:

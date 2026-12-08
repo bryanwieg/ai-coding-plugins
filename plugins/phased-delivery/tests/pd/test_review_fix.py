@@ -15,7 +15,7 @@ from pd.rules.driver import Action
 from pd.services import review_fix
 from pd.services.run_context import context, read_stages
 
-START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
 NO_MEASURE = {"findings": [], "not_measured": []}
 
 
