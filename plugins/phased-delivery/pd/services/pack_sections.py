@@ -15,7 +15,7 @@ import os
 from pd.data.plan import is_test
 from pd.rules.citations import WHERE, section_text
 from pd.services.plan_check import LIMITS, load_settings
-from pd.services.sources import METRICS, Git, counts, excerpt, go_counts, imported, read_text
+from pd.services.sources import METRICS, Git, counts, excerpt, go_counts, imported, listed, read_text
 
 DEFINITIONS_CAP = 300  # signature lines; past it a pack spends its characters on far modules
 
@@ -56,19 +56,11 @@ def _interface_lines(git, base, helper):
 
 def _definition_lines(top, paths):
     dirs = sorted({os.path.dirname(p) for p in paths})
-    near = itertools.chain.from_iterable(_listed(top, d) for d in dirs)
+    near = itertools.chain.from_iterable(listed(top, d) for d in dirs)
     imports = itertools.chain.from_iterable(imported(top, p) for p in paths)
     lines = list(itertools.chain.from_iterable(_signatures(top, p) for p in sorted(set(near) | set(imports))))
     more = [f"- {len(lines) - DEFINITIONS_CAP} more left out"] if len(lines) > DEFINITIONS_CAP else []
     return lines[:DEFINITIONS_CAP] + more
-
-
-def _listed(top, directory):
-    """The Python and Go files of a repository directory, less test files."""
-    full = os.path.join(top, directory)
-    names = sorted(os.listdir(full)) if os.path.isdir(full) else []
-    found = [os.path.join(directory, n) for n in names if n.endswith((".py", ".go"))]
-    return [p for p in found if not is_test(p)]
 
 
 def _signatures(top, path):

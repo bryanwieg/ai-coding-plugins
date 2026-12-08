@@ -70,7 +70,7 @@ def imported(top: str, path: str) -> list[str]:
     """The repository files, less test files, of the modules a Python or Go file imports."""
     text = _read(top, path) or ""
     if path.endswith(".go"):
-        candidates = list(itertools.chain.from_iterable(_go_files(top, d) for d in _go_import_dirs(top, text)))
+        candidates = list(itertools.chain.from_iterable(listed(top, d) for d in _go_import_dirs(top, text)))
     else:
         stems = [m.replace(".", "/") for m in _python_imports(text)]
         modules = [f"{s}.py" for s in stems] + [f"{s}/__init__.py" for s in stems]
@@ -81,10 +81,12 @@ def imported(top: str, path: str) -> list[str]:
     return sorted(found)
 
 
-def _go_files(top, directory):
+def listed(top: str, directory: str) -> list[str]:
+    """The Python and Go files of a repository directory, less test files."""
     full = os.path.join(top, directory)
     names = sorted(os.listdir(full)) if os.path.isdir(full) else []
-    return [os.path.join(directory, n) for n in names if n.endswith(".go")]
+    found = [os.path.join(directory, n) for n in names if n.endswith((".py", ".go"))]
+    return [p for p in found if not is_test(p)]
 
 
 def _python_imports(text):
