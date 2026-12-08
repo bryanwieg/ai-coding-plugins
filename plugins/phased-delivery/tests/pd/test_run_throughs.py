@@ -700,6 +700,48 @@ def test_prepare_writes_outline_briefs(tmp_path):
         ("brief", "01.1", "failed", True), ("brief", "01.1", "accepted", False)]
 
 
+def item_answer(id, verdict, reason="r", command="", file=""):
+    return {"id": id, "verdict": verdict, "reason": reason, "command": command, "file": file}
+
+
+@pytest.mark.xfail(strict=True, reason="01.4 lists the items at prepare and gates the answers")
+def test_brief_items_gate(tmp_path):
+    """O1: the brief call lists its items; answers that leave k1 out, repeat it or name k9 fail the gate quoting the
+    ids, and the accepted retry's answers are recorded with the call's model and effort."""
+    # three new modules and one relied-on module no check covers give span 4, tier 1: k1 for relies_on src/base, and
+    # the one-fact, band-edge and unconnected candidates c1 to c3
+    names = ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")
+    files = [{"path": p, "action": "create", "role": "a file", "lines": "under 30"} for p in names]
+    load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "semantics": [],
+            "relies_on": [{"where": "src/base.txt:1", "shows": "base", "fact": "one is base's sibling"}],
+            "after_run": False, "retires": []}
+    full = {**{k: v for k, v in STAGES["01.1"]["brief"].items() if k != "model_basis"}, "files": files, "load": load,
+            "kind": "interfaces"}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
+    listed = [{k: f[k] for k in ("path", "action", "lines")} for f in files]
+    plan = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
+            "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
+                       {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
+                     {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": stage("Write notes", "first", "docs/notes.md")})
+    full_table(repo)
+    rest = [item_answer(c, "keep", "the split costs more") for c in ("c1", "c2", "c3")]
+    kept = item_answer("k1", "kept", "nothing checks base")
+    tries = [[kept, kept, item_answer("k9", "kept"), *rest], rest, [kept, *rest]]
+    drive(repo, [*({"structured": {"brief": {**full, "item_answers": a}}} for a in tries), REVISED_NOTHING],
+          table=PLUGIN / "models.json")
+    first = call_inputs(tmp_path / "work", "brief-01.1")[0]
+    assert "- Items:" in first and '"id": "k1"' in first and '"id": "c1"' in first, first
+    runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
+    assert [x["result"] for x in runs] == ["failed", "failed", "accepted"]
+    repeated, unanswered = (" ".join(p["msg"] for p in x["gate"]) for x in runs[:2])
+    assert "k1" in repeated and "k9" in repeated and "k1" in unanswered, runs
+    items = read(repo, "01.1.json")["record"]["items"]
+    assert [x["id"] for x in items] == ["k1", "c1", "c2", "c3"]
+    assert all(x["answer"]["verdict"] and x["answer"]["model"] and x["answer"]["effort"] for x in items), items
+
+
 def test_practice_revise_tier(tmp_path):
     # 01.2's thinking 2 routes it to sonnet high, then opus medium; both builds leave a 40-statement function, a second
     # failure on a size kind, so the reviser takes the stage on the tier rated comprehension 2 and context 2

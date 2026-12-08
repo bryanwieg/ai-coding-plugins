@@ -76,6 +76,13 @@
           "properties": {
             "candidate": {"enum": ["one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules"]},
             "answer": {"enum": ["split", "pattern found", "fact dropped", "keep"]}, "reason": {"type": "string"}}}},
+        "item_answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["id", "verdict", "reason", "command", "file"],
+          "properties": {"id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},
+            "verdict": {"enum": ["covered_by_check", "kept", "in_checks", "pattern found", "fact dropped", "keep",
+                                 "affected", "not_affected"]},
+            "reason": {"type": "string", "pattern": "\\S"}, "command": {"type": "string"},
+            "file": {"type": "string"}}}},
         "session_only": {"type": "boolean"},
         "allow": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["where", "metric", "value", "why", "cites"],
@@ -125,6 +132,18 @@
                 "metric": {"type": "string"}, "value": {"type": "integer"}, "limit": {"type": "integer"},
                 "level": {"enum": ["low", "medium", "high"]}, "edited": {"type": "boolean"},
                 "detail": {"type": "string"}}}}}}},
-        "commit": {"type": "string"}}}
+        "commit": {"type": "string"},
+        "items": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["id", "kind", "evidence", "rule", "file"],
+          "properties": {"id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},
+            "kind": {"enum": ["kept", "check", "candidate", "reader"]}, "evidence": {"type": "string"},
+            "rule": {"type": "string"}, "file": {"type": "string"}, "phase": {"type": "string"},
+            "answer": {"type": "object", "additionalProperties": false,
+              "required": ["verdict", "reason", "command", "file", "model", "effort"],
+              "properties": {
+                "verdict": {"enum": ["covered_by_check", "kept", "in_checks", "pattern found", "fact dropped", "keep",
+                                     "affected", "not_affected"]},
+                "reason": {"type": "string", "pattern": "\\S"}, "command": {"type": "string"},
+                "file": {"type": "string"}, "model": {"type": "string"}, "effort": {"type": "string"}}}}}}}}
   }
 }

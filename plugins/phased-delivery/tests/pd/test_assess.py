@@ -13,7 +13,8 @@ import time
 
 import pytest
 
-from pd.render.assess import record_sections, seconds_of
+from pd.data.plan import RecordedPhase
+from pd.render.assess import planning_calls, record_sections, seconds_of
 from pd.services.assess import planning_lines, read_recorded, work_text
 from test_run_throughs import BUILD_ONE, HAPPY, PHASE, PLAN_DIR, REVISED_NOTHING, drive, git, make_repo, read
 
@@ -598,6 +599,24 @@ def test_planning_calls_section(tmp_path):
                              repo / PLAN_DIR / "plan.json", "--report"], capture_output=True, text=True)
     assert report.returncode == 0, report.stderr
     assert "Planning calls:" in report.stdout and "Boundary rejections: 1" in report.stdout
+
+
+@pytest.mark.xfail(strict=True, reason="01.3 prints the Item verdicts line")
+def test_item_verdicts_by_model():
+    """O5: the Planning calls section counts record.items' answers by kind, verdict, model and effort, in place of
+    the Kept facts and Candidates lines."""
+    def item(id, kind, verdict, model="sonnet"):
+        answer = {"verdict": verdict, "reason": "r", "command": "", "file": "", "model": model, "effort": "high"}
+        return {"id": id, "kind": kind, "evidence": "e", "rule": "after_run", "file": "", "answer": answer}
+    stages = {"01.1": {"brief": {"revision": 1}, "record": {"items": [
+                  item("k1", "kept", "kept"), item("k2", "kept", "kept"), item("c1", "candidate", "keep")]}},
+              "01.2": {"brief": {"revision": 1}, "record": {"items": [item("k1", "kept", "kept", "opus")]}}}
+    phase = RecordedPhase("01", "A", "01-a", {"runs": []}, [], stages, {})
+    lines = planning_calls({"runs": [planning_run("brief", "01.1", 1)]}, [phase], {})
+    [verdicts] = [x for x in lines if x.startswith("- Item verdicts: ")]
+    assert set(verdicts.removeprefix("- Item verdicts: ").split(", ")) == {
+        "kept kept sonnet high 2", "candidate keep sonnet high 1", "kept kept opus high 1"}, lines
+    assert not any(x.startswith(("- Kept facts:", "- Candidates:")) for x in lines), lines
 
 
 def test_load_lines_read_inputs_json(tmp_path):
