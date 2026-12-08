@@ -124,7 +124,7 @@
             "measured": {"type": "array", "items": {"type": "object", "additionalProperties": false,
               "required": ["kind", "file", "line", "name", "metric", "value", "limit", "level", "edited", "detail"],
               "properties": {"kind": {"enum": ["limit", "growth", "split", "dense", "boundary", "duplicate", "orphan",
-                                               "unreferenced", "residue", "forbidden", "candidate"]},
+                                               "unreferenced", "residue", "forbidden", "candidate", "lint"]},
                 "file": {"type": "string"}, "line": {"type": "integer"}, "name": {"type": "string"},
                 "metric": {"type": "string"}, "value": {"type": "integer"}, "limit": {"type": "integer"},
                 "level": {"enum": ["low", "medium", "high"]}, "edited": {"type": "boolean"},

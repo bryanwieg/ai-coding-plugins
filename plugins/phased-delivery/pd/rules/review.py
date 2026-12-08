@@ -10,7 +10,7 @@ from pd.rules.gate import scope
 
 PRACTICE_TYPES = ("structure", "leftover", "reuse")  # the finding types of build-check's PRACTICE_KINDS
 MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "unreferenced", "residue", "duplicate",
-                  "forbidden"}
+                  "forbidden", "lint"}
 STEP_RANK = ("plan-gap", "fixed", "fix", "move")
 
 

@@ -86,7 +86,7 @@ def test_no_undefined_judgment_words():
 
 def test_practice_reviewer_guides():
     guides = ROOT / "skills" / "implement-in-phases"
-    kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern"],
+    kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"],
              "reuse-reviewer.md": ["orphan", "unreferenced", "residue", "duplicate", "forbidden", "candidate",
                                    "existing"]}
     shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
@@ -290,8 +290,6 @@ def unwritten(*terms):
     return pytest.param(*terms, marks=pytest.mark.xfail(raises=TermsMissing, strict=True))
 
 
-
-@pytest.mark.xfail(raises=TermsMissing, strict=True)
 def test_guides_describe_linters():
     skills = ROOT / "skills"
     wanted = {"plan-in-phases/SKILL.md": ["`linters`", "`files`", "`command`", "`level`"],

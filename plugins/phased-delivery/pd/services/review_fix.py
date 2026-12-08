@@ -28,7 +28,7 @@ from pd.services.run_context import (Halt, changed, gated, phase_record, plan_ch
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
          ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json"}
-STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary"}  # the reuse pass gets every other kind
+STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the reuse pass gets every other kind
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 _FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": []}  # a fix's first try: no step up, no try before it

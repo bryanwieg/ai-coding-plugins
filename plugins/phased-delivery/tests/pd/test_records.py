@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from pd.data import plan, records, settings
+from pd.data import files, plan, records, settings
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plan"
 REPO = Path(__file__).resolve().parents[4]
@@ -98,6 +98,12 @@ def check_parity():
              "src/a.py": False, "testing/a.py": False, "plugins/phased-delivery/pd/__init__.py": False}
     for path, want in paths.items():
         assert plan.is_test(path) == want, path
+    lint = {"kind": "lint", "file": "a.sh", "line": 2, "name": "", "metric": "shellcheck", "value": 1, "limit": 0,
+            "level": "medium", "edited": True, "detail": "note: Double quote [SC2086]"}
+    linted = {**stage, "record": {**stage["record"], "attempts": [
+        {**stage["record"]["attempts"][0], "measured": [lint]}]}}
+    assert files.validate(stage, plan.schema("stage")) == []
+    assert files.validate(linted, plan.schema("stage")) == []
 
 
 def test_records_and_settings(tmp_path):
