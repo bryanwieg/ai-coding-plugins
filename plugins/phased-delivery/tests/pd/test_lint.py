@@ -96,7 +96,6 @@ def test_missing_linter_leaves_file_not_measured(tmp_path):
     assert not measure.is_high(staged(root, ["tools/run.sh"]))
 
 
-@pytest.mark.xfail(strict=True, reason="linters entries are validated from stage 01.2")
 def test_invalid_linters_entries_rejected(tmp_path):
     plan = tmp_path / "plan"
     plan.mkdir()
