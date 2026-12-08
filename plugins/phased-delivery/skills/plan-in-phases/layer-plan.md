@@ -62,7 +62,10 @@ Settle each field in the order below, from the spec and the code you read.
 - `existing`: every interface already in the repository that a phase relies on,
   once: `kind`, `name`, `shape` (the exact outside view) and `path`
   (`path:line`; the file must exist). No private helper, no entry nothing uses,
-  and no name a stage builds.
+  and no name a stage builds. Include each repository type or helper a
+  contract's `shape` names or a stage will import: the build gate lets a stage
+  import only modules the plan names, and plan-check warns (`existing-type`)
+  for a repository type in a shape that `existing` does not list.
 - `docs`: the paths of the spec and the design.
 - `phases`, in build order: `phase` (01..), `dir` (`NN-short-name`, lower case,
   digits and hyphens), `name`, `kind` and `depends_on`.

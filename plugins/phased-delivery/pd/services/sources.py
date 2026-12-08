@@ -14,6 +14,7 @@ from pd.rules.stage_checks import problem
 
 GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
+TYPE_NAME = re.compile(r"\b[A-Z]\w*")  # a capitalized name in a contract shape: maybe a repository type
 
 
 def excerpt(git: Git, base: str | None, where: str, shows: str) -> tuple[str, int, int, list[str]] | None:
@@ -144,3 +145,50 @@ def _cited(git, cites):
     # base HEAD: only the citation as the file is now matters; outside a git repository excerpt reads it alone
     return bool(WHERE.fullmatch(cites["where"].strip().strip("`"))) \
         and excerpt(git, "HEAD", cites["where"], cites["shows"]) is not None
+
+
+def unlisted_types(plan: dict, stages: dict, git: Git) -> list[dict]:
+    """A warning for each type a contract shape names that a non-test file of the repository defines, when plan.json
+    existing neither names it nor holds a path in its file and no stage lists that file: the gate lets a stage
+    import only the modules the plan names."""
+    named = {e["name"] for e in plan["existing"]}
+    listed = {e["path"].split(":")[0] for e in plan["existing"]}
+    for s in stages.values():
+        named |= {c["name"] for c in s["brief"].get("provides", [])}
+        listed |= {f["path"] for f in s["brief"]["files"]}
+    for ph in plan["phases"]:
+        named |= {c["name"] for c in ph.get("provides", [])}
+    wanted = []
+    for file, c in _shaped(plan, stages):
+        wanted += [(file, c["name"], t) for t in dict.fromkeys(TYPE_NAME.findall(c["shape"])) if t not in named]
+    defined = _type_files(git, sorted({t for _, _, t in wanted}))
+    return [problem(file, name, "existing-type", f"{name}: its shape names {t}, defined in {defined[t][0]}; list {t} "
+                                                 "in plan.json existing so a stage may import its module")
+            for file, name, t in wanted if defined.get(t) and not set(defined[t]) & listed]
+
+
+def _shaped(plan, stages):
+    """(the file that lists it, contract) of each contract plan.json's phases or the stages provide."""
+    found = []
+    for ph in plan["phases"]:
+        found += [("plan.json", c) for c in ph.get("provides", [])]
+    for s in stages.values():
+        found += [(s["file"], c) for c in s["brief"].get("provides", [])]
+    return found
+
+
+def _type_files(git, names):
+    """{name: the non-test tracked .py and .go files that define a class or type of that name}."""
+    if not names:
+        return {}
+    alt = "|".join(names)
+    end = "([^A-Za-z0-9_]|$)"
+    r = git.runner.run(["git", "-C", git.top, "grep", "-I", "-E", "-e", f"^[[:space:]]*class ({alt}){end}",
+                        "-e", f"^type ({alt}){end}", "--", "*.py", "*.go"], git.top)
+    found = {}
+    for line in r.out.splitlines():  # path:text; git grep exits 1 when nothing matches
+        path, text = line.split(":", 1)
+        name = re.match(r"\s*(?:class|type)\s+(\w+)", text).group(1)
+        if not is_test(path):
+            found.setdefault(name, []).append(path)
+    return found
