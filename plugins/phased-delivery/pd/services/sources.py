@@ -1,13 +1,18 @@
 """The repository behind a plan's citations: cited code as it is now or at a base, and its measured counts."""
 
+import ast
 import itertools
 import os
+import re
 
 from pd.data.plan import is_test
 from pd.effects.system import Git
 from pd.measure import METRICS, allowed, go_counts, python_parsed, read_text
 from pd.rules.citations import WHERE, located
 from pd.rules.stage_checks import problem
+
+GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
+GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
 
 
 def excerpt(git: Git, base: str | None, where: str, shows: str) -> tuple[str, int, int, list[str]] | None:
@@ -58,6 +63,40 @@ def _read(top, path):
         return read_text(os.path.join(top, path))
     except (OSError, ValueError):
         return None
+
+
+def imported(top: str, path: str) -> list[str]:
+    """The repository files, less test files, of the modules a Python or Go file imports."""
+    text = _read(top, path) or ""
+    if path.endswith(".go"):
+        candidates = list(itertools.chain.from_iterable(_go_files(top, d) for d in _go_import_dirs(top, text)))
+    else:
+        roots = itertools.product(_python_imports(text), (os.path.dirname(path), ""))
+        candidates = [os.path.join(root, m.replace(".", "/") + ".py") for m, root in roots]
+    return [os.path.normpath(c) for c in candidates if os.path.isfile(os.path.join(top, c)) and not is_test(c)]
+
+
+def _go_files(top, directory):
+    full = os.path.join(top, directory)
+    names = sorted(os.listdir(full)) if os.path.isdir(full) else []
+    return [os.path.join(directory, n) for n in names if n.endswith(".go")]
+
+
+def _python_imports(text):
+    try:
+        nodes = list(ast.walk(ast.parse(text)))
+    except (SyntaxError, ValueError):
+        return []
+    plain = itertools.chain.from_iterable(n.names for n in nodes if isinstance(n, ast.Import))
+    return [a.name for a in plain] + [n.module for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level]
+
+
+def _go_import_dirs(top, text):
+    # shortcut: only the repository root's go.mod resolves imports; upgrade when a target nests Go modules
+    module = GO_MODULE.search(_read(top, "go.mod") or "")
+    blocks = (block + one for block, one in GO_IMPORTS.findall(text))
+    found = itertools.chain.from_iterable(re.findall(r'"([^"]+)"', b) for b in blocks)
+    return [q[len(module.group(1)) + 1:] for q in found if module and q.startswith(module.group(1) + "/")]
 
 
 def over_limit_problems(sid: str, s: dict, git: Git) -> list[dict]:
