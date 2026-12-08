@@ -748,6 +748,36 @@ def test_brief_items_gate(tmp_path):
     assert all(x["answer"]["verdict"] and x["answer"]["model"] and x["answer"]["effort"] for x in items), items
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="02.5 passes stage_readers' hits to stage_items")
+def test_brief_reader_items(tmp_path):
+    """O3: the brief call lists r1 for a tracked test file quoting the stage's retired name; an affected answer
+    outside the stage's files fails the gate quoting r1, and the not_affected retry is accepted and recorded."""
+    (tmp_path / "repo" / "tests").mkdir(parents=True)
+    (tmp_path / "repo" / "tests" / "test_old.py").write_text('def test_old():\n    assert "old_limit"\n')
+    load = {"pattern": None, "choices": [], "semantics": [], "relies_on": [], "after_run": False,
+            "retires": ["old_limit"]}
+    full = {**{k: v for k, v in STAGES["01.1"]["brief"].items() if k != "model_basis"}, "load": load,
+            "kind": "interfaces"}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
+    listed = [{k: f[k] for k in ("path", "action", "lines")} for f in full["files"]]
+    plan = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
+            "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
+                       {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
+                     {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": docs_stage()})
+    tries = [[item_answer("r1", "affected", "it quotes old_limit", file="src/other.txt")],
+             [item_answer("r1", "not_affected", "the test only quotes the name")]]
+    drive(repo, [*({"structured": {"brief": {**full, "item_answers": a}}} for a in tries), REVISED_NOTHING])
+    first = call_inputs(tmp_path / "work", "brief-01.1")[0]
+    assert '"id": "r1"' in first and "tests/test_old.py" in first, first
+    runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
+    assert [x["result"] for x in runs] == ["failed", "accepted"], runs
+    assert any(p["kind"] == "item-file" and "r1" in p["msg"] for p in runs[0]["gate"]), runs
+    [reader] = [x for x in read(repo, "01.1.json")["record"]["items"] if x["id"] == "r1"]
+    assert (reader["file"], reader["answer"]["verdict"]) == ("tests/test_old.py", "not_affected"), reader
+
+
 def test_practice_revise_tier(tmp_path):
     # 01.2's thinking 2 routes it to sonnet high, then opus medium; both builds leave a 40-statement function, a second
     # failure on a size kind, so the reviser takes the stage on the tier rated comprehension 2 and context 2
