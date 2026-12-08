@@ -24,18 +24,22 @@ def packet(plan_dir: str, sid: str, repo: str | None = None) -> str | None:
     stages = flatten(phases)
     named, proves = _proves(plan, s, stages)
     docs = s["brief"].get("kind") == "docs"
-    shown = [x for x in plan["outcomes"] if docs or x["id"] in named.values()]
+    shown = [x for x in plan["outcomes"] if docs or x["id"] in named]
     return "\n".join(_head(plan, pj["brief"], shown) + render_stage(sid, s, plan, stages, proves)
                      + ["", "Check times:"] + check_lines(stages, s["brief"]["checks"])) + "\n"
 
 
 def _proves(plan, s, stages):
-    """The stage's outcome tests' outcomes, and each test's outcome observable with the test's own proves text."""
+    """The stage's outcome tests' outcome ids, and {(outcome, test): its observable with the test's own proves text},
+    also keyed by test for an entry naming no outcome."""
     outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
-    own = {t["test"].strip("`"): t["proves"] for t in s["brief"]["tests"] if t["kind"] == "outcome"}
-    named = {t["test"]: t["outcome"] for t in outcome_rows(stages) if t["test"] in own}
+    written = {t["test"]: t["outcome"] for t in outcome_rows(stages)}  # a `turns on` entry names no outcome
+    own = [(t.get("outcome") or written.get(test), test, t["proves"])
+           for t, test in ((t, t["test"].strip("`")) for t in s["brief"]["tests"] if t["kind"] == "outcome")]
+    own = [(o, test, said) for o, test, said in own if o and test in written]
     # only the packet adds the test's own proves text, so phase.md keeps the observable alone
-    return named, {t: f"{outcomes.get(o, o)}; the test proves: {own[t]}" for t, o in named.items()}
+    said = [((o, test), f"{outcomes.get(o, o)}; the test proves: {text}") for o, test, text in own]
+    return {o for o, _, _ in own}, {**{test: text for (_, test), text in said}, **dict(said)}
 
 
 def _head(plan, d, shown):
