@@ -251,6 +251,8 @@ ERRORS = [
     ("unknown use", append("01.2", "uses", "check_limit"), (), {"ref"}, False),
     ("existing twice", lambda f: f["plan.json"]["existing"].append({**PLAN["existing"][0], "name": "check_rate"}),
      (), {"registry"}, False),
+    ("existing and provided", lambda f: f["plan.json"]["phases"][0].update(
+        provides=[{"kind": "function", "name": "login", "shape": "login() -> Response", "used_by": []}]), (), {"existing"}, False),
     ("outcome untested", lambda f: brief(f, "01.2")["tests"].clear(), (), {"coverage"}, False),
     ("quote not in spec",
      lambda f: f["plan.json"]["outcomes"][0]["sources"][0].update(quote="Ten failed logins"), (), {"quote"}, False),

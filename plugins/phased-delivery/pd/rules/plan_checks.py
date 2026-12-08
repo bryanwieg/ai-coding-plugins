@@ -79,9 +79,13 @@ def _plan_shapes(plan):
 
 
 def _registry(plan, names, present):
-    found = [problem(F, name, "registry", f"{name}: more than one provider; a name in uses must resolve to exactly "
-                                          "one stage's provides or one existing entry")
-             for name in sorted({n for n in names if names.count(n) > 1})]
+    # caught here, at the plan gate: before outlines no stage provides the name, and an outline cannot edit existing
+    rebuilt = {e["name"] for e in plan["existing"]} & {c["name"] for ph in plan["phases"] for c in ph.get("provides", [])}
+    found = [problem(F, name, "existing", f"{name}: in existing and in a phase's provides; existing holds no name a "
+                                          "stage builds: keep it in one") for name in sorted(rebuilt)]
+    found += [problem(F, name, "registry", f"{name}: more than one provider; a name in uses must resolve to exactly "
+                                           "one stage's provides or one existing entry")
+              for name in sorted({n for n in names if names.count(n) > 1} - rebuilt)]
     for e in plan["existing"]:
         m = WHERE.fullmatch(e["path"])
         path = m.group(1) if m else e["path"]

@@ -156,6 +156,7 @@ STEPS = [
      {}),
     ("registry: the stage provider over existing", check([problem("registry", where="old")]),
      ("outline", "outline", "01", 1), {}),
+    ("existing and provided: plan.json's", check([problem("existing", where="old")]), ("revise", "plan", None, 1), {}),
     ("depends: level 1", check([problem("depends", "02-b/02.1.json", "02.1")]), ("revise", "plan", None, 1), {}),
     ("a phase file's problem", check([problem("order", "02-b/02.1.json", "02.1")]), ("outline", "outline", "02", 1),
      {}),
