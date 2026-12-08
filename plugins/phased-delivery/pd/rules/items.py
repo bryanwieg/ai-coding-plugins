@@ -86,8 +86,8 @@ def item_problems(file: str, where: str, items: list[dict], answers: list[dict],
 def _typed(item, answer, scope):
     allowed = [v for v in VERDICTS[item["kind"]] if v != "covered_by_check" or item["file"]]
     if answer["verdict"] not in allowed:
-        return [("item-verdict", f"item {item['id']}: verdict {answer['verdict']!r} is not one of "
-                                 f"{', '.join(allowed)}")]
+        return [("item-verdict", (f"item {item['id']}: verdict {answer['verdict']!r} is not one of "
+                                  f"{', '.join(allowed)}"))]
     return _command(item, answer, scope["checks"]) + _file(item, answer, scope["files"])
 
 

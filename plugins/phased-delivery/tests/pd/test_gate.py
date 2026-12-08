@@ -129,7 +129,8 @@ def bc(repo, *args, strict=True, path=None):
     plan's records then pass their strict schemas."""
     result = in_process(repo, args) if path is None else subprocess.run(
         ["python3", "-m", "pd.cli.build_check", *args], cwd=repo,
-        env={**os.environ, **GIT_ENV, "PYTHONPATH": os.pathsep.join(map(str, path))}, capture_output=True, text=True)
+        env={**os.environ, **GIT_ENV, "PYTHONPATH": os.pathsep.join(map(str, path))}, check=False, capture_output=True,
+        text=True)
     assert not strict or strict_problems(repo) == [], strict_problems(repo)
     return result
 
@@ -632,7 +633,7 @@ def reject_budget_stop_then_retry(repo, tmp_path, monkeypatch):
 def revision_resets_ladder(repo, tmp_path, monkeypatch):
     def plan_check():
         result = subprocess.run(["python3", str(SCRIPTS / "plan-check.py"), PLAN_DIR], cwd=repo,
-                                capture_output=True, text=True)
+                                check=False, capture_output=True, text=True)
         rows = [json.loads(x) for x in result.stdout.splitlines()[:-1]]
         return result.returncode, [x["kind"] for x in rows if x["level"] == "error"]
 

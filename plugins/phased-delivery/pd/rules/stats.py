@@ -104,7 +104,7 @@ def _earlier(t: Tally, accepted: dict, entry: str) -> None:
         row["wasted"] += int(words[2])
     timed = bool(TIMED.fullmatch(words[3]))
     _add(row, "secs", "untimed", words[3][:-1] if timed else "")
-    why = re.sub(r"^(?:[^ ]* *){%d}" % (3 + timed), "", entry, count=1)
+    why = re.sub(rf"^(?:[^ ]* *){{{3 + timed}}}", "", entry, count=1)
     t.reruns.append({**accepted, "earlier": f, "tokens": words[2], "why": why})
 
 

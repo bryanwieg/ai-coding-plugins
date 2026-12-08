@@ -31,7 +31,7 @@ def listing(f, sids):
     def items(key):
         return list(itertools.chain.from_iterable(brief(f, sid)[key] for sid in sids))
     files = [{k: x[k] for k in ("path", "action", "lines")} for x in items("files")]
-    return dict(provides=items("provides"), files=files)
+    return {"provides": items("provides"), "files": files}
 
 
 def outlined(f):

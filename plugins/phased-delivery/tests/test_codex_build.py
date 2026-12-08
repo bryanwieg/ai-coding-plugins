@@ -25,7 +25,7 @@ def run(tmp_path, events):
     env.pop("CODEX_BUILD_SANDBOX", None)
     return subprocess.run(
         ["sh", SCRIPT, str(tmp_path), str(tmp_path / "prompt.md"), "m", "low", str(tmp_path / "out")],
-        env=env, capture_output=True, text=True,
+        env=env, check=False, capture_output=True, text=True,
     )
 
 

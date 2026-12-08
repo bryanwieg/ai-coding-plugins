@@ -60,8 +60,8 @@ ROWS = [  # old test, the decision, what it decides
      ("revise", ["  - the fix of 01.2 needs src/one.txt, outside its files and not all in one other stage"])),
     ("fix_outside_moves_to_owning_stage: no owner in round 2",
      lambda: after_fix(fixing([finding()], routed=False, outside=["src/one.txt", "src/two.txt"]), "w", [], STAGES),
-     ("halt", "  - the fix of 01.1 needs src/one.txt, src/two.txt, outside its files and not all in one other "
-              "stage\nopen: fix `unneeded-code` in 01.1 at src/one.txt:1: e")),
+     ("halt", ("  - the fix of 01.1 needs src/one.txt, src/two.txt, outside its files and not all in one other "
+               "stage\nopen: fix `unneeded-code` in 01.1 at src/one.txt:1: e"))),
     ("three_review_passes: mismeasured", lambda: first_state(("structure", 2, 0), finding(action="mismeasured")),
      "mismeasured"),
     ("three_review_passes: the record of both rounds",

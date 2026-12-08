@@ -36,7 +36,8 @@ def entry_result(top, entry, passed, base_text):
         return {"findings": [], "reasons": [], "covered": []}
     name = entry["command"][0]
     try:
-        run = subprocess.run([*entry["command"], *passed], cwd=top, capture_output=True, text=True, timeout=TIMEOUT)
+        run = subprocess.run([*entry["command"], *passed], cwd=top, check=False, capture_output=True, text=True,
+                             timeout=TIMEOUT)
     except OSError as e:
         return failed(passed, f"{name} could not start: {e.strerror or e}")
     except subprocess.TimeoutExpired:

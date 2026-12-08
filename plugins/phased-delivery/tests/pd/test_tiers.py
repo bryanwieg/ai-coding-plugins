@@ -31,7 +31,8 @@ def select(tmp_path, *args):
     """python3 -m pd.cli.select_models with args, its config and usage folders in tmp_path."""
     env = {**os.environ, "PYTHONPATH": str(PLUGIN), "XDG_CONFIG_HOME": str(tmp_path / "config"),
            "CLAUDE_CONFIG_DIR": str(tmp_path / "claude")}
-    return subprocess.run([sys.executable, "-c", WATCHED, *map(str, args)], env=env, capture_output=True, text=True)
+    return subprocess.run([sys.executable, "-c", WATCHED, *map(str, args)], env=env, check=False, capture_output=True,
+                          text=True)
 
 
 def available(tmp_path, ids=("haiku", "sonnet", "opus", "fable")):
@@ -102,7 +103,7 @@ def test_needs_count_changed_modules(tmp_path):
     repo = make_repo(tmp_path, {**STAGES, "01.1": one})
     env = {**os.environ, "PYTHONPATH": str(PLUGIN)}
     result = subprocess.run([sys.executable, "-m", "pd.cli.plan_check", repo / PLAN_DIR, "--repo", repo], env=env,
-                            capture_output=True, text=True)
+                            check=False, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     [row] = [x for x in (repo / PHASE / "phase.md").read_text().splitlines() if x.startswith("| 01.1 |")]
     needs = dict(part.split(":") for part in row.split(" | ")[2].split(","))

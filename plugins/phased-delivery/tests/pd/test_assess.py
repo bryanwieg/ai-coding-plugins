@@ -342,8 +342,8 @@ def call(model, cost, *events):
 
 
 def pd_assess(*argv):
-    return subprocess.run([sys.executable, "-m", "pd.cli.assess_run", *map(str, argv)], capture_output=True, text=True,
-                          env={**os.environ, "PYTHONPATH": str(PLUGIN)})
+    return subprocess.run([sys.executable, "-m", "pd.cli.assess_run", *map(str, argv)], check=False,
+                          capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(PLUGIN)})
 
 
 def test_matches_assess_run(tmp_path):
@@ -597,7 +597,7 @@ def test_planning_calls_section(tmp_path):
               "accepted, 0 findings\n"
     assert reviews in found.stdout.split("## Planning sessions")[1]
     report = subprocess.run([sys.executable, PLUGIN / "scripts" / "run-plan.py", repo / PLAN_DIR, "--spec",
-                             repo / PLAN_DIR / "plan.json", "--report"], capture_output=True, text=True)
+                             repo / PLAN_DIR / "plan.json", "--report"], check=False, capture_output=True, text=True)
     assert report.returncode == 0, report.stderr
     assert "Planning calls:" in report.stdout and "Boundary rejections: 1" in report.stdout
 

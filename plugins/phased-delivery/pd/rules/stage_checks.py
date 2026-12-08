@@ -94,8 +94,8 @@ def quote_messages(src: dict, docs: dict[str, str]) -> list[str]:
         return [f"quote {src['quote']!r} is too short to locate; copy the words that matter"]
     if _quote_found(src["quote"], docs[src["doc"]]):
         return []
-    return [f"not found in the {src['doc']}: {src['quote'][:100]!r}; copy it exactly, "
-            "or mark the words as a paraphrase without quoting them"]
+    return [(f"not found in the {src['doc']}: {src['quote'][:100]!r}; copy it exactly, "
+             "or mark the words as a paraphrase without quoting them")]
 
 
 def _load(sid, file, b):

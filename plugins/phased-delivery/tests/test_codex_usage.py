@@ -28,7 +28,7 @@ def run(tmp_path, stub_status=0, *args, **env):
         [sys.executable, SCRIPT, *args],
         env={**base, "CODEX_HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(tmp_path),
              "PATH": str(bin_dir), "STUB_STATUS": str(stub_status or 0), **env},
-        capture_output=True, text=True,
+        check=False, capture_output=True, text=True,
     )
 
 
@@ -128,7 +128,7 @@ def test_check_timeout(tmp_path):
     stub.write_text("#!/bin/sh\nsleep 30\n")
     stub.chmod(0o755)
     started = time.monotonic()
-    result = subprocess.run([sys.executable, SCRIPT], capture_output=True, text=True, timeout=20,
+    result = subprocess.run([sys.executable, SCRIPT], check=False, capture_output=True, text=True, timeout=20,
                             env={k: v for k, v in os.environ.items() if k != "AI_CODEX"}
                             | {"CLAUDE_CONFIG_DIR": str(tmp_path), "CODEX_HOME": str(tmp_path),
                                "PATH": f"{bin_dir}:/usr/bin:/bin", "CODEX_CHECK_TIMEOUT": "0.2"})

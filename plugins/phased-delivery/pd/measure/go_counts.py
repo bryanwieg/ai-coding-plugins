@@ -38,7 +38,8 @@ def run_go(texts):
             os.mkdir(os.path.dirname(path))
             with open(path, "w", encoding="utf-8") as f:
                 f.write(texts[key])
-        run = subprocess.run(["go", "run", "main.go", "--", *paths], cwd=PROGRAM, capture_output=True, text=True)
+        run = subprocess.run(["go", "run", "main.go", "--", *paths], cwd=PROGRAM, check=False, capture_output=True,
+                             text=True)
     if run.returncode != 0:
         return run.returncode, "".join(run.stderr.replace(p, k) for p, k in paths.items()
                                        if p in run.stderr).strip() or run.stderr.strip()

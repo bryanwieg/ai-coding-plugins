@@ -152,9 +152,9 @@ def _measure(ctx, stages, kind):
     measurer = ctx.gate.measurer
     existing = measurer.plan_existing(ctx.plan_dir)
     scopes = [measurer.stage_scope(b, existing) for b in briefs]
-    scope = {"allow": sum((s["allow"] for s in scopes), []),
-             "contract_paths": sorted(set(sum((s["contract_paths"] for s in scopes), []))),
-             "provided": sorted(set(sum((s["provided"] for s in scopes), [])))}
+    scope = {"allow": list(itertools.chain.from_iterable(s["allow"] for s in scopes)),
+             "contract_paths": sorted(set(itertools.chain.from_iterable(s["contract_paths"] for s in scopes))),
+             "provided": sorted(set(itertools.chain.from_iterable(s["provided"] for s in scopes)))}
     result = measurer.measure(ctx.top, rec["start_commit"], paths, load_settings(ctx.top, ctx.plan_dir), scope)
     return ([f for f in result["findings"] if (f["kind"] in STRUCTURE_MEASURED) == (kind == "structure")],
             result["not_measured"])

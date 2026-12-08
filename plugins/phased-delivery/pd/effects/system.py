@@ -110,7 +110,8 @@ class Runner:
     def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
             timeout: float | None = None) -> Completed:
         """Run cmd in cwd to its end and give its exit status and output; env, when given, is the whole environment."""
-        r = subprocess.run(cmd, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(cmd, cwd=cwd, env=env, input=stdin, check=False, capture_output=True, text=True,
+                           timeout=timeout)
         return Completed(r.returncode, r.stdout, r.stderr)
 
     def spawn(self, cmd: list[str], cwd: str, env: dict | None, stdin: str | None) -> Proc:

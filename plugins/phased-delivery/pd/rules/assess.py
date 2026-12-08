@@ -44,7 +44,8 @@ def load_body(rows: list[dict], phases: list[RecordedPhase], rate: float) -> lis
     """The Load and routing lines of the first-build rows, grouped by routed name, with Fable's weekly percent at
     rate percent per dollar."""
     by_name = _grouped(rows, _routed_name)
-    pairs = sum(([f"### {name}", "", *map(_row_line, group), ""] for name, group in by_name.items()), [])
+    pairs = list(itertools.chain.from_iterable([f"### {name}", "", *map(_row_line, group), ""]
+                                       for name, group in by_name.items()))
     return [*pairs, _rate_line("Clean first builds by highest need", rows, _highest_need),
             _rate_line("Clean first builds by routed name", rows, _routed_name), "", *_fable_lines(phases, rate)]
 
