@@ -15,13 +15,96 @@ The item problems are the errors `item-unanswered`, `item-repeated`, `item-unkno
 """
 
 
+import collections
+import fnmatch
+import itertools
+
+from pd.rules.load import check_covers, needs, relied_on
+from pd.rules.pushback import routed
+from pd.rules.stage_checks import problem
+from pd.rules.tiers import build_tier
+
+LETTERS = {"kept": "k", "check": "t", "candidate": "c", "reader": "r"}
+VERDICTS = {"kept": ("covered_by_check", "kept"), "check": ("in_checks",),
+            "candidate": ("pattern found", "fact dropped", "keep"), "reader": ("affected", "not_affected")}
+COMMANDED = {"covered_by_check", "in_checks"}  # the verdicts that name a checks command
+RELIES = "relies_on "
+
+
 def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict], readers: list[dict]) -> list[dict]:
     """The items of a stage with brief and dims routed on rows, its check rules and its reader hits: k, t, c, r."""
-    return [{"id": "k1", "kind": "kept", "evidence": "relies on a module no check covers", "rule": "relies_on src/base",
-             "file": "src/base.txt"},
-            {"id": "c1", "kind": "candidate", "evidence": "span at a band edge", "rule": "band-edge", "file": ""}]
+    got = _routed(rows, brief, dims)
+    kept = [{"evidence": f"raises {f['need']}: {f['text']}", "rule": f["key"], "file": _fact_file(f["key"], got)}
+            for f in got["facts"] if f["declared"]]
+    held = [{"evidence": f"routing candidate {name} holds at tier {got['tier']}", "rule": name, "file": ""}
+            for name in got["held"]]
+    return (_numbered("kept", kept) + _numbered("check", _check_entries(brief, rules)) + _numbered("candidate", held)
+            + _numbered("reader", readers))
+
+
+def _routed(rows, brief, dims):
+    """routed's {facts, held} with the tier and relied modules; an outline (no checks field) counts each relied-on
+    module uncovered (D3), its checks an empty tuple: no check covers, yet the `no checks` flag (checks == []) is off."""
+    relied = relied_on(brief)
+    outline = brief.get("checks") is None
+    listed = {**brief, "checks": ()} if outline else brief
+    span = {**dims, "span": dims["span"] + len(relied)} if outline else dims
+    tier = build_tier(rows, needs(span))
+    return {**routed(rows, listed, span, tier), "tier": tier, "relied": relied}
+
+
+def _fact_file(key, got):
+    return got["relied"][key[len(RELIES):]] if key.startswith(RELIES) else ""
+
+
+def _check_entries(brief, rules):
+    """One entry per check rule and created or edited stage file it matches, as plan-check's checks problem."""
+    paths = [f["path"] for f in brief["files"] if f["action"] != "delete"]
+    matched = [(r, p) for r, p in itertools.product(rules, paths) if fnmatch.fnmatch(p, r["files"])]
+    return [{"evidence": f"{p} matches check rule {r['files']}; a check must run {r['tests']}", "rule": r["files"],
+             "file": p} for r, p in matched]
+
+
+def _numbered(kind, entries):
+    return [{"id": f"{LETTERS[kind]}{n}", "kind": kind, **e} for n, e in enumerate(entries, 1)]
 
 
 def item_problems(file: str, where: str, items: list[dict], answers: list[dict], scope: dict) -> list[dict]:
     """The item problems of answers to items in file at where; scope {files, checks}, files None at the plan layer."""
+    listed = {i["id"]: i for i in items}
+    counts = collections.Counter(a["id"] for a in answers)
+    unanswered = [("item-unanswered", f"item {i} is not answered; answer it once") for i in listed if not counts[i]]
+    repeated = [("item-repeated", f"item {i} is answered {n} times; answer it once")
+                for i, n in counts.items() if n > 1 and i in listed]
+    unknown = [("item-unknown", f"item {i} is not listed; the listed ids are {', '.join(listed) or 'none'}")
+               for i in counts if i not in listed]
+    typed = itertools.chain.from_iterable(_typed(listed[a["id"]], a, scope) for a in answers if a["id"] in listed)
+    return [problem(file, where, kind, msg) for kind, msg in unanswered + repeated + unknown + list(typed)]
+
+
+def _typed(item, answer, scope):
+    allowed = [v for v in VERDICTS[item["kind"]] if v != "covered_by_check" or item["file"]]
+    if answer["verdict"] not in allowed:
+        return [("item-verdict", f"item {item['id']}: verdict {answer['verdict']!r} is not one of "
+                                 f"{', '.join(allowed)}")]
+    return _command(item, answer, scope["checks"]) + _file(item, answer, scope["files"])
+
+
+def _command(item, answer, checks):
+    cmd = answer["command"]
+    if answer["verdict"] not in COMMANDED:
+        return [("item-command", f"item {item['id']}: {answer['verdict']} takes an empty command")] if cmd else []
+    if cmd not in checks:
+        return [("item-command", f"item {item['id']}: command {cmd!r} is not in checks")]
+    if answer["verdict"] == "covered_by_check" and not check_covers([cmd], item["file"]):
+        return [("item-command", f"item {item['id']}: command {cmd!r} does not cover {item['file']}")]
     return []
+
+
+def _file(item, answer, files):
+    named = answer["file"]
+    if answer["verdict"] != "affected":
+        return [("item-file", f"item {item['id']}: {answer['verdict']} takes an empty file")] if named else []
+    ok = named == item["file"] if files is None else named in files or named == "plan-gap"
+    want = item["file"] if files is None else "a file in the stage's files or plan-gap"
+    return [] if ok else [("item-file", f"item {item['id']}: affected file {named!r} is not {want}")]
