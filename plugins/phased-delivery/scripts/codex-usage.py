@@ -68,7 +68,7 @@ def find_key(value, key):
 
 
 def describe(name, window):
-    resets = datetime.datetime.fromtimestamp(window["resets_at"], datetime.timezone.utc)
+    resets = datetime.datetime.fromtimestamp(window["resets_at"], datetime.UTC)
     return f"{name} {window['used_percent']:g}% used (resets {resets:%Y-%m-%d %H:%M} UTC)"
 
 
@@ -128,7 +128,7 @@ def main(argv):
     if not cache:
         limit = float(os.environ.get("CODEX_CHECK_TIMEOUT") or 5)
         try:
-            status = subprocess.run(["codex", "login", "status"], capture_output=True, timeout=limit)
+            status = subprocess.run(["codex", "login", "status"], check=False, capture_output=True, timeout=limit)
         except subprocess.TimeoutExpired:
             print(f"Codex check timed out: `codex login status` took over {limit:g} seconds")
             return 5

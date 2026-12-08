@@ -25,7 +25,7 @@ def main(argv: list[str]) -> int:
         return 3
     hit = over(a.streams, a.limit, Clock().now())
     if hit:
-        at = datetime.datetime.fromtimestamp(hit[2], datetime.timezone.utc)
+        at = datetime.datetime.fromtimestamp(hit[2], datetime.UTC)
         print(f"{hit[0]} {hit[1]:g}% used, at or over {a.limit:g}%; resets {at:%Y-%m-%d %H:%M} UTC")
         return 5
     print(f"under {a.limit:g}% in both windows")

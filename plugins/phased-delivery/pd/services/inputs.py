@@ -87,8 +87,8 @@ def _review(ctx, kind, extra):
     and reuse passes no handoffs: each gets what its guide uses."""
     rec = phase_record(ctx)
     head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]),
-                  ("diff", "phase.json start_commit", [f"- Diff of the phase: `git diff --function-context "
-                                                       f"{rec['start_commit']}`"]))
+                  ("diff", "phase.json start_commit",
+                   [f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"]))
     instructions = ("instructions", "project instructions", [ctx.instructions])
     if kind != "conformance":
         return [*head, *_items(instructions, (kind, "driver", extra),
@@ -113,7 +113,7 @@ def _split(ctx, sid):
     packet = ctx.planning.packet(ctx.plan_dir, sid, ctx.top).replace(f"Decisions:\n{every}\n\n", f"Decisions:\n{mine}\n\n", 1)
     pack = ctx.planning.pack(ctx.plan_dir, [sid], ctx.top, base)
     notes = list(itertools.chain.from_iterable(map(_notes, plan.plan["phases"], plan.phases)))
-    return "\n".join([packet, pack]), [_section("Decisions", "plan.json decisions", every),
+    return f"{packet}\n{pack}", [_section("Decisions", "plan.json decisions", every),
                                        _section("Notes", "phase.json notes", "\n".join(render.bullets(notes, str)))]
 
 

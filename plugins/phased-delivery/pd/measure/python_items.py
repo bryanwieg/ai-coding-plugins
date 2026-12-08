@@ -9,8 +9,8 @@ import textwrap
 import tokenize
 
 EXITS = (ast.Return, ast.Raise, ast.Continue, ast.Break)
-RESIDUE_NAME = re.compile(r"(^|_)(old|legacy|deprecated|v\d+)(_|$)", re.I)
-CHANGE_NOTE = re.compile(r"\b(previously|used to|no longer|now uses)\b", re.I)
+RESIDUE_NAME = re.compile(r"(^|_)(old|legacy|deprecated|v\d+)(_|$)", re.IGNORECASE)
+CHANGE_NOTE = re.compile(r"\b(previously|used to|no longer|now uses)\b", re.IGNORECASE)
 DEFINITIONS = (ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 ASSIGNMENTS = (ast.Assign, ast.AnnAssign)
 

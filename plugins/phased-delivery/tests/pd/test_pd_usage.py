@@ -78,8 +78,8 @@ LINES = [("no saved Claude usage file" + SETUP, 3), ("saved Claude usage file co
          ("weekly 92% used, 29% of window elapsed (resets <time>); as of <time>; nearly out\n", 2),
          ("5h window 95% used (resets <time>); as of <time>; nearly out\n", 2),
          ("5h window 100.5% used (resets <time>); as of <time>; nearly out\n", 2),
-         ("5h window 80% used (resets <time>); weekly 90% used, 0% of window elapsed (resets <time>); as of <time>; "
-          "nearly out\n", 2),
+         (("5h window 80% used (resets <time>); weekly 90% used, 0% of window elapsed (resets <time>); as of <time>; "
+           "nearly out\n"), 2),
          ("5h window 12% used (resets <time>); as of <time>; on pace\n", 0),
          ("no active Claude usage windows" + SETUP, 3)]
 NONE = ("no Claude usage reading\n", 3)

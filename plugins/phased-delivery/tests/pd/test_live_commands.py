@@ -27,7 +27,7 @@ HOOKED = ("import os, runpy, sys\n"
 def imported(tmp_path, script):
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     result = subprocess.run([sys.executable, "-c", HOOKED, str(SCRIPTS / script), "--help"], cwd=tmp_path, env=env,
-                            capture_output=True, text=True)
+                            check=False, capture_output=True, text=True)
     return [line.split()[1] for line in result.stderr.splitlines() if line.startswith("imported pd.cli.")]
 
 

@@ -232,8 +232,8 @@ def python_findings(olds, news, limits):
 
 
 def body_findings(path, now, was, limits):
-    """Limit and growth findings of a file's module and class bodies, now and was its counts; Go counts have no
-    bodies."""
+    """Limit and growth findings of a file's module and class bodies (a Go file's `<package>` body), now and was its
+    counts."""
     before = (was or {}).get("bodies", {})
     sites = [({"file": path, "line": c["line"], "name": q, "edited": q in before}, c, before.get(q, {}))
              for q, c in now.get("bodies", {}).items()]
@@ -390,7 +390,7 @@ def mentioning(top, names, languages, parsed):
     if not names:
         return {}
     run = subprocess.run(["git", "-C", top, "grep", "--untracked", "-lzwFf", "-", "--", *("*" + x for x in languages)],
-                         input="\n".join(names), capture_output=True, text=True)
+                         input="\n".join(names), check=False, capture_output=True, text=True)
     if run.returncode > 1:  # 1 is no match
         raise subprocess.CalledProcessError(run.returncode, run.args, run.stdout, run.stderr)
     found = [p for p in run.stdout.split("\0") if p and not is_test(p) and p not in parsed]

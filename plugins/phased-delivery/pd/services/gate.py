@@ -5,7 +5,6 @@ import hashlib
 import itertools
 import json
 import os
-import re
 import sys
 import time
 
@@ -190,7 +189,7 @@ class Gate:
     def _built(self, pj, stages):
         """Refuse an invalid review file or a stage not done; else set the phase's built commit and re-render."""
         present = [n for n in REVIEW_FILES if n == "review.json" or os.path.isfile(os.path.join(self.pdir, n))]
-        problems = sum((review_problems(os.path.join(self.pdir, n)) for n in present), [])
+        problems = list(itertools.chain.from_iterable(review_problems(os.path.join(self.pdir, n)) for n in present))
         states = {sid: stage_status(s) for sid, s in stages.items()}
         unbuilt = [{"file": f"{sid}.json", "where": sid,
                     "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}
@@ -226,8 +225,10 @@ class Gate:
         loaded = {n[:-5]: load_checked(os.path.join(self.pdir, n), self._stage_schema(n), f"{name}/{n}") for n in names}
         stages = {sid: s for sid, (s, _) in loaded.items() if s is not None}
         missing = [] if loaded else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
-        revisions = sum((revision_problems(sid, {**s, "file": f"{name}/{sid}.json"}) for sid, s in stages.items()), [])
-        return pj, stages, problems + sum((found for _, found in loaded.values()), []) + missing + revisions
+        revisions = list(itertools.chain.from_iterable(revision_problems(sid, {**s, "file": f"{name}/{sid}.json"})
+                                                   for sid, s in stages.items()))
+        stage_found = list(itertools.chain.from_iterable(found for _, found in loaded.values()))
+        return pj, stages, problems + stage_found + missing + revisions
 
     def _stage_schema(self, name):
         """outline_schema for a format-3 plan's stage file holding only an outline, else the stage schema."""
@@ -430,7 +431,8 @@ def review_problems(path):
         return [{"file": label, "where": "/", "msg": f"not valid JSON: {e}"}]
     errs = files.validate(data, schema("review"))
     found = [{"file": label, "where": w or "/", "msg": m} for w, m in errs]
-    return found or sum((_practice_problems(label, i, f) for i, f in enumerate(data["findings"])), [])
+    return found or list(itertools.chain.from_iterable(_practice_problems(label, i, f)
+                                                   for i, f in enumerate(data["findings"])))
 
 
 def _practice_problems(label, i, f):

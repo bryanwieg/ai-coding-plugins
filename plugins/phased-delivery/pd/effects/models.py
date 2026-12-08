@@ -86,9 +86,9 @@ class Models:
 def write_inputs(folder: str, inputs: list[str], reference: str | None) -> str:
     """Write folder/inputs.md from the input lines, and folder/context.md from reference; inputs.md's text."""
     context = os.path.join(os.path.abspath(folder), "context.md")
-    pointer = [f"- Reference: `{context}` holds every decision and note, the whole context pack and every handoff, "
-               "each under a numbered heading listed at its top; read a section only when the inputs above do not "
-               "answer a question."] if reference is not None else []
+    pointer = [(f"- Reference: `{context}` holds every decision and note, the whole context pack and every handoff, "
+                "each under a numbered heading listed at its top; read a section only when the inputs above do not "
+                "answer a question.")] if reference is not None else []
     given = "\n## Inputs\n\n" + "\n".join([*inputs, *pointer]) + "\n"
     write(os.path.join(folder, "inputs.md"), given)
     if reference is not None:
@@ -295,7 +295,9 @@ class _Stream:
     """The call folder's stream files, each line written as it arrives."""
 
     def __init__(self, folder: str):
-        self.files = {name: open(os.path.join(folder, name), "w", encoding="utf-8") for name in STREAM_FILES}
+        # held open for the call and shut by close()
+        self.files = {name: open(os.path.join(folder, name), "w", encoding="utf-8")  # noqa: SIM115
+                      for name in STREAM_FILES}
         self.agents = {}  # tool_use id -> description, for the prefix of a subagent's events
         self.midline = False  # live.log ends inside a line
         self.results = []

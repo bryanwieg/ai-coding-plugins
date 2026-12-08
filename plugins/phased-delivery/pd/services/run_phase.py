@@ -26,7 +26,7 @@ from pd.services.run_context import (Halt, changed, gated, last_line, phase_numb
 from pd.services.stats import work_report
 
 # a module import: planner_call imports this module's load_json, so a name import here would be circular
-from pd.services import planner_call as planner  # noqa: E402
+from pd.services import planner_call as planner
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
 NO_READERS = {"total": 0, "affected": 0}  # run_plan's, which imports this module

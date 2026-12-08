@@ -16,7 +16,7 @@ def test_old_format_named(tmp_path):
     old = {**doc["brief"], "kept": [{"fact": "after_run", "reason": "reads the suite"}]}
     (repo / PHASE / "01.1.json").write_text(json.dumps({**doc, "brief": old}))
     result = subprocess.run([sys.executable, PLUGIN / "scripts" / "plan-check.py", repo / PLAN_DIR, "--repo", repo],
-                            capture_output=True, text=True)
+                            check=False, capture_output=True, text=True)
     assert result.returncode == 1, result.stdout + result.stderr
     rows = [json.loads(x) for x in result.stdout.splitlines()]
     [found] = [x for x in rows if x.get("kind") == "old-format"]
@@ -31,7 +31,7 @@ def test_old_format_done_stage_read(tmp_path):
     old = {**doc["brief"], "kept": [{"fact": "after_run", "reason": "reads the suite"}]}
     (repo / PHASE / "01.1.json").write_text(json.dumps({**doc, "brief": old, "record": {**doc["record"], "commit": "abc"}}))
     result = subprocess.run([sys.executable, PLUGIN / "scripts" / "plan-check.py", repo / PLAN_DIR, "--repo", repo],
-                            capture_output=True, text=True)
+                            check=False, capture_output=True, text=True)
     rows = [json.loads(x) for x in result.stdout.splitlines()]
     assert not [x for x in rows if x.get("kind") == "old-format" or "kept" in x.get("msg", "")], result.stdout
 

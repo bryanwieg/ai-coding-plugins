@@ -69,7 +69,7 @@ def test_plan_check_pushback(tmp_path):
     _, rows, _ = run(tmp_path, changed(layered(3), outline_of(["band-edge"])))
     assert unanswered(rows, "candidate-unanswered") == [
         "stage 01.2: routing candidate no-pattern-crossing has no answer, or keep without a reason"], rows
-    built = lambda f: f[f"{P1}01.2.json"].update(record={"commit": "abc1234"})  # noqa: E731
+    built = lambda f: f[f"{P1}01.2.json"].update(record={"commit": "abc1234"})
     _, rows, _ = run(tmp_path, changed(layered(3), built))
     assert not item_rows(rows) and any(x["kind"] == "needs" and x["where"] == "01.2" for x in rows), rows
     _, rows, _ = run(tmp_path, changed(layered(2)))
@@ -90,7 +90,7 @@ LISTED = [listed("k1", "kept", "after_run"), listed("k2", "kept", "format"), lis
 
 
 def test_draft_item_answers(tmp_path):
-    with_items = lambda f: f[f"{P1}01.2.json"].update(record={"items": LISTED})  # noqa: E731
+    with_items = lambda f: f[f"{P1}01.2.json"].update(record={"items": LISTED})
     answers = [(i["id"], "kept" if i["kind"] == "kept" else "keep") for i in LISTED]
     # the draft's no-pattern, its own k1, is numbered after the listed kept items
     _, rows, _ = run(tmp_path, changed(layered(3, answers), with_items))

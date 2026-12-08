@@ -1,6 +1,7 @@
 """One model call of the driver, as run-phase.py's call made it: its inputs, the usage wait, the stall and refusal
 reruns with their undo, the plan-files guard after it, and the record, patch and handoff kept of a try."""
 
+import contextlib
 import os
 import sys
 import threading
@@ -116,16 +117,10 @@ def _one(ctx, job):
     label, pair, folder = job["label"], job["pair"], job["folder"]
     print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log",
           file=sys.stderr, flush=True)
-    done = threading.Event()
-    watcher = threading.Thread(target=_follow, args=(label, os.path.join(folder, "progress.log"), done), daemon=True)
-    watcher.start()
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     _save_inputs(ctx, job, started)
-    try:
+    with following(label, folder):
         result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, call_limits())
-    finally:
-        done.set()
-        watcher.join()
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
 
 
@@ -159,6 +154,19 @@ def call_limits() -> dict:
     # CLAUDE_BUILD_BASH_MAX is a test hook: Claude Code's own command timeout, 600 s at most
     bash = float(os.environ.get("CLAUDE_BUILD_BASH_MAX", "600"))
     return {"background": task, "command": bash + stall, "model": stall, "hung": task}
+
+
+@contextlib.contextmanager
+def following(label, folder):
+    """Follow the call folder's progress.log into the feed while the block runs, then to the file's end."""
+    done = threading.Event()
+    watcher = threading.Thread(target=_follow, args=(label, os.path.join(folder, "progress.log"), done), daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        done.set()
+        watcher.join()
 
 
 def _follow(label, path, done):

@@ -41,8 +41,8 @@ def screen_reading(now: float) -> dict:
     environment."""
     env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}, **ENTRYPOINT}
     try:
-        done = subprocess.run(["claude", "-p", "/usage"], env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, timeout=SCREEN_TIMEOUT)
+        done = subprocess.run(["claude", "-p", "/usage"], env=env, stdin=subprocess.DEVNULL, check=False,
+                              capture_output=True, text=True, timeout=SCREEN_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
         return {}
     return usage_screen(done.stdout, now) if done.returncode == 0 else {}
@@ -67,7 +67,7 @@ def stream_reading(stream: str):
     if event is None:
         return None
     try:
-        written = datetime.datetime.fromisoformat(event["written_at"].replace("Z", "+00:00")).timestamp()
+        written = datetime.datetime.fromisoformat(event["written_at"]).timestamp()
         return written, windows_of(event)
     except (TypeError, ValueError, KeyError, AttributeError):
         return None
@@ -121,7 +121,7 @@ def wait_under_limit(streams: list[str], clock: Clock, say) -> None:
         if not hit:
             return
         name, used, resets = hit
-        at = datetime.datetime.fromtimestamp(resets, datetime.timezone.utc)
+        at = datetime.datetime.fromtimestamp(resets, datetime.UTC)
         say(f"Claude's {name} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
         clock.sleep(max(60.0, resets - clock.now() + 60))
         streams = []  # a reset makes the old streams' readings stale; the status line or the next call reads anew

@@ -327,8 +327,8 @@ PLANNING_TERMS = [
 def test_planning_guides_terms(name, sections, inputs, terms):
     path = ROOT / "skills" / "plan-in-phases" / f"{name}.md"
     text = path.read_text()
-    assert [h for h in re.findall(r"^## (.+)$", text, re.M)] == sections
-    listed = re.findall(r"^- ([\w-]+(?: [\w-]+)?):", text.split("## Inputs")[1].split("\n## ")[0], re.M)
+    assert [h for h in re.findall(r"^## (.+)$", text, re.MULTILINE)] == sections
+    listed = re.findall(r"^- ([\w-]+(?: [\w-]+)?):", text.split("## Inputs")[1].split("\n## ")[0], re.MULTILINE)
     assert listed == inputs
     missing = [t for t in terms if t not in " ".join(text.split())]
     if missing:

@@ -226,7 +226,7 @@ def _texts(e):
 
 def _final_verdict(lines):
     texts = list(itertools.chain.from_iterable(_texts(e) for _, e in lines))
-    found = re.findall(r"^Verdict:.*$", texts[-1], re.M) if texts else []
+    found = re.findall(r"^Verdict:.*$", texts[-1], re.MULTILINE) if texts else []
     return found[-1] if found else "unknown"
 
 

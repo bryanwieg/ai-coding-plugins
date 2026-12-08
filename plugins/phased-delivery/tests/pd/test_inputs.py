@@ -120,8 +120,8 @@ def test_inputs_match(tmp_path):
     assert "after the review" in reference and "before the review" not in reference
 
     built = [c.instructions, "- Anything else the brief links to: none",
-             f"- Earlier commit: `{'0' * 40}` built this stage from an earlier brief; rebuild it against the brief "
-             "in the packet", *captured(c, "previous", base), patch, check, "- Stage packet:", "", split]
+             (f"- Earlier commit: `{'0' * 40}` built this stage from an earlier brief; rebuild it against the brief "
+              "in the packet"), *captured(c, "previous", base), patch, check, "- Stage packet:", "", split]
     assert unloaded_call(rendered(c, "02.1", "build", [patch])) == unloaded_call((built, reference))
     assert built[3:5] == ["- Previous try failed: check failed", "  - test -f src/two.txt\n    no two\n    at all"]
 

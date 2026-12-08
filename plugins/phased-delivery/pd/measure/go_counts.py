@@ -38,14 +38,15 @@ def run_go(texts):
             os.mkdir(os.path.dirname(path))
             with open(path, "w", encoding="utf-8") as f:
                 f.write(texts[key])
-        run = subprocess.run(["go", "run", "main.go", "--", *paths], cwd=PROGRAM, capture_output=True, text=True)
+        run = subprocess.run(["go", "run", "main.go", "--", *paths], cwd=PROGRAM, check=False, capture_output=True,
+                             text=True)
     if run.returncode != 0:
         return run.returncode, "".join(run.stderr.replace(p, k) for p, k in paths.items()
                                        if p in run.stderr).strip() or run.stderr.strip()
     out = json.loads(run.stdout)
     return 0, {"functions": [{**f, "file": paths[f["file"]]} for f in out["functions"]],
                **{part: {paths[p]: v for p, v in out[part].items()}
-                  for part in ("definitions", "identifiers", "lines", "residue")}}
+                  for part in ("definitions", "identifiers", "lines", "residue", "bodies")}}
 
 
 def file_counts(out, key, text):
@@ -56,7 +57,7 @@ def file_counts(out, key, text):
     return {"functions": {f["name"]: {**f, "kwargs": False, "dense": [], "defaults": {},
                                       "private": f["name"].rsplit(".", 1)[-1][:1].islower()} for f in functions},
             "names": names, "residue": residue(functions, out["residue"][key], names, text),
-            "boundary": [], "calls": [],
+            "bodies": out["bodies"][key], "boundary": [], "calls": [],
             "refs": collections.Counter(out["identifiers"][key]), "lines": out["lines"][key]}
 
 

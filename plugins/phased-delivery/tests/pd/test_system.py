@@ -9,7 +9,7 @@ from pd.effects.fakes import FakeClock
 from pd.effects.system import Git, Runner
 from pd.effects.usage import rejected, wait_under_limit
 
-START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.timezone.utc).timestamp()
+START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.UTC).timestamp()
 RESETS = START + 3600
 
 

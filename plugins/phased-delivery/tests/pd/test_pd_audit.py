@@ -37,7 +37,7 @@ def git(repo, *args):
 
 
 def pd_audit(*argv):
-    result = subprocess.run([sys.executable, "-m", "pd.cli.audit", *argv], capture_output=True, text=True,
+    result = subprocess.run([sys.executable, "-m", "pd.cli.audit", *argv], check=False, capture_output=True, text=True,
                             env={**os.environ, "PYTHONPATH": str(PLUGIN)})
     return result.returncode, result.stdout
 

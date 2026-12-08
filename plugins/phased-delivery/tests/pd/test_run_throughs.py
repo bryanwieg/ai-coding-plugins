@@ -178,7 +178,7 @@ def drive(repo, steps, phase=PHASE, stall=None, table=TABLE, process=False):
     args = [str(x) for x in (phase, "--repo", repo, "--table", table, "--work", repo.parent / "work")]
     if process:
         result = subprocess.run([sys.executable, "-m", "pd.cli.run_phase", *args], cwd=repo, env={**os.environ, **env},
-                                capture_output=True, text=True)
+                                check=False, capture_output=True, text=True)
     else:
         out, err = io.StringIO(), io.StringIO()
         with (mock.patch.dict(os.environ, env), contextlib.chdir(repo), contextlib.redirect_stdout(out),
@@ -654,7 +654,7 @@ def test_prepare_and_revise_tiers(tmp_path):
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["stage"], x["model"], x["effort"]) for x in runs if x["stage"] in ("prepare", "revise")] == [
         ("prepare", "sonnet", "high"), ("revise", "opus", "medium")]
-    assert [(x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]][0] == ("sonnet", "high")
+    assert next((x["model"], x["effort"]) for x in read(repo, "01.2.json")["record"]["attempts"]) == ("sonnet", "high")
     trailers = git(repo, "log", "--grep=Stage: 01.1", "--format=%B")
     assert "Model: sonnet" in trailers and "Effort: high" in trailers, trailers
 

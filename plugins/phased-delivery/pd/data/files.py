@@ -84,5 +84,5 @@ def _children(data, rule):
     if not isinstance(data, dict):
         return []
     props, extra = rule.get("properties", {}), rule.get("additionalProperties")
-    fields = [(k, v, props[k] if k in props else extra) for k, v in data.items()]
+    fields = [(k, v, props.get(k, extra)) for k, v in data.items()]
     return [(k, v, sub) for k, v, sub in fields if sub is False or isinstance(sub, dict)]

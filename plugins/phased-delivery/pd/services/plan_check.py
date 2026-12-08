@@ -44,7 +44,7 @@ class Checked(NamedTuple):
     problems: list[dict]
     rendered: list[str]
     quotes: list[str]
-    tiers: dict = {}
+    tiers: dict = {}  # noqa: RUF012 -- read only
 
 
 def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
@@ -158,9 +158,9 @@ def _plan_checked(plan_dir, plan, opts):
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], _foreign(ctx, ph["phase"])) for ph, pj, _ in phases if pj]
     briefless = outline or any(is_outline(s["brief"]) for s in stages.values())  # an outline holds no done_when yet
-    return phases, (sum((found for _, found in loads), []) + planned
+    return phases, (list(itertools.chain.from_iterable(found for _, found in loads)) + planned
                     + spec_number_problems(opts["raw"].get("spec", ""), stages, briefless) + settings + list(staged)
-                    + sum(phased, []))
+                    + list(itertools.chain.from_iterable(phased)))
 
 
 def _stage_schema(path, opts):
@@ -214,7 +214,7 @@ def _load_phase(plan_dir, ph, schemas):
               for n in names if not n.startswith(num + ".")]
     loaded = {n[:-5]: _stage_loaded(os.path.join(pdir, n), stage_schema(os.path.join(pdir, n)), f"{name}/{n}")
               for n in names if n.startswith(num + ".")}
-    stage_found = sum((found for _, found in loaded.values()), [])
+    stage_found = list(itertools.chain.from_iterable(found for _, found in loaded.values()))
     return (pj, {sid: s for sid, (s, _) in loaded.items() if s is not None}), problems + empty + strays + stage_found
 
 
@@ -248,7 +248,8 @@ def _with_quotes(plan, found, docs):
     sources = itertools.chain.from_iterable(_quotes(x["id"], x["sources"], docs) for x in plan["outcomes"])
     placed, rest = numbered + list(sources), found[len(numbered):]
     for d in plan["decisions"]:
-        own = list(itertools.takewhile(lambda x: x["file"] == "plan.json" and x["where"] == d["id"]
+        # list() consumes the lambda in this iteration, while d is still this decision
+        own = list(itertools.takewhile(lambda x: x["file"] == "plan.json" and x["where"] == d["id"]  # noqa: B023
                                        and x["kind"] in ("departure", "ref"), rest))
         departs = [d["departs_from"]] if d.get("departs_from") else []
         placed, rest = placed + _quotes(d["id"], departs, docs) + own, rest[len(own):]

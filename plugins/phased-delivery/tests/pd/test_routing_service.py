@@ -25,7 +25,7 @@ STEPS = [("build", {"coding": 2, "comprehension": 1, "context": 1, "thinking": 1
 
 def selector(env, *args):
     return subprocess.run([sys.executable, "-m", "pd.cli.select_models", *map(str, args)],
-                          env={**env, "PYTHONPATH": str(PLUGIN)}, capture_output=True, text=True)
+                          env={**env, "PYTHONPATH": str(PLUGIN)}, check=False, capture_output=True, text=True)
 
 
 def plan(tmp_path):

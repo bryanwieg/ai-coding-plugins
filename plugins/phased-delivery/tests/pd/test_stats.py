@@ -49,7 +49,7 @@ def repo(tmp_path):
 
 def run(repo, cmd):
     return subprocess.run(cmd, cwd=repo, env={**os.environ, **GIT_ENV, "PYTHONPATH": str(PLUGIN)},
-                          capture_output=True, text=True)
+                          check=False, capture_output=True, text=True)
 
 
 def sorted_rows(report):
@@ -80,8 +80,8 @@ def commits(*shapes):
 
 TALLIES = {
     "missing trailers": (commits({"Stage": "01.1", "Model": "opus"}), [
-        "| opus | default | - | 1 | 1/1 | 1/1 | 0 | 0 | 0 (+1 unknown) | 0.0 (+1 unknown) | 0 (+1 unknown) "
-        "| 0 (+1 unknown) | 0 | n/a | n/a |"]),
+        ("| opus | default | - | 1 | 1/1 | 1/1 | 0 | 0 | 0 (+1 unknown) | 0.0 (+1 unknown) | 0 (+1 unknown) "
+         "| 0 (+1 unknown) | 0 | n/a | n/a |")]),
     "earlier attempts": (commits({"Stage": "01.1", "Model": "sonnet", "Effort": "high", "Attempt": "3",
                                   "Tokens": "100", "Seconds": "60", "Beyond-Pack": "0", "Test-Runs": "0",
                                   "Earlier-Attempt": "opus high 50 30s checks failed\x1eopus high 20 timed out"}), [
@@ -102,8 +102,8 @@ TALLIES = {
         "- 02.1 (built by outside this range): fix b; by ? default, unknown tokens [123]"]),
     "speed": (commits({"Stage": "01.1", "Model": "opus", "Tokens": "9", "Output-Tokens": "300", "Model-Seconds": "3"},
                       {"Stage": "01.2", "Model": "opus", "Tokens": "4", "Output-Tokens": "300"}), [
-        "| 0 | 6 | 100 |", "| **All** | | | 2 | 2/2 | 2/2 | 0 | 0 | 13 | 0.0 (+2 unknown) | 0 (+2 unknown) "
-        "| 0 (+2 unknown) | 0 | | 100 |", "### Reruns\n\nNone.\n"]),
+        "| 0 | 6 | 100 |", ("| **All** | | | 2 | 2/2 | 2/2 | 0 | 0 | 13 | 0.0 (+2 unknown) | 0 (+2 unknown) "
+                           "| 0 (+2 unknown) | 0 | | 100 |"), "### Reruns\n\nNone.\n"]),
 }
 
 
