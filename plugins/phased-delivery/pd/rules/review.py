@@ -68,7 +68,8 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
     keys of the measured findings still measured, None when none was measured again; planned holds the plan's
     contract names; plan_rel is the plan folder relative to the repository. Steps go stage by stage in
     the order of each stage's first finding, its no-longer-measured findings before its fix and moves; conflicting
-    findings and those whose fix_paths no one stage owns come last, as one revise step.
+    findings and those whose fix_paths neither their own stage nor one other stage owns come last, as one revise
+    step.
     """
     to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages}
     stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
@@ -96,14 +97,13 @@ def _planned(name, planned):
 
 def _route(f, stages, plan_rel):
     """(stage, action) of F by its fix_paths: 'fix' on its stage when the gate's scope leaves none outside, 'move'
-    to the one other stage whose files hold every outside path, else 'revise'."""
+    to the one other stage whose scope leaves none of them outside, else 'revise'."""
     sid = f["stage"]
-    outside, _ = scope(f["fix_paths"], stages[sid]["brief"], True, fix_tests([f]), plan_rel)
-    if not outside:
+    owned = [k for k in [sid, *stages]
+             if not scope(f["fix_paths"], stages[k]["brief"], True, fix_tests([f]), plan_rel)[0]]
+    if owned and owned[0] == sid:
         return sid, "fix"
-    owner = next((k for k, o in stages.items()
-                  if k != sid and set(outside) <= {p["path"] for p in o["brief"]["files"]}), None)
-    return (owner, "move") if owner else (sid, "revise")
+    return (owned[0], "move") if owned else (sid, "revise")
 
 
 def _by_stage(stage_of, keys, action):
