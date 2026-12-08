@@ -17,6 +17,7 @@ DONE = stage(attempts=[att("accepted", commit="c1")], commit="c1")
 TWO = {"01.1": DONE, "01.2": stage("after 01.1")}
 HIGH = {"level": "high", "kind": "limit", "file": "src/a.py", "line": 3, "name": "f", "metric": "statements",
         "value": 30, "limit": 25, "detail": "was 20", "edited": True}
+BOUNDARY = {**HIGH, "kind": "boundary", "metric": "private_name", "value": 1, "limit": 0}
 LISTED = "  - high limit src/a.py:3 f statements 30/25: was 20; base: was 20"
 
 
@@ -163,6 +164,9 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
         attempts=[att("failed", measured=[HIGH])] * 2)}, did("commit", "01.1")),
      ("revise", "01.2", {"practice": True, "premium": False, "listed": LISTED,
                          "problem": f"practice: stage 01.2\n{LISTED}\n{PRACTICE_CAUSES}"})),
+    ("a private name of another module: practice on the first failure", state({"01.1": DONE, "01.2": stage(
+        attempts=[att("failed", measured=[BOUNDARY])])}, did("commit", "01.1")),
+     ("revise", "01.2", {"practice": True, "premium": False})),
     ("practice on the second revision takes the premium pair", state({"01.1": DONE, "01.2": stage(
         attempts=[att("failed", measured=[HIGH])] * 2)}, did("commit", "01.1", {"practiced": {"01.2": 1}})),
      ("revise", "01.2", {"practice": True, "premium": True})),

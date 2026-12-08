@@ -500,7 +500,8 @@ rulings, building only a `local` fix and noting the rest. Findings are kept in
 A high measured finding never halts to you by itself. At the gate, the
 stage's next builder sees the last attempt's high findings; a size kind
 (`limit`, `growth`, `split`, `dense`) on the second attempt of a revision,
-or an orphan defined outside the brief's files, goes to the reviser as a
+a `boundary` finding (another module's private name), or an orphan
+defined outside the brief's files, goes to the reviser as a
 `practice: stage NN.n` problem, and other kinds climb the builder ladder
 first. A review fix that fails is routed the same way in round 1, and a
 failed fix may restart the review once per phase. Each review finding
