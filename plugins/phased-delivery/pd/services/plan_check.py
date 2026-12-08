@@ -458,10 +458,8 @@ def _offered(plan_dir):
 
 def listed_items(plan_dir: str, brief: dict, dims: dict, rules: list[dict]) -> list[dict]:
     """The items of a stage with brief and dims on the rows with_tiers routes on, with the check rules and no readers;
-    none when the plan folder offers no standard row, as stage_items needs a tier to route to."""
-    rows = _offered(plan_dir)
-    # shortcut: no check (t) items either without rows, as stage_items routes them all; list t items alone if needed
-    return stage_items(rows, brief, dims, rules, []) if rows else []
+    no k or c item when the plan folder offers no standard row."""
+    return stage_items(_offered(plan_dir), brief, dims, rules, [])
 
 
 def _stage_tiers(rows, found):
