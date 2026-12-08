@@ -2,8 +2,9 @@
 
 Helpers: each registered helper's name, rules and, when it cites one, its interface lines.
 Definitions: the top-level signatures of the Python and Go files in the stage files' directories and in the
-modules they import, up to DEFINITIONS_CAP lines. Headroom: each function of the stage's edit files against
-the limits. Test files are left out of Definitions and Headroom, as the measurer leaves them out.
+modules they import, up to DEFINITIONS_CAP lines. Headroom: each function, and each module and class body with
+statements or branches, of the stage's edit files against the limits. Test files are left out of Definitions and Headroom, as the measurer leaves
+them out.
 Design text: each spec or design section the briefs quote from, whole.
 Plan changes: for a docs stage, the paths changed since the plan's start.
 """
@@ -15,7 +16,7 @@ import os
 from pd.data.plan import is_test
 from pd.rules.citations import WHERE, section_text
 from pd.services.plan_check import LIMITS, load_settings
-from pd.services.sources import METRICS, Git, counts, excerpt, go_counts, imported, listed, read_text
+from pd.services.sources import BODY_METRICS, METRICS, Git, counts, excerpt, go_counts, imported, listed, read_text
 
 DEFINITIONS_CAP = 300  # signature lines; past it a pack spends its characters on far modules
 
@@ -93,14 +94,17 @@ def _headroom_lines(top, paths, limits):
 
 
 def _file_headroom(path, found, limits):
-    """The file's line count and each of its functions' counts against the limits."""
-    functions = [f"- {path}:{f['line']} {q}: {_function_counts(f, limits)}" for q, f in found["functions"].items()]
-    return [f"- {path}: file_lines {found['lines']}/{limits['file_lines']}"] + functions
+    """The file's line count, each of its functions' counts and each counted body's against the limits."""
+    functions = [f"- {path}:{f['line']} {q}: {_counts(f, METRICS, limits)}" for q, f in found["functions"].items()]
+    # most bodies hold only definitions, imports and assignments, which count 0: their lines would be noise
+    bodies = [f"- {path}:{b['line']} {q}: {_counts(b, BODY_METRICS, limits)}"
+              for q, b in found.get("bodies", {}).items() if b["statements"] or b["branches"]]
+    return [f"- {path}: file_lines {found['lines']}/{limits['file_lines']}"] + functions + bodies
 
 
-def _function_counts(function, limits):
-    """One function's counts against the limits, as `metric count/limit` joined by commas."""
-    return ", ".join(f"{m} {function[m]}/{limits[m]}" for m in METRICS)
+def _counts(measured, metrics, limits):
+    """A function's or body's counts against the limits, as `metric count/limit` joined by commas."""
+    return ", ".join(f"{m} {measured[m]}/{limits[m]}" for m in metrics)
 
 
 def _text(top, path):
