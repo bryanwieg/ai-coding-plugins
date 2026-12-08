@@ -202,6 +202,10 @@ CASES = [
     ("old code compared", OLD_CODE, REWRITE, {}, False, ("duplicate", "candidate"),
      [f("candidate", "src/b.py:16", "load_config", "candidate", 1, "low", "src/old.py:read_config"),
       f("duplicate", "src/b.py:2", "", "duplicate_lines", 12, "medium", "same as src/old.py:2")]),
+    # a function moved to another file, edited on the way, is not a candidate for its own old place
+    ("moved", {"src/old.py": "def read_config(path):\n    return open(path).read()\n"},
+     {"src/old.py": "VERSION = 1\n", "src/new.py": "def read_config(path):\n    return open(path).read().strip()\n"},
+     {}, False, ("candidate",), []),
     # build.json's reference globs: old code kept beside its rewrite is no duplicate or candidate source
     ("old code in reference", {**OLD_CODE, "docs/plan/build.json": json.dumps({"reference": ["src/old.py"]})},
      REWRITE, {}, False, ("duplicate", "candidate"), []),
