@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 from pd.cli import audit as audit_cli
 
 TESTS = Path(__file__).resolve().parents[1]
@@ -64,21 +66,70 @@ LISTED = "".join(f"{i + 2}. `src/many.py:{4 * i + 1}` f{i:02d} score 1\n"
                  f"   - low unreferenced line {4 * i + 1} f{i:02d}: references 0/1\n" for i in range(9))
 FINDINGS = ("\n## Findings\n\n### src/many.py\n\n"
             + "".join(f"- low unreferenced line {4 * i + 1} f{i:02d}: references 0/1\n" for i in range(12))
-            + "\n### src/report.py\n\n- high limit line 4 build_report: statements 60/25\n\n## Not measured\n\nnone\n")
+            + "\n### src/report.py\n\n- high limit line 4 build_report: statements 60/25\n\n## Not measured\n\nnone\n"
+            "\n## Helper candidates\n\nnone\n")
 REVIEWED = ("   - structure suggestion: split line 4: statements 60; moving steps 30-59 out reaches 30\n"
             "   - reuse: not reviewed (exit 1)\n2. `src/many.py:1` f00 score 1\n"
             "   - low unreferenced line 1 f00: references 0/1\n"
             "   - structure: not reviewed (no valid structured report: must be object, got NoneType)\n")
 
 
-def test_matches_audit(tmp_path, monkeypatch):
-    repo = tmp_path / "r"
-    for path, text in {**FILES, **MANY}.items():
+def committed(repo, texts):
+    for path, text in texts.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text(text)
     git(repo, "init", "-q")
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
+
+
+SC2086 = "warning: Double quote to prevent globbing and word splitting. [SC2086]"
+
+
+@pytest.mark.xfail(raises=AssertionError, strict=True)  # until 02.2 lints the audited files
+def test_audit_lints_matching_files(tmp_path, monkeypatch):
+    repo, marker, bin_dir = tmp_path / "r", tmp_path / "started", tmp_path / "bin"
+    linters = [{"files": "*.sh", "command": ["shellcheck", "-f", "gcc"]}]
+    committed(repo, {".phased-delivery/helpers.json": json.dumps({"linters": linters}), "README.md": "notes\n",
+                     "tools/run.sh": "#!/bin/sh\necho $1\n"})
+    bin_dir.mkdir()
+    (bin_dir / "shellcheck").write_text(f"#!/bin/sh\ntouch '{marker}'\necho 'tools/run.sh:2:6: {SC2086}'\nexit 1\n")
+    (bin_dir / "shellcheck").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    status, out = pd_audit("--repo", str(repo))
+    assert status == 0 and "### tools/run.sh\n\n- medium lint line 2: shellcheck 1/0" in out
+    assert "## Not measured\n\nnone\n" in out
+    marker.unlink()
+    status, out = pd_audit("--repo", str(repo), "--no-lint")
+    assert status == 0 and " lint line " not in out and not marker.exists()
+
+
+DRAFT = '{"name": "log", "rules": "", "interface": {"where": "lib/log.py:1", "shows": ""}}'
+
+
+@pytest.mark.xfail(raises=AssertionError, strict=True)  # until 02.4 finds the helper candidates
+def test_audit_lists_helper_candidates(tmp_path):
+    repo = tmp_path / "r"
+    named = {"name": "named", "rules": "log through it", "forbid": [],
+             "interface": {"where": "lib/named.py:1", "shows": "named.write(text)"}}
+    registry = {"helpers": [named], "reference": ["lib/old.py"]}
+    lib = {f"lib/{m}.py": "def write(text):\n    return text\n" for m in ("log", "named", "old")}
+    users = {"a/x.py": "from lib import log, named, old\n\nlog.write(named.write(old.write('x')))\n",
+             "b/y.py": "import lib.log\nimport lib.named\nimport lib.old\n\n"
+                       "lib.log.write(lib.named.write(lib.old.write('y')))\n",
+             "c/z.py": "from lib.log import write\nfrom lib.named import write as w\nfrom lib.old import write as o\n\n"
+                       "write(w(o('z')))\n"}
+    committed(repo, {".phased-delivery/helpers.json": json.dumps(registry), **lib, **users})
+    status, out = pd_audit("--repo", str(repo))
+    candidates = out[out.index("## Helper candidates"):]
+    assert status == 0 and "### lib/log.py" in candidates and "a/x.py, b/y.py, c/z.py" in candidates
+    assert DRAFT in candidates
+    assert "### lib/named.py" not in out and "### lib/old.py" not in candidates
+
+
+def test_matches_audit(tmp_path, monkeypatch):
+    repo = tmp_path / "r"
+    committed(repo, {**FILES, **MANY})
     status = git(repo, "status", "--porcelain", "--ignored")
     available = tmp_path / "available.json"  # the fixture table's only offered row is the pass pick
     available.write_text(json.dumps({"tool": "claude-code", "subagent_model_choice": "allowed",
