@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from pd.cli import audit as audit_cli
+from pd.measure.helper_candidates import helper_candidates
 
 TESTS = Path(__file__).resolve().parents[1]
 PLUGIN = TESTS.parent
@@ -124,6 +125,69 @@ def test_audit_lists_helper_candidates(tmp_path):
     assert status == 0 and "### lib/log.py" in candidates and "a/x.py, b/y.py, c/z.py" in candidates
     assert DRAFT in candidates
     assert "### lib/named.py" not in out and "### lib/old.py" not in candidates
+
+
+def candidates(tmp_path, texts, settings=None):
+    """helper_candidates of the texts, written under tmp_path and all listed."""
+    for path, text in texts.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    return helper_candidates(str(tmp_path), sorted(texts), settings or {"helpers": []})
+
+
+def modules(tmp_path, texts, settings=None):
+    return {c["module"]: c["importers"] for c in candidates(tmp_path, texts, settings)}
+
+
+def test_helper_candidates_python_imports(tmp_path):
+    users = {"a/x.py": "from lib import log\n", "b/y.py": "import lib.log\n", "c/z.py": "from lib import log\n",
+             "d/w.py": "import os\nimport json.decoder\n", "e/v.py": "import os\n", "f/u.py": "import json.decoder\n"}
+    found = modules(tmp_path / "1", {"lib/log.py": "", "lib/__init__.py": "", "os.py": "", "json/decoder.py": "",
+                                     **users})
+    assert found == {"lib/log.py": ["a/x.py", "b/y.py", "c/z.py"]}
+    fallback = {"lib/__init__.py": "", **{f"{d}/m.py": "from lib import log\n" for d in "abc"}}
+    assert modules(tmp_path / "2", fallback) == {"lib/__init__.py": ["a/m.py", "b/m.py", "c/m.py"]}
+
+
+def test_helper_candidates_ambiguous_name(tmp_path):
+    users = {f"{d}/m.py": "import util\n" for d in "cde"}
+    assert modules(tmp_path, {"a/util.py": "", "b/util.py": "", **users}) == {}
+
+
+def test_helper_candidates_threshold(tmp_path):
+    two = {"lib/log.py": "", "a/x.py": "import lib.log\n", "b/y.py": "from lib import log\n",
+           "lib/own.py": "import lib.log\n", "tests/test_log.py": "import lib.log\n"}
+    assert modules(tmp_path / "1", two) == {}
+    found = candidates(tmp_path / "2", {**two, "c/z.py": "from lib.log import write\n"})
+    assert found == [{"module": "lib/log.py", "importers": ["a/x.py", "b/y.py", "c/z.py"],
+                      "draft": {"name": "log", "rules": "", "interface": {"where": "lib/log.py:1", "shows": ""}}}]
+
+
+GO_MOD = "module example.com/app\n\ngo 1.22\n"
+GO_USER = 'package {}\n\nimport (\n\t"fmt"\n\t"example.com/app/pkg/log"\n)\n'
+
+
+def test_helper_candidates_exclusions(tmp_path):
+    lib = {f"lib/{m}.py": "" for m in ("log", "named", "old")}
+    users = {f"{d}/m.py": "from lib import log, named, old\n" for d in "abc"}
+    go = {"go.mod": GO_MOD, "pkg/log/b.go": "package log\n", "pkg/log/a.go": "package log\n",
+          **{f"{d}/m.go": GO_USER.format(d) for d in "abc"}}
+    helper = {"name": "named", "rules": "", "forbid": [], "interface": {"where": "lib/named.py:1", "shows": ""}}
+    gohelper = {**helper, "name": "golog", "interface": {"where": "pkg/log/b.go:1", "shows": ""}}
+    settings = {"helpers": [helper, gohelper], "reference": ["lib/old.py"]}
+    assert list(modules(tmp_path / "1", {**lib, **users, **go}, settings)) == ["lib/log.py"]
+    assert list(modules(tmp_path / "2", {**lib, **users, **go})) == ["lib/log.py", "lib/named.py", "lib/old.py",
+                                                                    "pkg/log"]
+
+
+def test_helper_candidates_go_package(tmp_path):
+    users = {"a/m.go": GO_USER.format("a"), "b/m.go": 'package b\n\nimport "example.com/app/pkg/log"\n',
+             "c/m.go": 'package c\n\nimport (\n\tl "example.com/app/pkg/log"\n)\n',
+             "pkg/log/z.go": "package log\n", "pkg/log/c.go": "package log\n", "pkg/log/a_test.go": "package log\n"}
+    found = candidates(tmp_path / "1", {"go.mod": GO_MOD, **users})
+    assert found == [{"module": "pkg/log", "importers": ["a/m.go", "b/m.go", "c/m.go"],
+                      "draft": {"name": "log", "rules": "", "interface": {"where": "pkg/log/c.go:1", "shows": ""}}}]
+    assert candidates(tmp_path / "2", users) == []
 
 
 def test_matches_audit(tmp_path, monkeypatch):
