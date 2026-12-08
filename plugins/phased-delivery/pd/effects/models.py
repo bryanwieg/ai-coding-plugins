@@ -9,7 +9,7 @@ from typing import NamedTuple
 from pd.data.files import json_object
 from pd.effects import stream_reads
 from pd.effects.commands import Watch, blocks, short, stop_commands, write
-from pd.effects.system import Clock, Proc, Runner
+from pd.effects.system import ENTRYPOINT, Clock, Proc, Runner
 from pd.rules.watchdog import WATCHDOG
 
 UNKNOWN = "unknown"
@@ -139,8 +139,8 @@ def plugin_settings(say) -> dict:
 def _child_env(folder: str, say) -> dict:
     """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh, and the
     5-minute prompt cache unless the environment names a TTL: a call's turns come seconds apart, and the 1-hour
-    cache a subscription defaults to bills its writes at 2x the input rate against 1.25x."""
-    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ}
+    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always."""
+    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ, **ENTRYPOINT}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
         say("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written")
         return {k: v for k, v in base.items() if k != "CLAUDE_BUILD_COMMANDS"}

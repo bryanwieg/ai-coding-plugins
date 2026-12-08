@@ -56,6 +56,7 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_SHELL_PREFIX", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_PROMPT_CACHE_TTL", raising=False)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
     result, runner, _, folder = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")], reference="# Context\n")
     cmd, cwd, env, stdin = next(c for c in runner.calls if c[0][:2] == ["claude", "-p"])
     assert cwd == str(tmp_path)
@@ -63,6 +64,7 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     assert has(cmd, ["--append-system-prompt-file", str(tmp_path / "guide.md")])
     assert {"--settings", "--permission-mode"} <= set(cmd)
     assert env["CLAUDE_CODE_SHELL_PREFIX"].endswith("shell-log.sh")
+    assert env["CLAUDE_CODE_ENTRYPOINT"] == "phased-delivery"  # replaces an inherited "cli"
     assert env["CLAUDE_BUILD_COMMANDS"] == str(folder / "commands") and env["CLAUDE_CODE_PROMPT_CACHE_TTL"] == "5m"
     inputs = (folder / "inputs.md").read_text()
     assert stdin == inputs and "- Stage: 02.1\n- Check: pytest\n" in inputs

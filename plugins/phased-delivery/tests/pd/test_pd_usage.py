@@ -132,13 +132,14 @@ def test_usage_screen():
 
 
 def test_screen_reading_runs_claude(tmp_path, monkeypatch, no_usage_screen):
-    """The reading runs `claude -p /usage` without CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, and is empty when the
+    """The reading runs `claude -p /usage` with the entrypoint label and without CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, and is empty when the
     command fails."""
     real = no_usage_screen
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     stub = bin_dir / "claude"
     stub.write_text('#!/bin/sh\n[ -z "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" ] || exit 3\n'
+                    '[ "$CLAUDE_CODE_ENTRYPOINT" = phased-delivery ] || exit 4\n'
                     'echo "Current week (all models): 36% used · resets Dec 10, 12pm (UTC)"\n')
     stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
