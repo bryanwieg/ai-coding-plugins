@@ -62,7 +62,9 @@ contract or structure change; stop and ask under Output.
   tests pass, behaviour is unchanged, the harness drives the real entry point.
 - `interfaces`: the flow traces end to end through mock bodies returning fixed
   data, the contracts are in the code, every outcome test is written and runs,
-  marked expected-fail where the mocks cannot produce the outcome.
+  marked expected-fail where the mocks cannot produce the outcome. Say such a
+  test "fails until stage N" (the stage that turns it on), not which
+  assertion fails: an earlier check in the flow can fail first.
 - `skeleton+interfaces`: both of the above for the whole phase; mock bodies
   only, no logic.
 - `internals`: the mocks it replaces are gone, its outcome tests have their
