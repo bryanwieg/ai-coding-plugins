@@ -740,8 +740,9 @@ def test_brief_items_gate(tmp_path):
     assert "- Items:" in first and '"id": "k1"' in first and '"id": "c1"' in first, first
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
     assert [x["result"] for x in runs] == ["failed", "failed", "accepted"]
-    repeated, unanswered = (" ".join(p["msg"] for p in x["gate"]) for x in runs[:2])
-    assert "k1" in repeated and "k9" in repeated and "k1" in unanswered, runs
+    first_gate, second_gate = ({p["kind"]: p["msg"] for p in x["gate"] if p["kind"].startswith("item")} for x in runs[:2])
+    assert "k1" in first_gate["item-repeated"] and "k9" in first_gate["item-unknown"], runs
+    assert "k1, c1, c2, c3" in first_gate["item-unknown"] and "k1" in second_gate["item-unanswered"], runs
     items = read(repo, "01.1.json")["record"]["items"]
     assert [x["id"] for x in items] == ["k1", "c1", "c2", "c3"]
     assert all(x["answer"]["verdict"] and x["answer"]["model"] and x["answer"]["effort"] for x in items), items
