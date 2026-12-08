@@ -6,10 +6,12 @@ Pure: no file, process or clock access.
 from typing import NamedTuple
 
 from pd.rules.driver import SIZE_KINDS, practice_line
+from pd.rules.gate import scope
 
 PRACTICE_TYPES = ("structure", "leftover", "reuse")  # the finding types of build-check's PRACTICE_KINDS
 MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "unreferenced", "residue", "duplicate",
                   "forbidden"}
+STEP_RANK = ("plan-gap", "fixed", "fix", "move")
 
 
 class FixStep(NamedTuple):
@@ -65,24 +67,49 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
     found maps (pass, round, index) to a finding; stages maps stage id to stage file; measured_now holds the
     keys of the measured findings still measured, None when none was measured again; planned holds the plan's
     contract names; plan_rel is the plan folder relative to the repository. Steps go stage by stage in
-    the order of each stage's first finding, its no-longer-measured findings before its fix; conflicting findings
-    come last, as one revise step.
+    the order of each stage's first finding, its no-longer-measured findings before its fix and moves; conflicting
+    findings and those whose fix_paths no one stage owns come last, as one revise step.
     """
     to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages}
     stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
     live = {k: f for k, f in to_fix.items() if k not in stale}
-    clash = _conflicts(live)
-    fixing = [k for k in live if k not in clash]
-    order = list(dict.fromkeys(f["stage"] for f in to_fix.values()))
-    steps = sorted(_by_stage(to_fix, stale, "fixed") + _by_stage(to_fix, fixing, "fix"),
-                   key=lambda s: (order.index(s.stage), s.action == "fix"))
-    return steps + ([FixStep(to_fix[clash[0]]["stage"], clash, "revise")] if clash else [])
+    gap = [k for k, f in live.items() if any(_planned(name, planned) for name in f["removes"])]
+    clash = _conflicts({k: f for k, f in live.items() if k not in gap})
+    routes = {k: _route(f, stages, plan_rel) for k, f in live.items() if k not in gap and k not in clash}
+    revise = [k for k in live if k in clash or (k in routes and routes[k][1] == "revise")]
+    reported = {k: f["stage"] for k, f in to_fix.items()}
+    owner = {k: sid for k, (sid, _) in routes.items()}
+    fixing = [k for k, r in routes.items() if r[1] == "fix"]
+    moving = [k for k, r in routes.items() if r[1] == "move"]
+    order = list(dict.fromkeys(reported.values()))
+    # a move step is placed by the stage its findings were reported on, which its owner may not be
+    steps = sorted(_by_stage(reported, gap, "plan-gap") + _by_stage(reported, stale, "fixed")
+                   + _by_stage(reported, fixing, "fix") + _by_stage(owner, moving, "move"),
+                   key=lambda s: (s.action != "plan-gap", order.index(reported[s.keys[0]]), STEP_RANK.index(s.action)))
+    return steps + ([FixStep(reported[revise[0]], revise, "revise")] if revise else [])
 
 
-def _by_stage(found, keys, action):
-    """One step of ACTION per stage of FOUND's findings at KEYS, in the order of its first key."""
-    return [FixStep(sid, [k for k in keys if found[k]["stage"] == sid], action)
-            for sid in dict.fromkeys(found[k]["stage"] for k in keys)]
+def _planned(name, planned):
+    """Whether NAME is a planned contract: equal to one, or one's last dotted part, or it has one as its own."""
+    return name in planned or name.rsplit(".", 1)[-1] in planned or any(p.rsplit(".", 1)[-1] == name for p in planned)
+
+
+def _route(f, stages, plan_rel):
+    """(stage, action) of F by its fix_paths: 'fix' on its stage when the gate's scope leaves none outside, 'move'
+    to the one other stage whose files hold every outside path, else 'revise'."""
+    sid = f["stage"]
+    outside, _ = scope(f["fix_paths"], stages[sid]["brief"], True, fix_tests([f]), plan_rel)
+    if not outside:
+        return sid, "fix"
+    owner = next((k for k, o in stages.items()
+                  if k != sid and set(outside) <= {p["path"] for p in o["brief"]["files"]}), None)
+    return (owner, "move") if owner else (sid, "revise")
+
+
+def _by_stage(stage_of, keys, action):
+    """One step of ACTION per stage of STAGE_OF at KEYS, in the order of its first key."""
+    return [FixStep(sid, [k for k in keys if stage_of[k] == sid], action)
+            for sid in dict.fromkeys(stage_of[k] for k in keys)]
 
 
 def _conflicts(found):
