@@ -79,7 +79,9 @@ def measure(top, base, paths, settings, scope):
     linted = lint.lint_findings(top, others, settings.get("linters", []), base_text)
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])]
             + text.forbidden_findings(top, kept, settings["helpers"], base_text) + linted["findings"],
-            "not_measured": [p for p in others if p not in linted["covered"]]
+            # a path with a lint reason is listed once, with the reason
+            "not_measured": [p for p in others if p not in linted["covered"]
+                             and not any(r.startswith(f"{p}: ") for r in linted["reasons"])]
             + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()] + linted["reasons"]}
 
 

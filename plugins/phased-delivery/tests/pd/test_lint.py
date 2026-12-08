@@ -89,6 +89,7 @@ def test_missing_linter_leaves_file_not_measured(tmp_path):
     write(root, {"tools/run.sh": "#!/bin/sh\necho $1\n"})
     result = measured(root, ["tools/run.sh"])
     assert [p for p in result["not_measured"] if p.startswith("tools/run.sh: ")] != []
+    assert "tools/run.sh" not in result["not_measured"]
     assert lint(result) == []
     assert not measure.is_high(staged(root, ["tools/run.sh"]))
 
@@ -124,6 +125,7 @@ def test_dash_path_never_passed(tmp_path, monkeypatch):
     args = fake_shellcheck(tmp_path, monkeypatch, f"tools/run.sh:2:6: {SC2086}\n")
     result = measured(root, ["tools/run.sh", "-x.sh"])
     assert [p for p in result["not_measured"] if p.startswith("-x.sh: ")] != []
+    assert "-x.sh" not in result["not_measured"]
     passed = args.read_text().splitlines()
     assert "tools/run.sh" in passed and "-x.sh" not in passed
     assert [(f["file"], f["line"]) for f in lint(result)] == [("tools/run.sh", 2)]
