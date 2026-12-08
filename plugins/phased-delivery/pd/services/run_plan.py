@@ -15,6 +15,7 @@ from pd.services.calls import route
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.planner_call import EMPTY_PLANNING, LAYER_ROLES, planner_call
+from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, say, utc
 from pd.services.run_phase import load_json, save_json, set_halt
 
@@ -23,6 +24,8 @@ PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_
 REVIEWS = ("architecture", "outline-review")
 CHANGE_BANDS = (500, 1500)  # D5: an outline's thinking from its planned change lines
 NOTE = "Review round 1, at build: "  # D6: a build finding's line in its phase's notes
+NO_READERS = {"total": 0, "affected": 0}
+READER_FILE = {"action": "edit", "lines": "under 30"}  # D8: how an affected reader joins its phase's files
 
 
 def run(ctx) -> int:
@@ -124,10 +127,16 @@ def _inputs(ctx, a):
     """The call's input lines: its layer and phase, the plan folder and documents, and what it must address."""
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             f"- Plan folder: `{ctx.plan_dir}`", *docs]
+             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_items(ctx, a["layer"])]
     for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
+
+
+def _items(ctx, layer):
+    """D8: a plan call's `- Items:` block, one JSON bullet per reader stored in plan.json; none when none is stored."""
+    stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", []) if layer == "plan" else []
+    return ["- Items:", *(f"  - {json.dumps(x)}" for x in stored)] if stored else []
 
 
 def _docs(ctx):
@@ -139,9 +148,32 @@ def _errors(checked):
 
 
 def _write_plan(ctx, out):
-    """Write level 1's plan.json and gate it alone; the gate's errors."""
-    save_json(os.path.join(ctx.plan_dir, "plan.json"), {**out["plan"], "format": 3})
+    """Write level 1's plan.json with its stored and new readers and their affected files, count the readers in
+    planning.json and gate the plan alone; the gate's errors."""
+    stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", [])
+    written = {**out["plan"], "readers": stored, "format": 3}
+    readers = plan_readers(ctx.top, ctx.git.tracked(), written)
+    affected = [a for a in written.get("reader_answers", []) if a["verdict"] == "affected"]
+    plan = _with_readers(written, readers, affected)
+    save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
+    doc = _planning(ctx)
+    counts = {"total": len(readers), "affected": len({a["id"] for a in affected} & {r["id"] for r in readers})}
+    _save_planning(ctx, {**doc, "readers": {"prepare": NO_READERS, **doc.get("readers", {}), "plan": counts}})
     return _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, _docs(ctx)))
+
+
+def _with_readers(plan, readers, affected):
+    """plan holding readers, each affected one's file added to its phase's files when missing (D8)."""
+    listed = {r["id"]: r for r in readers}
+    added = [listed[a["id"]] for a in affected if a["id"] in listed]
+    return {**plan, "readers": readers, "phases": [_with_files(ph, added) for ph in plan["phases"]]}
+
+
+def _with_files(ph, added):
+    """Phase ph with the files of the added readers of its phase that its files lack, as edit, under 30."""
+    held = {f["path"] for f in ph.get("files", [])}
+    new = sorted({r["file"] for r in added if r["phase"] == ph["phase"]} - held)
+    return {**ph, "files": [*ph.get("files", []), *({"path": p, **READER_FILE} for p in new)]} if new else ph
 
 
 def _write_outline(ctx, phase, out):

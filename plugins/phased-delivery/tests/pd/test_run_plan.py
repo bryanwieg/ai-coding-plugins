@@ -39,7 +39,7 @@ def outline(phase_dir):
     return {"structured": {"phase": PLANNED[phase_dir + "phase.json"]["brief"], "stages": stages}}
 
 
-LEVEL1 = {"structured": {"plan": PLANNED["plan.json"]}}
+LEVEL1 = {"structured": {"plan": {**PLANNED["plan.json"], "reader_answers": []}}}
 FULL = [LEVEL1, REVIEW, outline(P1), REVIEW, outline("02-p/"), REVIEW]
 QUICK = [LEVEL1, outline(P1), outline("02-p/")]
 
@@ -181,7 +181,6 @@ def test_outline_sets_depends_on(repo):
     assert checked(repo) == {"01": 0, "02": 0}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="02.4 stores and gates the plan's readers")
 def test_plan_reader_items(repo):
     """O2: a tracked test file importing phase 01's app/views.py fails the first plan output with item-unanswered
     quoting r1; the retry lists r1, and its affected answer adds the file to phase 01 and plan.json's readers."""

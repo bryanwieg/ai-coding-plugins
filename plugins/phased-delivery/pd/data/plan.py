@@ -172,7 +172,7 @@ def _answers():
     item = {"type": "object", "additionalProperties": False, "required": ["id", "brief"],
             "properties": {"id": {"type": "string", "pattern": r"^\d\d\.\d+$"}, "brief": _outline_brief(stage)}}
     brief = _without(stage, ("files", "answers"))
-    return {"plan": {"plan": plan}, "brief": {"brief": {**brief, "required": [*brief["required"], "item_answers"]}},
+    return {"plan": {"plan": {**plan, "required": [*plan["required"], "reader_answers"]}}, "brief": {"brief": {**brief, "required": [*brief["required"], "item_answers"]}},
             "outline": {"phase": schema("phase")["properties"]["brief"],
                         "stages": {"type": "array", "minItems": 1, "items": item}}}
 

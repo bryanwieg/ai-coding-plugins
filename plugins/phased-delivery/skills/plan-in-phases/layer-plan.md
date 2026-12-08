@@ -27,6 +27,15 @@ The driver fills in these lines, in this order, each present when it applies:
 - Problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
 - Findings: the architecture review's `now` findings, on a revise, each followed by one JSON bullet per item
 
+On a retry or a revise, an Items line after the documents lists the reader
+items the driver stored in plan.json's `readers`, one JSON bullet each: a
+tracked test file (`file`) that imports a non-test file of phase `phase`.
+Answer every listed item once in `reader_answers` as `{id, verdict, reason,
+command, file}`: `affected` with `file` the item's own file, when the phase's
+change reaches that test, or `not_affected` with an empty `file`; `command` is
+empty and `reason` says why. The driver adds an `affected` file to its phase's
+`files` as `edit`, `under 30`. With no item listed, `reader_answers` is `[]`.
+
 ## What to settle
 
 Settle each field in the order below, from the spec and the code you read.

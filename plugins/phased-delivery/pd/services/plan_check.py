@@ -89,8 +89,10 @@ def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked
         return Checked(loaded, [], sorted(raw))
     own = plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, True, ""))
     contracts = layer_problems(plan, {}) if fmt == LAYERED else []
-    return Checked(_with_quotes(plan, own, {k: norm(v) for k, v in raw.items()}) + _plan_code(plan) + contracts,
-                   [], sorted(raw))
+    readers = item_problems("plan.json", "readers", plan.get("readers", []), plan.get("reader_answers", []),
+                            {"files": None, "checks": []})
+    return Checked(_with_quotes(plan, own, {k: norm(v) for k, v in raw.items()}) + _plan_code(plan) + contracts
+                   + readers, [], sorted(raw))
 
 
 def _opened(plan_dir, repo, docs):
