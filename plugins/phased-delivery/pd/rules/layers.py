@@ -78,11 +78,14 @@ def plan_only_problems(found: list[dict]) -> list[dict]:
 
 
 def outline_phase_problems(plan: dict, stages: dict, found: list[dict], phase: str) -> list[dict]:
-    """Of found, those the level-2 gate of phase keeps: plan.json's and phase's own files', but coverage and other
-    phases' depends_on, which need phases not outlined yet; then a coverage error for each outcome of phase with no
-    outcome test written in phase's stages."""
-    pdir = next(ph["dir"] for ph in plan["phases"] if ph["phase"] == phase)
-    kept = [x for x in found if x["file"].startswith(pdir + "/") or _plan_kept(x, phase)]
+    """Of found, those the level-2 gate of phase keeps: plan.json's and phase's own files', but coverage, other
+    phases' depends_on and internal for a contract plan.json gives phase, which need phases not outlined yet; then a
+    coverage error for each outcome of phase with no outcome test written in phase's stages."""
+    ph = next(ph for ph in plan["phases"] if ph["phase"] == phase)
+    later = {c["name"] for c in ph.get("provides", [])}  # its users may be in phases not outlined yet
+    kept = [x for x in found if (x["file"].startswith(ph["dir"] + "/")
+                                 and not (x["kind"] == "internal" and x["msg"].split(":", 1)[0] in later))
+            or _plan_kept(x, phase)]
     tested = {t["outcome"] for t in outcome_rows(stages) if stages[t["written_in"]]["phase"] == phase}
     return kept + [problem("plan.json", x["id"], "coverage", f"outcome {x['id']} of phase {phase} has no outcome "
                                                              "test in its outline")

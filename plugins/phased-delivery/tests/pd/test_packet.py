@@ -90,6 +90,22 @@ def test_packet_carries_plan_text(tmp_path):
     assert "\nOutcomes:\n- O1 " in two and "\n- O2 o2 Check: " in two
 
 
+def test_outcomes_sharing_a_test(tmp_path):
+    # one parametrized test proving two outcomes: each line keeps its own outcome's text
+    files = changed()
+    files["plan.json"]["outcomes"].append({**files["plan.json"]["outcomes"][0], "id": "O2", "observable": "o2"})
+    tests = brief(files, "01.2")["tests"]
+    tests.append({**tests[0], "proves": "q", "outcome": "O2"})
+    run(tmp_path, files)
+    one = packet_of(tmp_path, "01.2")
+    assert "- O1 the sixth" in one and "\n- O2 o2 Check: " in one
+    assert "(outcome): the sixth failed login answers 429; the test proves: p\n" in one
+    assert "(outcome): o2; the test proves: q\n" in one
+    phase_md = (tmp_path / "plan" / P1 / "phase.md").read_text()
+    assert "| the sixth failed login answers 429 | `tests/test_limit.py::test_sixth` |" in phase_md
+    assert "| o2 | `tests/test_limit.py::test_sixth` |" in phase_md
+
+
 def test_packet_names_kind_and_check_times(tmp_path):
     def change(f):
         kinds("skeleton+interfaces", "integration")(f)

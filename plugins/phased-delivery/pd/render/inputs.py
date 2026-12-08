@@ -80,14 +80,15 @@ def earlier_line(commit: str) -> str:
             "the packet")
 
 
+# The commands run with -P: from a checkout of this plugin the current directory would put its pd before plugin's.
 def check_command(plugin: str, pdir: str, sid: str) -> str:
     """The line naming the command that runs the stage's checks, which the gate reuses when it passed."""
-    return f"- Check command: `PYTHONPATH={plugin} python3 -m pd.cli.build_check checks {pdir} {sid}`"
+    return f"- Check command: `PYTHONPATH={plugin} python3 -P -m pd.cli.build_check checks {pdir} {sid}`"
 
 
 def guides_line(skills: str, plugin: str, top: str) -> str:
     return (f"- The plugin's guides (absolute paths): `{skills}` holds revising.md and the field guides; "
-            f"the plan check is `PYTHONPATH={plugin} python3 -m pd.cli.plan_check`; the repository is `{top}`")
+            f"the plan check is `PYTHONPATH={plugin} python3 -P -m pd.cli.plan_check`; the repository is `{top}`")
 
 
 def preexisting_line(paths: list[str]) -> str:

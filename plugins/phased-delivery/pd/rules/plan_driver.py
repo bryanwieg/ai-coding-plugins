@@ -194,7 +194,10 @@ def _retry(state, run, target, kind):
     key = _key(layer, phase)
     tries = run["tries"].get(key, 0) + 1
     if tries >= TRIES:
-        return _halt(FAILED[layer], f"{key} failed {tries} tries: {_text(problems)}", layer, phase)
+        # an outline gate's depends problem retries plan.json, but the outline is what failed: its halt allows the
+        # plan.json change
+        reason = FAILED["outline"] if kind == "outline" else FAILED[layer]
+        return _halt(reason, f"{key} failed {tries} tries: {_text(problems)}", layer, phase)
     again = "revise" if layer == "plan" and kind != "plan" else layer
     kept = {"findings": _kept(state.planning, phase)} if layer == "outline" else {}
     return _call(again, phase, {**run, "tries": {**run["tries"], key: tries}}, {"problems": problems, **kept})

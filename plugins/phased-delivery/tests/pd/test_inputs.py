@@ -106,7 +106,7 @@ def captured(c, key, base, check=""):
 def test_inputs_match(tmp_path):
     c = fixture(tmp_path)
     base = git(tmp_path / "repo", "rev-parse", "HEAD").strip()
-    check = f"- Check command: `PYTHONPATH={PLUGIN} python3 -m pd.cli.build_check checks {c.pdir} 02.1`"
+    check = f"- Check command: `PYTHONPATH={PLUGIN} python3 -P -m pd.cli.build_check checks {c.pdir} 02.1`"
     split, reference = captured(c, "split", base), captured(c, "reference", base)
     patch = failed_patch_line("/w/03-build-02.1/failed.patch")
     assert patch == "- Failed try's diff: `/w/03-build-02.1/failed.patch`"
@@ -131,7 +131,7 @@ def test_inputs_match(tmp_path):
         ([*fixed[:at], patch, check, *fixed[at + 1:]], reference))
 
     guides = (f"- The plugin's guides (absolute paths): `{PLUGIN}/skills/plan-in-phases` holds revising.md and the "
-              f"field guides; the plan check is `PYTHONPATH={PLUGIN} python3 -m pd.cli.plan_check`; the repository is "
+              f"field guides; the plan check is `PYTHONPATH={PLUGIN} python3 -P -m pd.cli.plan_check`; the repository is "
               f"`{c.top}`")
     head = [f"- Phase folder: `{c.pdir}`", "- Problem: p", c.instructions, guides]
     assert unloaded_call(rendered(c, "02.1", "revise", ["- Problem: p"])) == unloaded_call(

@@ -78,6 +78,8 @@ RATES = {"src/rates.py": "def set_rates(path, rate):\n    return path, rate\n"}
 DEFAULTED = {"src/rates.py": "def set_rates(path, rate=1.0):\n    return path, rate\n"}
 RATE = {"kind": "function", "name": "rates.set_rates", "shape": "set_rates(path: str, rate: float) -> tuple",
         "used_by": []}
+CONSTRUCTED = {"src/rates.py": "class Rates:\n    def __init__(self, path, rate=1.0):\n        self.path, self.rate = path, rate\n",
+               "src/use.py": "from rates import Rates\n\n\ndef cheap(path):\n    return Rates(path, 0.5).rate\n"}
 SCAFFOLD = {"src/mock.py": "def scaffold(path, size):\n    return None\n"}
 OLD_CODE = {"src/old.py": chain("tally", "t", 12) + "\n\ndef read_config(path):\n    return open(path).read()\n"}
 REWRITE = {"src/b.py": chain("count", "u", 12, 100) + "\n\ndef load_config(path):\n    return path.strip()\n"}
@@ -200,6 +202,10 @@ CASES = [
     ("old code compared", OLD_CODE, REWRITE, {}, False, ("duplicate", "candidate"),
      [f("candidate", "src/b.py:16", "load_config", "candidate", 1, "low", "src/old.py:read_config"),
       f("duplicate", "src/b.py:2", "", "duplicate_lines", 12, "medium", "same as src/old.py:2")]),
+    # a function moved to another file, edited on the way, is not a candidate for its own old place
+    ("moved", {"src/old.py": "def read_config(path):\n    return open(path).read()\n"},
+     {"src/old.py": "VERSION = 1\n", "src/new.py": "def read_config(path):\n    return open(path).read().strip()\n"},
+     {}, False, ("candidate",), []),
     # build.json's reference globs: old code kept beside its rewrite is no duplicate or candidate source
     ("old code in reference", {**OLD_CODE, "docs/plan/build.json": json.dumps({"reference": ["src/old.py"]})},
      REWRITE, {}, False, ("duplicate", "candidate"), []),
@@ -209,6 +215,10 @@ CASES = [
     ("provided", {}, RATES, {"provides": [RATE]}, False, ("unreferenced",), []),
     ("defaulted", {}, DEFAULTED, {}, False, ("residue",),
      [f("residue", "src/rates.py:1", "set_rates", "unused_default", 1, "medium")]),
+    # Klass(...) calls Klass.__init__
+    ("constructor passes the default", {}, CONSTRUCTED, {}, False, ("residue",), []),
+    ("constructor leaves the default", {}, {**CONSTRUCTED, "src/use.py": CONSTRUCTED["src/use.py"].replace(", 0.5", "")},
+     {}, False, ("residue",), [f("residue", "src/rates.py:2", "Rates.__init__", "unused_default", 1, "medium")]),
     # a scaffold stage's mock bodies ignore their parameters and wait for callers
     ("internals mock", {}, SCAFFOLD, {}, False, ("residue", "unreferenced"),
      # once for each of its two parameters

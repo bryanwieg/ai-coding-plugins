@@ -335,11 +335,13 @@ def _build(state, sid, run):
 
 
 def _practice_now(brief, tried, high):
-    """Whether the reviser takes the stage before the rest of its ladder: a second failure on a size kind, or an
-    orphan defined outside the stage's files."""
+    """Whether the reviser takes the stage before the rest of its ladder: a second failure on a size kind, a
+    boundary finding (another module's private name: a gap in the plan's contracts, which a stronger model cannot
+    close), or an orphan defined outside the stage's files."""
     sized = sum(any(f["kind"] in SIZE_KINDS for f in _high(x)) for x in tried)
     paths = {f["path"] for f in brief["files"]}
-    return sized >= 2 or any(f["kind"] == "orphan" and f["file"] not in paths for f in high)
+    return sized >= 2 or any(f["kind"] == "boundary" or (f["kind"] == "orphan" and f["file"] not in paths)
+                             for f in high)
 
 
 def _failed(sid, run, unchanged, why, high):

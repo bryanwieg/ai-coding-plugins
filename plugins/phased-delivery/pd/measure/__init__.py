@@ -286,7 +286,7 @@ def residue_findings(top, olds, news):
     was = {r[:3] for r in itertools.chain.from_iterable(c["residue"] for c in olds.values())}
     added = list(itertools.chain.from_iterable(
         ((p, r) for r in c["residue"] if r[:3] not in was) for p, c in news.items()))
-    defaulted = {r[1].rsplit(".", 1)[-1] for _, r in added if r[0] == "unused_default"}
+    defaulted = {callee_name(r[1]) for _, r in added if r[0] == "unused_default"}
     calls = list(itertools.chain.from_iterable(
         c["calls"] for c in {**mentioning(top, defaulted, {".py"}, news), **news}.values()))
     kept = [(p, r) for p, r in added if r[0] != "unused_default"
@@ -349,7 +349,8 @@ def candidate_findings(top, listed, olds, news):
     dirs = {os.path.dirname(p) for p, _, _ in new}
     others = python_parsed([p for p in listed if p.endswith(".py") and p not in news and os.path.dirname(p) in dirs
                             and os.path.isfile(os.path.join(top, p))], lambda p: read_text(os.path.join(top, p)))[0]
-    existing = places({**others, **olds})
+    # a base function the change deletes is no reuse candidate: it moved or went, so nothing is left to reuse
+    existing = {**places(others), **{k: v for k, v in was_at.items() if k in now_at}}
     # a last word that 3 or more files of a directory use (main, args, `*_of`) is a convention, not a sign of reuse
     files_by = collections.defaultdict(set)
     for (ep, eq) in [*existing, *((p, q) for p, q, _ in new)]:
@@ -365,10 +366,17 @@ def last_word(qual):
     return qual.rsplit(".", 1)[-1].strip("_").rsplit("_", 1)[-1].lower()
 
 
+def callee_name(qual):
+    """The name a call of the function uses: its class's for an `__init__`, called as `Klass(...)`."""
+    parts = qual.rsplit(".", 2)
+    return parts[-2] if parts[-1] == "__init__" and len(parts) > 1 else parts[-1]
+
+
 def passed(calls, qual, param, index):
-    """Whether a call of the function passes param, by keyword or, when index is not None, by position."""
-    name = qual.rsplit(".", 1)[-1]
-    return any(callee == name and (param in keys or None in keys or (index is not None and count > index))
+    """Whether a call of the function passes param, by keyword or, when index is not None, by position; an
+    `__init__` is called through its class or through super()."""
+    names = {qual.rsplit(".", 1)[-1], callee_name(qual)}
+    return any(callee in names and (param in keys or None in keys or (index is not None and count > index))
                for callee, count, keys in calls)
 
 

@@ -51,7 +51,9 @@ def _file_line(x):
 
 
 def _test_line(x, proves):
-    said = proves.get(x["test"].strip("`"), x["proves"]) if x["kind"] == "outcome" else x["proves"]
+    """proves is keyed by (outcome, test), and by test for an entry naming no outcome."""
+    test = x["test"].strip("`")
+    said = proves.get((x.get("outcome"), test), proves.get(test, x["proves"])) if x["kind"] == "outcome" else x["proves"]
     why = f" (unit because: {x['why_unit']})" if x.get("why_unit") else ""
     return f"{x['action']} `{x['test'].strip('`')}` ({x['kind']}): {said}{why}"
 
@@ -125,7 +127,9 @@ def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> s
     num, d = ph["phase"], pj["brief"]
     outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
     rows = [t for t in outcome_rows(stages) if t["written_in"] in found or t["passes_from"] in found]
-    proves = {t["test"]: outcomes.get(t["outcome"], t["outcome"]) for t in rows}
+    # several outcomes may share one test (a parametrized table): each row keeps its own outcome's text
+    said = [((t["outcome"], t["test"]), outcomes.get(t["outcome"], t["outcome"])) for t in rows]
+    proves = {**{test: text for (_, test), text in said}, **dict(said)}
     head = [f"# Phase {num}: {ph['name']}", "",
             "Implement with the implement-in-phases skill; do not build from this file",
             "without it. Each stage's needs map to models in [models.md](../models.md).",
@@ -136,7 +140,7 @@ def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> s
     sized = ["", "## Size", "", "Quick plan:"] + bullets(plan["size"]["evidence"], str) if quick else []
     tests = ["", "## Outcome tests", f"Budget: {d['test_budget']}", "",
              "| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"]
-    tests += [f"| {proves[t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
+    tests += [f"| {proves[t['outcome'], t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
     table = _stage_table(found)
     sections = itertools.chain.from_iterable(render_stage(sid, s, plan, stages, proves) for sid, s in found.items())
     notes = list(d["notes"]) + [_decision_note(x) for x in plan["decisions"]
