@@ -9,7 +9,6 @@ from pd.rules.items import item_problems, stage_items
 from test_run_throughs import PHASE, PLAN_DIR, PLUGIN, make_repo, read
 
 
-@pytest.mark.xfail(strict=True, reason="01.4 adds the old-format check")
 def test_old_format_named(tmp_path):
     """O4: a stage file whose kept entries hold fact fails plan-check with one old-format error saying what to rerun."""
     repo = make_repo(tmp_path)

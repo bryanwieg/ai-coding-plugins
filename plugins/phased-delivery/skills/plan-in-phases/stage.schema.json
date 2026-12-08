@@ -68,9 +68,6 @@
                                                              "secrets", "permissions"]}},
             "after_run": {"type": "boolean"},
             "retires": {"type": "array", "items": {"type": "string"}}}},
-        "kept": {"type": "array", "items": {"type": "object", "additionalProperties": false,
-          "required": ["fact", "reason"],
-          "properties": {"fact": {"type": "string"}, "reason": {"type": "string", "pattern": "\\S"}}}},
         "answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["candidate", "answer"],
           "properties": {

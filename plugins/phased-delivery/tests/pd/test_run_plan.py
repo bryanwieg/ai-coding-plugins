@@ -33,7 +33,7 @@ def outline(phase_dir):
     """The outline call's answer for the phase in phase_dir of PLANNED: its brief and outline stages."""
     stages = []
     for name in sorted(n for n in PLANNED if n.startswith(phase_dir) and not n.endswith("phase.json")):
-        b = {**PLANNED[name]["brief"], "load": LOAD, "kept": [], "answers": []}
+        b = {**PLANNED[name]["brief"], "load": LOAD, "answers": []}
         b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]
         stages.append({"id": name[len(phase_dir):-5], "brief": {k: b[k] for k in OUTLINE_KEYS}})
     return {"structured": {"phase": PLANNED[phase_dir + "phase.json"]["brief"], "stages": stages}}

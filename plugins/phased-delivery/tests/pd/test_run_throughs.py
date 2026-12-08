@@ -659,21 +659,27 @@ def test_prepare_and_revise_tiers(tmp_path):
     assert "Model: sonnet" in trailers and "Effort: high" in trailers, trailers
 
 
+def docs_stage():
+    """Docs phase 02's stage: a layered plan's full brief, with no items to answer."""
+    notes = stage("Write notes", "first", "docs/notes.md")
+    return {**notes, "brief": {**notes["brief"], "item_answers": []}}
+
+
 def test_prepare_writes_outline_briefs(tmp_path):
     # format 3: 01.1 holds only its outline, so one brief call writes its brief before any build; 01.2's full brief
     # gets none and is left as it was; docs phase 02 is not run
     load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "relies_on": [], "semantics": [],
             "after_run": False, "retires": []}
-    layered = {"load": load, "kept": [], "answers": []}
+    layered = {"load": load, "item_answers": []}
     full = {**{k: v for k, v in STAGES["01.1"]["brief"].items() if k != "model_basis"}, **layered, "kind": "interfaces"}
-    outline = {k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load", "kept",
-                                    "answers", "tests")}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
     two = {k: v for k, v in STAGES["01.2"]["brief"].items() if k != "model_basis"}
     listed = [{"path": f"src/{n}.txt", "action": "create", "lines": "under 30"} for n in ("one", "two")]
     plan = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
             "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
                        {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
-    notes = stage("Write notes", "first", "docs/notes.md")
+    notes = docs_stage()
     repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}},
                                 "01.2": {"brief": {**two, **layered, "kind": "internals"}, "record": {}}}, plan,
                      {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": notes})
@@ -704,7 +710,6 @@ def item_answer(id, verdict, reason="r", command="", file=""):
     return {"id": id, "verdict": verdict, "reason": reason, "command": command, "file": file}
 
 
-@pytest.mark.xfail(strict=True, reason="01.4 lists the items at prepare and gates the answers")
 def test_brief_items_gate(tmp_path):
     """O1: the brief call lists its items; answers that leave k1 out, repeat it or name k9 fail the gate quoting the
     ids, and the accepted retry's answers are recorded with the call's model and effort."""
@@ -724,7 +729,7 @@ def test_brief_items_gate(tmp_path):
             "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
                        {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
     repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
-                     {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": stage("Write notes", "first", "docs/notes.md")})
+                     {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": docs_stage()})
     full_table(repo)
     rest = [item_answer(c, "keep", "the split costs more") for c in ("c1", "c2", "c3")]
     kept = item_answer("k1", "kept", "nothing checks base")

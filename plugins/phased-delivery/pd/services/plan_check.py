@@ -1,5 +1,6 @@
 """Check a plan and render its plan.md and phase.md files."""
 
+import collections
 import fnmatch
 import itertools
 import json
@@ -15,6 +16,7 @@ from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_overview, render_phase
 from pd.rules.citations import WHERE, norm
+from pd.rules.items import LETTERS, item_problems, stage_items
 from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_problems
 from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
@@ -145,7 +147,7 @@ def _plan_checked(plan_dir, plan, opts):
     phases = [(ph, pj, found) for ph, ((pj, found), _) in zip(plan["phases"], loads)]
     stages = flatten(phases)
     loaded, settings = _plan_settings(repo, plan_dir)
-    ctx = {**opts, "decisions": plan["decisions"], **loaded,
+    ctx = {**opts, "plan_dir": plan_dir, "decisions": plan["decisions"], **loaded,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
@@ -166,11 +168,28 @@ def _stage_schema(path, opts):
 
 
 def _holds_outline(path):
+    brief = _brief_of(path)
+    return brief is not None and is_outline(brief)
+
+
+def _brief_of(path):
+    """The stage file's brief, None when it is not a JSON object holding one: load_checked reports it."""
     try:
         brief = load_json(path).get("brief")
     except (ValueError, AttributeError):
-        return False  # load_checked reports it
-    return isinstance(brief, dict) and is_outline(brief)
+        return None
+    return brief if isinstance(brief, dict) else None
+
+
+def _stage_loaded(path, schema, file):
+    """load_checked's result, a brief whose kept entries hold fact named old-format in place of its schema error."""
+    data, found = load_checked(path, schema, file)
+    kept = (_brief_of(path) or {}).get("kept")
+    if not (isinstance(kept, list) and any(isinstance(x, dict) and "fact" in x for x in kept)):
+        return data, found
+    old = problem(file, "/brief/kept", "old-format", "kept entries with fact are the old format; rerun the outline or "
+                                                     "prepare to answer the brief's items in item_answers")
+    return None, [old, *(x for x in found if (x["where"], x["msg"]) != ("/brief", "unknown field 'kept'"))]
 
 
 def _load_phase(plan_dir, ph, schemas):
@@ -186,7 +205,7 @@ def _load_phase(plan_dir, ph, schemas):
     empty = [] if names else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
     strays = [problem(f"{name}/{n}", n[:-5], "id", f"stage {n[:-5]} is in the folder of phase {num}")
               for n in names if not n.startswith(num + ".")]
-    loaded = {n[:-5]: load_checked(os.path.join(pdir, n), stage_schema(os.path.join(pdir, n)), f"{name}/{n}")
+    loaded = {n[:-5]: _stage_loaded(os.path.join(pdir, n), stage_schema(os.path.join(pdir, n)), f"{name}/{n}")
               for n in names if n.startswith(num + ".")}
     stage_found = sum((found for _, found in loaded.values()), [])
     return (pj, {sid: s for sid, (s, _) in loaded.items() if s is not None}), problems + empty + strays + stage_found
@@ -258,8 +277,34 @@ def _stage_checked(sid, s, ctx):
     own = stage_problems(sid, s, _foreign(ctx, s["phase"]), ctx["docs"])
     repo_found = _repo_problems(sid, staged, ctx) if live else []
     basis, load_cites = _load_problems(sid, staged, ctx) if live else ([], [])
+    items = _item_problems(sid, staged, ctx) if live and ctx["layered"] else []
     return (revised + _kinds(own, {"length", "tests", "quote"}) + repo_found + _kinds(own, {"code"}) + basis
-            + _kinds(own, {"load", "load-pattern"}) + load_cites + _kinds(own, {"standalone"}))
+            + _kinds(own, {"load", "load-pattern"}) + load_cites + items + _kinds(own, {"standalone"}))
+
+
+def _item_problems(sid, s, ctx):
+    """A layered full brief's item problems: its item_answers against record.items and the items its draft adds."""
+    b = s["brief"]
+    if "item_answers" not in b:
+        return [problem(s["file"], sid, "item-answers", f"stage {sid}: item_answers is required in a layered plan's "
+                                                        "brief; answer each listed item by its id")]
+    listed = s["record"].get("items", [])
+    dims = dimensions(b, ctx["git"], s["base"] or "HEAD")
+    items = listed + _added(listed, listed_items(ctx["plan_dir"], b, dims, ctx["rules"]))
+    scope = {"files": [f["path"] for f in b["files"]], "checks": b["checks"]}
+    return item_problems(s["file"], sid, items, b["item_answers"], scope)
+
+
+def _added(listed, draft):
+    """The draft's items whose kind, rule and file no listed item has, numbered after the listed ones of their kind
+    (D1), so a listed id never changes between the listing and the gate."""
+    known = {(i["kind"], i["rule"], i["file"]) for i in listed}
+    taken = collections.Counter(i["kind"] for i in listed)
+    added = []
+    for i in [i for i in draft if (i["kind"], i["rule"], i["file"]) not in known]:
+        taken[i["kind"]] += 1
+        added.append({**i, "id": f"{LETTERS[i['kind']]}{taken[i['kind']]}"})
+    return added
 
 
 def _kinds(found, kinds):
@@ -397,11 +442,26 @@ def _with_dims(git, base, found):
 def with_tiers(plan_dir: str, phases: list) -> list:
     """The phases, each stage with dims given its tier row, load facts and routing candidates, when the plan folder's
     models-available.json offers a standard row of the plugin's models.json; else the phases as they are."""
-    try:
-        rows = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
-    except ValueError:
+    rows = _offered(plan_dir)
+    if not rows:
         return phases  # no models to route to: phase.md shows no tiers
     return [(ph, pj, _stage_tiers(rows, found)) for ph, pj, found in phases]
+
+
+def _offered(plan_dir):
+    """The plugin's models.json rows the plan folder's models-available.json offers, none without a standard row."""
+    try:
+        return offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
+    except ValueError:
+        return []
+
+
+def listed_items(plan_dir: str, brief: dict, dims: dict, rules: list[dict]) -> list[dict]:
+    """The items of a stage with brief and dims on the rows with_tiers routes on, with the check rules and no readers;
+    none when the plan folder offers no standard row, as stage_items needs a tier to route to."""
+    rows = _offered(plan_dir)
+    # shortcut: no check (t) items either without rows, as stage_items routes them all; list t items alone if needed
+    return stage_items(rows, brief, dims, rules, []) if rows else []
 
 
 def _stage_tiers(rows, found):

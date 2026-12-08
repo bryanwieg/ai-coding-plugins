@@ -17,7 +17,7 @@ SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/p
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure")  # the driver calls with a report
-OUTLINE_BRIEF = OUTLINE + ["kind", "load", "kept", "answers", "tests"]
+OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
 
@@ -171,15 +171,16 @@ def _answers():
     plan = {k: v for k, v in schema("plan").items() if k != "definitions"}
     item = {"type": "object", "additionalProperties": False, "required": ["id", "brief"],
             "properties": {"id": {"type": "string", "pattern": r"^\d\d\.\d+$"}, "brief": _outline_brief(stage)}}
-    return {"plan": {"plan": plan}, "brief": {"brief": _without(stage, "files")},
+    brief = _without(stage, ("files", "answers"))
+    return {"plan": {"plan": plan}, "brief": {"brief": {**brief, "required": [*brief["required"], "item_answers"]}},
             "outline": {"phase": schema("phase")["properties"]["brief"],
                         "stages": {"type": "array", "minItems": 1, "items": item}}}
 
 
-def _without(stage, key):
-    """The stage brief schema less key, which the driver copies from the outline."""
-    return {**stage, "required": [k for k in stage["required"] if k != key],
-            "properties": {k: v for k, v in stage["properties"].items() if k != key}}
+def _without(stage, keys):
+    """The stage brief schema less keys: files, which the driver copies from the outline, and the outline's answers."""
+    return {**stage, "required": [k for k in stage["required"] if k not in keys],
+            "properties": {k: v for k, v in stage["properties"].items() if k not in keys}}
 
 
 def _outline_brief(stage):

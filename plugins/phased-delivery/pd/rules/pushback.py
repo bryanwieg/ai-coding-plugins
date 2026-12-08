@@ -1,8 +1,9 @@
 """Scripted pushback on a stage's routing: the load facts behind each need, the routing candidates that hold, and the
-errors of a layered plan (format 3) that leaves one of them unanswered."""
+errors of a layered plan's (format 3) outline that leaves a candidate unanswered."""
 
 import itertools
 
+from pd.data.plan import is_outline
 from pd.rules.load import NEEDS, SECURITY, coding_items, needs, span_items
 from pd.rules.plan import stage_status
 from pd.rules.stage_checks import problem
@@ -110,25 +111,17 @@ def needs_lines(sid: str, s: dict) -> list[dict]:
     return [{"file": s["file"], "where": sid, "kind": "needs", "level": "info", "msg": m} for m in msgs]
 
 
-def _kept(b, key):
-    return any(x["fact"] == key for x in b.get("kept", []))
-
-
 def _answered(b, candidate):
     return any(x["candidate"] == candidate and (x["answer"] != "keep" or x.get("reason", "").strip())
                for x in b.get("answers", []))
 
 
 def answer_problems(sid: str, s: dict) -> list[dict]:
-    """The fact-unanswered errors of the tiered stage s's declared facts without a kept reason and the
-    candidate-unanswered errors of its held candidates without an answer, or answered keep without a reason."""
-    b = s["brief"]
-    bare = [f["key"] for f in s["facts"] if f["declared"] and not _kept(b, f["key"])]
-    open_ = [c for c in s["held"] if not _answered(b, c)]
-    return ([problem(s["file"], sid, "fact-unanswered", f"stage {sid}: load fact {k} has no kept reason; keep it "
-                                                        "with a reason or drop it from load") for k in bare]
-            + [problem(s["file"], sid, "candidate-unanswered", f"stage {sid}: routing candidate {c} has no answer, or "
-                                                               "keep without a reason") for c in open_])
+    """The candidate-unanswered errors of the tiered outline stage s's held candidates without an answer, or answered
+    keep without a reason; a full brief answers its facts and candidates as items."""
+    open_ = [c for c in s["held"] if not _answered(s["brief"], c)] if is_outline(s["brief"]) else []
+    return [problem(s["file"], sid, "candidate-unanswered", f"stage {sid}: routing candidate {c} has no answer, or "
+                                                            "keep without a reason") for c in open_]
 
 
 def _answerable(s, layered, scope):
