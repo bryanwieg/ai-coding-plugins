@@ -156,7 +156,8 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   is given the gate's problems). Read the problems in the
   detail, settle their cause with the user in the spec or the design, and
   rerun.
-- **`outline-failed`:** a phase's outline failed its gate in three tries, or
+- **`outline-failed`:** a phase's outline failed its gate in three tries
+  (counting the `plan.json` revises its `depends` problems sent back), or
   its revise after the outline review failed it in three tries. Read the problems, settle
   their cause with the user in the spec, the design or `plan.json`, and
   rerun.
