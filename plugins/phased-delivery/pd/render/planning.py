@@ -1,6 +1,7 @@
 """The planning report: each planning call of planning.json and the plan's halts, for run-plan's report."""
 
 from collections import Counter
+import itertools
 import json
 import os
 
@@ -13,12 +14,12 @@ def planning_report(plan_dir: str) -> list[str]:
     """The planning report's lines for the plan folder plan_dir's planning.json."""
     planning = _read(os.path.join(plan_dir, "planning.json")) or EMPTY
     plan = _read(os.path.join(plan_dir, "plan.json"))
-    briefs = _briefs(plan_dir, plan["phases"]) if plan else []
+    stages = _stage_files(plan_dir, plan["phases"]) if plan else []
     runs = planning["runs"]
     rejected = [x for x in runs if x["result"] == "rejected"]
     return (["Planning calls:", *(f"  - {run_line(x)}" for x in runs), f"Boundary rejections: {len(rejected)}",
-             *(f"  - {_where(x)}: {', '.join(x['outside'])}" for x in rejected), candidates_line(briefs),
-             kept_line(briefs), tiers_line(planning.get("planned_tiers") or {}), _halt_line(planning.get("halt"))])
+             *(f"  - {_where(x)}: {', '.join(x['outside'])}" for x in rejected), item_verdicts_line(stages),
+             tiers_line(planning.get("planned_tiers") or {}), _halt_line(planning.get("halt"))])
 
 
 def _read(path):
@@ -28,11 +29,11 @@ def _read(path):
         return json.load(f)
 
 
-def _briefs(plan_dir, phases):
-    """(stage id, brief) of each stage file in the plan's phase folders, in plan order."""
+def _stage_files(plan_dir, phases):
+    """Each stage file in the plan's phase folders, in plan order."""
     found = []
     for d in [os.path.join(plan_dir, ph["dir"]) for ph in phases]:
-        found += [(n[:-5], _read(os.path.join(d, n))["brief"]) for n in stage_names(d)] if os.path.isdir(d) else []
+        found += [_read(os.path.join(d, n)) for n in stage_names(d)] if os.path.isdir(d) else []
     return found
 
 
@@ -58,22 +59,11 @@ def run_line(x: dict) -> str:
             f"{x['seconds']}s, {', '.join(outcome)}")
 
 
-def candidates_line(briefs: list[tuple[str, dict]]) -> str:
-    counts = Counter((a["candidate"], a["answer"]) for _, a in _each(briefs, "answers"))
-    return "Candidates: " + (", ".join(f"{c} {a} {n}" for (c, a), n in sorted(counts.items())) or "none")
-
-
-def kept_line(briefs: list[tuple[str, dict]]) -> str:
-    kept = [f"{sid} {k['fact']} ({k['reason']})" for sid, k in _each(briefs, "kept")]
-    return "Kept facts: " + ("; ".join(kept) or "none")
-
-
-def _each(briefs, key):
-    """(stage id, item) of each item of the briefs' list key."""
-    found = []
-    for sid, b in briefs:
-        found += [(sid, x) for x in b.get(key, [])]
-    return found
+def item_verdicts_line(stages: list[dict]) -> str:
+    """The Item verdicts line: the recorded answers of the stage files' record.items by kind, verdict, model, effort."""
+    items = itertools.chain.from_iterable(s.get("record", {}).get("items", []) for s in stages)
+    counts = Counter((x["kind"], *(x["answer"][k] for k in ("verdict", "model", "effort"))) for x in items if "answer" in x)
+    return "Item verdicts: " + (", ".join(f"{' '.join(key)} {n}" for key, n in sorted(counts.items())) or "none")
 
 
 def tiers_line(mix: dict) -> str:
