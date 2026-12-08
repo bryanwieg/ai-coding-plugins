@@ -499,7 +499,6 @@ def call_labels(work):
     return [p.name.split("-", 1)[1] for p in sorted(call_folders(work), key=lambda p: int(p.name.split("-")[0]))]
 
 
-@pytest.mark.xfail(strict=True, reason="fix_plan does not route by fix_paths yet")
 def test_fix_paths_moved(tmp_path):
     repo = make_repo(tmp_path)
     fixed = {"files": {"src/two.txt": "two, fixed\n"}, "structured": build_report("src/two.txt")}
@@ -510,7 +509,6 @@ def test_fix_paths_moved(tmp_path):
     assert "src/two.txt" in git(repo, "log", "--grep=Fixes-Stage: 01.2", "--name-only", "--format=")
 
 
-@pytest.mark.xfail(strict=True, reason="fix_plan does not route by fix_paths yet")
 def test_fix_paths_outside_revised(tmp_path):
     repo = make_repo(tmp_path)
     reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}},
@@ -526,7 +524,6 @@ def test_fix_paths_outside_revised(tmp_path):
     assert read(repo, "phase.json")["record"]["review_restarts"] == 1
 
 
-@pytest.mark.xfail(strict=True, reason="fix_plan does not halt for a removed planned contract yet")
 def test_removes_contract_plan_gap(tmp_path):
     one = {"kind": "format", "name": "one", "shape": "src/one.txt's text", "used_by": ["disk"]}
     providing = {**STAGES["01.1"], "brief": {**STAGES["01.1"]["brief"], "provides": [one]}}

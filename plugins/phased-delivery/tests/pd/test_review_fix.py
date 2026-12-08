@@ -280,3 +280,16 @@ def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
     assert [(a["label"], model) for a, model, _ in log.calls[2:]] == [
         ("fix-01.1", "m0"), ("fix-01.1", "m1"), ("fix-01.2", "m0")]
     assert log.rejected == ["01.1"]
+
+
+def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
+    needs_c = {"needs": "c.py", "paths": ["c.py"], "why": "c.py holds it"}
+    script = [("review", "done", reports(finding("01.1", "a.py", 1, fix_paths=["b.py"]))),
+              ("review-structure", "done", reports()),
+              ("fix-01.2", "accepted", nothing, {"result": "stopped", "reason": needs_c}),
+              ("revise", "revised", nothing)]
+    ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
+                                                                                 "reuse"]}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    assert [a["label"] for a, _model, _folder in log.calls[2:]] == ["fix-01.2", "revise"]

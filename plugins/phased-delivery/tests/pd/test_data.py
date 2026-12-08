@@ -1,6 +1,7 @@
 import hashlib
 import itertools
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -162,6 +163,24 @@ def test_round_trip_and_errors(tmp_path):
     check_validate_parity()
     check_paths(tmp_path)
     check_errors(tmp_path)
+
+
+def test_planned_names(tmp_path):
+    copy = tmp_path / "plan"
+    shutil.copytree(FIXTURE, copy)
+    (copy / "01-one" / "phase.json").write_text("{}")
+    assert plan.planned_names(str(copy)) == {"save"}
+    doc, stage = json.loads((copy / "plan.json").read_text()), json.loads((copy / "01-one" / "01.1.json").read_text())
+    one = {"kind": "function", "name": "one", "shape": "one()", "used_by": ["01.2"]}
+    phases = [{**ph, "provides": [{**one, "name": "phased"}]} for ph in doc["phases"]]
+    (copy / "plan.json").write_text(json.dumps({**doc, "phases": phases}))
+    (copy / "01-one" / "01.1.json").write_text(json.dumps(
+        {**stage, "brief": {**stage["brief"], "provides": [one], "uses": ["Plan.stage_path"]}}))
+    assert plan.planned_names(str(copy)) == {"save", "phased", "one", "Plan.stage_path"}
+    bare = {k: v for k, v in stage["brief"].items() if k not in ("provides", "uses")}
+    (copy / "plan.json").write_text(json.dumps({**doc, "existing": []}))
+    (copy / "01-one" / "01.1.json").write_text(json.dumps({**stage, "brief": bare}))
+    assert plan.planned_names(str(copy)) == set()
 
 
 def test_call_schema():
