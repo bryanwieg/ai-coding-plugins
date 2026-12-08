@@ -6,7 +6,7 @@ import itertools
 import time
 
 from pd.data.plan import RecordedPhase
-from pd.render.planning import candidates_line, kept_line, run_line, tiers_line
+from pd.render.planning import item_verdicts_line, run_line, tiers_line
 from pd.render.stats import TITLE
 
 # format contract: the assess skill names the fact sheet's sections
@@ -27,19 +27,18 @@ def sheet(description: str, bodies: list[list[str]], work: str | None) -> str:
 
 
 def planning_calls(planning: dict | None, phases: list[RecordedPhase], tiers: dict) -> list[str]:
-    """The Planning calls body, none without planning.json: each call and the sums per layer, the briefs' candidates
-    and kept facts, boundary rejections, the tier mix as planned and as built, and first-try failures by the tier of
+    """The Planning calls body, none without planning.json: each call and the sums per layer, the recorded item
+    verdicts, boundary rejections, the tier mix as planned and as built, and first-try failures by the tier of
     the brief call that wrote each stage's brief; tiers maps a build's (model, effort) to its tier name."""
     if planning is None:
         return []
     runs = planning["runs"]
-    stages = list(itertools.chain.from_iterable(ph.stages.items() for ph in phases))
-    briefs = [(sid, s["brief"]) for sid, s in stages]
+    stages = list(itertools.chain.from_iterable(ph.stages.values() for ph in phases))
     built = [(sid, tiers.get((a["model"], a["effort"]), "unknown"), a) for sid, a in _first_builds(phases).items()]
     layers = dict.fromkeys(x["layer"] for x in runs)
     return [*(f"- {run_line(x)}" for x in runs), *(_layer_line(layer, runs) for layer in layers),
             f"- Boundary rejections: {sum(x['result'] == 'rejected' for x in runs)}",
-            f"- {candidates_line(briefs)}", f"- {kept_line(briefs)}",
+            f"- {item_verdicts_line(stages)}",
             f"- {tiers_line(planning.get('planned_tiers') or {})}", _built_line(built), _writer_line(built, runs)]
 
 

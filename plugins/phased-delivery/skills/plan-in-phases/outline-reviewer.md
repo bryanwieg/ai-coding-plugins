@@ -27,12 +27,10 @@ Four things are yours, each reported only as a finding type below:
   recommendation; report nothing when you find none. Check that its reason
   names a contract or file the code shows, and read each `pattern found` and
   `fact dropped` answer against the stage as written.
-- **Kept facts.** For each `kept` entry, check its reason against the code and
-  the brief: a reason that is false, that restates the fact, or that keeps a
-  fact the stage's files do not show. Check also that no fact is left out that
-  the code shows: a `relies_on` module, a `semantics` entry, `after_run` or
-  `retires` the stage's work needs, and a `pattern` of `null` where the
-  repository holds code of the same kind.
+- **Load facts.** Check that no fact is left out that the code shows: a
+  `relies_on` module, a `semantics` entry, `after_run` or `retires` the
+  stage's work needs, and a `pattern` of `null` where the repository holds
+  code of the same kind.
 - **Look for padding uses.** A name in a stage's `uses`, or a `provides` entry, that
   no file of the stage calls or nothing outside it uses: it raises the stage's
   span and its needs for nothing.
@@ -46,9 +44,9 @@ Four things are yours, each reported only as a finding type below:
 `plan-check.py --outline-phase` has already checked what needs no judgment: the
 stage files' shape, numbering and order, every `uses` name having a provider
 built before it, edited files existing, parallel stages sharing no file, the
-stage weight limit of 12, cited lines existing and showing what they claim, a
-`kept` entry for each declared fact and an `answers` entry for each candidate,
-and an outcome test for each outcome of the phase. Do not re-check those.
+stage weight limit of 12, cited lines existing and showing what they claim, an
+`answers` entry for each candidate, and an outcome test for each outcome of
+the phase. Do not re-check those.
 Goals, behaviour, checks and context are level 3's: report nothing about them.
 
 ## Inputs
@@ -70,7 +68,6 @@ Report only these, each with evidence; wording and style are not findings.
 | Type | Report it when | Not this |
 | --- | --- | --- |
 | `keep-wrong` | a `keep` answer's stage splits into parts that each drop a tier and keep their own contract and test, or its reason names a contract or file the code does not show; recommend the split | a split you would make by taste |
-| `kept-wrong` | a `kept` reason is false against the code or the brief, restates the fact, or keeps a fact the stage does not have | a reason you would word differently |
 | `load-fact-wrong` | a `load` fact is false at its cited lines, leaves out a `relies_on`, `semantics`, `after_run` or `retires` the code shows the stage needs, or is `pattern` `null` while the repository holds code of the same kind | an item you would add by taste |
 | `layering` | a stage builds one module's contracts and their logic together, an `internals` stage spans modules that share no contract, or the phase lacks its opening `skeleton+interfaces` stage; recommend interfaces first, then internals per module | a split or merge you would make by taste |
 | `padding-uses` | a `uses` name no file of the stage calls, or a `provides` entry nothing outside the stage uses | a contract the stage's tests alone observe |
@@ -96,7 +93,7 @@ Mark each finding with when it must be dealt with:
   again; a revise that fails its gate is retried with the gate's problems
   and halts the plan after three tries.
 - `build`: the mistake stays inside one stage and level 3 settles it against
-  the code: a `load` fact or `kept` reason that is wrong without changing the
+  the code: a `load` fact that is wrong without changing the
   stage's tier. The driver records it in the phase's `notes`.
 
 When unsure, mark it `now`. A `load-fact-wrong` finding whose fix changes the

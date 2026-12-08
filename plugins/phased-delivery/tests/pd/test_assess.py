@@ -13,7 +13,8 @@ import time
 
 import pytest
 
-from pd.render.assess import record_sections, seconds_of
+from pd.data.plan import RecordedPhase
+from pd.render.assess import planning_calls, record_sections, seconds_of
 from pd.services.assess import planning_lines, read_recorded, work_text
 from test_run_throughs import BUILD_ONE, HAPPY, PHASE, PLAN_DIR, REVISED_NOTHING, drive, git, make_repo, read
 
@@ -564,8 +565,7 @@ PLANNING_CALLS = """- architecture 01: r m high, tier 3, 100 tokens, 40 cache re
 - Layer architecture: 1 calls, tokens 100, cache read 40, cost $0.50, seconds 30
 - Layer brief: 4 calls, tokens 300 (1 unknown), cache read 160, cost $1.50 (1 unknown), seconds 120
 - Boundary rejections: 1
-- Candidates: band-edge keep 1
-- Kept facts: 01.1 after_run (reads the suite)
+- Item verdicts: candidate keep sonnet high 1, kept kept sonnet high 1
 - Tiers as planned: 1: 2; estimated build cost: 4
 - Tiers as built: 1: 1, 3: 1
 - First-try failures by brief writer's tier: 1: 1 of 1, premium: 0 of 1"""
@@ -583,9 +583,11 @@ def test_planning_calls_section(tmp_path):
     attempts = {"01.1": [{**tried("claude-sonnet-5-5"), "result": "build-error"}], "01.2": [tried("claude-opus-5-5")]}
     for sid, tries in attempts.items():
         doc = read(repo, f"{sid}.json")
-        brief = {**doc["brief"], "kept": [{"fact": "after_run", "reason": "reads the suite"}]} if sid == "01.1" else {
-            **doc["brief"], "answers": [{"candidate": "band-edge", "answer": "keep", "reason": "one contract"}]}
-        (repo / PHASE / f"{sid}.json").write_text(json.dumps({"brief": brief, "record": {"attempts": tries}}))
+        kind, verdict = ("kept", "kept") if sid == "01.1" else ("candidate", "keep")
+        answer_ = {"verdict": verdict, "reason": "r", "command": "", "file": "", "model": "sonnet", "effort": "high"}
+        items = [{"id": "x1", "kind": kind, "evidence": "e", "rule": "after_run", "file": "", "answer": answer_}]
+        (repo / PHASE / f"{sid}.json").write_text(json.dumps({"brief": doc["brief"], "record": {
+            "attempts": tries, "items": items}}))
     write_jsonl(tmp_path / "transcripts" / "s1.jsonl", [said(0, f"plan {repo / PLAN_DIR}"), answer(1, "r1", "m-a", 9)])
     found = pd_assess(repo / PLAN_DIR, "--repo", repo, "--transcripts", tmp_path / "transcripts")
     assert found.returncode == 0, found.stderr
@@ -598,6 +600,23 @@ def test_planning_calls_section(tmp_path):
                              repo / PLAN_DIR / "plan.json", "--report"], capture_output=True, text=True)
     assert report.returncode == 0, report.stderr
     assert "Planning calls:" in report.stdout and "Boundary rejections: 1" in report.stdout
+
+
+def test_item_verdicts_by_model():
+    """O5: the Planning calls section counts record.items' answers by kind, verdict, model and effort, in place of
+    the Kept facts and Candidates lines."""
+    def item(id, kind, verdict, model="sonnet"):
+        answer = {"verdict": verdict, "reason": "r", "command": "", "file": "", "model": model, "effort": "high"}
+        return {"id": id, "kind": kind, "evidence": "e", "rule": "after_run", "file": "", "answer": answer}
+    stages = {"01.1": {"brief": {"revision": 1}, "record": {"items": [
+                  item("k1", "kept", "kept"), item("k2", "kept", "kept"), item("c1", "candidate", "keep")]}},
+              "01.2": {"brief": {"revision": 1}, "record": {"items": [item("k1", "kept", "kept", "opus")]}}}
+    phase = RecordedPhase("01", "A", "01-a", {"runs": []}, [], stages, {})
+    lines = planning_calls({"runs": [planning_run("brief", "01.1", 1)]}, [phase], {})
+    [verdicts] = [x for x in lines if x.startswith("- Item verdicts: ")]
+    assert set(verdicts.removeprefix("- Item verdicts: ").split(", ")) == {
+        "kept kept sonnet high 2", "candidate keep sonnet high 1", "kept kept opus high 1"}, lines
+    assert not any(x.startswith(("- Kept facts:", "- Candidates:")) for x in lines), lines
 
 
 def test_load_lines_read_inputs_json(tmp_path):

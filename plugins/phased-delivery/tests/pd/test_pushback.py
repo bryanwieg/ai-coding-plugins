@@ -1,13 +1,14 @@
 """Scripted pushback and coding as writing difficulty: plan-check on the rate-limit plan of test_pd_plan_check."""
 
 import pytest
-from test_layered_plan import listing
+from test_layered_plan import OUTLINE_KEYS, listing
 from test_pd_plan_check import P1, brief, changed, errors, kinds, phase_md, run
 
 from pd.rules.load import NEEDS
 from pd.rules.pushback import candidates, routed
 
-CANDIDATES = ("one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules")
+# 01.2's items as plan-check lists them from its draft: its no-pattern, after_run and format facts and two candidates
+ANSWERED = (("k1", "kept"), ("k2", "kept"), ("k3", "kept"), ("c1", "keep"), ("c2", "keep"))
 OFFERED = [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet", "opus")]
 
 
@@ -23,9 +24,9 @@ def loaded(sid, **facts):
     return change
 
 
-def layered(fmt, kept=("no-pattern", "after_run", "format"), answers=CANDIDATES, keep_reason="one contract"):
+def layered(fmt, answers=()):
     """Format fmt, phase 01 a work phase meeting the phase contracts; 01.2 crosses with no pattern, after_run and
-    format (coding 2, span 4), kept and answered."""
+    format (coding 2, span 4), its items answered by answers, (id, verdict) pairs; the other stages have none."""
     def change(f):
         kinds("interfaces", "internals")(f)
         plan = f["plan.json"]
@@ -35,36 +36,69 @@ def layered(fmt, kept=("no-pattern", "after_run", "format"), answers=CANDIDATES,
         f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed", "models": OFFERED}
         loaded("01.1")(f)
         loaded("01.2", pattern=False, semantics=["format"], after_run=True)(f)
-        brief(f, "01.2")["kept"] = [{"fact": k, "reason": "the brief needs it"} for k in kept]
-        brief(f, "01.2")["answers"] = [{"candidate": c, "answer": "keep", "reason": "r"} for c in answers]
-        brief(f, "01.2")["answers"][0] = {"candidate": answers[0], "answer": "keep", "reason": keep_reason} \
-            if keep_reason else {"candidate": answers[0], "answer": "keep"}
+        for sid in ("01.1", "02.1"):
+            brief(f, sid)["item_answers"] = []
+        brief(f, "01.2")["item_answers"] = [item_answer(i, v) for i, v in answers]
     return change
+
+
+def item_answer(id_, verdict):
+    return {"id": id_, "verdict": verdict, "reason": "the brief needs it", "command": "", "file": ""}
 
 
 def unanswered(rows, kind):
     return [x["msg"] for x in rows if x["kind"] == kind and x["level"] == "error"]
 
 
+def outline_of(answers):
+    """01.2 an outline answering keep to the routing candidates in answers."""
+    def change(f):
+        b = {**brief(f, "01.2"), "answers": [{"candidate": c, "answer": "keep", "reason": "r"} for c in answers]}
+        f[f"{P1}01.2.json"]["brief"] = {k: b[k] for k in OUTLINE_KEYS}
+    return change
+
+
 def test_plan_check_pushback(tmp_path):
-    _, rows, summary = run(tmp_path, changed(layered(3)))
+    _, rows, summary = run(tmp_path, changed(layered(3, ANSWERED)))
     lines = [x["msg"] for x in rows if x["kind"] == "needs" and x["level"] == "info" and x["where"] == "01.2"]
     assert any(m.startswith("01.2: coding 2 from") and "after_run" in m for m in lines), rows
     assert any(m.startswith("01.2: comprehension 1 from span 4") and "format" in m for m in lines), rows
     assert sum(t["stages"] for t in summary["tiers"].values()) == 3 and all("cost" in t for t in
                                                                             summary["tiers"].values())
-    assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows), rows
-    _, rows, _ = run(tmp_path, changed(layered(3, kept=("no-pattern", "format"))))
-    assert any("after_run" in m for m in unanswered(rows, "fact-unanswered")), rows
+    assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows) and not item_rows(rows), rows
+    _, rows, _ = run(tmp_path, changed(layered(3), outline_of(["band-edge"])))
+    assert unanswered(rows, "candidate-unanswered") == [
+        "stage 01.2: routing candidate no-pattern-crossing has no answer, or keep without a reason"], rows
     built = lambda f: f[f"{P1}01.2.json"].update(record={"commit": "abc1234"})  # noqa: E731
-    done = changed(layered(3, kept=("no-pattern", "format")), built)
-    _, rows, _ = run(tmp_path, done)
-    assert not unanswered(rows, "fact-unanswered") and any(x["kind"] == "needs" and x["where"] == "01.2" for x in rows)
-    _, rows, _ = run(tmp_path, changed(layered(3, answers=("band-edge",), keep_reason=None)))
-    assert any("band-edge" in m for m in unanswered(rows, "candidate-unanswered")), rows
-    assert any("no-pattern-crossing" in m for m in unanswered(rows, "candidate-unanswered")), rows
-    _, rows, _ = run(tmp_path, changed(layered(2, kept=(), answers=("one-fact",))))
-    assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows), rows
+    _, rows, _ = run(tmp_path, changed(layered(3), built))
+    assert not item_rows(rows) and any(x["kind"] == "needs" and x["where"] == "01.2" for x in rows), rows
+    _, rows, _ = run(tmp_path, changed(layered(2)))
+    assert not {"fact-unanswered", "candidate-unanswered"} & errors(rows) and not item_rows(rows), rows
+
+
+def item_rows(rows):
+    return [(x["where"], x["kind"], x["msg"]) for x in rows if x["kind"].startswith("item")]
+
+
+def listed(id_, kind, rule):
+    return {"id": id_, "kind": kind, "evidence": "e", "rule": rule, "file": ""}
+
+
+# prepare listed the outline's after_run and format facts and its candidates; the brief then dropped its pattern
+LISTED = [listed("k1", "kept", "after_run"), listed("k2", "kept", "format"), listed("c1", "candidate", "band-edge"),
+          listed("c2", "candidate", "no-pattern-crossing")]
+
+
+def test_draft_item_answers(tmp_path):
+    with_items = lambda f: f[f"{P1}01.2.json"].update(record={"items": LISTED})  # noqa: E731
+    answers = [(i["id"], "kept" if i["kind"] == "kept" else "keep") for i in LISTED]
+    # the draft's no-pattern, its own k1, is numbered after the listed kept items
+    _, rows, _ = run(tmp_path, changed(layered(3, answers), with_items))
+    assert item_rows(rows) == [("01.2", "item-unanswered", "item k3 is not answered; answer it once")], rows
+    _, rows, _ = run(tmp_path, changed(layered(3, [*answers, ("k3", "kept")]), with_items))
+    assert not item_rows(rows), rows
+    code, rows, _ = run(tmp_path, changed(layered(3), lambda f: brief(f, "01.2").pop("item_answers")))
+    assert code == 1 and [(w, k) for w, k, m in item_rows(rows) if "item_answers" in m] == [("01.2", "item-answers")]
 
 
 def test_coding_needs_writing_difficulty(tmp_path):

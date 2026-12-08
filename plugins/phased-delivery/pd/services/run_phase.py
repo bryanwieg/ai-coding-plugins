@@ -6,6 +6,7 @@ import os
 
 from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
+from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
@@ -16,15 +17,19 @@ from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, pre
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
+from pd.rules.items import stage_items
+from pd.services.plan_check import listed_items
+from pd.services.readers import stage_readers
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
-                                     read_stages, restore, say, utc)
+                                     plan_rel, read_stages, restore, say, utc)
 from pd.services.stats import work_report
 
 # a module import: planner_call imports this module's load_json, so a name import here would be circular
 from pd.services import planner_call as planner  # noqa: E402
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
+NO_READERS = {"total": 0, "affected": 0}  # run_plan's, which imports this module
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
@@ -134,12 +139,12 @@ def _brief(ctx, action):
     {problems}, none when the brief passed, or {questions}."""
     sid, args = action.stage, action.args
     path = os.path.join(ctx.pdir, f"{sid}.json")
-    outline = load_json(path)["brief"]
-    need = needs(dimensions(outline, ctx.git, phase_record(ctx)["start_commit"]))
-    pair = route(ctx, "prepare", need, {"up": args["up"]})
+    dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
+    pair = route(ctx, "prepare", needs(dims), {"up": args["up"]})
     say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
-             f"- Stage file: `{path}`", *_problem_lines(args["problems"])]
+             f"- Stage file: `{path}`", *_bullets("- Items:", _list_items(ctx, path, dims)),
+             *_bullets("- Plan-check problems:", args["problems"])]
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines}
     res = planner.planner_call(ctx, ask, pair)
     if res["result"] == "questions":
@@ -150,7 +155,11 @@ def _brief(ctx, action):
         outside = f", changed {', '.join(res['outside'])}" if res["outside"] else ""
         return {"problems": [{"file": "", "where": sid, "msg": f"the brief call ended {res['result']}{outside}"}]}
     problems = _write_brief(ctx, path, res["output"]["brief"])
+    if not problems:
+        _answer_items(path, pair)
     _amend_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
+    if not problems:
+        _count_readers(ctx, sid, path)
     return {"problems": problems}
 
 
@@ -161,9 +170,48 @@ def _amend_run(ctx, fields):
     save_json(path, {**doc, "runs": [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]})
 
 
-def _problem_lines(problems):
-    """The plan-check lines of the earlier tries' problems, for a retry."""
-    return ["- Plan-check problems:", *(f"  - {json.dumps(x)}" for x in problems)] if problems else []
+def _bullets(head, rows):
+    """The input line head with one JSON bullet per row: the listed items, or the earlier tries' problems for a
+    retry; none without rows."""
+    return [head, *(f"  - {json.dumps(x)}" for x in rows)] if rows else []
+
+
+def _list_items(ctx, path, dims):
+    """The outline stage's items at dims, saved in its record.items before the brief call, which may not change it."""
+    s = load_json(path)
+    plan = plan_rel(ctx) + "/"
+    # the working tree is at the stage's base (D9); the plan's own files name its contracts but never read them
+    tracked = [p for p in ctx.git.tracked() if not p.startswith(plan)]
+    hits = stage_readers(ctx.top, tracked, s["brief"])
+    # listed_items lists no readers: stage_items numbers them, without rows, as the r items after listed_items' own
+    readers = [i for i in stage_items([], s["brief"], dims, [], hits) if i["kind"] == "reader"]
+    items = listed_items(ctx.plan_dir, s["brief"], dims, load_settings(ctx.top, ctx.plan_dir)["check_rules"]) + readers
+    save_json(path, {**s, "record": {**s["record"], "items": items}})
+    return items
+
+
+def _count_readers(ctx, sid, path):
+    """Add the accepted brief's reader items to planning.json's readers.prepare; halt plan-gap at a reader answered
+    affected with file plan-gap, which only a plan change settles (D9)."""
+    readers = [i for i in load_json(path)["record"].get("items", []) if i["kind"] == "reader"]
+    affected = [i for i in readers if i["answer"]["verdict"] == "affected"]
+    planning = os.path.join(ctx.plan_dir, "planning.json")
+    doc = load_json(planning)
+    old = {"plan": NO_READERS, "prepare": NO_READERS, **doc.get("readers", {})}
+    counts = {"total": old["prepare"]["total"] + len(readers), "affected": old["prepare"]["affected"] + len(affected)}
+    save_json(planning, {**doc, "readers": {**old, "prepare": counts}})
+    gaps = [f"reader {i['id']}: {i['file']}: {i['evidence']}" for i in affected if i["answer"]["file"] == "plan-gap"]
+    if gaps:
+        raise Halt("plan-gap", "\n".join(gaps)).at("prepare", sid)
+
+
+def _answer_items(path, pair):
+    """Each of record.items with its accepted item_answers entry less id, plus the brief call's model and effort."""
+    s = load_json(path)
+    answers = {a["id"]: {k: v for k, v in a.items() if k != "id"} for a in s["brief"].get("item_answers", [])}
+    items = [{**i, "answer": {**answers[i["id"]], "model": pair["model"], "effort": pair["effort"]}}
+             for i in s["record"].get("items", [])]
+    save_json(path, {**s, "record": {**s["record"], "items": items}})
 
 
 def _write_brief(ctx, path, brief):
@@ -171,7 +219,8 @@ def _write_brief(ctx, path, brief):
     problems of a changed outline field or test, else the check's errors."""
     s = load_json(path)
     old = s["brief"]
-    brief = {**brief, "files": old["files"]}  # not in the brief's schema: the outline's files stand
+    # files is not in the brief's schema and kind is optional there: a locked field left out keeps the outline's
+    brief = {**{k: old[k] for k in LOCKED if k in old}, **brief, "files": old["files"]}
     sid, file = os.path.basename(path)[:-5], os.path.relpath(path, ctx.plan_dir)
     changed_keys = [k for k in LOCKED if brief.get(k) != old.get(k)]
     lost = [t["test"] for t in old["tests"] if t not in brief.get("tests", [])]

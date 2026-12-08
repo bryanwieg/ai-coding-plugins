@@ -13,6 +13,8 @@ The driver fills in these lines, in this order, each present when it applies:
 - Stage: the stage's id, NN.n
 - Plan folder: the plan folder's path
 - Stage file: the stage's outline file, which the brief replaces
+- Items: the stage's items to answer, one JSON bullet per item (`id`, `kind`,
+  `evidence`, `rule`, `file`)
 - Plan-check problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
 
 ## What to settle
@@ -22,7 +24,8 @@ and `load` name as it is now, since earlier stages have changed it, then write
 the whole brief in this field order: `revision`, `title`, `kind`, `order`,
 `provides`, `uses`, `goal`, `context`, `behaviour`,
 `external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`,
-`kept`, `answers`. The driver copies `files` from the outline.
+`item_answers`. The driver copies `files` from the outline, and `kind` when
+it is left out.
 
 **Kept unchanged:** `revision`, `title`, `kind`, `order`, `provides`,
 `uses` and each outcome entry of `tests`. A change to one of these is a
@@ -70,17 +73,35 @@ contract or structure change; stop and ask under Output.
   mark, the phase suite passes within its budget.
 - `docs`: the documentation files match the built code, with no stale text.
 
-**Load, kept and answers.** The full brief can change the facts the outline
+**Load and item answers.** The full brief can change the facts the outline
 was answered on. Re-read `load` against the code: fix a `where` that moved,
 add a fact the behaviour now shows, drop one that no longer holds. Then answer
-the `needs` lines and candidates of the plan-check problems, or of the check
-you expect: `kept` for each declared fact a line names, each with a reason
-that says why the fact stays; `answers` for each candidate that holds, as one
-of `pattern found` or `fact dropped`, carried out in `load`, or `keep` with a
-reason naming the contract or file that ties the parts. Never answer `split`:
-the stage structure is fixed, so a candidate that wants a split is `keep` with
-its reason, and the problem goes to a question. An entry naming a fact or
-candidate that no longer holds is ignored.
+every item of `- Items:` once, by its `id`, in `item_answers`. An answer is
+`{"id", "verdict", "reason", "command", "file"}`, all strings, with a
+non-empty `reason`. The verdict follows the item's kind (the letter of its
+`id`):
+
+- `k` (a declared load fact): `covered_by_check` when a command of your
+  `checks` already runs a test of the relied-on `file`, with that command in
+  `command`; else `kept`, with a reason that says why the fact stays.
+- `t` (a check rule that matches a stage file): `in_checks`, with the `checks`
+  command that runs what the rule asks in `command`.
+- `c` (a routing candidate that holds): `pattern found` or `fact dropped`,
+  carried out in `load`, or `keep` with a reason naming the contract or file
+  that ties the parts. Never answer `split`: the stage structure is fixed, so
+  a candidate that wants a split is `keep` with its reason, and the problem
+  goes to a question.
+- `r` (a file outside the stage that reads a name the stage changes or
+  retires): `affected` when the change reaches the reader, with `file` a
+  file in the stage's `files` that handles it, or `plan-gap` when none
+  does, which halts the run for a plan change; else `not_affected`, with a
+  reason.
+
+`command` is empty unless the verdict is `covered_by_check` or `in_checks`,
+and `file` is empty unless it is `affected`. Answer an item once: an item
+left out, answered twice or named by an unknown `id` fails the gate, and the
+error quotes the `id`. A fact or rule the brief adds takes the next `id` of
+its kind after the listed ones, as the gate's error quotes it.
 
 **Retry.** On `Plan-check problems`, fix each line at its field and change
 nothing else.
@@ -99,9 +120,9 @@ Each of these has failed a brief before; check the answer against each.
   another stage.
 - A failure of padding uses: a `builds_on` entry for a contract the files
   never call, or a `code_read` entry no behaviour relies on.
-- A failure of ignoring the needs lines: no `kept` entry for a declared fact a line names,
-  no `answers` entry for a candidate that holds, a reason that restates the
-  fact, or an `answers` entry that is `split`.
+- A failure of ignoring the needs lines: a listed item `id` left out, answered
+  twice or unknown, a reason that restates the fact, a verdict that is not one
+  of its kind's, or a `split` answer.
 - Quoting from memory: a `code_read` `where` or `shows` copied from the
   outline without reading the file now, or a `design` quote that is a
   paraphrase.

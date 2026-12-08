@@ -195,15 +195,18 @@ def test_planning_report(tmp_path):
                          {**RUN, "result": "stalled", "cost": "unknown"}],
                 "halt": {"reason": "questions", "detail": "asked 1"}, "halts": [],
                 "planned_tiers": {"1": {"stages": 2, "cost": 1.5}, "3": {"stages": 1, "cost": 4}}}
-    brief = {"kept": [{"fact": "after_run", "reason": "reads output"}],
-             "answers": [{"candidate": "band-edge", "answer": "keep", "reason": "one"},
-                         {"candidate": "one-fact", "answer": "split", "reason": ""}]}
+    def item(kind, verdict, **fields):
+        answer = {"verdict": verdict, "reason": "", "command": "", "file": "", "model": "sonnet", "effort": "high"}
+        return {"id": "x1", "kind": kind, "evidence": "e", "rule": "r", "file": "", **fields, "answer": answer}
+    unanswered = {k: v for k, v in item("check", "in_checks").items() if k != "answer"}
+    items = [item("kept", "kept"), item("candidate", "keep"), item("kept", "kept"), unanswered]
     (tmp_path / "01-a").mkdir()
     (tmp_path / "plan.json").write_text(json.dumps(PLAN))
     (tmp_path / "planning.json").write_text(json.dumps(planning))
     (tmp_path / "01-a" / "phase.json").write_text("{}")
-    (tmp_path / "01-a" / "01.1.json").write_text(json.dumps({"brief": brief}))
-    (tmp_path / "01-a" / "01.2.json").write_text(json.dumps({"brief": {"answers": brief["answers"][:1]}}))
+    (tmp_path / "01-a" / "01.1.json").write_text(json.dumps({"brief": {}, "record": {"items": items[:2]}}))
+    (tmp_path / "01-a" / "01.2.json").write_text(json.dumps({"brief": {"kept": [{"fact": "f", "reason": "r"}]},
+                                                             "record": {"items": items[2:]}}))
     assert planning_report(str(tmp_path)) == [
         "Planning calls:",
         "  - plan: plan opus high, tier 3, ? tokens, 800 cache read, ?, 42s, rejected",
@@ -212,9 +215,8 @@ def test_planning_report(tmp_path):
         "  - outline 01: outline opus high, tier 3, 1200 tokens, 800 cache read, ?, 42s, stalled",
         "Boundary rejections: 1",
         "  - plan: app/x.py",
-        "Candidates: band-edge keep 2, one-fact split 1",
-        "Kept facts: 01.1 after_run (reads output)",
+        "Item verdicts: candidate keep sonnet high 1, kept kept sonnet high 2",
         "Tiers as planned: 1: 2, 3: 1; estimated build cost: 5.5",
         "Halt: questions: asked 1"]
-    assert planning_report(str(tmp_path / "01-a")) == ["Planning calls:", "Boundary rejections: 0", "Candidates: none",
-                                                       "Kept facts: none", "Tiers as planned: none", "Halt: none"]
+    assert planning_report(str(tmp_path / "01-a")) == ["Planning calls:", "Boundary rejections: 0",
+                                                       "Item verdicts: none", "Tiers as planned: none", "Halt: none"]

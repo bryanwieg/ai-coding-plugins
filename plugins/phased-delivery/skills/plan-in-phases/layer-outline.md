@@ -93,21 +93,15 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   copied exactly from the cited lines, never a paraphrase or two passages
   joined, so cite lines you read.
 
-**Needs, kept and answers.** For each stage above tier 0, plan-check prints a
+**Needs and answers.** For each stage above tier 0, plan-check prints a
 `needs` line per need above 0, naming the facts behind it (`01.2:
 comprehension 1 from span 5 = 2 modules + 2 uses + format`), and finds the
 routing candidates that hold. [model-selection.md](model-selection.md) holds
 the needs and their items, and the lines and candidates; read it for the
-meaning of each. Answer what the check prints:
+meaning of each. The outline has no `kept` field: the driver lists the facts
+as items when it prepares the stage, and the brief answers them. Answer the
+candidates the check prints:
 
-- `kept`: `{"fact": "after_run", "reason": "the step reads the suite's
-  output"}` for each declared fact printed in a stage's needs line: no-pattern
-  when it counts, `after_run`, each `semantics` entry that counts (`format`,
-  `trust_boundary`, `secrets`, `permissions`), each `relies_on` file no check
-  covers, and `retires`. `fact` is the key as plan-check prints it; `reason`
-  is a non-empty string that says why the fact stays, not that it holds.
-  Modules, contracts, untested files and the behaviour count are printed but
-  need no entry.
 - `answers`: `{"candidate": "band-edge", "answer": "keep", "reason": "one
   contract"}` for each candidate that holds. `candidate` is one of
   `one-fact`, `band-edge`, `unconnected`, `no-pattern-crossing` and
@@ -151,10 +145,8 @@ Each of these has failed an outline before; check the answer against each.
 - A failure of padding uses: a name in `uses` that the stage's files never call, or in
   `provides` that nothing outside the stage uses. Each raises the stage's span
   and its needs.
-- Ignoring the needs lines: no `kept` entry for a declared fact a line names,
-  no `answers` entry for a candidate that holds, a `kept` reason that restates
-  the fact (`"after_run": "after_run is true"`), or a `keep` answer whose
-  reason names no contract or file.
+- Ignoring the needs lines: no `answers` entry for a candidate that holds, or
+  a `keep` answer whose reason names no contract or file.
 - Dropping a load fact to lower a need: a `relies_on`, `semantics` entry,
   `after_run` or `retires` that the stage's work shows and the outline leaves
   out. The outline review reads the code against them.

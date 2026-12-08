@@ -11,16 +11,13 @@ Plan changes: for a docs stage, the paths changed since the plan's start.
 import ast
 import itertools
 import os
-import re
 
 from pd.data.plan import is_test
 from pd.rules.citations import WHERE, section_text
 from pd.services.plan_check import LIMITS, load_settings
-from pd.services.sources import METRICS, Git, counts, excerpt, go_counts, read_text
+from pd.services.sources import METRICS, Git, counts, excerpt, go_counts, imported, listed, read_text
 
 DEFINITIONS_CAP = 300  # signature lines; past it a pack spends its characters on far modules
-GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.M)
-GO_MODULE = re.compile(r"^module\s+(\S+)", re.M)
 
 
 def sections(plan_dir: str, git: Git, base: str, files: list[dict]) -> dict[str, list[str]]:
@@ -59,47 +56,11 @@ def _interface_lines(git, base, helper):
 
 def _definition_lines(top, paths):
     dirs = sorted({os.path.dirname(p) for p in paths})
-    near = itertools.chain.from_iterable(_listed(top, d) for d in dirs)
-    imports = itertools.chain.from_iterable(_imported(top, p) for p in paths)
+    near = itertools.chain.from_iterable(listed(top, d) for d in dirs)
+    imports = itertools.chain.from_iterable(imported(top, p) for p in paths)
     lines = list(itertools.chain.from_iterable(_signatures(top, p) for p in sorted(set(near) | set(imports))))
     more = [f"- {len(lines) - DEFINITIONS_CAP} more left out"] if len(lines) > DEFINITIONS_CAP else []
     return lines[:DEFINITIONS_CAP] + more
-
-
-def _listed(top, directory):
-    """The Python and Go files of a repository directory, less test files."""
-    full = os.path.join(top, directory)
-    names = sorted(os.listdir(full)) if os.path.isdir(full) else []
-    found = [os.path.join(directory, n) for n in names if n.endswith((".py", ".go"))]
-    return [p for p in found if not is_test(p)]
-
-
-def _imported(top, path):
-    """The repository files of the modules a Python or Go file imports."""
-    text = _text(top, path)
-    if path.endswith(".go"):
-        candidates = list(itertools.chain.from_iterable(_listed(top, d) for d in _go_import_dirs(top, text)))
-    else:
-        roots = itertools.product(_python_imports(text), (os.path.dirname(path), ""))
-        candidates = [os.path.join(root, m.replace(".", "/") + ".py") for m, root in roots]
-    return [os.path.normpath(c) for c in candidates if os.path.isfile(os.path.join(top, c)) and not is_test(c)]
-
-
-def _python_imports(text):
-    try:
-        nodes = list(ast.walk(ast.parse(text)))
-    except (SyntaxError, ValueError):
-        return []
-    plain = itertools.chain.from_iterable(n.names for n in nodes if isinstance(n, ast.Import))
-    return [a.name for a in plain] + [n.module for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level]
-
-
-def _go_import_dirs(top, text):
-    # shortcut: only the repository root's go.mod resolves imports; upgrade when a target nests Go modules
-    module = GO_MODULE.search(_text(top, "go.mod"))
-    blocks = (block + one for block, one in GO_IMPORTS.findall(text))
-    found = itertools.chain.from_iterable(re.findall(r'"([^"]+)"', b) for b in blocks)
-    return [q[len(module.group(1)) + 1:] for q in found if module and q.startswith(module.group(1) + "/")]
 
 
 def _signatures(top, path):

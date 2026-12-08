@@ -125,12 +125,16 @@ to 0 at the reset. With no reading it takes the cheap row.
 with the phase's tier mix and estimated build cost, a `needs` line per need
 above 0 on each stage above tier 0 naming the facts behind it, and the routing
 candidates that hold: `one-fact`, `band-edge`, `unconnected`,
-`no-pattern-crossing` and `internals-modules`. In a format-3 plan a stage
-above tier 0 that is not done fails with `fact-unanswered` when a declared
-fact in a needs line has no `kept` entry with a reason, and with
-`candidate-unanswered` when a candidate has no `answers` entry (`split`,
-`pattern found`, `fact dropped` or `keep`; a keep needs a reason); a format-2
-plan gets neither error. It warns `load-pattern`
+`no-pattern-crossing` and `internals-modules`. A brief call's input lists
+`k`, `t`, `c` and `r` items under `- Items:`, and its gate checks one typed
+answer per id in `item_answers`: `item-unanswered`, `item-repeated`,
+`item-unknown` (quoting the listed ids), `item-verdict`, `item-command` and
+`item-file` each quote the item id. An outline stage that is not done also fails
+with `candidate-unanswered` when a routing candidate has no `answers` entry
+(`split`, `pattern found`, `fact dropped` or `keep`; a keep needs a reason).
+A stage file in the old format, with `kept` entries holding `fact`, gets an
+`old-format` error that says to rerun the outline or prepare.
+It warns `load-pattern`
 for a stage whose `load.pattern` is null while a `code_read` fact names a
 pattern. A stage's comprehension
 counts the modules it changes, not the ones it only cites.
@@ -218,7 +222,11 @@ layer is gated by `plan-check.py` (the `--plan-only` gate after the plan, the
 architecture review of the plan with its revise, and an outline review of each
 phase; `--size quick` makes no review calls. Briefs are not written by
 run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare,
-one call per stage, and checks the phase clean before building it. A brief
+one call per stage, and checks the phase clean before building it. The plan
+call lists a reader item for each test file importing a phase's files and takes
+`reader_answers`: an `affected` file is added to the phase's `files`, and
+plan.json stores `readers`. Prepare lists the readers of a stage's changed or
+retired names; a `plan-gap` answer halts the run. A brief
 may not change the outline's title, kind, order, files, provides, uses or
 outcome tests (the locked fields); a stage file that already holds a full
 brief gets no brief call. Each layer gets three tries; a try that changes a
@@ -226,7 +234,9 @@ file outside the plan folder is undone, recorded as rejected with the paths,
 and retried one tier up.
 
 `planning.json` records every call (layer, role, pair, tokens, cost, result),
-the halts and the boundary rejections. `run-plan.py --report` prints the
+the halts and the boundary rejections, and `readers` with the `plan` and
+`prepare` hit rates, each `{total, affected}`. The accepted brief's
+`record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
 Planning calls section. The driver exits 0 when planned, 10 when halted (read
 the halt in `planning.json`; a planner that asks questions writes
@@ -662,7 +672,8 @@ the plan directory's parent); it is the one option that writes, and nothing
 writes observed levels (`--observed` and `--table` are gone).
 
 The sheet covers time, tokens by role, failures, halts (from `record.halts`),
-revisions, review findings, the calls' process feedback, the planning and
+revisions, an `Item verdicts:` line in the Planning calls section (answers
+counted by kind, verdict, model and effort, shared with the planning report), review findings, the calls' process feedback, the planning and
 build sessions found in the Claude transcripts (`--transcripts`, default
 `~/.claude/projects`) and the stage-stats tables. A session counts when its
 transcript names the plan directory; other work in the same session inside

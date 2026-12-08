@@ -61,12 +61,17 @@ def span_items(brief: dict) -> list[str]:
     """Span facts beyond modules and contracts: format, trust_boundary, and relies_on <module> once per relied-on
     module (path less extension) no check covers; with no checks field (an outline brief) every one counts covered."""
     load = brief.get("load") or {}
-    paths = [_unquoted(r["where"]).split(":", 1)[0] for r in load.get("relies_on", [])]
-    relied = {os.path.splitext(p)[0]: p for p in paths}
+    relied = relied_on(brief)
     checks = brief.get("checks")
     uncovered = [m for m, p in relied.items() if checks is not None and not check_covers(checks, p)]
     return [s for s in ("format", "trust_boundary") if s in load.get("semantics", [])] + \
         [f"relies_on {m}" for m in uncovered]
+
+
+def relied_on(brief: dict) -> dict[str, str]:
+    """{module (path less extension): path} of the brief's relies_on entries."""
+    paths = [_unquoted(r["where"]).split(":", 1)[0] for r in (brief.get("load") or {}).get("relies_on", [])]
+    return {os.path.splitext(p)[0]: p for p in paths}
 
 
 def _unquoted(where: str) -> str:

@@ -10,7 +10,7 @@ from test_pd_plan_check import (FILES, P1, PHASE, brief, changed, docs, errors, 
 from pd.data.files import validate
 from pd.data.plan import layer_schema
 
-OUTLINE_KEYS = ("revision", "title", "kind", "order", "files", "provides", "uses", "load", "kept", "answers", "tests")
+OUTLINE_KEYS = ("revision", "title", "kind", "order", "files", "provides", "uses", "load", "answers", "tests")
 LOAD = {"pattern": {"where": "app/views.py:1-2", "shows": "def login"}, "choices": [], "relies_on": [],
         "semantics": [], "after_run": False, "retires": []}
 
@@ -22,6 +22,8 @@ def layered(f):
     plan["format"] = 3
     plan["outcomes"][0]["phase"] = "01"
     plan["phases"][0].update(**listing(f, ("01.1", "01.2")))
+    for sid in ("01.1", "01.2", "02.1"):
+        brief(f, sid)["item_answers"] = []
 
 
 def listing(f, sids):
@@ -35,7 +37,7 @@ def listing(f, sids):
 def outlined(f):
     """01.1 and 01.2 hold outlines only: no goal, only their outcome tests."""
     for sid in ("01.1", "01.2"):
-        b = {**brief(f, sid), "load": LOAD, "kept": [], "answers": []}
+        b = {**brief(f, sid), "load": LOAD, "answers": []}
         b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]
         f[f"{P1}{sid}.json"]["brief"] = {k: b[k] for k in OUTLINE_KEYS}
 
@@ -107,7 +109,7 @@ def gated(f):
     for ph, sids in ((plan["phases"][0], ("01.1", "01.2")), (plan["phases"][1], ("02.1",))):
         ph.update(**listing(f, sids))
     for sid in ("01.1", "01.2", "02.1"):
-        b = {**brief(f, sid), "load": LOAD, "kept": [], "answers": []}
+        b = {**brief(f, sid), "load": LOAD, "answers": []}
         b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]
         f[f"{P1}{sid}.json" if sid < "02" else f"02-p/{sid}.json"]["brief"] = {k: b[k] for k in OUTLINE_KEYS}
     f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed",
@@ -123,10 +125,9 @@ def test_outline_phase_gate(tmp_path):
         brief(f, "01.1")["order"] = "after 09.9"
         brief(f, "02.1")["load"] = {**LOAD, "retires": ["old_check"], "semantics": ["secrets"]}
     code, rows, summary = run(tmp_path, changed(gated, owned_by_01), "--outline-phase", "02")
-    assert code == 1 and errors(rows) == {"fact-unanswered", "candidate-unanswered"} and summary["rendered"] == [], rows
+    assert code == 1 and errors(rows) == {"candidate-unanswered"} and summary["rendered"] == [], rows
     answers = [{"candidate": "one-fact", "answer": "keep", "reason": "both facts stand"}]
-    kept = [{"fact": k, "reason": "the limiter replaces old_check"} for k in ("retires", "secrets")]
-    code, rows, _ = run(tmp_path, changed(gated, owned_by_01, lambda f: brief(f, "02.1").update(kept=kept, answers=answers)),
+    code, rows, _ = run(tmp_path, changed(gated, owned_by_01, lambda f: brief(f, "02.1").update(answers=answers)),
                         "--outline-phase", "02")
     assert code == 0, rows
 
@@ -149,7 +150,8 @@ def test_layer_schemas():
     f = changed(layered, outlined)
     finding = {"type": "bug", "when": "now", "phase": "01", "stage": None, "evidence": "e", "recommendation": "r"}
     question = {"question": "q", "options": ["a", "b"], "recommendation": "a", "why": "w"}
-    samples = {"plan": {"plan": f["plan.json"]}, "brief": {"brief": {k: v for k, v in brief(FILES, "01.1").items() if k != "files"}, "questions": [question]},
+    samples = {"plan": {"plan": {**f["plan.json"], "reader_answers": []}}, "brief": {"brief": {**{k: v for k, v in brief(FILES, "01.1").items() if k != "files"}, "item_answers": []},
+                         "questions": [question]},
                "outline": {"phase": PHASE["brief"], "stages": [{"id": "01.2", "brief": brief(f, "01.2")}]},
                "architecture": {"findings": [finding]}, "outline-review": {"findings": []}}
     for layer, sample in samples.items():

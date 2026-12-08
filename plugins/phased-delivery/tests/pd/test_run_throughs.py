@@ -659,29 +659,35 @@ def test_prepare_and_revise_tiers(tmp_path):
     assert "Model: sonnet" in trailers and "Effort: high" in trailers, trailers
 
 
+def docs_stage():
+    """Docs phase 02's stage: a layered plan's full brief, with no items to answer."""
+    notes = stage("Write notes", "first", "docs/notes.md")
+    return {**notes, "brief": {**notes["brief"], "item_answers": []}}
+
+
 def test_prepare_writes_outline_briefs(tmp_path):
     # format 3: 01.1 holds only its outline, so one brief call writes its brief before any build; 01.2's full brief
     # gets none and is left as it was; docs phase 02 is not run
     load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "relies_on": [], "semantics": [],
             "after_run": False, "retires": []}
-    layered = {"load": load, "kept": [], "answers": []}
+    layered = {"load": load, "item_answers": []}
     full = {**{k: v for k, v in STAGES["01.1"]["brief"].items() if k != "model_basis"}, **layered, "kind": "interfaces"}
-    outline = {k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load", "kept",
-                                    "answers", "tests")}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
     two = {k: v for k, v in STAGES["01.2"]["brief"].items() if k != "model_basis"}
     listed = [{"path": f"src/{n}.txt", "action": "create", "lines": "under 30"} for n in ("one", "two")]
     plan = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
             "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
                        {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
-    notes = stage("Write notes", "first", "docs/notes.md")
+    notes = docs_stage()
     repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}},
                                 "01.2": {"brief": {**two, **layered, "kind": "internals"}, "record": {}}}, plan,
                      {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": notes})
     before = read(repo, "01.2.json")["brief"]
     # the first brief changes a locked field and fails its gate; the retry sees the outline and the problem
     stage_file, between = repo / PHASE / "01.1.json", tmp_path / "between.json"
-    # the retry leaves out files, which the driver copies from the outline
-    retry = {"structured": {"brief": {k: v for k, v in full.items() if k != "files"}},
+    # the retry leaves out files and the optional kind, which the driver copies from the outline
+    retry = {"structured": {"brief": {k: v for k, v in full.items() if k not in ("files", "kind")}},
              "run": [f"cp '{stage_file}' '{between}'"]}
     result = drive(repo, [{"structured": {"brief": {**full, "title": "Renamed"}}}, retry, *HAPPY])
     built(result)
@@ -698,6 +704,98 @@ def test_prepare_writes_outline_briefs(tmp_path):
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
     assert [(x["layer"], x["stage"], x["result"], bool(x["gate"])) for x in runs] == [
         ("brief", "01.1", "failed", True), ("brief", "01.1", "accepted", False)]
+
+
+def item_answer(id, verdict, reason="r", command="", file=""):
+    return {"id": id, "verdict": verdict, "reason": reason, "command": command, "file": file}
+
+
+def test_brief_items_gate(tmp_path):
+    """O1: the brief call lists its items; answers that leave k1 out, repeat it or name k9 fail the gate quoting the
+    ids, and the accepted retry's answers are recorded with the call's model and effort."""
+    # three new modules and one relied-on module no check covers give span 4, tier 1: k1 for relies_on src/base, and
+    # the one-fact, band-edge and unconnected candidates c1 to c3
+    names = ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")
+    files = [{"path": p, "action": "create", "role": "a file", "lines": "under 30"} for p in names]
+    load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "semantics": [],
+            "relies_on": [{"where": "src/base.txt:1", "shows": "base", "fact": "one is base's sibling"}],
+            "after_run": False, "retires": []}
+    full = {**{k: v for k, v in STAGES["01.1"]["brief"].items() if k != "model_basis"}, "files": files, "load": load,
+            "kind": "interfaces"}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
+    listed = [{k: f[k] for k in ("path", "action", "lines")} for f in files]
+    plan = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
+            "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
+                       {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
+                     {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": docs_stage()})
+    full_table(repo)
+    rest = [item_answer(c, "keep", "the split costs more") for c in ("c1", "c2", "c3")]
+    kept = item_answer("k1", "kept", "nothing checks base")
+    tries = [[kept, kept, item_answer("k9", "kept"), *rest], rest, [kept, *rest]]
+    drive(repo, [*({"structured": {"brief": {**full, "item_answers": a}}} for a in tries), REVISED_NOTHING],
+          table=PLUGIN / "models.json")
+    first = call_inputs(tmp_path / "work", "brief-01.1")[0]
+    assert "- Items:" in first and '"id": "k1"' in first and '"id": "c1"' in first, first
+    runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
+    assert [x["result"] for x in runs] == ["failed", "failed", "accepted"]
+    first_gate, second_gate = ({p["kind"]: p["msg"] for p in x["gate"] if p["kind"].startswith("item")} for x in runs[:2])
+    assert "k1" in first_gate["item-repeated"] and "k9" in first_gate["item-unknown"], runs
+    assert "k1, c1, c2, c3" in first_gate["item-unknown"] and "k1" in second_gate["item-unanswered"], runs
+    items = read(repo, "01.1.json")["record"]["items"]
+    assert [x["id"] for x in items] == ["k1", "c1", "c2", "c3"]
+    assert all(x["answer"]["verdict"] and x["answer"]["model"] and x["answer"]["effort"] for x in items), items
+
+
+def reader_repo(tmp_path):
+    """The repository of a layered phase 01 whose outline stage 01.1 retires old_limit, which the tracked
+    tests/test_old.py quotes, and 01.1's full brief."""
+    (tmp_path / "repo" / "tests").mkdir(parents=True)
+    (tmp_path / "repo" / "tests" / "test_old.py").write_text('def test_old():\n    assert "old_limit"\n')
+    load = {"pattern": None, "choices": [], "semantics": [], "relies_on": [], "after_run": False,
+            "retires": ["old_limit"]}
+    full = {**{k: v for k, v in STAGES["01.1"]["brief"].items() if k != "model_basis"}, "load": load,
+            "kind": "interfaces"}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
+    listed = [{k: f[k] for k in ("path", "action", "lines")} for f in full["files"]]
+    plan = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
+            "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [], "files": listed},
+                       {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
+                     {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": docs_stage()})
+    return repo, full
+
+
+def test_brief_reader_items(tmp_path):
+    """O3: the brief call lists r1 for a tracked test file quoting the stage's retired name; an affected answer
+    outside the stage's files fails the gate quoting r1, and the not_affected retry is accepted and recorded."""
+    repo, full = reader_repo(tmp_path)
+    tries = [[item_answer("r1", "affected", "it quotes old_limit", file="src/other.txt")],
+             [item_answer("r1", "not_affected", "the test only quotes the name")]]
+    drive(repo, [*({"structured": {"brief": {**full, "item_answers": a}}} for a in tries), REVISED_NOTHING])
+    first = call_inputs(tmp_path / "work", "brief-01.1")[0]
+    assert '"id": "r1"' in first and "tests/test_old.py" in first, first
+    runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
+    assert [x["result"] for x in runs] == ["failed", "accepted"], runs
+    assert any(p["kind"] == "item-file" and "r1" in p["msg"] for p in runs[0]["gate"]), runs
+    [reader] = [x for x in read(repo, "01.1.json")["record"]["items"] if x["id"] == "r1"]
+    assert (reader["file"], reader["answer"]["verdict"]) == ("tests/test_old.py", "not_affected"), reader
+
+
+def test_brief_reader_plan_gap(tmp_path):
+    """An accepted brief answering r1 affected with file plan-gap halts the run plan-gap at prepare naming the reader,
+    before any build, and planning.json's readers.prepare counts it affected."""
+    repo, full = reader_repo(tmp_path)
+    answers = [item_answer("r1", "affected", "the test asserts old_limit", file="plan-gap")]
+    result = drive(repo, [{"structured": {"brief": {**full, "item_answers": answers}}}])
+    assert result.returncode == 10 and halt(repo) == ("plan-gap", "01.1"), result.stdout + result.stderr
+    found = read(repo, "phase.json")["record"]["halt"]
+    assert found["step"] == "prepare" and "r1" in found["detail"] and "tests/test_old.py" in found["detail"], found
+    assert calls(repo) == 1 and not read(repo, "01.1.json")["record"].get("attempts")
+    planning = json.loads((repo / PLAN_DIR / "planning.json").read_text())
+    assert planning["readers"]["prepare"] == {"total": 1, "affected": 1}, planning
 
 
 def test_practice_revise_tier(tmp_path):
