@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 
 from pd.data.plan import is_test
 from pd.effects.system import Git
-from pd.measure import METRICS, allowed, go_counts, python_parsed, read_text
+from pd.measure import BODY_METRICS, METRICS, allowed, go_counts, python_parsed, read_text
 from pd.rules.citations import WHERE, located
 from pd.rules.stage_checks import problem
 
@@ -130,7 +130,8 @@ def over_limit_problems(sid: str, s: dict, git: Git) -> list[dict]:
 
 
 def _over_limits(top, paths, limits):
-    """{file, name, metric, value, limit} of each value of the paths' files and functions past its limit."""
+    """{file, name, metric, value, limit} of each value of the paths' files, functions and module and class bodies
+    past its limit."""
     values = itertools.chain.from_iterable(_file_values(p, c) for p, c in counts(top, paths).items())
     return [{**v, "limit": limits[v["metric"]]} for v in values if v["value"] > limits[v["metric"]]]
 
@@ -138,7 +139,9 @@ def _over_limits(top, paths, limits):
 def _file_values(path, found):
     functions = [{"file": path, "name": q, "metric": m, "value": f[m]}
                  for (q, f), m in itertools.product(found["functions"].items(), METRICS)]
-    return [{"file": path, "name": "", "metric": "file_lines", "value": found["lines"]}] + functions
+    bodies = [{"file": path, "name": q, "metric": m, "value": b[m]}
+              for (q, b), m in itertools.product(found.get("bodies", {}).items(), BODY_METRICS)]
+    return [{"file": path, "name": "", "metric": "file_lines", "value": found["lines"]}] + functions + bodies
 
 
 def _cited(git, cites):

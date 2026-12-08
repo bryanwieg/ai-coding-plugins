@@ -745,19 +745,23 @@ def test_over_limit_reported(tmp_path):
     (tmp_path / "app").mkdir()
     body = "".join(f"    x{i} = {i}\n" for i in range(39))
     pad = "".join(f"P{i} = {i}\n" for i in range(620 - 43))
-    (tmp_path / "app" / "legacy.py").write_text(f"def slow():\n{body}    return x0\n\n\n{pad}")
+    calls = "".join(f"print({i})\n" for i in range(26))
+    (tmp_path / "app" / "legacy.py").write_text(f"{calls}def slow():\n{body}    return x0\n\n\n{pad}")
     legacy = append("01.2", "files", {"path": "app/legacy.py", "action": "edit", "role": "r", "lines": "under 30"})
     code, rows, _ = run(tmp_path, changed(legacy))
     assert code == 0 and {x["msg"] for x in rows if x["kind"] == "over-limit" and x["where"] == "01.2/files"} == {
-        "app/legacy.py:slow statements 40/25 before the stage", "app/legacy.py file_lines 620/500 before the stage"}
+        "app/legacy.py:slow statements 40/25 before the stage", "app/legacy.py file_lines 646/500 before the stage",
+        "app/legacy.py:<module> statements 26/25 before the stage"}
     allow = [{"where": "app/legacy.py:slow", "metric": "statements", "value": 40, "why": "w",
               "cites": {"where": "app/views.py:1", "shows": "def login"}},
-             {"where": "app/legacy.py", "metric": "file_lines", "value": 620, "why": "w",
+             {"where": "app/legacy.py:<module>", "metric": "statements", "value": 26, "why": "w",
+              "cites": {"where": "app/views.py:1", "shows": "def login"}},
+             {"where": "app/legacy.py", "metric": "file_lines", "value": 646, "why": "w",
               "cites": {"where": "app/views.py:1", "shows": "def nowhere"}}]
     code, rows, _ = run(tmp_path, changed(legacy, set_("01.2", allow=allow)))
     assert not [x for x in rows if x["kind"] == "over-limit"], rows
     assert code == 1 and [(x["where"], x["level"]) for x in rows if x["kind"] == "cite"] == [
-        ("01.2/allow/1", "error")], rows
+        ("01.2/allow/2", "error")], rows
     (tmp_path / ".phased-delivery").mkdir()
     (tmp_path / ".phased-delivery" / "helpers.json").write_text(json.dumps({"limits": {"lines": 9}}))
     code, rows, summary = run(tmp_path, changed(legacy))

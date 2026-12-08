@@ -46,9 +46,10 @@ of the pack hold what the gate measures against:
   forbidden pattern is a high finding.
 - Definitions: the top-level signatures in the stage files' directories and
   the modules they import. Search them before writing a new function.
-- Headroom: each function of the stage's edit files against the limits,
-  so you know how many statements, levels, branches and parameters each
-  can still take.
+- Headroom: each function, and each module or class body (`<module>` or
+  the class name) with statements or branches, of the stage's edit files
+  against the limits, so you know how many statements, levels, branches
+  and parameters each can still take.
 
 Every turn re-reads the whole conversation, so each costs as much as
 everything above it. Put commands that do not need each other's output in
@@ -133,8 +134,8 @@ seen yet.
   command prints each measured finding as `[measure-NN.n] <finding JSON>`
   and each file it could not measure on stderr, and exits 1 on a high
   finding as on a failed check.
-- A file or function already over a limit (Headroom shows it) must not
-  measure higher after your edit: one line added to a file over 500 lines
+- A file, function or body already over a limit (Headroom shows it) must
+  not measure higher after your edit: one line added to a file over 500 lines
   fails the gate. Offset what you add in the same file or function, or
   put the new code in another of the brief's files that has room.
 - In a stage of kind skeleton, interfaces or skeleton+interfaces, write

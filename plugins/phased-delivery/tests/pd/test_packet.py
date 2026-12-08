@@ -306,10 +306,12 @@ def test_pack_headroom_over_limit(tmp_path):
     pad = "".join(f"P{i} = {i}\n" for i in range(620 - 43))
     files = changed(lambda f: brief(f, "01.2")["files"].append(
         {"path": "app/legacy.py", "action": "edit", "role": "r", "lines": "under 30"}))
-    _, base = planned(tmp_path, files, {"app/legacy.py": f"def slow():\n{body}    return x0\n\n\n{pad}"})
+    calls = "".join(f"print({i})\n" for i in range(26))
+    _, base = planned(tmp_path, files, {"app/legacy.py": f"{calls}def slow():\n{body}    return x0\n\n\n{pad}"})
     text = packed(tmp_path, base)
-    assert "\nHeadroom:\n- app/legacy.py: file_lines 620/500\n" in text
-    assert "- app/legacy.py:1 slow: statements 40/25, nesting 0/3, branches 0/10, params 0/5, returns 1/4\n" in text
+    assert "\nHeadroom:\n- app/legacy.py: file_lines 646/500\n" in text
+    assert "- app/legacy.py:1 <module>: statements 26/25, nesting 0/3, branches 0/10\n" in text
+    assert "- app/legacy.py:27 slow: statements 40/25, nesting 0/3, branches 0/10, params 0/5, returns 1/4\n" in text
 
 
 def test_pack_plan_changes_for_docs_stage(tmp_path):
