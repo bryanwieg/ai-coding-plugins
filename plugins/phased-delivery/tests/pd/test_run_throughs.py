@@ -748,10 +748,9 @@ def test_brief_items_gate(tmp_path):
     assert all(x["answer"]["verdict"] and x["answer"]["model"] and x["answer"]["effort"] for x in items), items
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="02.5 passes stage_readers' hits to stage_items")
-def test_brief_reader_items(tmp_path):
-    """O3: the brief call lists r1 for a tracked test file quoting the stage's retired name; an affected answer
-    outside the stage's files fails the gate quoting r1, and the not_affected retry is accepted and recorded."""
+def reader_repo(tmp_path):
+    """The repository of a layered phase 01 whose outline stage 01.1 retires old_limit, which the tracked
+    tests/test_old.py quotes, and 01.1's full brief."""
     (tmp_path / "repo" / "tests").mkdir(parents=True)
     (tmp_path / "repo" / "tests" / "test_old.py").write_text('def test_old():\n    assert "old_limit"\n')
     load = {"pattern": None, "choices": [], "semantics": [], "relies_on": [], "after_run": False,
@@ -766,6 +765,13 @@ def test_brief_reader_items(tmp_path):
                        {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
     repo = make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
                      {"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": docs_stage()})
+    return repo, full
+
+
+def test_brief_reader_items(tmp_path):
+    """O3: the brief call lists r1 for a tracked test file quoting the stage's retired name; an affected answer
+    outside the stage's files fails the gate quoting r1, and the not_affected retry is accepted and recorded."""
+    repo, full = reader_repo(tmp_path)
     tries = [[item_answer("r1", "affected", "it quotes old_limit", file="src/other.txt")],
              [item_answer("r1", "not_affected", "the test only quotes the name")]]
     drive(repo, [*({"structured": {"brief": {**full, "item_answers": a}}} for a in tries), REVISED_NOTHING])
@@ -776,6 +782,20 @@ def test_brief_reader_items(tmp_path):
     assert any(p["kind"] == "item-file" and "r1" in p["msg"] for p in runs[0]["gate"]), runs
     [reader] = [x for x in read(repo, "01.1.json")["record"]["items"] if x["id"] == "r1"]
     assert (reader["file"], reader["answer"]["verdict"]) == ("tests/test_old.py", "not_affected"), reader
+
+
+def test_brief_reader_plan_gap(tmp_path):
+    """An accepted brief answering r1 affected with file plan-gap halts the run plan-gap at prepare naming the reader,
+    before any build, and planning.json's readers.prepare counts it affected."""
+    repo, full = reader_repo(tmp_path)
+    answers = [item_answer("r1", "affected", "the test asserts old_limit", file="plan-gap")]
+    result = drive(repo, [{"structured": {"brief": {**full, "item_answers": answers}}}])
+    assert result.returncode == 10 and halt(repo) == ("plan-gap", "01.1"), result.stdout + result.stderr
+    found = read(repo, "phase.json")["record"]["halt"]
+    assert found["step"] == "prepare" and "r1" in found["detail"] and "tests/test_old.py" in found["detail"], found
+    assert calls(repo) == 1 and not read(repo, "01.1.json")["record"].get("attempts")
+    planning = json.loads((repo / PLAN_DIR / "planning.json").read_text())
+    assert planning["readers"]["prepare"] == {"total": 1, "affected": 1}, planning
 
 
 def test_practice_revise_tier(tmp_path):

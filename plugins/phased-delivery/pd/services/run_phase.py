@@ -17,7 +17,9 @@ from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, pre
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
+from pd.rules.items import stage_items
 from pd.services.plan_check import listed_items
+from pd.services.readers import stage_readers
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
                                      read_stages, restore, say, utc)
@@ -27,6 +29,7 @@ from pd.services.stats import work_report
 from pd.services import planner_call as planner  # noqa: E402
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
+NO_READERS = {"total": 0, "affected": 0}  # run_plan's, which imports this module
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
@@ -155,6 +158,8 @@ def _brief(ctx, action):
     if not problems:
         _answer_items(path, pair)
     _amend_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
+    if not problems:
+        _count_readers(ctx, sid, path)
     return {"problems": problems}
 
 
@@ -174,9 +179,27 @@ def _bullets(head, rows):
 def _list_items(ctx, path, dims):
     """The outline stage's items at dims, saved in its record.items before the brief call, which may not change it."""
     s = load_json(path)
-    items = listed_items(ctx.plan_dir, s["brief"], dims, load_settings(ctx.top, ctx.plan_dir)["check_rules"])
+    hits = stage_readers(ctx.top, ctx.git.tracked(), s["brief"])  # the working tree is at the stage's base (D9)
+    # listed_items lists no readers: stage_items numbers them, without rows, as the r items after listed_items' own
+    readers = [i for i in stage_items([], s["brief"], dims, [], hits) if i["kind"] == "reader"]
+    items = listed_items(ctx.plan_dir, s["brief"], dims, load_settings(ctx.top, ctx.plan_dir)["check_rules"]) + readers
     save_json(path, {**s, "record": {**s["record"], "items": items}})
     return items
+
+
+def _count_readers(ctx, sid, path):
+    """Add the accepted brief's reader items to planning.json's readers.prepare; halt plan-gap at a reader answered
+    affected with file plan-gap, which only a plan change settles (D9)."""
+    readers = [i for i in load_json(path)["record"].get("items", []) if i["kind"] == "reader"]
+    affected = [i for i in readers if i["answer"]["verdict"] == "affected"]
+    planning = os.path.join(ctx.plan_dir, "planning.json")
+    doc = load_json(planning)
+    old = {"plan": NO_READERS, "prepare": NO_READERS, **doc.get("readers", {})}
+    counts = {"total": old["prepare"]["total"] + len(readers), "affected": old["prepare"]["affected"] + len(affected)}
+    save_json(planning, {**doc, "readers": {**old, "prepare": counts}})
+    gaps = [f"reader {i['id']}: {i['file']}: {i['evidence']}" for i in affected if i["answer"]["file"] == "plan-gap"]
+    if gaps:
+        raise Halt("plan-gap", "\n".join(gaps)).at("prepare", sid)
 
 
 def _answer_items(path, pair):
