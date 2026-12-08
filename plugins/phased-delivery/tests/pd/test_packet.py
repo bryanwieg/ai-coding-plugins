@@ -227,10 +227,11 @@ def test_pack_over_cap_lists_left_out(tmp_path):
     (tmp_path / "app" / "views.py").write_text("def login():\n    return 1\n")
     full = packed(tmp_path, base)
     assert "Left out (over the cap):\nnone\n" in full and PACK_CAP == 80000
-    # the largest excerpt is left out first; Definitions, the contracts code is checked against, go last
-    definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
+    # Definitions are left out first, then the largest excerpt
     cut = packed(tmp_path, base, cap=len(full) - 1)
-    assert len(cut) < len(full) and f"\nDefinitions:\n{definitions}\n\nHeadroom:" in cut
+    assert len(cut) < len(full) and "\nDefinitions:\nomitted (over the cap)\n" in cut
+    assert "### app/big.py" in cut and "Left out (over the cap):\nnone\n" in cut
+    cut = packed(tmp_path, base, cap=len(cut) - 1)
     assert "### app/big.py" not in cut and "### app/small.py:1-1\n1: S = 1\n" in cut
     assert "Left out (over the cap):\n- `app/big.py:1-40`\n" in cut and "+    return 1\n" in cut
     tiny = packed(tmp_path, base, cap=50)
@@ -253,11 +254,12 @@ def test_pack_holds_quoted_sections(tmp_path):
     full = packed(tmp_path, base)
     assert f"\nDesign text:\n{measurer}\nExcerpts:\n" in full and full.count("### design: Measurer") == 1
     assert "Not found:\n- design: Nowhere\n" in full and "Not this one" not in full
-    # over the cap Definitions go first, then the design section, while the code excerpt stays
-    definitions = full.split("\nDefinitions:\n")[1].split("\n\nHeadroom:")[0]
-    cut = packed(tmp_path, base, cap=len(full) - len(definitions) - 20)
-    assert "\nDesign text:\nnone\n" in cut and "### app/views.py:1-2\n" in cut
-    assert "Left out (over the cap):\n- `design: Measurer`\n" in cut
+    # over the cap Definitions go first, then the code excerpt, while the quoted design section stays
+    cut = packed(tmp_path, base, cap=len(full) - 1)
+    assert "\nDefinitions:\nomitted (over the cap)\n" in cut and "### app/views.py" in cut
+    cut = packed(tmp_path, base, cap=len(cut) - 1)
+    assert f"\nDesign text:\n{measurer}" in cut and "### app/views.py" not in cut
+    assert "Left out (over the cap):\n- `app/views.py:1`\n" in cut
 
 
 def test_pack_holds_test_helpers(tmp_path):

@@ -28,7 +28,7 @@ from pd.rules.tiers import choose
 from pd.services.load import dimensions
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.script_tests import script_tests
-from pd.services.sources import over_limit_problems, relocated
+from pd.services.sources import over_limit_problems, relocated, unlisted_types
 
 LAYERED = 3  # a layered plan, which must answer its stages' load facts and routing candidates
 FORMATS = (2, LAYERED)
@@ -92,7 +92,7 @@ def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked
     readers = item_problems("plan.json", "readers", plan.get("readers", []), plan.get("reader_answers", []),
                             {"files": None, "checks": []})
     return Checked(_with_quotes(plan, own, {k: norm(v) for k, v in raw.items()}) + _plan_code(plan) + contracts
-                   + readers, [], sorted(raw))
+                   + readers + unlisted_types(plan, {}, Git(repo, Runner())), [], sorted(raw))
 
 
 def _opened(plan_dir, repo, docs):
@@ -154,7 +154,7 @@ def _plan_checked(plan_dir, plan, opts):
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
-    planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan)
+    planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan) + unlisted_types(plan, stages, git)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], _foreign(ctx, ph["phase"])) for ph, pj, _ in phases if pj]
     briefless = outline or any(is_outline(s["brief"]) for s in stages.values())  # an outline holds no done_when yet

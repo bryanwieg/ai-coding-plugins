@@ -5,7 +5,7 @@ import re
 from pd.data.records import brief_hash
 from pd.rules.citations import norm
 
-WARNINGS = {"checks-scope", "code", "length", "load-pattern", "other", "order-hint", "over-limit", "script-tests",
+WARNINGS = {"checks-scope", "code", "existing-type", "length", "load-pattern", "other", "order-hint", "over-limit", "script-tests",
             "spec-numbers"}
 RUN_ACTIONS = ("writes", "turns on")  # the test actions whose test the stage's checks must run
 LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}

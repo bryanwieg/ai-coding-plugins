@@ -338,6 +338,9 @@ PASSES = [
     ("built small phase", small_phase(True), ()),
     ("phases declared", deps(["01"], ["check_rate"]), ()),
     ("split stage order", split_stage, ()),
+    ("existing path deleted by a built stage", lambda f: (
+        f["plan.json"]["existing"][0].update(path="app/gone.py"), f[P1 + "01.1.json"]["record"].update(commit="abc1234"),
+        brief(f, "01.1")["files"].append({"path": "app/gone.py", "action": "delete", "role": "r", "lines": "under 30"})), ()),
     ("note names its phase's decision", lambda f: f[P1 + "phase.json"]["brief"]["notes"].append("Follows D1."), ()),
 ]
 NEWER_ATTEMPT = {"revision": 1, "n": 1, "fix": False, "tool": "claude-code", "model": "opus", "effort": "high",
@@ -401,6 +404,24 @@ def test_warnings(tmp_path, change, kind, expected, flags):
         assert [x["kind"] for x in rows if x["kind"] not in ("load", "small-stage")] == [kind], rows
     else:
         assert [x["msg"] for x in found] == expected, rows
+
+
+def test_shape_type_outside_existing(tmp_path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "models.py").write_text("class Limit:\n    pass\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text("class Response:\n    pass\n")
+    write(tmp_path)
+    commit_base(tmp_path)
+    shaped = lambda f: brief(f, "01.1")["provides"][0].update(shape="check_rate(addr: str) -> Limit | Response")
+    code, rows, _ = run(tmp_path, changed(shaped))
+    # Response is defined only in a test file, so only Limit is named
+    assert code == 0 and [(x["where"], x["level"], x["msg"]) for x in rows if x["kind"] == "existing-type"] == [
+        ("check_rate", "warning", "check_rate: its shape names Limit, defined in app/models.py; list Limit in "
+                                  "plan.json existing so a stage may import its module")], rows
+    listed = lambda f: f["plan.json"]["existing"].append(
+        {"kind": "class", "name": "Limit", "shape": "class Limit", "path": "app/models.py:1"})
+    assert not [x for x in run(tmp_path, changed(shaped, listed))[1] if x["kind"] == "existing-type"]
 
 
 def test_written_tests_run_by_checks(tmp_path):

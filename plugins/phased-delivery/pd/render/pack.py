@@ -19,21 +19,21 @@ def render_pack(sections: dict, kept: list, left: list, definitions: list[str] |
 
 
 def fit_pack(sections: dict, kept: list, left: list, definitions: list[str] | None, cap: int) -> str:
-    """Leaves the largest design section out, then the largest excerpt, then Definitions, until the pack fits.
+    """Leaves Definitions out, then the largest excerpt, then the largest design section, until the pack fits.
 
-    Definitions go last: they are the contracts a builder or reviewer checks the code against, and the left-out
-    list names each excerpt so it can still be opened."""
+    Design text goes last: it is the spec wording the stages quote, which reviewers check the code against and cannot
+    find by searching the code; Definitions are signatures any reader can look up, and the left-out list names each
+    excerpt so it can still be opened."""
     text = render_pack(sections, kept, left, definitions)
     if len(text) <= cap or (not kept and not sections["design"] and definitions in (OMITTED, None)):
         return text
-    if sections["design"]:
-        rest, names = _without_largest(sections["design"])
-        return fit_pack({**sections, "design": rest}, kept, left + names, definitions, cap)
+    if definitions not in (OMITTED, None):
+        return fit_pack(sections, kept, left, OMITTED, cap)
     if kept:
         rest, names = _without_largest(kept)
         return fit_pack(sections, rest, left + names, definitions, cap)
-    return fit_pack(sections, kept, left, OMITTED, cap)
-
+    rest, names = _without_largest(sections["design"])
+    return fit_pack({**sections, "design": rest}, kept, left + names, definitions, cap)
 
 def _without_largest(blocks):
     """The (text, names) blocks less the one with the longest text, and that one's names."""

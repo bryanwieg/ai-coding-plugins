@@ -2,7 +2,9 @@ import ast
 from pathlib import Path
 import subprocess
 
+from pd.data.plan import read_plan_files
 from pd.data.settings import load_settings
+from pd.measure import SCAFFOLD_FINDINGS, SCAFFOLD_KINDS
 from pd.services import audit as audit_service
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -122,8 +124,25 @@ def test_audit_clean(monkeypatch):
     # Measuring the whole repository takes seconds; pd's own files are what this test holds to the audit.
     monkeypatch.setattr(audit_service, "_listed", lambda t: [p for p in every(t) if p.startswith(prefix)])
     result = audit_service.audit(top, load_settings(top, None), 0, None)
+    stubs = scaffold_files(Path(top))
     assert result["not_measured"] == []
-    assert [f for f in result["findings"] if f["level"] in ("high", "medium")] == []
+    assert [f for f in result["findings"] if f["level"] in ("high", "medium")
+            and not (f["file"] in stubs and (f["kind"], f["metric"]) in SCAFFOLD_FINDINGS)] == []
+
+
+def scaffold_files(top):
+    """The files a built scaffold stage edits in a phase not yet built, in the plans under .ai-scratchpad/plans: the
+    stage gate lets their stubs through until the phase's later stages fill them in, as this test does meanwhile."""
+    found = set()
+    for plan in top.glob(".ai-scratchpad/plans/*/plan.json"):
+        try:
+            _, phases = read_plan_files(str(plan.parent))
+        except (OSError, ValueError, KeyError):  # a plan not yet outlined has no phase files to read
+            continue
+        found |= {f["path"] for _, phase, stages in phases if not phase.get("record", {}).get("built")
+                  for s in stages.values() if s["brief"].get("kind") in SCAFFOLD_KINDS and s["record"].get("commit")
+                  for f in s["brief"]["files"]}
+    return found
 
 
 def test_scripts_hold_entry_points_only():
