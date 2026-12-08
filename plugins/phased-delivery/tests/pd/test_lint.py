@@ -9,6 +9,7 @@ import pytest
 
 from pd import measure
 from pd.data import settings
+from pd.measure import lint as lint_module
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
@@ -16,7 +17,6 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
 SHELLCHECK = {"files": "*.sh", "command": ["shellcheck", "-f", "gcc"]}
 SCOPE = {"allow": [], "contract_paths": []}
 SC2086 = "warning: Double quote to prevent globbing and word splitting. [SC2086]"
-UNTIL_LINT = pytest.mark.xfail(strict=True, reason="lint_findings is a mock until stage 01.3")
 
 
 def write(root, texts):
@@ -58,7 +58,6 @@ def lint(result):
     return [f for f in result["findings"] if f["kind"] == "lint"]
 
 
-@UNTIL_LINT
 def test_lint_finding_fails_gate(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     committed(root, {"tools/run.sh": "#!/bin/sh\n"}, [SHELLCHECK], {"fail_level": "medium"})
@@ -75,7 +74,6 @@ def test_lint_finding_fails_gate(tmp_path, monkeypatch):
     assert measure.is_high(gated)
 
 
-@UNTIL_LINT
 def test_unchanged_lines_give_no_finding(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     committed(root, {"tools/run.sh": "echo $1\ntrue\n"}, [SHELLCHECK], {})
@@ -84,7 +82,6 @@ def test_unchanged_lines_give_no_finding(tmp_path, monkeypatch):
     assert [f["line"] for f in lint(measured(root, ["tools/run.sh"]))] == [3]
 
 
-@UNTIL_LINT
 def test_missing_linter_leaves_file_not_measured(tmp_path):
     root = tmp_path / "repo"
     committed(root, {"tools/run.sh": "#!/bin/sh\n"}, [{"files": "*.sh", "command": ["no-such-linter-pd"]}],
@@ -106,7 +103,6 @@ def test_invalid_linters_entries_rejected(tmp_path):
             settings.load_settings(str(tmp_path), str(plan))
 
 
-@UNTIL_LINT
 def test_dash_path_never_passed(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     committed(root, {"tools/run.sh": "#!/bin/sh\n"}, [SHELLCHECK], {})
@@ -117,3 +113,18 @@ def test_dash_path_never_passed(tmp_path, monkeypatch):
     passed = args.read_text().splitlines()
     assert "tools/run.sh" in passed and "-x.sh" not in passed
     assert [(f["file"], f["line"]) for f in lint(result)] == [("tools/run.sh", 2)]
+
+
+def test_linter_timeout_leaves_file_not_measured(monkeypatch):
+    calls = []
+
+    def hang(args, **kwargs):
+        calls.append(kwargs)
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr(lint_module.subprocess, "run", hang)
+    result = lint_module.lint_findings("/nowhere", ["tools/run.sh"], [{**SHELLCHECK, "level": "medium"}],
+                                       lambda p: None)
+    assert [r.split(": ")[0] for r in result["reasons"]] == ["tools/run.sh"]
+    assert result["findings"] == [] and result["covered"] == []
+    assert [c["timeout"] for c in calls] == [120]
