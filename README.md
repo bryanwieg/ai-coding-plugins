@@ -503,7 +503,7 @@ try on its own. A finding whose `fix_paths` no single stage holds, whether
 they reach outside every stage or split between its own stage and another,
 goes to the reviser without a fix try, once per phase in round 1 and noted
 after that, as after a stopped fix. A finding whose `removes` names a
-contract in the plan's `provides` or `uses` halts `plan-gap` in either
+contract in the plan's `existing`, `provides` or `uses` halts `plan-gap` in either
 round, with no fix try, because only a plan change can settle it. A finding
 with empty `fix_paths` still reaches the fixer: a fix whose finding needs
 another stage's files stops with `outside <paths>` and moves, with no step
