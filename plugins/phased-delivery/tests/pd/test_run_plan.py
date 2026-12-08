@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -18,6 +19,7 @@ from test_run_throughs import BUILD, fake_env, git
 from pd.cli import plan_check, run_plan, select_models
 from pd.data.files import validate
 from pd.data.plan import schema
+from pd.services import run_plan as run_plan_service
 
 PLUGIN = Path(__file__).resolve().parents[2]
 TABLE = PLUGIN / "models.json"
@@ -208,3 +210,22 @@ def test_plan_reader_items(repo):
     assert {"path": "tests/test_views.py", "action": "edit", "lines": "under 30"} in stored["phases"][0]["files"]
     assert planning(repo)["readers"]["plan"] == {"total": 1, "affected": 1}
     assert result.returncode == 0, result.stderr
+
+
+def test_self_hosted_line(tmp_path):
+    """The architecture call names each phase before the last that edits a stored format's schema of the tracked
+    phased-delivery plugin; the last phase, another plugin's copy and the other layers get no line."""
+    root = tmp_path / "tools" / "pd-plugin"
+    (root / ".claude-plugin").mkdir(parents=True)
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "phased-delivery"}))
+    (tmp_path / "other" / ".claude-plugin").mkdir(parents=True)
+    (tmp_path / "other" / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "other"}))
+    stage = "tools/pd-plugin/skills/plan-in-phases/stage.schema.json"
+    files = [[{"path": stage}, {"path": "other/skills/plan-in-phases/plan.schema.json"}],
+             [{"path": "tools/pd-plugin/skills/plan-in-phases/plan.schema.json"}]]
+    phases = [{"phase": f"{i + 1:02d}", "files": f} for i, f in enumerate(files)]
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "plan" / "plan.json").write_text(json.dumps({"phases": phases}))
+    ctx = SimpleNamespace(plan_dir=str(tmp_path / "plan"), top=str(tmp_path))
+    assert run_plan_service._self_hosted(ctx, "architecture") == [f"- Self-hosted: phase 01 edits `{stage}`"]
+    assert run_plan_service._self_hosted(ctx, "plan") == []

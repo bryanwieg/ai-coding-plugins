@@ -4,7 +4,7 @@ step halts. Each call's output is written by the driver and gated with plan-chec
 import json
 import os
 
-from pd.data.plan import stage_names
+from pd.data.plan import SCHEMAS, stage_names
 from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
 from pd.rules.plan import derived_depends
@@ -26,6 +26,7 @@ CHANGE_BANDS = (500, 1500)  # D5: an outline's thinking from its planned change 
 NOTE = "Review round 1, at build: "  # D6: a build finding's line in its phase's notes
 NO_READERS = {"total": 0, "affected": 0}
 READER_FILE = {"action": "edit", "lines": "under 30"}  # D8: how an affected reader joins its phase's files
+STORED = [f"skills/{SCHEMAS[k]}" for k in ("plan", "phase", "stage")]  # the formats the plan folder's files are in
 
 
 def run(ctx) -> int:
@@ -127,7 +128,7 @@ def _inputs(ctx, a):
     """The call's input lines: its layer and phase, the plan folder and documents, and what it must address."""
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_items(ctx, a["layer"])]
+             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_items(ctx, a["layer"]), *_self_hosted(ctx, a["layer"])]
     for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
@@ -137,6 +138,31 @@ def _items(ctx, layer):
     """D8: a plan call's `- Items:` block, one JSON bullet per reader stored in plan.json; none when none is stored."""
     stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", []) if layer == "plan" else []
     return ["- Items:", *(f"  - {json.dumps(x)}" for x in stored)] if stored else []
+
+
+def _self_hosted(ctx, layer):
+    """The architecture call's `- Self-hosted:` line when a phase before the last edits a stored format's schema of the
+    phased-delivery plugin the repository tracks: each later phase runs that plugin as of its start commit, so the
+    changed plan-check reads the plan files the older plugin wrote. None otherwise."""
+    if layer != "architecture":
+        return []
+    edits = []
+    for ph in _read(ctx.plan_dir, "plan.json")["phases"][:-1]:
+        paths = [f["path"] for f in ph.get("files", [])]
+        edits += [f"phase {ph['phase']} edits `{p}`" for p in paths if _plugin_schema(ctx.top, p)]
+    return [f"- Self-hosted: {'; '.join(edits)}"] if edits else []
+
+
+def _plugin_schema(top, path):
+    """Whether path is a stored format's schema of a phased-delivery plugin in the repository at top."""
+    rel = next((s for s in STORED if path == s or path.endswith("/" + s)), None)
+    if rel is None:
+        return False
+    try:
+        manifest = load_json(os.path.join(top, path[:-len(rel)], ".claude-plugin", "plugin.json"))
+    except ValueError:  # no manifest: a copied schema, not the plugin that builds the plan
+        return False
+    return isinstance(manifest, dict) and manifest.get("name") == "phased-delivery"
 
 
 def _docs(ctx):
