@@ -61,6 +61,8 @@ def test_check_and_reader_items():
     assert found == [{"id": "t1", "kind": "check", "rule": "src/*.py", "file": "src/a.py",
                       "evidence": "src/a.py matches check rule src/*.py; a check must run tests/test_a.py"},
                      {"id": "r1", "kind": "reader", **hit}]
+    assert stage_items([], outline(after_run=True, relies_on=[{"where": "lib/base.py:1", "why": "w"}]),
+                       dims(reasoning=1, span=2, thinking=1), rules, [hit]) == found
 
 
 def answer(id_, verdict, command="", file=""):

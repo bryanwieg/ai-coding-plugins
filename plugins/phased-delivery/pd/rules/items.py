@@ -44,12 +44,13 @@ def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict], re
 
 def _routed(rows, brief, dims):
     """routed's {facts, held} with the tier and relied modules; an outline (no checks field) counts each relied-on
-    module uncovered (D3), its checks an empty tuple: no check covers, yet the `no checks` flag (checks == []) is off."""
+    module uncovered (D3), its checks an empty tuple: no check covers, yet the `no checks` flag (checks == []) is off.
+    No rows (no standard row offered) route at tier 0, so only t and r items are listed."""
     relied = relied_on(brief)
     outline = brief.get("checks") is None
     listed = {**brief, "checks": ()} if outline else brief
     span = {**dims, "span": dims["span"] + len(relied)} if outline else dims
-    tier = build_tier(rows, needs(span))
+    tier = build_tier(rows, needs(span)) if rows else 0
     return {**routed(rows, listed, span, tier), "tier": tier, "relied": relied}
 
 
