@@ -39,6 +39,15 @@ def test_plan_readers_keeps_stored_ids(tmp_path):
     assert plan_readers(str(tmp_path), tracked, {**plan, "readers": first}) == first
 
 
+def test_plan_readers_resolves_nested_packages(tmp_path):
+    tracked = write(tmp_path, {
+        "plug/pd/__init__.py": "", "plug/pd/services/__init__.py": "", "plug/pd/services/run.py": "",
+        "plug/tests/pd/test_run.py": "import pd.services.run\n", "plug/tests/pd/test_from.py": "from pd.services import run\n"})
+    plan = {"phases": [phase("01", "plug/pd/services/run.py")]}
+    assert [(r["id"], r["file"]) for r in plan_readers(str(tmp_path), tracked, plan)] == [
+        ("r1", "plug/tests/pd/test_from.py"), ("r2", "plug/tests/pd/test_run.py")]
+
+
 def brief(files, provides=(), retires=(), uses=()):
     return {"files": [{"path": p, "action": a, "role": "", "lines": "under 30"} for p, a in files],
             "provides": [{"kind": k, "name": n, "shape": "", "used_by": []} for k, n in provides], "uses": list(uses),

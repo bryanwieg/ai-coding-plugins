@@ -4,6 +4,7 @@ import ast
 import itertools
 import os
 import re
+from pathlib import PurePosixPath
 
 from pd.data.plan import is_test
 from pd.effects.system import Git
@@ -71,9 +72,13 @@ def imported(top: str, path: str) -> list[str]:
     if path.endswith(".go"):
         candidates = list(itertools.chain.from_iterable(_go_files(top, d) for d in _go_import_dirs(top, text)))
     else:
-        roots = itertools.product(_python_imports(text), (os.path.dirname(path), ""))
-        candidates = [os.path.join(root, m.replace(".", "/") + ".py") for m, root in roots]
-    return [os.path.normpath(c) for c in candidates if os.path.isfile(os.path.join(top, c)) and not is_test(c)]
+        stems = [m.replace(".", "/") for m in _python_imports(text)]
+        modules = [f"{s}.py" for s in stems] + [f"{s}/__init__.py" for s in stems]
+        # packages may sit under a subdirectory of the repository, so every ancestor of the file is a candidate root
+        roots = itertools.product(map(str, PurePosixPath(path).parents), modules)
+        candidates = [os.path.join(root, m) for root, m in roots]
+    found = {os.path.normpath(c) for c in candidates if os.path.isfile(os.path.join(top, c)) and not is_test(c)}
+    return sorted(found)
 
 
 def _go_files(top, directory):
@@ -88,7 +93,13 @@ def _python_imports(text):
     except (SyntaxError, ValueError):
         return []
     plain = itertools.chain.from_iterable(n.names for n in nodes if isinstance(n, ast.Import))
-    return [a.name for a in plain] + [n.module for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level]
+    froms = [n for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level]
+    return [a.name for a in plain] + list(itertools.chain.from_iterable(map(_from_modules, froms)))
+
+
+def _from_modules(node):
+    """`from X import Y` names module X, or module X.Y when Y is a submodule."""
+    return [node.module] + [f"{node.module}.{a.name}" for a in node.names if a.name != "*"]
 
 
 def _go_import_dirs(top, text):
