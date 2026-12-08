@@ -53,7 +53,7 @@ def option(argv, name):
     return argv[argv.index(name) + 1]
 
 
-def test_structured_output_and_prefix(ctx, monkeypatch):
+def test_structured_output_and_prefix(ctx, monkeypatch, capsys):
     asks = [{"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"]},
             {"layer": "outline", "phase": "01", "stage": None, "inputs": ["- Layer: outline", "- Phase: 01"]}]
     outline = {"phase": {}, "stages": []}
@@ -68,6 +68,8 @@ def test_structured_output_and_prefix(ctx, monkeypatch):
     runs = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
     assert [(r["layer"], r["phase"], r["role"], r["cache_read"], r["result"]) for r in runs] == \
         [("plan", None, "plan", 700, "accepted"), ("outline", "01", "outline", 900, "accepted")]
+    feed = capsys.readouterr().err  # each call's progress.log is followed into the feed
+    assert "[plan] thinking: fake thinking" in feed and "[outline-01] thinking: fake thinking" in feed
 
 
 def test_boundary_and_plan_files_restored(ctx, monkeypatch):

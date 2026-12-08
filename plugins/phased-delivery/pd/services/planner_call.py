@@ -8,7 +8,7 @@ from pd.effects.commands import write
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
-from pd.services.calls import call_limits
+from pd.services.calls import call_limits, following
 from pd.services.models import recent_streams
 from pd.services.run_context import Halt, plan_rel, say, utc
 from pd.services.run_phase import load_json, save_json
@@ -79,11 +79,13 @@ def _tries(ctx, job):
 
 
 def _one(ctx, job):
-    """One try of the call: (CallResult, {started, seconds})."""
+    """One try of the call, its progress.log (thinking, tool calls) followed into the feed: (CallResult,
+    {started, seconds})."""
     pair, folder = job["pair"], job["folder"]
     say(f"{job['label']}: {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log")
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
-    result = ctx.models.call(job["guide"], job["ask"]["inputs"], None, job["pair"], folder, call_limits())
+    with following(job["label"], folder):
+        result = ctx.models.call(job["guide"], job["ask"]["inputs"], None, job["pair"], folder, call_limits())
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
 
 
