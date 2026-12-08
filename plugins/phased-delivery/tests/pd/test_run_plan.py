@@ -60,6 +60,9 @@ def base(tmp_path_factory):
         assert select_models.main([str(r / "plan" / "models-available.json"), "--table", str(TABLE),
                                    "--out", str(r / "plan" / "models.md")]) == 0
     git(r, "init", "-q")
+    # no background auto-maintenance: repo's copytree races its maintenance.lock and fails on the vanished file
+    git(r, "config", "maintenance.auto", "false")
+    git(r, "config", "gc.auto", "0")
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "base")
     return r
