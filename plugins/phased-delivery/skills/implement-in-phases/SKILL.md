@@ -18,7 +18,10 @@ rules apply unchanged.
 this skill's directory) builds a phase: it prepares the phase, routes,
 dispatches, gates and commits every stage, runs the review and its fixes
 and finishes the phase (a stage that plan-in-phases left as an outline gets its
-brief written at prepare), each model call a headless `claude`. The session
+brief written at prepare, in a draft step and then an items step), each
+model call a headless `claude`. A brief that fails its gate is retried by
+resuming the failed session on the same tier. A fix on the build's model and
+effort forks the build's session; a fix on another model starts fresh. The session
 runs the driver and answers its halts; it does not dispatch, gate or commit
 a stage itself, except a stage whose brief sets `session_only`. What the
 driver does at each step is in [build-guide.md](build-guide.md); why it
@@ -95,7 +98,7 @@ phase not yet built and `plan.json`, once.
 | `session-only` | The stage's brief sets `session_only`. | Build, record and commit it yourself ("A session-only stage", below). |
 | `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Remove the cause in the detail yourself; ask the user only when you cannot. |
 | `stalled` | A model call made no progress for `CLAUDE_BUILD_STALL` seconds (default 300) while the model worked or a command ran, twice, or for `CLAUDE_BUILD_TASK_STALL` seconds (default 1800) while a background task was listed (the driver's watchdog), which halts at once; the driver undid its edits and kept each stalled try's folder. | Read the try's `stall.md` and follow [build-guide.md](build-guide.md) "When a call stalls"; check that `claude` works (sign-in, service), then rerun. |
-| `brief-failed` | A stage the plan holds only as an outline got no brief that passes `plan-check.py` in three tries at prepare; the detail names the problems. | Settle their cause **with the user** in the specification, the design or the stage's outline, then rerun; the brief is written again. |
+| `brief-failed` | A stage the plan holds only as an outline got no brief that passes `plan-check.py` in three tries at prepare (each retry resumes the failed session on the same tier); the detail names the problems. | Settle their cause **with the user** in the specification, the design or the stage's outline, then rerun; the brief is written again. |
 | `brief-questions` | The brief call for an outline stage asked questions, written to `questions.json` in the plan folder. | **Ask the user** each question with its options and recommendation, put the answers in the specification, the design or the stage's outline, then rerun; the brief is written again. |
 | `review-capped` | The review stopped at its cost cap; there is no review. | Tell the user; rerun when they agree. |
 | `review-invalid` | A review pass's report broke the practice finding rules twice, or a review file holds `by` entries; the driver wrote the file from the report. | Delete that review file so the rerun calls the pass's reviewer again; the file stays after the halt, so a rerun without deleting it halts again. |

@@ -306,7 +306,6 @@ def test_guides_describe_linters():
 
 
 
-@pytest.mark.xfail(raises=TermsMissing, strict=True, reason="O8: the guides describe session steps in stage 03.6")
 def test_guides_describe_session_steps():
     """O8: both SKILL.md files name the items step, the same-tier retry and the fix fork."""
     terms = ["items step", "same tier", "fork"]
