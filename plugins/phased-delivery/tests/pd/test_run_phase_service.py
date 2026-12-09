@@ -288,7 +288,7 @@ def test_brief_items_step_lists_the_drafts_items(tmp_path):
 def test_brief_retry_resumes_the_failed_session(tmp_path):
     """A brief whose first draft fails its gate is retried by a call resuming that session on the same model, effort
     and tier; the retry draft adds a load fact, so an items step in its session precedes the one gate."""
-    repo, draft, union, answers = brief_repo(tmp_path)
+    repo, draft, _union, answers = brief_repo(tmp_path)
     plain = {**draft, "load": {**draft["load"], "semantics": []}}
     throughs.drive(repo, [{"structured": {"brief": {**plain, "title": "Renamed"}}}, {"structured": {"brief": draft}},
                           {"structured": {"item_answers": answers}}, throughs.REVISED_NOTHING],
