@@ -190,15 +190,7 @@ def test_plan_reader_items(repo):
     """A tracked test file importing phase 01's app/views.py is listed in the plan draft's items step; its affected
     answer adds the file to phase 01 and plan.json's readers, and the draft's prompt lists no items."""
     views_test(repo)
-    affected = {"id": "r1", "verdict": "affected", "reason": "it imports app.views", "command": "",
-                "file": "tests/test_views.py"}
-    draft, items = {"structured": {"plan": PLANNED["plan.json"]}}, {"structured": {"reader_answers": [affected]}}
-    phase_one = outline(P1)
-    stages = phase_one["structured"]["stages"]
-    last = stages[-1]["brief"]
-    test_file = {"path": "tests/test_views.py", "action": "edit", "role": "imports app.views", "lines": "under 30"}
-    stages[-1] = {**stages[-1], "brief": {**last, "files": [*last["files"], test_file]}}
-    result = plan(repo, [draft, items, phase_one, outline("02-p/")], "--size", "quick")
+    result = plan(repo, reader_steps(), "--size", "quick")
     assert result.returncode == 0, result.stderr
     assert "- Items:" not in prompts(repo)[0], prompts(repo)[0]
     stored = json.loads((repo / "plan" / "plan.json").read_text())
@@ -215,6 +207,22 @@ def views_test(repo):
     git(repo, "commit", "-q", "-m", "views test")
 
 
+AFFECTED = {"id": "r1", "verdict": "affected", "reason": "it imports app.views", "command": "",
+            "file": "tests/test_views.py"}
+
+
+def reader_steps():
+    """A quick run's steps for a repository with views_test: a plan draft, its items step answering r1 affected, and
+    the outlines, phase 01's last stage editing tests/test_views.py."""
+    draft, items = {"structured": {"plan": PLANNED["plan.json"]}}, {"structured": {"reader_answers": [AFFECTED]}}
+    phase_one = outline(P1)
+    stages = phase_one["structured"]["stages"]
+    last = stages[-1]["brief"]
+    test_file = {"path": "tests/test_views.py", "action": "edit", "role": "imports app.views", "lines": "under 30"}
+    stages[-1] = {**stages[-1], "brief": {**last, "files": [*last["files"], test_file]}}
+    return [draft, items, phase_one, outline("02-p/")]
+
+
 def step_prompt(repo, step):
     """The prompt of the first fake claude call of step."""
     return next(p for p in prompts(repo) if f"- Step: {step}" in p)
@@ -224,16 +232,7 @@ def test_plan_items_step_lists_readers(repo):
     """O3: the first plan draft names app/views.py, which a tracked test imports; the items step lists r1, its answer
     is stored in plan.json, and the plan is accepted with no retry."""
     views_test(repo)
-    affected = {"id": "r1", "verdict": "affected", "reason": "it imports app.views", "command": "",
-                "file": "tests/test_views.py"}
-    draft = {"structured": {"plan": PLANNED["plan.json"]}}
-    items = {"structured": {"reader_answers": [affected]}}
-    phase_one = outline(P1)
-    stages = phase_one["structured"]["stages"]
-    last = stages[-1]["brief"]
-    test_file = {"path": "tests/test_views.py", "action": "edit", "role": "imports app.views", "lines": "under 30"}
-    stages[-1] = {**stages[-1], "brief": {**last, "files": [*last["files"], test_file]}}
-    result = plan(repo, [draft, items, phase_one, outline("02-p/")], "--size", "quick")
+    result = plan(repo, reader_steps(), "--size", "quick")
     assert result.returncode == 0, result.stderr
     runs = [x for x in planning(repo)["runs"] if x["layer"] == "plan"]
     assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "accepted")], runs
@@ -242,7 +241,7 @@ def test_plan_items_step_lists_readers(repo):
     assert "- Items:" in asked and '"id": "r1"' in asked and "tests/test_views.py" in asked, asked
     stored = json.loads((repo / "plan" / "plan.json").read_text())
     assert [(x["id"], x["file"]) for x in stored["readers"]] == [("r1", "tests/test_views.py")]
-    assert stored["reader_answers"] == [affected]
+    assert stored["reader_answers"] == [AFFECTED]
 
 
 def candidate_draft():
@@ -308,8 +307,11 @@ def test_sessions_deleted_after_accepted_and_halted_runs(repo, monkeypatch):
     halted = plan(repo, [{"structured": {"questions": [QUESTION]}, "run": [session]}])
     assert halted.returncode == 10, halted.stderr
     assert left() == [] and list(user.rglob("*.jsonl")) == []
-    accepted = plan(repo, [{**x, "run": [session]} for x in FULL])
+    views_test(repo)
+    accepted = plan(repo, [{**x, "run": [session]} for x in reader_steps()], "--size", "quick")
     assert accepted.returncode == 0, accepted.stderr
+    steps = [(x["step"], x["result"]) for x in planning(repo)["runs"] if x["layer"] == "plan"]
+    assert steps[-2:] == [("draft", "drafted"), ("items", "accepted")], steps
     assert left() == [] and list(user.rglob("*.jsonl")) == []
 
 
