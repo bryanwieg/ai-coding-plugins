@@ -83,9 +83,7 @@ def _call(ctx, action):
     layer, phase = a["layer"], a["phase"]
     pair = _pair(ctx, a)
     res = planner_call(ctx, {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a)}, pair)
-    found, out = {"result": res["result"], "outside": res["outside"]}, res["output"]
-    if res["result"] == "questions":
-        return {**found, "questions": out["questions"]}
+    found, out = _found(res), res["output"]
     if res["result"] != "accepted":
         return found
     if layer in REVIEWS:
@@ -93,10 +91,43 @@ def _call(ctx, action):
         if layer == "outline-review":
             _renote(ctx, phase)
         return {**found, "findings": out["findings"]}
-    problems = _write_plan(ctx, out) if layer == "plan" else _write_outline(ctx, phase, out)
+    if layer == "plan":
+        return _plan_steps(ctx, pair, res)
+    return _judged(ctx, found, _write_outline(ctx, phase, out))
+
+
+def _found(res):
+    """A call's outcome for the next decision: its result, the paths it changed and, when it asked, its questions."""
+    asked = {"questions": res["output"]["questions"]} if res["result"] == "questions" else {}
+    return {"result": res["result"], "outside": res["outside"], **asked}
+
+
+def _judged(ctx, found, problems):
+    """found accepted or failed by the gate's problems, recorded on the last run."""
     outcome = "failed" if problems else "accepted"
     _amend_run(ctx, {"gate": problems, "result": outcome})
     return {**found, "result": outcome, "problems": problems}
+
+
+def _plan_steps(ctx, pair, res):
+    """D5: write the plan draft and its readers; with readers unanswered, mark the draft drafted and fork an items
+    step listing them, whose answers (and plan, when it returns one) are written. Then gate the plan once."""
+    out = res["output"]
+    answers = out.get("reader_answers", [])
+    readers = _write_plan(ctx, out["plan"], answers)
+    answered = {x["id"] for x in answers}
+    asked = [r for r in readers if r["id"] not in answered]
+    if not asked:
+        return _judged(ctx, _found(res), _plan_errors(ctx))
+    _amend_run(ctx, {"result": "drafted"})
+    lines = ["- Layer: plan", "- Step: items", "- Items:", *(f"  - {json.dumps(x)}" for x in asked)]
+    ask = {"layer": "plan", "phase": None, "stage": None, "inputs": lines, "step": "items", "after": res["folder"]}
+    items = planner_call(ctx, ask, pair)
+    if items["result"] != "accepted":
+        return _found(items)
+    given = items["output"]
+    _write_plan(ctx, given.get("plan", out["plan"]), [*answers, *given["reader_answers"]])
+    return _judged(ctx, _found(items), _plan_errors(ctx))
 
 
 def _pair(ctx, a):
@@ -133,16 +164,10 @@ def _inputs(ctx, a):
     """The call's input lines: its layer and phase, the plan folder and documents, and what it must address."""
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_items(ctx, a["layer"]), *_self_hosted(ctx, a["layer"])]
+             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_self_hosted(ctx, a["layer"])]
     for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
-
-
-def _items(ctx, layer):
-    """D8: a plan call's `- Items:` block, one JSON bullet per reader stored in plan.json; none when none is stored."""
-    stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", []) if layer == "plan" else []
-    return ["- Items:", *(f"  - {json.dumps(x)}" for x in stored)] if stored else []
 
 
 def _self_hosted(ctx, layer):
@@ -178,18 +203,23 @@ def _errors(checked):
     return [p for p in checked.problems if p["level"] == "error"]
 
 
-def _write_plan(ctx, out):
-    """Write level 1's plan.json with its stored and new readers and their affected files, count the readers in
-    planning.json and gate the plan alone; the gate's errors."""
+def _write_plan(ctx, drafted, answers):
+    """Write level 1's plan.json from the drafted plan with its stored and new readers, the reader answers and their
+    affected files, and count the readers in planning.json; the readers."""
     stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", [])
-    written = {**out["plan"], "readers": stored, "format": 3}
+    written = {**drafted, "readers": stored, "reader_answers": answers, "format": 3}
     readers = plan_readers(ctx.top, ctx.git.tracked(), written)
-    affected = [a for a in written.get("reader_answers", []) if a["verdict"] == "affected"]
+    affected = [a for a in answers if a["verdict"] == "affected"]
     plan = _with_readers(written, readers, affected)
     save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
     doc = _planning(ctx)
     counts = {"total": len(readers), "affected": len({a["id"] for a in affected} & {r["id"] for r in readers})}
     _save_planning(ctx, {**doc, "readers": {"prepare": NO_READERS, **doc.get("readers", {}), "plan": counts}})
+    return readers
+
+
+def _plan_errors(ctx):
+    """The errors of plan-check on the plan alone."""
     return _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, _docs(ctx)))
 
 

@@ -41,7 +41,7 @@ def outline(phase_dir):
     return {"structured": {"phase": PLANNED[phase_dir + "phase.json"]["brief"], "stages": stages}}
 
 
-LEVEL1 = {"structured": {"plan": {**PLANNED["plan.json"], "reader_answers": []}}}
+LEVEL1 = {"structured": {"plan": PLANNED["plan.json"], "reader_answers": []}}
 FULL = [LEVEL1, REVIEW, outline(P1), REVIEW, outline("02-p/"), REVIEW]
 QUICK = [LEVEL1, outline(P1), outline("02-p/")]
 
@@ -187,32 +187,24 @@ def test_outline_sets_depends_on(repo):
 
 
 def test_plan_reader_items(repo):
-    """O2: a tracked test file importing phase 01's app/views.py fails the first plan output with item-unanswered
-    quoting r1; the retry lists r1, and its affected answer adds the file to phase 01 and plan.json's readers."""
-    (repo / "tests").mkdir()
-    (repo / "tests" / "test_views.py").write_text("from app.views import login\n\n\ndef test_login():\n    assert login\n")
-    git(repo, "add", ".")
-    git(repo, "commit", "-q", "-m", "views test")
+    """A tracked test file importing phase 01's app/views.py is listed in the plan draft's items step; its affected
+    answer adds the file to phase 01 and plan.json's readers, and the draft's prompt lists no items."""
+    views_test(repo)
     affected = {"id": "r1", "verdict": "affected", "reason": "it imports app.views", "command": "",
                 "file": "tests/test_views.py"}
-    first, retry = ({"structured": {"plan": {**PLANNED["plan.json"], "reader_answers": a}}} for a in ([], [affected]))
+    draft, items = {"structured": {"plan": PLANNED["plan.json"]}}, {"structured": {"reader_answers": [affected]}}
     phase_one = outline(P1)
     stages = phase_one["structured"]["stages"]
     last = stages[-1]["brief"]
     test_file = {"path": "tests/test_views.py", "action": "edit", "role": "imports app.views", "lines": "under 30"}
     stages[-1] = {**stages[-1], "brief": {**last, "files": [*last["files"], test_file]}}
-    result = plan(repo, [first, retry, phase_one, outline("02-p/")], "--size", "quick")
-    runs = planning(repo)["runs"]
-    assert [x["result"] for x in runs[:2]] == ["failed", "accepted"], runs
-    assert any(p["kind"] == "item-unanswered" and "r1" in p["msg"] for p in runs[0]["gate"]), runs
-    asked, retried = prompts(repo)[:2]
-    assert "- Items:" not in asked, asked
-    assert "- Items:" in retried and '"id": "r1"' in retried and "tests/test_views.py" in retried, retried
+    result = plan(repo, [draft, items, phase_one, outline("02-p/")], "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    assert "- Items:" not in prompts(repo)[0], prompts(repo)[0]
     stored = json.loads((repo / "plan" / "plan.json").read_text())
     assert [(x["id"], x["phase"], x["file"]) for x in stored["readers"]] == [("r1", "01", "tests/test_views.py")]
     assert {"path": "tests/test_views.py", "action": "edit", "lines": "under 30"} in stored["phases"][0]["files"]
     assert planning(repo)["readers"]["plan"] == {"total": 1, "affected": 1}
-    assert result.returncode == 0, result.stderr
 
 
 def views_test(repo):
@@ -228,7 +220,6 @@ def step_prompt(repo, step):
     return next(p for p in prompts(repo) if f"- Step: {step}" in p)
 
 
-@pytest.mark.xfail(strict=True, reason="02.4 runs the plan call's items step")
 def test_plan_items_step_lists_readers(repo):
     """O3: the first plan draft names app/views.py, which a tracked test imports; the items step lists r1, its answer
     is stored in plan.json, and the plan is accepted with no retry."""
