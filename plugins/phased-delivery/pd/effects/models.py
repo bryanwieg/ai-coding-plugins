@@ -165,7 +165,8 @@ def plugin_settings(say) -> dict:
 def _child_env(folder: str, say, config: str | None) -> dict:
     """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh, and the
     5-minute prompt cache unless the environment names a TTL: a call's turns come seconds apart, and the 1-hour
-    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always; CLAUDE_CONFIG_DIR at config when it is set."""
+    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always;
+    CLAUDE_CONFIG_DIR at config when it is set."""
     own = {"CLAUDE_CONFIG_DIR": config} if config else {}
     base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ, **ENTRYPOINT, **own}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:

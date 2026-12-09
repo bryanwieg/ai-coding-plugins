@@ -327,3 +327,13 @@ def test_keep_handoff_writes_handoff_json(tmp_path):
     (empty / "report.json").write_text(json.dumps({**BUILT, "handoff": []}))
     calls.keep_handoff(ctx, {"folder": str(empty)})
     assert [p.name for p in empty.iterdir()] == ["report.json"]
+
+
+def test_call_folder_skips_claude_config(tmp_path):
+    for name in ("claude-config", "01-x", "02-y"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "stray.txt").write_text("")
+    assert calls.call_folder(str(tmp_path), "z") == str(tmp_path / "03-z")
+    only = tmp_path / "only"
+    (only / "claude-config").mkdir(parents=True)
+    assert calls.call_folder(str(only), "z") == str(only / "01-z")

@@ -8,7 +8,7 @@ from pd.effects.commands import write
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
-from pd.services.calls import call_limits, following
+from pd.services.calls import call_folder, call_limits, following
 from pd.services.models import recent_streams
 from pd.services.run_context import Halt, plan_rel, say, utc
 from pd.services.run_phase import load_json, save_json
@@ -31,7 +31,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
     planning.json, its gate and findings None for the driver's gate to fill."""
     label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase")) if x)
-    folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{label}")
+    folder = call_folder(ctx.work, label)
     job = {"ask": ask, "label": label, "folder": folder, "guide": _prefix(ctx.work),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS}}
     result, tried = _tries(ctx, job)

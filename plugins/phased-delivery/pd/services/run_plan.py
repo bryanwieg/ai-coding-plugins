@@ -17,7 +17,7 @@ from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.planner_call import EMPTY_PLANNING, LAYER_ROLES, planner_call
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, say, utc
-from pd.services.run_phase import load_json, save_json, set_halt, configured
+from pd.services.run_phase import configured, load_json, save_json, set_halt
 
 PLANNED, HALTED = 0, 10
 PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_pair"}  # build.json's pins

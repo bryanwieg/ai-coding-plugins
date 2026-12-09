@@ -3,6 +3,7 @@ reruns with their undo, the plan-files guard after it, and the record, patch and
 
 import contextlib
 import os
+import re
 import sys
 import threading
 import time
@@ -37,6 +38,13 @@ COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure"})
 
 
+def call_folder(work: str, label: str) -> str:
+    """The next call folder in work: numbered by the entries named NN-..., so the run's claude-config shifts no
+    number."""
+    count = sum(1 for name in os.listdir(work) if re.match(r"\d+-", name))
+    return os.path.join(work, f"{count + 1:02d}-{label}")
+
+
 def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, and prepared: call_inputs' result
     when the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None
@@ -48,7 +56,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     guide = GUIDES[ask["kind"]]
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
-    folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
+    folder = call_folder(ctx.work, ask["label"])
     schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
     job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair | schema,
            "record": record, "handoffs": handoffs}
