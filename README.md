@@ -222,19 +222,29 @@ layer is gated by `plan-check.py` (the `--plan-only` gate after the plan, the
 architecture review of the plan with its revise, and an outline review of each
 phase; `--size quick` makes no review calls. Briefs are not written by
 run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare,
-one call per stage, and checks the phase clean before building it. The plan
+one call per stage, and checks the phase clean before building it. Each plan,
+outline and brief call takes a draft step, then an items step in the same
+session that answers the readers, routing candidates or items the draft raised;
+a draft with none skips the items step. The plan
 call lists a reader item for each test file importing a phase's files and takes
 `reader_answers`: an `affected` file is added to the phase's `files`, and
 plan.json stores `readers`. Prepare lists the readers of a stage's changed or
 retired names; a `plan-gap` answer halts the run. A brief
 may not change the outline's title, kind, order, files, provides, uses or
 outcome tests (the locked fields); a stage file that already holds a full
-brief gets no brief call. Each layer gets three tries; a try that changes a
-file outside the plan folder is undone, recorded as rejected with the paths,
-and retried one tier up.
+brief gets no brief call. Each layer gets three tries; a try that fails its
+gate, gives no usable output or changes a file outside the plan folder (undone,
+recorded as rejected with the paths) is retried by resuming the failed session
+with the problems, on the same model, effort and tier. A retry that creates new
+items is followed by an items step, and the third failed try still halts.
+Every call of a run uses the run's own `claude-config` folder, removed when the
+run ends and swept if a run crashed (a refreshed credentials file is copied
+back), so no session appears in the user's `claude --resume` list.
 
-`planning.json` records every call (layer, role, pair, tokens, cost, result),
-the halts and the boundary rejections, and `readers` with the `plan` and
+`planning.json` records every call (layer, role, pair, step, session, tokens,
+cost, result): each run is a draft, items or retry step, a draft or retry handed
+to an items step is recorded `drafted`, and each step records its own cost and
+tokens. It also records the halts and the boundary rejections, and `readers` with the `plan` and
 `prepare` hit rates, each `{total, affected}`. The accepted brief's
 `record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
@@ -458,6 +468,8 @@ for a `bug` or `test` finding, and a reopened stage's rebuild, is recorded
 with `--fix-tests`: it may change test files outside its brief, which are
 saved as the attempt's `tests_outside` and listed in the report's
 `Fix test files:` section.
+A build records its session; a fix on the stage's accepted build's model and
+effort forks that session, and a fix on another model starts with no session.
 The driver runs a phase's prepare step only for an open assumption, an
 `at build:` note or a failing `plan-check.py`; otherwise it prints and
 reports `skipped (nothing unresolved)`. A citation's line numbers are only
@@ -685,8 +697,10 @@ relearns only the Fable week's rates (`percent_per_usd`, `fable_weight` in
 the plan directory's parent); it is the one option that writes, and nothing
 writes observed levels (`--observed` and `--table` are gone).
 
-The sheet covers time, tokens by role, failures, halts (from `record.halts`),
-revisions, an `Item verdicts:` line in the Planning calls section (answers
+The sheet covers time, tokens by role (a `fix fork` row apart from `fix`),
+failures, halts (from `record.halts`),
+revisions, a Planning calls section that counts each layer's calls by step (draft, items,
+retry) and has an `Item verdicts:` line (answers
 counted by kind, verdict, model and effort, shared with the planning report), review findings, the calls' process feedback, the planning and
 build sessions found in the Claude transcripts (`--transcripts`, default
 `~/.claude/projects`) and the stage-stats tables. A session counts when its
