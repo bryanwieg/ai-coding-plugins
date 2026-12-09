@@ -311,7 +311,12 @@ def sessions_run(tmp_path, last):
     build = {"files": dict.fromkeys(paths, "one\n"), "structured": throughs.build_report(*paths)}
     steps = [{"structured": {"brief": draft}}, {"structured": {"item_answers": answers}}, throughs.REVISED_NOTHING,
              build, throughs.review_step(findings=[throughs.CONFORMANCE]), *throughs.PRACTICE, last]
-    session = 'mkdir -p "$CLAUDE_CONFIG_DIR/projects/repo" && touch "$CLAUDE_CONFIG_DIR/projects/repo/$$.jsonl"'
+    # as claude, the session file is named by the id of --session-id or --resume, read from this call's argv
+    session = ('python3 -c \'import json, os; '
+               'a = json.loads(open(os.environ["FAKE_CLAUDE_PLAN"] + ".calls").readlines()[-1]); '
+               'i = next((a[a.index(f) + 1] for f in ("--session-id", "--resume") if f in a), str(os.getpid())); '
+               'p = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", "repo"); os.makedirs(p, exist_ok=True); '
+               'open(os.path.join(p, i + ".jsonl"), "w")\'')
     result = throughs.drive(repo, [{**s, "run": [session]} for s in steps], table=throughs.PLUGIN / "models.json")
     return result, throughs.read(repo, "01.1.json")["record"]
 

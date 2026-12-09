@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -296,9 +297,12 @@ def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
 
 
 def built(phase, sid, model, folder):
-    """Stage sid's record given one accepted build at model, effort high, whose session lives in folder."""
+    """Stage sid's record given one accepted build at model, effort high, whose session lives in folder, its session
+    file in the claude-config folder beside it."""
     session = {"id": f"build-{sid}", "mode": "new", "from": None, "folder": str(folder)}
     folder.mkdir(parents=True)
+    (folder.parent / "claude-config" / "projects" / "repo").mkdir(parents=True, exist_ok=True)
+    (folder.parent / "claude-config" / "projects" / "repo" / f"build-{sid}.jsonl").write_text("")
     (folder / "session.json").write_text(json.dumps({**session, "steps": 1, "totals": {}}))
     path = phase / f"{sid}.json"
     attempt = {"revision": 1, "n": 1, "fix": False, "model": model, "effort": "high", "result": "accepted",
@@ -314,6 +318,7 @@ def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
               ("review-structure", "done", reports()), ("fix-01.1", "accepted", nothing),
               ("fix-01.3", "accepted", nothing)]
     ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    ctx.models.config = os.path.join(ctx.work, "claude-config")
     build = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
     built(phase, "01.3", "m9", Path(ctx.work) / "00-build-01.3")
     git(top, "commit", "-q", "-am", "built")
@@ -345,6 +350,7 @@ def test_second_fix_forks_the_build_not_the_failed_fix(tmp_path, monkeypatch):
               ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n"))]
     ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
     monkeypatch.setattr(review_fix, "stage_pair", lambda *a: {"model": "m0", "effort": "high", "premium": False})
+    ctx.models.config = os.path.join(ctx.work, "claude-config")
     build = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
     git(top, "commit", "-q", "-am", "built")
     found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
@@ -356,12 +362,18 @@ def test_second_fix_forks_the_build_not_the_failed_fix(tmp_path, monkeypatch):
 
 
 def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
-    """A build whose session folder lies outside this run's work folder, or which holds no session, is not forked."""
+    """A build whose session file is not in this run's config folder (an earlier run's, even in the same work
+    folder), a run with no config folder, or a build holding no session, is not forked."""
     ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
     pair = {"model": "m0", "effort": "high"}
+    ctx.models.config = os.path.join(ctx.work, "claude-config")
     here = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
     assert calls.fork_ask(ctx, "01.1", pair) == {"session": {"mode": "fork", "after": here["folder"]}}
+    os.remove(os.path.join(ctx.models.config, "projects", "repo", "build-01.1.jsonl"))  # the earlier run's, removed
+    assert calls.fork_ask(ctx, "01.1", pair) == {}
     built(phase, "01.1", "m0", tmp_path / "old-work" / "03-build-01.1")
+    assert calls.fork_ask(ctx, "01.1", pair) == {}
+    ctx.models.config = None
     assert calls.fork_ask(ctx, "01.1", pair) == {}
     doc = json.loads((phase / "01.1.json").read_text())
     del doc["record"]["attempts"][0]["session"]

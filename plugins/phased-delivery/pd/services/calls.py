@@ -2,6 +2,7 @@
 reruns with their undo, the plan-files guard after it, and the record, patch and handoff kept of a try."""
 
 import contextlib
+import glob
 import os
 import re
 import sys
@@ -89,13 +90,16 @@ def _session(ask, result, folder):
 
 def fork_ask(ctx, sid: str, pair: dict) -> dict:
     """A fix's ask session (D8): a fork of the stage's last accepted build when pair's model and effort are that
-    build's and its session folder is in this run's work folder, else none."""
+    build's and its session file is in this run's config folder, else none. The file is found by a glob over
+    projects/*, so the CLI's folder-naming rule is never copied."""
     builds = [x for x in read_stages(ctx)[sid]["record"].get("attempts", [])
               if not x["fix"] and x["result"] == "accepted"]
     last = (builds or [{}])[-1]
-    folder = last.get("session", {}).get("folder", "")
+    session, config = last.get("session") or {}, ctx.models.config
     same = (last.get("model"), last.get("effort")) == (pair["model"], pair["effort"])
-    return {"session": {"mode": "fork", "after": folder}} if same and os.path.dirname(folder) == ctx.work else {}
+    pattern = os.path.join(glob.escape(config or ""), "projects", "*", f"{session.get('id')}.jsonl")
+    kept = config and session and glob.glob(pattern)
+    return {"session": {"mode": "fork", "after": session["folder"]}} if same and kept else {}
 
 
 def _reported(ask, result, folder):
