@@ -17,7 +17,7 @@ from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.planner_call import EMPTY_PLANNING, LAYER_ROLES, planner_call
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, say, utc
-from pd.services.run_phase import load_json, save_json, set_halt
+from pd.services.run_phase import load_json, save_json, set_halt, swept
 
 PLANNED, HALTED = 0, 10
 PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_pair"}  # build.json's pins
@@ -30,7 +30,12 @@ STORED = [f"skills/{SCHEMAS[k]}" for k in ("plan", "phase", "stage")]  # the for
 
 
 def run(ctx) -> int:
-    """Plan ctx.plan_dir: the exit status, PLANNED or HALTED; the planning report is printed on stdout."""
+    """Plan ctx.plan_dir: the exit status, PLANNED or HALTED; the planning report is printed on stdout. Claude
+    sessions that earlier runs or this one recorded are deleted at start, and this run's on every exit."""
+    return swept(ctx, _loop)
+
+
+def _loop(ctx):
     if (_read(ctx.plan_dir, "planning.json") or {}).get("halt"):
         _save_halt(ctx, None)  # a rerun means the session has handled the halt
     last = None

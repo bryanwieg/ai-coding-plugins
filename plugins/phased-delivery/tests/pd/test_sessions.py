@@ -1,8 +1,18 @@
 """Deleting and sweeping claude session files against a temporary CLAUDE_CONFIG_DIR."""
 
 import json
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
+
+from pd.effects.fakes import FakeClock
 from pd.effects.sessions import delete_session, sweep_sessions
+from pd.rules.driver import Action
+from pd.services import run_phase, run_plan
+from test_run_phase_service import make_ctx, stage
 
 ONE = "4bae852f-0855-43b9-96a3-b4eeb566ff5c"
 TWO = "9c1d2e3f-0000-4000-8000-0123456789ab"
@@ -101,3 +111,69 @@ def test_sweep_skips_bad_session_json(tmp_path, monkeypatch, capsys):
     assert sweep_sessions(str(runs), REPO) == []
     assert "not in UUID form" in capsys.readouterr().err
     assert outside.exists() and (folder / ONE / "note.txt").exists() and (folder / f"{ONE}.jsonl").exists()
+
+
+def plan_ctx(tmp_path):
+    plan_dir = tmp_path / "plan"
+    plan_dir.mkdir()
+    work = tmp_path / "work"  # outside runs/
+    work.mkdir()
+    return SimpleNamespace(plan_dir=str(plan_dir), top="/work/repo", work=str(work), args=SimpleNamespace(size=None),
+                           settings={}, clock=FakeClock(datetime(2026, 12, 9, tzinfo=UTC).timestamp()))
+
+
+def phase_ctx(tmp_path, monkeypatch):
+    two = stage("Two", "after 01.1", "src/two.txt", "true")
+    ctx, top, _, _ = make_ctx(tmp_path, monkeypatch, [], two, [])
+    ctx.work = str(tmp_path / "work")  # outside runs/
+    (tmp_path / "work").mkdir()
+    return ctx
+
+
+def drive(monkeypatch, tmp_path, kind, end):
+    """The ctx and the first-step fake of the driver kind ("plan" or "phase"): the session files recorded under
+    runs/ and under a work folder outside it exist, the fake step checks that the start sweep deleted them,
+    records THREE in the work folder, then ends as end says: "halt" or "raise"."""
+    ctx = plan_ctx(tmp_path) if kind == "plan" else phase_ctx(tmp_path, monkeypatch)
+    folder = project(tmp_path, monkeypatch, re.sub(r"[^A-Za-z0-9]", "-", ctx.top))
+    session(folder, ONE)
+    record(Path(ctx.plan_dir) / "runs" / "earlier" / "session.json", {"id": ONE})
+    session(folder, TWO)
+    record(tmp_path / "work" / "old" / "session.json", {"id": TWO})
+    cwd = tmp_path / "elsewhere"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    halt = {"step": "plan" if kind == "plan" else "prepare", "reason": "r", "detail": "d", "next": "n",
+            "layer": "plan", "phase": None, "stage": None}
+
+    def step(_state):
+        assert list(folder.iterdir()) == []  # before the first step
+        session(folder, THREE)
+        record(tmp_path / "work" / "new" / "session.json", {"id": THREE})
+        if end == "raise":
+            raise RuntimeError("step failed")
+        return Action("halt", None if kind == "plan" else "01.1", halt)
+
+    monkeypatch.setattr(run_plan if kind == "plan" else run_phase,
+                        "next_plan_action" if kind == "plan" else "next_action", step)
+    return ctx, folder
+
+
+def test_run_plan_sweeps_at_start_and_halted_exit(tmp_path, monkeypatch):
+    ctx, folder = drive(monkeypatch, tmp_path, "plan", "halt")
+    assert run_plan.run(ctx) == 10
+    assert list(folder.iterdir()) == []
+
+
+def test_run_phase_sweeps_at_start_and_halted_exit(tmp_path, monkeypatch):
+    ctx, folder = drive(monkeypatch, tmp_path, "phase", "halt")
+    assert run_phase.run(ctx) == 10
+    assert list(folder.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind", ["plan", "phase"])
+def test_drivers_sweep_when_the_loop_raises(tmp_path, monkeypatch, kind):
+    ctx, folder = drive(monkeypatch, tmp_path, kind, "raise")
+    with pytest.raises(RuntimeError, match="step failed"):
+        (run_plan if kind == "plan" else run_phase).run(ctx)
+    assert list(folder.iterdir()) == []
