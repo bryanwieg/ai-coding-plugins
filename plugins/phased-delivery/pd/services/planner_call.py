@@ -36,10 +36,11 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
     planning.json, its gate and findings None for the driver's gate to fill."""
-    label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase")) if x)
-    folder = call_folder(ctx.work, label)
     step = ask.get("step") or "draft"
     draft = step == "draft"
+    # each later step its own run folder after the draft's label (D2)
+    label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), not draft and step) if x)
+    folder = call_folder(ctx.work, label)
     job = {"ask": ask, "step": step, "label": label, "folder": folder, "guide": _prefix(ctx.work),
            "exchange": None if draft else _exchange(ask["after"]),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,

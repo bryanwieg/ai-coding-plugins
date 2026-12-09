@@ -121,10 +121,10 @@ def test_step_usage_is_the_steps_own(ctx, monkeypatch):
 def test_each_step_session_mode_and_part(ctx, monkeypatch):
     """A draft starts a new session, an items and a retry step fork it with the draft's pair, and each step is
     accepted only with its own part, an items step's draft part beside its answers included."""
-    draft_ask = {"layer": "brief", "phase": "01", "stage": "01.1", "inputs": ["- Layer: brief"], "step": "draft"}
-    steps = [{"structured": {"item_answers": []}}, {"structured": {"brief": {}}},
-             {"structured": {"brief": {}}}, {"structured": {"brief": {}, "item_answers": []}},
-             {"structured": {"item_answers": []}}, {"structured": {"brief": {}}}]
+    draft_ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"], "step": "draft"}
+    steps = [{"structured": {"reader_answers": []}}, {"structured": {"plan": PLAN}},
+             {"structured": {"plan": PLAN}}, {"structured": {"plan": PLAN, "reader_answers": []}},
+             {"structured": {"reader_answers": []}}, {"structured": {"plan": PLAN}}]
     [wrong, draft], _ = run(ctx, monkeypatch, steps, [draft_ask, draft_ask])
     fork = {**draft_ask, "after": draft["folder"]}
     found = [planner_call(ctx, {**fork, "step": s}, PAIR) for s in ("items", "items", "retry", "retry")]
@@ -142,6 +142,8 @@ def test_each_step_session_mode_and_part(ctx, monkeypatch):
     assert [(r["step"], r["session"]) for r in runs] == [
         ("draft", new[0]), ("draft", new[1]), *[(s, new[1]) for s in ("items", "items", "retry", "retry")]]
     assert {f["session_id"] for f in found} == {new[1]}
+    names = [Path(f["folder"]).name.split("-", 1)[1] for f in [wrong, draft, *found]]
+    assert names == ["plan", "plan", "plan-items", "plan-items", "plan-retry", "plan-retry"]
 
 
 def test_stalled_items_step_forks_again_from_the_draft(ctx, monkeypatch):
