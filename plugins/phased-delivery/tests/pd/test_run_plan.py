@@ -359,7 +359,7 @@ def test_retry_resumes_the_failed_session(repo, base, tmp_path):
                                ("outline", "01", [("retry", "drafted"), ("items", "accepted")])):
         found = retries(repo, layer, phase)
         assert [(r["step"], r["result"]) for r, _ in found] == [("draft", "failed"), *tail], found
-        (failed, _), (retry, argv) = found[:2]
+        (failed, _), (_, argv) = found[:2]
         assert argv[argv.index("--resume") + 1] == failed["session"] and "- Problems:" in argv[-1]
         assert all(r["session"] == failed["session"] for r, _ in found[1:])
         assert [(r["model"], r["effort"], r["tier"]) for r, _ in found[1:]] == \
