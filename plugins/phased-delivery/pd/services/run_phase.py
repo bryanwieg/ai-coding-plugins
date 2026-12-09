@@ -324,7 +324,7 @@ def _build(ctx, action):
         return {"tried_out": True}
     say(f"stage {sid}: build")
     ask = {"label": f"build-{sid}", "kind": "build", "sid": sid, "extra": extra, "keep_briefs": True, "what": sid,
-           "flags": {"fix": args["fix"]}, "prepared": prepared}
+           "flags": {"fix": args["fix"]}, "prepared": prepared, "session": {"mode": "new"}}
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
     flags = {"fix": args["fix"], "fix_tests": args["fix"]}

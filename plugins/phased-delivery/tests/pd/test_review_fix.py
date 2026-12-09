@@ -307,7 +307,6 @@ def built(phase, sid, model, folder):
     return session
 
 
-@pytest.mark.xfail(strict=True, reason="O5: a fix on the build's pair forks its session from stage 03.4")
 def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
     """O5: 01.1's fix takes m0 high, its build's pair, and forks the build's session from the build attempt's
     session.folder, recorded as a fork; 01.3's build took m9, so its fix has no session in its call or attempt."""
@@ -338,3 +337,33 @@ def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
     sessions = {Path(r["folder"]).name.split("-", 1)[1]: r.get("session") for r in charged if "folder" in r}
     assert sessions["fix-01.1"]["mode"] == "fork" and sessions["fix-01.1"]["from"] == build["id"]
     assert sessions["fix-01.3"] is None
+
+
+def test_second_fix_forks_the_build_not_the_failed_fix(tmp_path, monkeypatch):
+    """01.1's fix fails on its build's pair and is tried again on that pair: both fixes fork the build's folder."""
+    script = [("review", "done", reports(finding("01.1", "a.py", 1))), ("review-structure", "done", reports()),
+              ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n"))]
+    ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    monkeypatch.setattr(review_fix, "stage_pair", lambda *a: {"model": "m0", "effort": "high", "premium": False})
+    build = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
+    git(top, "commit", "-q", "-am", "built")
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
+                                                                                "reuse"]}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    fixes = [(a.get("session"), folder) for a, _, folder in log.calls if a["label"] == "fix-01.1"]
+    assert [s for s, _ in fixes] == [{"mode": "fork", "after": build["folder"]}] * 2
+    assert fixes[1][0]["after"] != str(fixes[0][1])
+
+
+def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
+    """A build whose session folder lies outside this run's work folder, or which holds no session, is not forked."""
+    ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
+    pair = {"model": "m0", "effort": "high"}
+    here = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
+    assert review_fix._fork(ctx, "01.1", pair) == {"session": {"mode": "fork", "after": here["folder"]}}
+    built(phase, "01.1", "m0", tmp_path / "old-work" / "03-build-01.1")
+    assert review_fix._fork(ctx, "01.1", pair) == {}
+    doc = json.loads((phase / "01.1.json").read_text())
+    del doc["record"]["attempts"][0]["session"]
+    (phase / "01.1.json").write_text(json.dumps(doc))
+    assert review_fix._fork(ctx, "01.1", pair) == {}

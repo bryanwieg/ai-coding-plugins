@@ -222,6 +222,24 @@ def test_call_structured_report(tmp_path, monkeypatch):
     assert not (Path(review["folder"]) / "report.json").exists()
 
 
+def test_call_session_passed_and_returned(tmp_path, monkeypatch):
+    """A new or fork session reaches Models.call on a copy of the pair, a stall's rerun asks it again, and the
+    result holds the attempt session; with no session the pair has none and the result's session is None."""
+    ctx, _, _, _ = make_ctx(tmp_path, monkeypatch, [lambda f: (0, REPORT, BUILT, 0, "new-1"), stalled(),
+                                                    lambda f: (0, REPORT, BUILT, 0, "fork-1"), done])
+    parent = tmp_path / "build"
+    parent.mkdir()
+    (parent / "session.json").write_text(json.dumps({"id": "new-1"}))
+    pair, fork = dict(PAIR), {"mode": "fork", "after": str(parent)}
+    new = calls.call(ctx, ask(session={"mode": "new"}), pair)
+    forked = calls.call(ctx, ask(session=fork), pair)
+    plain = calls.call(ctx, ask(), pair)
+    assert pair == PAIR and [p.get("session") for p in ctx.models.pairs] == [{"mode": "new"}, fork, fork, None]
+    assert new["session"] == {"id": "new-1", "mode": "new", "from": None, "folder": new["folder"]}
+    assert forked["session"] == {"id": "fork-1", "mode": "fork", "from": "new-1", "folder": forked["folder"]}
+    assert Path(forked["folder"] + ".stalled-1").is_dir() and plain["session"] is None
+
+
 def test_call_missing_or_rejected_report(tmp_path, monkeypatch):
     ctx, _, _, _ = make_ctx(tmp_path, monkeypatch, [reported(0, None), reported(0, {**BUILT, "extra": 1}),
                                                      reported(8, BUILT)])

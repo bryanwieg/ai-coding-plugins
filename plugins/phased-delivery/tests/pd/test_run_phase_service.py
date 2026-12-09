@@ -316,7 +316,6 @@ def sessions_run(tmp_path, last):
     return result, throughs.read(repo, "01.1.json")["record"]
 
 
-@pytest.mark.xfail(strict=True, reason="O10: builds keep a session that their fixes fork from stage 03.4")
 def test_phase_sessions_deleted_after_accepted_and_halted_runs(tmp_path, monkeypatch):
     """O10: with CLAUDE_CONFIG_DIR at a user folder, a run whose fix forks its build's session leaves no session
     file in that folder and no claude-config folder, accepted or halted; the fix attempt records the fork's own id."""

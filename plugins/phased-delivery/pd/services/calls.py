@@ -46,10 +46,10 @@ def call_folder(work: str, label: str) -> str:
 
 
 def call(ctx, ask: dict, pair: dict) -> dict:
-    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session (unused yet), and prepared: call_inputs' result
-    when the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None
-    for a kind given no schema or a call cut short), feedback?, stderr, edited, folder, started,
-    seconds, session (None: no call keeps a session yet), ...counts}.
+    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
+    Models.call, and prepared: call_inputs' result when the caller built it to route the call) on pair: {exit, tokens,
+    cost, report (the checked report.json, None for a kind given no schema or a call cut short), feedback?, stderr,
+    edited, folder, started, seconds, session (the attempt session, None with no session), ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
@@ -58,7 +58,9 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
     schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
-    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair | schema,
+    session = {"session": ask["session"]} if ask.get("session") else {}  # every rerun asks the same session
+    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder,
+           "pair": pair | schema | session,
            "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
     (result, timed), before = _tries(ctx, job, present)
@@ -70,8 +72,18 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
-            "edited": briefs or bool(added), "folder": folder, "session": None, **timed, **_counts(result),
+            "edited": briefs or bool(added), "folder": folder, "session": _session(ask, result, folder), **timed, **_counts(result),
             **_reported(ask, result, folder)}
+
+
+def _session(ask, result, folder):
+    """The attempt session of the call: {id, mode, from: a fork's parent id read from its after folder, folder};
+    None with no session asked or none reported."""
+    asked = ask.get("session")
+    if not (asked and result.session_id):
+        return None
+    parent = load_json(os.path.join(asked["after"], "session.json")).get("id") if asked["mode"] == "fork" else None
+    return {"id": result.session_id, "mode": asked["mode"], "from": parent, "folder": folder}
 
 
 def _reported(ask, result, folder):
