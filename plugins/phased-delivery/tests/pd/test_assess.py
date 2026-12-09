@@ -648,7 +648,6 @@ def test_load_lines_read_inputs_json(tmp_path):
     assert "; inputs unknown; context.md read: unknown" in sheets[1].stdout, sheets[1].stdout
 
 
-@pytest.mark.xfail(strict=True, reason="O11: the fix fork row comes in stage 03.5")
 def test_fix_fork_row_in_tokens_by_role(tmp_path):
     """O11: a fix attempt whose session is a fork counts as fix fork, a fix with no session as fix."""
     session = {"id": "b", "mode": "fork", "from": "a", "folder": "f"}
