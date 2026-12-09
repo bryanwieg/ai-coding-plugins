@@ -105,11 +105,11 @@ def _step(ctx, a, pair):
 
 
 def _found(res):
-    """A call's outcome for the next decision: its result, the paths it changed, its folder and session, which a
-    retry resumes, and, when it asked, its questions."""
+    """A call's outcome for the next decision: its result, the paths it changed, its folder and its own session id,
+    which a retry resumes, and, when it asked, its questions."""
     asked = {"questions": res["output"]["questions"]} if res["result"] == "questions" else {}
     return {"result": res["result"], "outside": res["outside"], "folder": res["folder"],
-            "session": res["session_id"], **asked}
+            "session": res["own_session"], **asked}
 
 
 def _judged(ctx, found, problems):

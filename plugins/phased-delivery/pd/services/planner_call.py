@@ -27,12 +27,13 @@ EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_tiers": {}}
 
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
     """Run ask's planning call ({layer, phase, stage, inputs, step, after}) at pair; {exit, result, output, tokens,
-    cache_read, cost, seconds, outside, session_id, folder}. Reads only ctx.plan_dir, top, work, git, models, clock
-    and routing.
+    cache_read, cost, seconds, outside, session_id, own_session, folder}. Reads only ctx.plan_dir, top, work, git,
+    models, clock and routing.
 
     A draft (step draft or none), or a retry with no after folder, starts a new session; an items step, or a retry
     with an after folder, forks the session of that folder with the same pair, schema, tools and guide. session_id
-    is the exchange's: its draft's, or a new session's own.
+    is the exchange's: its draft's, or a new session's own; own_session is the step's own, None when it ended with
+    none, which a retry must not resume.
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
@@ -54,7 +55,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
         write(os.path.join(folder, EXCHANGE), session)
     return {"exit": result.exit, "result": verdict, "output": result.structured, "tokens": result.tokens,
             "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
-            "outside": tried["outside"], "session_id": session, "folder": folder}
+            "outside": tried["outside"], "session_id": session, "own_session": result.session_id, "folder": folder}
 
 
 def _exchange(after):

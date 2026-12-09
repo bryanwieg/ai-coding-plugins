@@ -386,3 +386,12 @@ def test_retry_after_an_ended_session_starts_new(repo):
     (first, _), (retry, argv) = found
     assert retry["session"] and retry["session"] != first["session"] and "--resume" not in argv
     assert "- Problems:" in argv[-1]
+
+
+def test_found_carries_the_steps_own_session_not_the_exchange():
+    """A forked step that ended with no session id of its own has none for a retry to resume, though its exchange
+    id (the draft's) is set; resuming that folder would be refused."""
+    res = {"result": "error", "outside": [], "folder": "/w/01-plan-retry", "session_id": "draft-id",
+           "own_session": None, "output": None}
+    assert run_plan_service._found(res)["session"] is None
+    assert run_plan_service._found({**res, "own_session": "own-id"})["session"] == "own-id"
