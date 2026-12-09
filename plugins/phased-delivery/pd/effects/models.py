@@ -34,6 +34,7 @@ class CallResult(NamedTuple):
     report: str
     structured: object = None  # the result event's structured_output, from a call given a --json-schema
     cache_read: int | str = UNKNOWN
+    session_id: str | None = None  # the claude session of a call given pair's session key
 
 
 class Models:
@@ -50,6 +51,7 @@ class Models:
              limits: dict) -> CallResult:
         """Run one call with the directions file guide and the input lines, at pair's model, effort and cap_usd;
         pair's json_schema, when given, is the output's --json-schema and its tools the call's tools.
+        pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
         limits maps each watchdog state and "hung" to its seconds without progress (pd.rules.watchdog).
