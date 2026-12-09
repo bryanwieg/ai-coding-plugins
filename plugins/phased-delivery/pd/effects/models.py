@@ -61,6 +61,7 @@ class Models:
         self.repo = repo
         self.say = partial(print, file=sys.stderr)  # as usage.wait_under_limit's say; a service may replace it
         self._fixed = None  # (settings JSON, thinking-display flags), read on the first call
+        self.config = None  # the run's own claude config folder, CLAUDE_CONFIG_DIR of every call when set
 
     def call(self, guide: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
              limits: dict) -> CallResult:
