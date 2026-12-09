@@ -27,7 +27,7 @@ def _warn(text: str) -> None:
 
 def _try_lock(folder: str):
     """The folder's .lock file opened and locked exclusively; None when another open file holds the lock."""
-    lock = open(os.path.join(folder, ".lock"), "a")
+    lock = open(os.path.join(folder, ".lock"), "a")  # noqa: SIM115 - stays open while the lock is held (see _held)
     try:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
