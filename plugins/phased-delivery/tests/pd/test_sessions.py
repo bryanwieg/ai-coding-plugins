@@ -68,9 +68,8 @@ def test_open_links_three_entries(tmp_path, monkeypatch):
 def test_open_holds_lock(tmp_path, monkeypatch):
     user(tmp_path, monkeypatch)
     folder = open_config(str(tmp_path / "work"))
-    with open(os.path.join(folder, ".lock")) as other:
-        with pytest.raises(BlockingIOError):
-            fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with open(os.path.join(folder, ".lock")) as other, pytest.raises(BlockingIOError):
+        fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     close_config(folder)
 
 
