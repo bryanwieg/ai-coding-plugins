@@ -242,9 +242,9 @@ def test_build_json_stage_pairs_checked(tmp_path):
             _read_build(str(path))
 
 
-def test_brief_items_step_lists_the_drafts_items(tmp_path):
-    """O1: the brief draft adds a permissions load fact that raises its tier; the items step lists the items listed
-    from the outline and those the draft adds, and its answers are accepted with no retry."""
+def brief_repo(tmp_path):
+    """A repository whose stage 01.1 is an outline brief; (repo, the brief draft adding a permissions load fact,
+    the ids of the items its items step lists, their answers)."""
     files = [{"path": p, "action": "create", "role": "a file", "lines": "under 30"}
              for p in ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")]
     load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "semantics": [],
@@ -263,7 +263,13 @@ def test_brief_items_step_lists_the_drafts_items(tmp_path):
     throughs.full_table(repo)
     union = ["k1", "k2", "c1", "c2", "c3"]  # k1 and c1 to c3 listed from the outline, k2 the permissions fact
     answers = [throughs.item_answer(i, "keep" if i[0] == "c" else "kept", "the split costs more") for i in union]
-    draft = {**full, "load": {**load, "semantics": ["permissions"]}}
+    return repo, {**full, "load": {**load, "semantics": ["permissions"]}}, union, answers
+
+
+def test_brief_items_step_lists_the_drafts_items(tmp_path):
+    """O1: the brief draft adds a permissions load fact that raises its tier; the items step lists the items listed
+    from the outline and those the draft adds, and its answers are accepted with no retry."""
+    repo, draft, union, answers = brief_repo(tmp_path)
     throughs.drive(repo, [{"structured": {"brief": draft}}, {"structured": {"item_answers": answers}},
                           throughs.REVISED_NOTHING], table=throughs.PLUGIN / "models.json")
     [asked] = throughs.call_inputs(tmp_path / "work", "brief-01.1-items")
@@ -277,3 +283,32 @@ def test_brief_items_step_lists_the_drafts_items(tmp_path):
             if x["stage"] == "01.1"]
     assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "accepted")], runs
     assert not runs[-1]["gate"], runs
+
+
+def sessions_run(tmp_path, last):
+    """A phase run in tmp_path of a brief with its items step, a build, a review finding on it and its fix taking
+    last, each fake claude call writing a session file under its CLAUDE_CONFIG_DIR: (result, stage 01.1's record)."""
+    repo, draft, _union, answers = brief_repo(tmp_path)
+    paths = ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")
+    build = {"files": dict.fromkeys(paths, "one\n"), "structured": throughs.build_report(*paths)}
+    steps = [{"structured": {"brief": draft}}, {"structured": {"item_answers": answers}}, throughs.REVISED_NOTHING,
+             build, throughs.review_step(findings=[throughs.CONFORMANCE]), *throughs.PRACTICE, last]
+    session = 'mkdir -p "$CLAUDE_CONFIG_DIR/projects/repo" && touch "$CLAUDE_CONFIG_DIR/projects/repo/$$.jsonl"'
+    result = throughs.drive(repo, [{**s, "run": [session]} for s in steps], table=throughs.PLUGIN / "models.json")
+    return result, throughs.read(repo, "01.1.json")["record"]
+
+
+@pytest.mark.xfail(strict=True, reason="O10: builds keep a session that their fixes fork from stage 03.4")
+def test_phase_sessions_deleted_after_accepted_and_halted_runs(tmp_path, monkeypatch):
+    """O10: with CLAUDE_CONFIG_DIR at a user folder, a run whose fix forks its build's session leaves no session
+    file in that folder and no claude-config folder, accepted or halted; the fix attempt records the fork's own id."""
+    user = tmp_path / "user-config"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(user))
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "structured": throughs.build_report("src/one.txt")}
+    for name, last, code in (("accepted", fixed, 0), ("halted", {"structured": throughs.stopped_report("cannot")}, 10)):
+        result, record = sessions_run(tmp_path / name, last)
+        assert result.returncode == code, result.stderr
+        assert list(user.rglob("*.jsonl")) == [] and list((tmp_path / name).rglob("claude-config")) == []
+        build, fix = (next(a for a in record["attempts"] if a["fix"] is f) for f in (False, True))
+        assert build["session"]["mode"] == "new" and fix["session"]["mode"] == "fork", record["attempts"]
+        assert fix["session"]["from"] == build["session"]["id"] != fix["session"]["id"]

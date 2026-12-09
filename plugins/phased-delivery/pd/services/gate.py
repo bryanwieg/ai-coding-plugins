@@ -19,7 +19,8 @@ from pd.services.load import dimensions
 from pd.services.plan_check import LAYERED, render_plan
 
 RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
-OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed")
+OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback", "routed",
+                   "session")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-reuse.json", "review-r2.json",

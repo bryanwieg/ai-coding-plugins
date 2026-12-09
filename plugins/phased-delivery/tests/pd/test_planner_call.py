@@ -1,6 +1,7 @@
 """planner_call against the fake claude in a temporary repository: the read-only planning call, its structured
 output, its fixed prompt prefix and the undo of what it changed."""
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -175,3 +176,19 @@ def test_stalled_draft_rerun_takes_a_new_session_id(ctx, monkeypatch):
     assert stalled != rerun and found["session_id"] == rerun and found["result"] == "accepted"
     runs = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
     assert [(r["result"], r["session"]) for r in runs] == [("stalled", stalled), ("accepted", rerun)]
+
+
+def test_a_fork_forks_again_from_its_own_folder(ctx, monkeypatch):
+    """A retry after an items step forks the items step's own session, itself a fork of the draft's."""
+    draft_ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"], "step": "draft"}
+    steps = [{"structured": {"plan": PLAN}, "cost": 0.30}, {"structured": {"reader_answers": []}, "cost": 0.34},
+             {"structured": {"plan": PLAN}, "cost": 0.40}]
+    [draft], _ = run(ctx, monkeypatch, steps, [draft_ask])
+    items = planner_call(ctx, {**draft_ask, "step": "items", "after": draft["folder"]}, PAIR)
+    retry = planner_call(ctx, {**draft_ask, "step": "retry", "after": items["folder"]}, PAIR)
+    argvs = [json.loads(x) for x in (Path(ctx.top).parent / "steps.json.calls").read_text().splitlines()]
+    forked = json.loads((Path(items["folder"]) / "session.json").read_text())["id"]
+    assert re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", forked)
+    assert forked != draft["session_id"]
+    assert option(argvs[2], "--resume") == forked and "--fork-session" in argvs[2]
+    assert retry["result"] == "accepted"

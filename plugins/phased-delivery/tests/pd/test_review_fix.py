@@ -293,3 +293,48 @@ def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
                                                                                  "reuse"]}))["found"]
     review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
     assert [a["label"] for a, _model, _folder in log.calls[2:]] == ["fix-01.2", "revise"]
+
+
+def built(phase, sid, model, folder):
+    """Stage sid's record given one accepted build at model, effort high, whose session lives in folder."""
+    session = {"id": f"build-{sid}", "mode": "new", "from": None, "folder": str(folder)}
+    folder.mkdir(parents=True)
+    (folder / "session.json").write_text(json.dumps({**session, "steps": 1, "totals": {}}))
+    path = phase / f"{sid}.json"
+    attempt = {"revision": 1, "n": 1, "fix": False, "model": model, "effort": "high", "result": "accepted",
+               "session": session}
+    path.write_text(json.dumps({**json.loads(path.read_text()), "record": {"attempts": [attempt]}}))
+    return session
+
+
+@pytest.mark.xfail(strict=True, reason="O5: a fix on the build's pair forks its session from stage 03.4")
+def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
+    """O5: 01.1's fix takes m0 high, its build's pair, and forks the build's session from the build attempt's
+    session.folder, recorded as a fork; 01.3's build took m9, so its fix has no session in its call or attempt."""
+    script = [("review", "done", reports(finding("01.1", "a.py", 1), finding("01.3", "c.py", 2))),
+              ("review-structure", "done", reports()), ("fix-01.1", "accepted", nothing),
+              ("fix-01.3", "accepted", nothing)]
+    ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    build = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
+    built(phase, "01.3", "m9", Path(ctx.work) / "00-build-01.3")
+    git(top, "commit", "-q", "-am", "built")
+    scripted, charged = review_fix.call, []
+
+    def call(c, ask, pair):  # stands in for call's session: a fork's own id, from the forked build's
+        res = scripted(c, ask, pair)
+        asked = ask.get("session")
+        forked = {"id": "fork-01.1", "mode": "fork", "from": build["id"], "folder": res["folder"]}
+        return {**res, "session": forked if asked and asked.get("mode") == "fork" else None}
+
+    monkeypatch.setattr(review_fix, "call", call)
+    monkeypatch.setattr(review_fix, "record_charged", lambda _c, what, pair, res, flags: charged.append(res) or {
+        "result": res["result"], "measured": [], "outside": []})
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
+                                                                                "reuse"]}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    fixes = {a["label"]: a for a, _, _ in log.calls if a["label"].startswith("fix-")}
+    assert fixes["fix-01.1"].get("session") == {"mode": "fork", "after": build["folder"]}
+    assert fixes["fix-01.3"].get("session") is None
+    sessions = {Path(r["folder"]).name.split("-", 1)[1]: r.get("session") for r in charged if "folder" in r}
+    assert sessions["fix-01.1"]["mode"] == "fork" and sessions["fix-01.1"]["from"] == build["id"]
+    assert sessions["fix-01.3"] is None

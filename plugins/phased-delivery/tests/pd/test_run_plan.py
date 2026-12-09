@@ -332,3 +332,41 @@ def test_self_hosted_line(tmp_path):
     ctx = SimpleNamespace(plan_dir=str(tmp_path / "plan"), top=str(tmp_path))
     assert run_plan_service._self_hosted(ctx, "architecture") == [f"- Self-hosted: phase 01 edits `{stage}`"]
     assert run_plan_service._self_hosted(ctx, "plan") == []
+
+
+def retries(repo, layer, phase):
+    """The planning runs of layer and phase with each one's claude argv, in call order."""
+    argvs = [json.loads(line) for line in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    runs = planning(repo)["runs"]
+    return [(r, a) for r, a in zip(runs, argvs) if (r["layer"], r["phase"]) == (layer, phase)]
+
+
+@pytest.mark.xfail(strict=True, reason="O4: planning retries resume the failed session from stage 03.2")
+def test_retry_resumes_the_failed_session(repo, base, tmp_path):
+    """O4: a failed plan and a failed outline step are each retried with step retry, resuming the failed session on
+    its model, effort and tier with its problems; the outline retry's draft creates candidates, answered in an items
+    step of the same session; three failed plan tries halt plan-failed."""
+    planned = PLANNED["plan.json"]
+    bad = {"structured": {"plan": {**planned, "phases": [*planned["phases"], planned["phases"][0]]},
+                          "reader_answers": []}}
+    draft, sid = candidate_draft()
+    answers = [{"stage": sid, "candidate": c, "answer": "keep", "reason": "both facts stand"}
+               for c in ("one-fact", "band-edge")]
+    steps = [bad, LEVEL1, outline("02-p/"), draft, {"structured": {"answers": answers}}, outline("02-p/")]
+    result = plan(repo, steps, "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    for layer, phase, tail in (("plan", None, [("retry", "accepted")]),
+                               ("outline", "01", [("retry", "drafted"), ("items", "accepted")])):
+        found = retries(repo, layer, phase)
+        assert [(r["step"], r["result"]) for r, _ in found] == [("draft", "failed"), *tail], found
+        (failed, _), (retry, argv) = found[:2]
+        assert argv[argv.index("--resume") + 1] == failed["session"] and "- Problems:" in argv[-1]
+        assert all(r["session"] == failed["session"] for r, _ in found[1:])
+        assert [(r["model"], r["effort"], r["tier"]) for r, _ in found[1:]] == \
+            [(failed["model"], failed["effort"], failed["tier"])] * len(tail)
+    folders = [p.name.split("-", 1)[1] for p in (repo.parent / "work").iterdir() if p.name.endswith("-retry")]
+    assert sorted(folders) == ["outline-01-retry", "plan-retry"], folders
+    other = Path(shutil.copytree(base, tmp_path / "other" / "repo", symlinks=True))
+    halted = plan(other, [bad, bad, bad], "--size", "quick")
+    assert halted.returncode != 0 and planning(other)["halt"]["reason"] == "plan-failed", halted.stderr
+    assert [r["step"] for r, _ in retries(other, "plan", None)] == ["draft", "retry", "retry"]

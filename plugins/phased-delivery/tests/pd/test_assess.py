@@ -646,3 +646,15 @@ def test_load_lines_read_inputs_json(tmp_path):
     assert [s.returncode for s in sheets] == [0, 0], [s.stderr for s in sheets]
     assert "; inputs 1234 characters;" in sheets[0].stdout, sheets[0].stdout
     assert "; inputs unknown; context.md read: unknown" in sheets[1].stdout, sheets[1].stdout
+
+
+@pytest.mark.xfail(strict=True, reason="O11: the fix fork row comes in stage 03.5")
+def test_fix_fork_row_in_tokens_by_role(tmp_path):
+    """O11: a fix attempt whose session is a fork counts as fix fork, a fix with no session as fix."""
+    session = {"id": "b", "mode": "fork", "from": "a", "folder": "f"}
+    fixes = [{**tried("m"), "n": 2, "fix": True, "session": session}, {**tried("m"), "n": 3, "fix": True}]
+    write_plan(tmp_path, {"01.1": [tried("m"), *fixes]})
+    plan, phases = read_recorded(str(tmp_path))
+    tokens = record_sections(plan, phases)[2]
+    assert any(line.startswith("| fix fork | 1 |") for line in tokens), tokens
+    assert any(line.startswith("| fix | 1 |") for line in tokens), tokens

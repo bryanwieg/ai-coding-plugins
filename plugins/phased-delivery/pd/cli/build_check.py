@@ -183,6 +183,7 @@ def record_options(sub, staged):
     for k in ("--started", "--reuse", "--feedback"):
         s.add_argument(k)
     s.add_argument("--routed", type=json.loads, help="the needs and dimensions the attempt was routed with")
+    s.add_argument("--session", type=json.loads, help="the attempt's session: {id, mode, from, folder}")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
 
 

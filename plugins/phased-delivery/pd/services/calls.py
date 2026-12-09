@@ -46,10 +46,10 @@ def call_folder(work: str, label: str) -> str:
 
 
 def call(ctx, ask: dict, pair: dict) -> dict:
-    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, and prepared: call_inputs' result
+    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session (unused yet), and prepared: call_inputs' result
     when the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None
     for a kind given no schema or a call cut short), feedback?, stderr, edited, folder, started,
-    seconds, ...counts}.
+    seconds, session (None: no call keeps a session yet), ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
@@ -70,7 +70,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
-            "edited": briefs or bool(added), "folder": folder, **timed, **_counts(result),
+            "edited": briefs or bool(added), "folder": folder, "session": None, **timed, **_counts(result),
             **_reported(ask, result, folder)}
 
 
@@ -209,7 +209,7 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         seconds=res["seconds"], started=res["started"], feedback=res.get("feedback"), why=why or None,
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
-        if "load" in pair else None,
+        if "load" in pair else None, session=res.get("session"),
         **{k: res.get(k) for k in COUNTS})
     # a build's or fix's try says when its checks start; a review, prepare or revise run has none
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
