@@ -310,11 +310,16 @@ def _item_problems(sid, s, ctx):
     if "item_answers" not in b:
         return [problem(s["file"], sid, "item-answers", f"stage {sid}: item_answers is required in a layered plan's "
                                                         "brief; answer each listed item by its id")]
-    listed = s["record"].get("items", [])
     dims = dimensions(b, ctx["git"], s["base"] or "HEAD")
-    items = listed + _added(listed, listed_items(ctx["plan_dir"], b, dims, ctx["rules"]))
+    items = draft_items(ctx["plan_dir"], b, s["record"].get("items", []), dims, ctx["rules"])
     scope = {"files": [f["path"] for f in b["files"]], "checks": b["checks"]}
     return item_problems(s["file"], sid, items, b["item_answers"], scope)
+
+
+def draft_items(plan_dir: str, brief: dict, listed: list[dict], dims: dict, rules: list[dict]) -> list[dict]:
+    """A brief draft's items: the listed ones plus those the draft adds, numbered after them, as the brief gate checks
+    its item_answers against them."""
+    return listed + _added(listed, listed_items(plan_dir, brief, dims, rules))
 
 
 def _added(listed, draft):

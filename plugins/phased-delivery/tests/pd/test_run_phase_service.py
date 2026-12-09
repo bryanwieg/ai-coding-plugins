@@ -242,7 +242,6 @@ def test_build_json_stage_pairs_checked(tmp_path):
             _read_build(str(path))
 
 
-@pytest.mark.xfail(strict=True, reason="02.6 runs the brief call's items step")
 def test_brief_items_step_lists_the_drafts_items(tmp_path):
     """O1: the brief draft adds a permissions load fact that raises its tier; the items step lists the items listed
     from the outline and those the draft adds, and its answers are accepted with no retry."""

@@ -4,6 +4,7 @@ process, but where a scenario's repository tracks the plugin, which makes the dr
 import contextlib
 import importlib.util
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -687,9 +688,10 @@ def test_prepare_writes_outline_briefs(tmp_path):
     # the first brief changes a locked field and fails its gate; the retry sees the outline and the problem
     stage_file, between = repo / PHASE / "01.1.json", tmp_path / "between.json"
     # the retry leaves out files and the optional kind, which the driver copies from the outline
-    retry = {"structured": {"brief": {k: v for k, v in full.items() if k not in ("files", "kind")}},
+    draft = {k: v for k, v in full.items() if k != "item_answers"}  # no items: no items step, item_answers []
+    retry = {"structured": {"brief": {k: v for k, v in draft.items() if k not in ("files", "kind")}},
              "run": [f"cp '{stage_file}' '{between}'"]}
-    result = drive(repo, [{"structured": {"brief": {**full, "title": "Renamed"}}}, retry, *HAPPY])
+    result = drive(repo, [{"structured": {"brief": {**draft, "title": "Renamed"}}}, retry, *HAPPY])
     built(result)
     assert calls(repo) == len(HAPPY) + 2
     assert json.loads(between.read_text())["brief"] == outline
@@ -708,6 +710,11 @@ def test_prepare_writes_outline_briefs(tmp_path):
 
 def item_answer(id, verdict, reason="r", command="", file=""):
     return {"id": id, "verdict": verdict, "reason": reason, "command": command, "file": file}
+
+
+def drafted(brief, answers):
+    """A brief try's fake steps: the draft returning brief, then its items step returning answers."""
+    return [{"structured": {"brief": brief}}, {"structured": {"item_answers": answers}}]
 
 
 def test_brief_items_gate(tmp_path):
@@ -734,13 +741,15 @@ def test_brief_items_gate(tmp_path):
     rest = [item_answer(c, "keep", "the split costs more") for c in ("c1", "c2", "c3")]
     kept = item_answer("k1", "kept", "nothing checks base")
     tries = [[kept, kept, item_answer("k9", "kept"), *rest], rest, [kept, *rest]]
-    drive(repo, [*({"structured": {"brief": {**full, "item_answers": a}}} for a in tries), REVISED_NOTHING],
+    drive(repo, [*itertools.chain.from_iterable(drafted(full, a) for a in tries), REVISED_NOTHING],
           table=PLUGIN / "models.json")
     first = call_inputs(tmp_path / "work", "brief-01.1")[0]
     assert "- Items:" in first and '"id": "k1"' in first and '"id": "c1"' in first, first
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
-    assert [x["result"] for x in runs] == ["failed", "failed", "accepted"]
-    first_gate, second_gate = ({p["kind"]: p["msg"] for p in x["gate"] if p["kind"].startswith("item")} for x in runs[:2])
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "failed")] * 2 + [
+        ("draft", "drafted"), ("items", "accepted")], runs
+    first_gate, second_gate = ({p["kind"]: p["msg"] for p in x["gate"] if p["kind"].startswith("item")}
+                               for x in runs[1:4:2])
     assert "k1" in first_gate["item-repeated"] and "k9" in first_gate["item-unknown"], runs
     assert "k1, c1, c2, c3" in first_gate["item-unknown"] and "k1" in second_gate["item-unanswered"], runs
     items = read(repo, "01.1.json")["record"]["items"]
@@ -774,12 +783,12 @@ def test_brief_reader_items(tmp_path):
     repo, full = reader_repo(tmp_path)
     tries = [[item_answer("r1", "affected", "it quotes old_limit", file="src/other.txt")],
              [item_answer("r1", "not_affected", "the test only quotes the name")]]
-    drive(repo, [*({"structured": {"brief": {**full, "item_answers": a}}} for a in tries), REVISED_NOTHING])
+    drive(repo, [*itertools.chain.from_iterable(drafted(full, a) for a in tries), REVISED_NOTHING])
     first = call_inputs(tmp_path / "work", "brief-01.1")[0]
     assert '"id": "r1"' in first and "tests/test_old.py" in first, first
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
-    assert [x["result"] for x in runs] == ["failed", "accepted"], runs
-    assert any(p["kind"] == "item-file" and "r1" in p["msg"] for p in runs[0]["gate"]), runs
+    assert [x["result"] for x in runs] == ["drafted", "failed", "drafted", "accepted"], runs
+    assert any(p["kind"] == "item-file" and "r1" in p["msg"] for p in runs[1]["gate"]), runs
     [reader] = [x for x in read(repo, "01.1.json")["record"]["items"] if x["id"] == "r1"]
     assert (reader["file"], reader["answer"]["verdict"]) == ("tests/test_old.py", "not_affected"), reader
 
@@ -789,11 +798,11 @@ def test_brief_reader_plan_gap(tmp_path):
     before any build, and planning.json's readers.prepare counts it affected."""
     repo, full = reader_repo(tmp_path)
     answers = [item_answer("r1", "affected", "the test asserts old_limit", file="plan-gap")]
-    result = drive(repo, [{"structured": {"brief": {**full, "item_answers": answers}}}])
+    result = drive(repo, drafted(full, answers))
     assert result.returncode == 10 and halt(repo) == ("plan-gap", "01.1"), result.stdout + result.stderr
     found = read(repo, "phase.json")["record"]["halt"]
     assert found["step"] == "prepare" and "r1" in found["detail"] and "tests/test_old.py" in found["detail"], found
-    assert calls(repo) == 1 and not read(repo, "01.1.json")["record"].get("attempts")
+    assert calls(repo) == 2 and not read(repo, "01.1.json")["record"].get("attempts")
     planning = json.loads((repo / PLAN_DIR / "planning.json").read_text())
     assert planning["readers"]["prepare"] == {"total": 1, "affected": 1}, planning
 
