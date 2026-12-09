@@ -305,15 +305,16 @@ def test_guides_describe_linters():
         raise TermsMissing(missing)
 
 
-
 def test_guides_describe_session_steps():
     """O8: both SKILL.md files name the items step, the same-tier retry and the fix fork."""
-    terms = ["items step", "same tier", "fork"]
+    terms = ["draft step", "items step", "same tier", "build's model and effort"]
     texts = {name: " ".join((ROOT / "skills" / name / "SKILL.md").read_text().lower().split())
              for name in ("plan-in-phases", "implement-in-phases")}
     missing = [(name, t) for name, text in texts.items() for t in terms if t not in text]
     if missing:
         raise TermsMissing(missing)
+
+
 PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Problems", "Findings"]
 OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems", "Findings"]
 PLANNING_TERMS = [
