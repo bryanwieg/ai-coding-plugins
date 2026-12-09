@@ -39,12 +39,12 @@ def ctx(tmp_path, monkeypatch):
                            routing=Routing(plan, plan, str(TABLE), False, str(tmp_path / "work")))
 
 
-def run(ctx, monkeypatch, steps, asks):
-    """planner_call of each ask with the fake claude taking steps: the results and each call's arguments."""
+def run(ctx, monkeypatch, steps, asks, pair=PAIR):
+    """planner_call of each ask at pair with the fake claude taking steps: the results and each call's arguments."""
     for k, v in fake_env(Path(ctx.top), steps).items():
         monkeypatch.setenv(k, v)
     monkeypatch.chdir(ctx.top)
-    found = [planner_call(ctx, ask, PAIR) for ask in asks]
+    found = [planner_call(ctx, ask, pair) for ask in asks]
     calls = Path(ctx.top).parent / "steps.json.calls"
     return found, [json.loads(x) for x in calls.read_text().splitlines()]
 
@@ -94,3 +94,26 @@ def test_output_without_its_answer_is_an_error(ctx, monkeypatch):
     ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"]}
     [found], _ = run(ctx, monkeypatch, [{"structured": {}}], [ask])
     assert found["result"] == "error"
+
+
+@pytest.mark.xfail(strict=True, reason="02.2 runs each step in the draft's session")
+def test_step_usage_is_the_steps_own(ctx, monkeypatch):
+    """O6: the items step's run records its own usage, the difference from the draft's cumulative totals, both runs
+    carry the draft's session, and the items call's budget is the draft's cost plus the cap."""
+    pair = {**PAIR, "cap_usd": 1.0}
+    steps = [{"structured": {"plan": PLAN}, "cost": 0.30, "cache_read": 1000},
+             {"structured": {"reader_answers": []}, "cost": 0.34, "cache_read": 20000}]
+    draft_ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"], "step": "draft"}
+    [draft], _ = run(ctx, monkeypatch, steps, [draft_ask], pair)
+    items_ask = {**draft_ask, "inputs": ["- Layer: plan", "- Step: items", "- Items:"], "step": "items",
+                 "after": draft["folder"]}
+    planner_call(ctx, items_ask, pair)
+    argvs = [json.loads(x) for x in (Path(ctx.top).parent / "steps.json.calls").read_text().splitlines()]
+    first, second = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
+    assert [(r["step"], r["session"]) for r in (first, second)] == [("draft", draft["session_id"]),
+                                                                       ("items", draft["session_id"])]
+    assert draft["session_id"]
+    assert second["cost"] == pytest.approx(0.04)
+    assert second["cache_read"] == 20000 - first["cache_read"] and second["cache_read"] > 0
+    assert second["tokens"] == 20125 - first["tokens"]  # the fake's 100 input, 5 output, 20 written and cache read
+    assert float(option(argvs[1], "--max-budget-usd")) == pytest.approx(1.3)

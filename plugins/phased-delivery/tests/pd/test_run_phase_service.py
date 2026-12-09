@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import test_run_throughs as throughs
 
 import pd.measure
 from pd.effects.fakes import FakeClock
@@ -239,3 +240,41 @@ def test_build_json_stage_pairs_checked(tmp_path):
         path.write_text(json.dumps({**base, "stage_pairs": bad}))
         with pytest.raises(ValueError, match=f"{path}: stage_pairs must be an object of strings"):
             _read_build(str(path))
+
+
+@pytest.mark.xfail(strict=True, reason="02.6 runs the brief call's items step")
+def test_brief_items_step_lists_the_drafts_items(tmp_path):
+    """O1: the brief draft adds a permissions load fact that raises its tier; the items step lists the items listed
+    from the outline and those the draft adds, and its answers are accepted with no retry."""
+    files = [{"path": p, "action": "create", "role": "a file", "lines": "under 30"}
+             for p in ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")]
+    load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "semantics": [],
+            "relies_on": [{"where": "src/base.txt:1", "shows": "base", "fact": "one is base's sibling"}],
+            "after_run": False, "retires": []}
+    full = {**{k: v for k, v in throughs.STAGES["01.1"]["brief"].items() if k != "model_basis"}, "files": files,
+            "load": load, "kind": "interfaces"}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
+    plan = {**throughs.PLAN, "format": 3, "outcomes": [{**throughs.PLAN["outcomes"][0], "phase": "01"}],
+            "phases": [{**throughs.PLAN["phases"][0], "kind": "work", "provides": [],
+                        "files": [{k: f[k] for k in ("path", "action", "lines")} for f in files]},
+                       {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    repo = throughs.make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
+                              {"02-docs/phase.json": throughs.PHASE_JSON, "02-docs/02.1.json": throughs.docs_stage()})
+    throughs.full_table(repo)
+    union = ["k1", "k2", "c1", "c2", "c3"]  # k1 and c1 to c3 listed from the outline, k2 the permissions fact
+    answers = [throughs.item_answer(i, "keep" if i[0] == "c" else "kept", "the split costs more") for i in union]
+    draft = {**full, "load": {**load, "semantics": ["permissions"]}}
+    throughs.drive(repo, [{"structured": {"brief": draft}}, {"structured": {"item_answers": answers}},
+                          throughs.REVISED_NOTHING], table=throughs.PLUGIN / "models.json")
+    [asked] = throughs.call_inputs(tmp_path / "work", "brief-01.1-items")
+    bullets = [json.loads(x.removeprefix("  - ")) for x in asked.splitlines() if x.startswith("  - {")]
+    items = throughs.read(repo, "01.1.json")["record"]["items"]
+    assert "- Step: items" in asked and sorted(b["id"] for b in bullets) == sorted(union), asked
+    listed = sorted(({k: x[k] for k in ("id", "kind", "evidence", "rule", "file")} for x in items), key=str)
+    assert listed == sorted(bullets, key=str), items
+    assert all(x["answer"]["verdict"] for x in items), items
+    runs = [x for x in json.loads((repo / throughs.PLAN_DIR / "planning.json").read_text())["runs"]
+            if x["stage"] == "01.1"]
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "accepted")], runs
+    assert not runs[-1]["gate"], runs

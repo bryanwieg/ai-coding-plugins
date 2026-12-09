@@ -24,8 +24,8 @@ EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_tiers": {}}
 
 
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
-    """Run ask's planning call ({layer, phase, stage, inputs}) at pair; {exit, result, output, tokens, cache_read,
-    cost, seconds, outside}. Reads only ctx.plan_dir, top, work, git, models, clock and routing.
+    """Run ask's planning call ({layer, phase, stage, inputs, step, after}) at pair; {exit, result, output, tokens,
+    cache_read, cost, seconds, outside, session_id, folder}. Reads only ctx.plan_dir, top, work, git, models, clock and routing.
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
@@ -39,7 +39,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     _record(ctx, job, result, {**tried, "result": verdict})
     return {"exit": result.exit, "result": verdict, "output": result.structured, "tokens": result.tokens,
             "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
-            "outside": tried["outside"]}
+            "outside": tried["outside"], "session_id": None, "folder": folder}
 
 
 def _prefix(work):
@@ -139,7 +139,7 @@ def _record(ctx, job, result, outcome):
            "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"], "tier": pair["tier"],
            "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
-           "findings": None, "outside": outcome["outside"]}
+           "findings": None, "outside": outcome["outside"], "step": ask.get("step") or "draft", "session": None}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
     save_json(path, {**doc, "runs": [*doc["runs"], run]})

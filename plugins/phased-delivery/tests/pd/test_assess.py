@@ -556,6 +556,19 @@ def planning_run(layer, stage, tier, result="accepted", **fields):
             "gate": None, "findings": None, "outside": [], **fields}
 
 
+@pytest.mark.xfail(strict=True, reason="02.3 counts each layer's calls by step")
+def test_planning_steps_counted_per_layer():
+    """O9: a layer's line counts its calls by step; a run without step is a draft."""
+    runs = [planning_run("brief", "01.1", 1, "drafted", step="draft"),
+            planning_run("brief", "01.1", 1, "failed", step="items"), planning_run("brief", "01.1", 1, step="retry"),
+            planning_run("outline", None, 1)]
+    lines = planning_calls({"runs": runs, "halt": None, "halts": [], "planned_tiers": {}}, [], {})
+    [brief] = [x for x in lines if x.startswith("- Layer brief:")]
+    [outline] = [x for x in lines if x.startswith("- Layer outline:")]
+    assert "3 calls (draft 1, items 1, retry 1)" in brief and "cost $1.50" in brief, brief
+    assert "1 calls (draft 1)" in outline, outline
+
+
 # assess-run.py's Planning calls lines for the plan test_planning_calls_section records
 PLANNING_CALLS = """- architecture 01: r m high, tier 3, 100 tokens, 40 cache read, $0.50, 30s, accepted, 0 findings
 - brief 01.1: r m high, tier 0, 100 tokens, 40 cache read, $0.50, 30s, failed, gate 1 problems

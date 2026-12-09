@@ -215,6 +215,90 @@ def test_plan_reader_items(repo):
     assert result.returncode == 0, result.stderr
 
 
+def views_test(repo):
+    """A tracked test file importing phase 01's app/views.py, committed."""
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_views.py").write_text("from app.views import login\n\n\ndef test_login():\n    assert login\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "views test")
+
+
+def step_prompt(repo, step):
+    """The prompt of the first fake claude call of step."""
+    return next(p for p in prompts(repo) if f"- Step: {step}" in p)
+
+
+@pytest.mark.xfail(strict=True, reason="02.4 runs the plan call's items step")
+def test_plan_items_step_lists_readers(repo):
+    """O3: the first plan draft names app/views.py, which a tracked test imports; the items step lists r1, its answer
+    is stored in plan.json, and the plan is accepted with no retry."""
+    views_test(repo)
+    affected = {"id": "r1", "verdict": "affected", "reason": "it imports app.views", "command": "",
+                "file": "tests/test_views.py"}
+    draft = {"structured": {"plan": PLANNED["plan.json"]}}
+    items = {"structured": {"reader_answers": [affected]}}
+    phase_one = outline(P1)
+    stages = phase_one["structured"]["stages"]
+    last = stages[-1]["brief"]
+    test_file = {"path": "tests/test_views.py", "action": "edit", "role": "imports app.views", "lines": "under 30"}
+    stages[-1] = {**stages[-1], "brief": {**last, "files": [*last["files"], test_file]}}
+    result = plan(repo, [draft, items, phase_one, outline("02-p/")], "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    runs = [x for x in planning(repo)["runs"] if x["layer"] == "plan"]
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "accepted")], runs
+    assert not any(p["kind"] == "item-unanswered" for x in runs for p in x["gate"] or []), runs
+    asked = step_prompt(repo, "items")
+    assert "- Items:" in asked and '"id": "r1"' in asked and "tests/test_views.py" in asked, asked
+    stored = json.loads((repo / "plan" / "plan.json").read_text())
+    assert [(x["id"], x["file"]) for x in stored["readers"]] == [("r1", "tests/test_views.py")]
+    assert stored["reader_answers"] == [affected]
+
+
+@pytest.mark.xfail(strict=True, reason="02.5 runs the outline call's items step")
+def test_outline_items_step_answers_candidates(repo):
+    """O2: phase 01's outline draft gives 01.2 a retired name and a secret, so routing candidates one-fact and
+    band-edge hold; the items step lists them as c items of 01.2, and their answers land in 01.2's answers."""
+    draft = outline(P1)
+    stages = draft["structured"]["stages"]
+    last = stages[-1]["brief"]
+    stages[-1] = {**stages[-1], "brief": {**last, "load": {**LOAD, "retires": ["old_check"], "semantics": ["secrets"]}}}
+    sid = stages[-1]["id"]
+    answers = [{"stage": sid, "candidate": c, "answer": "keep", "reason": "both facts stand"}
+               for c in ("one-fact", "band-edge")]
+    items = {"structured": {"answers": answers}}
+    result = plan(repo, [LEVEL1, draft, items, outline("02-p/")], "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    asked = step_prompt(repo, "items")
+    assert "- Items:" in asked and "one-fact" in asked and f'"stage": "{sid}"' in asked, asked
+    stored = json.loads((repo / "plan" / P1 / f"{sid}.json").read_text())["brief"]["answers"]
+    assert {(x["candidate"], x["answer"], x["reason"]) for x in stored} == {
+        ("one-fact", "keep", "both facts stand"), ("band-edge", "keep", "both facts stand")}
+    runs = [x for x in planning(repo)["runs"] if x["layer"] == "outline" and x["phase"] == "01"]
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "accepted")], runs
+    assert not any(p["kind"] == "candidate-unanswered" for p in runs[-1]["gate"] or []), runs
+
+
+def test_sessions_deleted_after_accepted_and_halted_runs(repo, monkeypatch):
+    """O7: each fake claude call writes a session file under the CLAUDE_CONFIG_DIR it is given; the user's folder
+    gets none, and no run's claude-config folder is left after a halted run, an accepted one or a crashed one."""
+    user = repo.parent / "user-config"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(user))
+    session = 'mkdir -p "$CLAUDE_CONFIG_DIR/projects/repo" && touch "$CLAUDE_CONFIG_DIR/projects/repo/$$.jsonl"'
+    crashed = repo / "plan" / "runs" / "plan" / "20261201T000000Z" / "claude-config"
+    crashed.mkdir(parents=True)
+    (crashed / "left.jsonl").write_text("{}\n")
+
+    def left():
+        return [*(repo.parent / "work").rglob("claude-config"), *(repo / "plan").rglob("claude-config")]
+
+    halted = plan(repo, [{"structured": {"questions": [QUESTION]}, "run": [session]}])
+    assert halted.returncode == 10, halted.stderr
+    assert left() == [] and list(user.rglob("*.jsonl")) == []
+    accepted = plan(repo, [{**x, "run": [session]} for x in FULL])
+    assert accepted.returncode == 0, accepted.stderr
+    assert left() == [] and list(user.rglob("*.jsonl")) == []
+
+
 def test_self_hosted_line(tmp_path):
     """The architecture call names each phase before the last that edits a stored format's schema of the tracked
     phased-delivery plugin; the last phase, another plugin's copy and the other layers get no line."""
