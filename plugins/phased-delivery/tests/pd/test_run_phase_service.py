@@ -329,3 +329,5 @@ def test_phase_sessions_deleted_after_accepted_and_halted_runs(tmp_path, monkeyp
         build, fix = (next(a for a in record["attempts"] if a["fix"] is f) for f in (False, True))
         assert build["session"]["mode"] == "new" and fix["session"]["mode"] == "fork", record["attempts"]
         assert fix["session"]["from"] == build["session"]["id"] != fix["session"]["id"]
+        argv = (tmp_path / name / "claude.log").read_text().splitlines()
+        assert len([x for x in argv if f"--resume {build['session']['id']} --fork-session" in x]) == 1, argv

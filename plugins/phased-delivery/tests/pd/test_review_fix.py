@@ -12,7 +12,7 @@ from pd.effects.fakes import FakeClock
 from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
 from pd.rules.driver import Action
-from pd.services import review_fix
+from pd.services import calls, review_fix
 from pd.services.run_context import context, read_stages
 
 START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
@@ -319,11 +319,10 @@ def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
     git(top, "commit", "-q", "-am", "built")
     scripted, charged = review_fix.call, []
 
-    def call(c, ask, pair):  # stands in for call's session: a fork's own id, from the forked build's
+    def call(c, ask, pair):  # the real _session builds the attempt session from the ask and a reported fork id
         res = scripted(c, ask, pair)
-        asked = ask.get("session")
-        forked = {"id": "fork-01.1", "mode": "fork", "from": build["id"], "folder": res["folder"]}
-        return {**res, "session": forked if asked and asked.get("mode") == "fork" else None}
+        reported = SimpleNamespace(session_id="fork-01.1" if ask.get("session") else None)
+        return {**res, "session": calls._session(ask, reported, res["folder"])}
 
     monkeypatch.setattr(review_fix, "call", call)
     monkeypatch.setattr(review_fix, "record_charged", lambda _c, what, pair, res, flags: charged.append(res) or {
@@ -335,7 +334,8 @@ def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
     assert fixes["fix-01.1"].get("session") == {"mode": "fork", "after": build["folder"]}
     assert fixes["fix-01.3"].get("session") is None
     sessions = {Path(r["folder"]).name.split("-", 1)[1]: r.get("session") for r in charged if "folder" in r}
-    assert sessions["fix-01.1"]["mode"] == "fork" and sessions["fix-01.1"]["from"] == build["id"]
+    assert sessions["fix-01.1"] == {"id": "fork-01.1", "mode": "fork", "from": build["id"],
+                                    "folder": str(log.calls[2][2])}
     assert sessions["fix-01.3"] is None
 
 
