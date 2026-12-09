@@ -268,7 +268,7 @@ def test_session_after_unusable_id_refused(tmp_path, record):
 def test_session_stalled_writes_unknown_totals(tmp_path, mode, known):
     previous = {"id": PARENT, "mode": "new", "from": None, "steps": 1, "totals": {"cost": 0.30}}
     session = {"mode": mode, **({} if mode == "new" else after(tmp_path, previous))}
-    result, [cmd], record = session_call(tmp_path, session, [Spawn([INIT, 400.0, RESULT], code=-15),
+    result, [_cmd], record = session_call(tmp_path, session, [Spawn([INIT, 400.0, RESULT], code=-15),
                                                              Completed(0, "", "")])
     assert result.exit == 7 and (tmp_path / "call" / "stalled").exists()
     assert record["totals"] == dict.fromkeys(["tokens", "output_tokens", "cache_read", "cost", "model_seconds"],
