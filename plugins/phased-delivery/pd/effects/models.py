@@ -90,7 +90,7 @@ class Models:
                "--permission-mode", os.environ.get("CLAUDE_BUILD_PERMISSIONS") or "acceptEdits",
                *step.flags, "--output-format", "stream-json", "--verbose",
                "--include-partial-messages", "--forward-subagent-text"]
-        env = _child_env(folder, self.say)
+        env = _child_env(folder, self.say, self.config)
         watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner, _heartbeat(self.say))
         (status, results), stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
@@ -162,11 +162,12 @@ def plugin_settings(say) -> dict:
     return {"enabledPlugins": {**plugins, OWN: False}}
 
 
-def _child_env(folder: str, say) -> dict:
+def _child_env(folder: str, say, config: str | None) -> dict:
     """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh, and the
     5-minute prompt cache unless the environment names a TTL: a call's turns come seconds apart, and the 1-hour
-    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always."""
-    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ, **ENTRYPOINT}
+    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always; CLAUDE_CONFIG_DIR at config when it is set."""
+    own = {"CLAUDE_CONFIG_DIR": config} if config else {}
+    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ, **ENTRYPOINT, **own}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
         say("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written")
         return {k: v for k, v in base.items() if k != "CLAUDE_BUILD_COMMANDS"}

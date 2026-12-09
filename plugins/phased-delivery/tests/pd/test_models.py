@@ -287,3 +287,18 @@ def test_session_id_from_probe_stream(tmp_path):
                                          [Spawn(lines), Completed(0, "", "")])
     assert has(cmd, ["--resume", FORKED, "--fork-session"])
     assert result.session_id == record["id"] == probe != FORKED and record["from"] == FORKED
+
+
+@pytest.mark.parametrize("config", [None, "run-config"])
+def test_child_env_uses_models_config(tmp_path, monkeypatch, config):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "user"))
+    clock = FakeClock(1000.0)
+    runner = FakeRunner(clock, [Spawn([INIT, RESULT]), Completed(0, "", "")])
+    models = Models(runner, clock, str(tmp_path))
+    models.config = config and str(tmp_path / config)
+    guide = tmp_path / "guide.md"
+    guide.write_text("# Directions\n")
+    (tmp_path / "call").mkdir()
+    models.call(str(guide), ["- Stage: 02.1"], None, PAIR, str(tmp_path / "call"), LIMITS)
+    env = next(c[2] for c in runner.calls if c[0][:2] == ["claude", "-p"])
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / (config or "user"))

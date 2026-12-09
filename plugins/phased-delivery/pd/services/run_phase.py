@@ -7,7 +7,7 @@ import os
 from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
 from pd.data.settings import load_settings
-from pd.effects.sessions import sweep_sessions
+from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
@@ -35,19 +35,21 @@ CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # 
 
 
 def run(ctx) -> int:
-    """Builds ctx's phase (run_context.context's); 0 built, 10 halted. The report goes to stdout. Claude sessions
-    that earlier runs or this one recorded are deleted at start, and this run's on every exit."""
-    return swept(ctx, _loop)
+    """Builds ctx's phase (run_context.context's); 0 built, 10 halted. The report goes to stdout. Its claude calls
+    run in the run's own config folder."""
+    return configured(ctx, _loop)
 
 
-def swept(ctx, loop):
-    """loop(ctx) between sweeps of the claude sessions recorded under the plan's runs/ folder and ctx.work."""
-    sweep_sessions(os.path.join(ctx.plan_dir, "runs"), ctx.top)
-    sweep_sessions(ctx.work, ctx.top)  # a --work folder outside runs/
+def configured(ctx, loop):
+    """loop(ctx) with ctx.models.config at the run's own <work>/claude-config, closed on every exit, after closing
+    the folders crashed runs left under the plan's runs/ folder."""
+    sweep_configs(os.path.join(ctx.plan_dir, "runs"))
+    folder = open_config(ctx.work)
+    ctx.models.config = folder
     try:
         return loop(ctx)
     finally:
-        sweep_sessions(ctx.work, ctx.top)
+        close_config(folder)
 
 
 def _loop(ctx):
