@@ -16,6 +16,8 @@ SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/p
            "report": "implement-in-phases/report.schema.json"}
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
+# each planning layer's answers part, beside its draft part in one schema for every step of a session (D1)
+ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure")  # the driver calls with a report
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
@@ -166,21 +168,28 @@ def _report_finding():
 
 
 def _answers():
-    """Each planning layer's output fields other than questions."""
+    """Each planning layer's output fields other than questions: its draft part and its answers part, each
+    optional, as planner_call checks which part a step must fill."""
     stage = schema("stage")["properties"]["brief"]
     plan = {k: v for k, v in schema("plan").items() if k != "definitions"}
     item = {"type": "object", "additionalProperties": False, "required": ["id", "brief"],
             "properties": {"id": {"type": "string", "pattern": r"^\d\d\.\d+$"}, "brief": _outline_brief(stage)}}
-    brief = _without(stage, ("files", "answers"))
-    return {"plan": {"plan": {**plan, "required": [*plan["required"], "reader_answers"]}}, "brief": {"brief": {**brief, "required": [*brief["required"], "item_answers"]}},
+    answer = stage["properties"]["answers"]["items"]
+    staged = {**answer, "required": ["stage", *answer["required"]],
+              "properties": {"stage": item["properties"]["id"], **answer["properties"]}}
+    return {"plan": {"plan": _without(plan, (ANSWERS["plan"],)),
+                     ANSWERS["plan"]: plan["properties"][ANSWERS["plan"]]},
+            "brief": {"brief": _without(stage, ("files", "answers", ANSWERS["brief"])),
+                      ANSWERS["brief"]: stage["properties"][ANSWERS["brief"]]},
             "outline": {"phase": schema("phase")["properties"]["brief"],
-                        "stages": {"type": "array", "minItems": 1, "items": item}}}
+                        "stages": {"type": "array", "minItems": 1, "items": item},
+                        ANSWERS["outline"]: {"type": "array", "items": staged}}}
 
 
-def _without(stage, keys):
-    """The stage brief schema less keys: files, which the driver copies from the outline, and the outline's answers."""
-    return {**stage, "required": [k for k in stage["required"] if k not in keys],
-            "properties": {k: v for k, v in stage["properties"].items() if k not in keys}}
+def _without(doc, keys):
+    """A schema less keys: a brief's files, which the driver copies from the outline, or a draft's answers part."""
+    return {**doc, "required": [k for k in doc["required"] if k not in keys],
+            "properties": {k: v for k, v in doc["properties"].items() if k not in keys}}
 
 
 def _outline_brief(stage):
