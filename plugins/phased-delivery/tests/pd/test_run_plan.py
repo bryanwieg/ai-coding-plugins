@@ -146,7 +146,8 @@ def test_layer_change_outside_plan_dir_rejected(repo):
     assert not (repo / "app" / "outside.txt").exists()
     runs = planning(repo)["runs"]
     assert (runs[0]["layer"], runs[0]["result"], runs[0]["outside"]) == ("plan", "rejected", ["app/outside.txt"])
-    assert runs[1]["layer"] == "plan" and re.search(r"plan\b.*\bup 1\b", result.stderr), result.stderr
+    assert (runs[1]["layer"], runs[1]["step"]) == ("plan", "retry"), runs
+    assert runs[1]["session"] == runs[0]["session"] and runs[1]["tier"] == runs[0]["tier"], runs
     report = plan(repo, [], "--report")
     assert re.search(r"Boundary rejections: 1\b", report.stdout), report.stdout
 
@@ -341,7 +342,6 @@ def retries(repo, layer, phase):
     return [(r, a) for r, a in zip(runs, argvs) if (r["layer"], r["phase"]) == (layer, phase)]
 
 
-@pytest.mark.xfail(strict=True, reason="O4: planning retries resume the failed session from stage 03.2")
 def test_retry_resumes_the_failed_session(repo, base, tmp_path):
     """O4: a failed plan and a failed outline step are each retried with step retry, resuming the failed session on
     its model, effort and tier with its problems; the outline retry's draft creates candidates, answered in an items
@@ -370,3 +370,19 @@ def test_retry_resumes_the_failed_session(repo, base, tmp_path):
     halted = plan(other, [bad, bad, bad], "--size", "quick")
     assert halted.returncode != 0 and planning(other)["halt"]["reason"] == "plan-failed", halted.stderr
     assert [r["step"] for r, _ in retries(other, "plan", None)] == ["draft", "retry", "retry"]
+
+
+def test_retry_after_an_ended_session_starts_new(repo):
+    """A final-check problem sent back to the accepted outline 01 (nothing uses the contract plan.json gives phase 01,
+    which the outline gate leaves to the full check) runs a retry with no session to resume: a new session recorded
+    as step retry, and no --resume in its claude argv."""
+    unused = outline(P1)["structured"]
+    stages = [{**s, "brief": {**s["brief"], "uses": []}} for s in unused["stages"]]
+    result = plan(repo, [LEVEL1, {"structured": {**unused, "stages": stages}}, outline("02-p/"), outline(P1)],
+                  "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    found = retries(repo, "outline", "01")
+    assert [(r["step"], r["result"]) for r, _ in found] == [("draft", "accepted"), ("retry", "accepted")], found
+    (first, _), (retry, argv) = found
+    assert retry["session"] and retry["session"] != first["session"] and "--resume" not in argv
+    assert "- Problems:" in argv[-1]

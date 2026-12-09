@@ -30,21 +30,23 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     cache_read, cost, seconds, outside, session_id, folder}. Reads only ctx.plan_dir, top, work, git, models, clock
     and routing.
 
-    A draft (step draft or none) starts a new session; an items or retry step forks the session of its after
-    folder with the same pair, schema, tools and guide. session_id is the exchange's: its draft's.
+    A draft (step draft or none), or a retry with no after folder, starts a new session; an items step, or a retry
+    with an after folder, forks the session of that folder with the same pair, schema, tools and guide. session_id
+    is the exchange's: its draft's, or a new session's own.
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
     planning.json, its gate and findings None for the driver's gate to fill."""
     step = ask.get("step") or "draft"
-    draft = step == "draft"
+    after = ask.get("after")
     # each later step its own run folder after the draft's label (D2)
-    label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), not draft and step) if x)
+    label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), step != "draft" and step)
+                     if x)
     folder = call_folder(ctx.work, label)
     job = {"ask": ask, "step": step, "label": label, "folder": folder, "guide": _prefix(ctx.work),
-           "exchange": None if draft else _exchange(ask["after"]),
+           "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
-                    "session": {"mode": "new"} if draft else {"mode": "fork", "after": ask["after"]}}}
+                    "session": {"mode": "new"} if after is None else {"mode": "fork", "after": after}}}
     result, tried = _tries(ctx, job)
     verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step)
     session = _record(ctx, job, result, {**tried, "result": verdict})
@@ -162,7 +164,7 @@ def _record(ctx, job, result, outcome):
     """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share; the
     exchange's session id, which the run records."""
     ask, pair = job["ask"], job["pair"]
-    session = result.session_id if job["step"] == "draft" else job["exchange"]
+    session = result.session_id if pair["session"]["mode"] == "new" else job["exchange"]
     run = {"layer": ask["layer"], "phase": ask.get("phase"), "stage": ask.get("stage"),
            "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"], "tier": pair["tier"],
            "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,

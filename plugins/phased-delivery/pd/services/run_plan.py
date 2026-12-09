@@ -78,11 +78,19 @@ def _carry(ctx, action):
 
 
 def _call(ctx, action):
-    """One planning call of action's layer, its output written and gated; its outcome for the next decision."""
+    """One planning call of action's layer, its output written and gated; its outcome for the next decision, with
+    the pair it took, which a retry of it resumes. A retry that resumes carries its pair."""
     a = action.args
+    pair = a.get("pair") or _pair(ctx, a)
+    return {**_step(ctx, a, pair), "pair": pair}
+
+
+def _step(ctx, a, pair):
+    """The call of action args a at pair, its output written and gated: its outcome. A retry is step retry, forking
+    its after folder's session when it has one."""
     layer, phase = a["layer"], a["phase"]
-    pair = _pair(ctx, a)
-    res = planner_call(ctx, {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a)}, pair)
+    again = {"step": "retry", "after": a.get("after")} if a.get("retry") else {}
+    res = planner_call(ctx, {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a), **again}, pair)
     found, out = _found(res), res["output"]
     if res["result"] != "accepted":
         return found
@@ -97,9 +105,11 @@ def _call(ctx, action):
 
 
 def _found(res):
-    """A call's outcome for the next decision: its result, the paths it changed and, when it asked, its questions."""
+    """A call's outcome for the next decision: its result, the paths it changed, its folder and session, which a
+    retry resumes, and, when it asked, its questions."""
     asked = {"questions": res["output"]["questions"]} if res["result"] == "questions" else {}
-    return {"result": res["result"], "outside": res["outside"], **asked}
+    return {"result": res["result"], "outside": res["outside"], "folder": res["folder"],
+            "session": res["session_id"], **asked}
 
 
 def _judged(ctx, found, problems):
