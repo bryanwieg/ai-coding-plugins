@@ -695,8 +695,10 @@ def test_prepare_writes_outline_briefs(tmp_path):
     built(result)
     assert calls(repo) == len(HAPPY) + 2
     assert json.loads(between.read_text())["brief"] == outline
-    first, second = call_inputs(tmp_path / "work", "brief-01.1")
+    [first] = call_inputs(tmp_path / "work", "brief-01.1")
+    [second] = call_inputs(tmp_path / "work", "brief-01.1-retry")
     assert "- Plan-check problems:" not in first and "- Plan-check problems:" in second, second
+    assert call_labels(tmp_path / "work")[:2] == ["brief-01.1", "brief-01.1-retry"]
     in_order(result, ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption",
                       "[driver] stage 01.1: build"])
     brief = [x for x in result.stderr.splitlines() if x.startswith("[driver] brief")]
@@ -704,8 +706,9 @@ def test_prepare_writes_outline_briefs(tmp_path):
     assert read(repo, "01.1.json")["brief"] == full
     assert read(repo, "01.2.json")["brief"] == before
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
-    assert [(x["layer"], x["stage"], x["result"], bool(x["gate"])) for x in runs] == [
-        ("brief", "01.1", "failed", True), ("brief", "01.1", "accepted", False)]
+    assert [(x["layer"], x["stage"], x["step"], x["result"], bool(x["gate"])) for x in runs] == [
+        ("brief", "01.1", "draft", "failed", True), ("brief", "01.1", "retry", "accepted", False)]
+    assert runs[0]["session"] == runs[1]["session"]
 
 
 def item_answer(id, verdict, reason="r", command="", file=""):
@@ -746,8 +749,11 @@ def test_brief_items_gate(tmp_path):
     first = call_inputs(tmp_path / "work", "brief-01.1")[0]
     assert "- Items:" in first and '"id": "k1"' in first and '"id": "c1"' in first, first
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
-    assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "failed")] * 2 + [
-        ("draft", "drafted"), ("items", "accepted")], runs
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "failed")] + [
+        ("retry", "drafted"), ("items", "failed")] + [("retry", "drafted"), ("items", "accepted")], runs
+    assert len({(x["model"], x["effort"], x["tier"], x["session"]) for x in runs}) == 1, runs
+    log = (repo.parent / "claude.log").read_text().splitlines()[1:7]  # after the version check, the brief's six steps
+    assert [x.count("--resume") for x in log] == [0, 1, 1, 1, 1, 1], log
     first_gate, second_gate = ({p["kind"]: p["msg"] for p in x["gate"] if p["kind"].startswith("item")}
                                for x in runs[1:4:2])
     assert "k1" in first_gate["item-repeated"] and "k9" in first_gate["item-unknown"], runs

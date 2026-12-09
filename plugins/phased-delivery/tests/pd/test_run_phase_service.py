@@ -285,6 +285,24 @@ def test_brief_items_step_lists_the_drafts_items(tmp_path):
     assert not runs[-1]["gate"], runs
 
 
+def test_brief_retry_resumes_the_failed_session(tmp_path):
+    """A brief whose first draft fails its gate is retried by a call resuming that session on the same model, effort
+    and tier; the retry draft adds a load fact, so an items step in its session precedes the one gate."""
+    repo, draft, union, answers = brief_repo(tmp_path)
+    plain = {**draft, "load": {**draft["load"], "semantics": []}}
+    throughs.drive(repo, [{"structured": {"brief": {**plain, "title": "Renamed"}}}, {"structured": {"brief": draft}},
+                          {"structured": {"item_answers": answers}}, throughs.REVISED_NOTHING],
+                   table=throughs.PLUGIN / "models.json")
+    runs = [x for x in json.loads((repo / throughs.PLAN_DIR / "planning.json").read_text())["runs"]
+            if x["stage"] == "01.1"]
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "failed"), ("retry", "drafted"),
+                                                         ("items", "accepted")], runs
+    assert len({(x["model"], x["effort"], x["tier"], x["session"]) for x in runs}) == 1, runs
+    log = (tmp_path / "claude.log").read_text().splitlines()[1:4]
+    assert [x.count("--resume") for x in log] == [0, 1, 1], log
+    assert "- Step: items" in throughs.call_inputs(tmp_path / "work", "brief-01.1-items")[0]
+
+
 def sessions_run(tmp_path, last):
     """A phase run in tmp_path of a brief with its items step, a build, a review finding on it and its fix taking
     last, each fake claude call writing a session file under its CLAUDE_CONFIG_DIR: (result, stage 01.1's record)."""

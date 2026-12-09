@@ -103,7 +103,7 @@ NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT
 
 PASSES = ("conformance", "structure", "reuse")
 PRACTICE_PASSES = ("structure", "reuse")
-BRIEF_TRIES = 3  # D4: tries of one brief in a run, up 0, 1 and 2
+BRIEF_TRIES = 3  # D4: tries of one brief in a run
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 SIZE_KINDS = ("limit", "growth", "split", "dense")  # measured kinds the reviser resolves before the ladder does
 PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for its goal; the goal needs more "
@@ -190,7 +190,7 @@ def _after_prepare(state, last, run):
         return _halt("revise-failed", last["plan_check"], "prepare")
     outline = None if last.get("plan_check") else _first_outline(state)
     if outline:  # briefs are written just in time, before the prepare review and any build
-        return _brief(outline, run, last, 0, [])
+        return _brief(outline, run, last, {"up": 0}, [])
     if not last["fresh"]:
         return _stages(state, run)
     why = _prepare_reason(state.phase["brief"], last.get("plan_check"))
@@ -204,31 +204,35 @@ def _first_outline(state):
     return next((sid for sid in build_order(state.stages) if is_outline(state.stages[sid]["brief"])), None)
 
 
-def _brief(sid, run, last, up, problems):
-    """The brief call for sid at ladder step up; fresh and plan_check ride along for the prepare step after, and
-    shown keeps the problems this try sees, since its result's problems replace them."""
-    return Action("brief", sid, {"up": up, "problems": problems, "shown": problems, "run": run, "fresh": last["fresh"],
-                                 "plan_check": last.get("plan_check")})
+def _brief(sid, run, last, tried, problems):
+    """The brief call for sid; tried holds its ladder step `up` and, for a retry, the `tries` made and the `after`
+    folder and `pair` it resumes. fresh and plan_check ride along for the prepare step after, and shown keeps the
+    problems this try sees, since its result's problems replace them."""
+    return Action("brief", sid, {"tries": 0, **tried, "problems": problems, "shown": problems, "run": run,
+                                 "fresh": last["fresh"], "plan_check": last.get("plan_check")})
 
 
 def _after_brief(state, last, run):
-    """The next brief, the same one again with its problems at the next up, a halt, or the prepare step's rest.
+    """The next brief, the same one again with its problems at the same up, a halt, or the prepare step's rest.
 
-    A failed try carries at least one problem, and its retry gets those and every earlier try's; questions mean the
-    call answered with questions.json.
+    A failed try carries at least one problem, and its retry gets those and every earlier try's, resuming the failed
+    try's folder on its pair when it found one; the cap counts tries, not up. Questions mean the call answered with
+    questions.json.
     """
-    sid, problems, up = last["stage"], last.get("problems"), last["up"]
+    sid, problems, tries = last["stage"], last.get("problems"), last.get("tries", 0)
     if last.get("questions"):
         return _halt("brief-questions", f"stage {sid}: the brief call asked questions, in questions.json",
                      "prepare", sid)
     if not problems:
         return _after_prepare(state, {**last, "kind": "prepare", "step": "check"}, run)
-    if up + 1 >= BRIEF_TRIES:
+    if tries + 1 >= BRIEF_TRIES:
         text = "; ".join(f"{p['file'] or p['where']}: {p['msg']}" for p in problems)
         return _halt("brief-failed", f"stage {sid}: the brief failed {BRIEF_TRIES} tries: {text}", "prepare", sid)
     # every try starts from the outline, so a retry sees every earlier try's problems, not only the last one's
     shown = last.get("shown", [])
-    return _brief(sid, run, last, up + 1, [*shown, *(p for p in problems if p not in shown)])
+    resume = {"after": last["folder"], "pair": last["pair"]} if last.get("folder") else {}
+    tried = {"up": last["up"], "tries": tries + 1, **resume}
+    return _brief(sid, run, last, tried, [*shown, *(p for p in problems if p not in shown)])
 
 
 def _prepare_reason(brief, plan_failed):
@@ -262,7 +266,7 @@ def _briefs_then_stages(state, run):
     """After the prepare review: the briefs still outlines first, since a failed plan-check skipped them."""
     outline = _first_outline(state)
     # fresh False: the prepare review is not run a second time
-    return _brief(outline, run, {"fresh": False}, 0, []) if outline else _stages(state, run)
+    return _brief(outline, run, {"fresh": False}, {"up": 0}, []) if outline else _stages(state, run)
 
 
 def _count(run, key, sid):

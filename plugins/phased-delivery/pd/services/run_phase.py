@@ -158,15 +158,17 @@ def _brief(ctx, action):
     sid, args = action.stage, action.args
     path = os.path.join(ctx.pdir, f"{sid}.json")
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
-    pair = route(ctx, "prepare", needs(dims), {"up": args["up"]})
+    pair = args.get("pair") or route(ctx, "prepare", needs(dims), {"up": args["up"]})
     say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
              f"- Stage file: `{path}`", *_bullets("- Items:", _list_items(ctx, path, dims)),
              *_bullets("- Plan-check problems:", args["problems"])]
-    ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines}
-    job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path)}
+    again = {"step": "retry", "after": args.get("after")} if args["tries"] else {}
+    ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
+    job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
     res = planner.planner_call(ctx, ask, pair)
-    return _ended(ctx, ask, res) or _drafted(ctx, job, res)
+    ended = _ended(ctx, ask, res)
+    return {**ended, "folder": None, "pair": pair} if ended else _drafted(ctx, {**job, "folder": res["folder"]}, res)
 
 
 def _ended(ctx, ask, res):
@@ -196,15 +198,15 @@ def _drafted(ctx, job, res):
     ended = _ended(ctx, ask, step)
     if ended:
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline
-        return ended
-    given = step["output"]
+        return {**ended, "folder": job["folder"], "pair": job["pair"]}
+    given, job = step["output"], {**job, "folder": step["folder"]}
     problems = _write_brief(ctx, job, {**given.get("brief", draft), "item_answers": given["item_answers"]})
     return _brief_gated(ctx, job, problems or _phase_errors(ctx))
 
 
 def _brief_gated(ctx, job, problems):
     """The gated step's run amended with problems: the outline put back on any, else the items answered and the
-    readers counted; {problems}."""
+    readers counted; {problems, folder, pair}: the last accepted call's folder and pair, which a retry resumes."""
     if problems:
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline, not a brief that failed
     else:
@@ -212,7 +214,7 @@ def _brief_gated(ctx, job, problems):
     _amend_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
     if not problems:
         _count_readers(ctx, job["ask"]["stage"], job["path"])
-    return {"problems": problems}
+    return {"problems": problems, "folder": job["folder"], "pair": job["pair"]}
 
 
 def _amend_run(ctx, fields):

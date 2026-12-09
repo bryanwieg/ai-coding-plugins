@@ -213,13 +213,15 @@ STEPS = [  # old test, state, (kind, stage, the args expected among the action's
      ("brief", "01.2", {"up": 0, "problems": []})),
     ("brief: a failed gate again at the next up with its problems", state(
         OUTLINES, did("brief", "01.1", up=0, problems=[PROBLEM], fresh=True)),
-     ("brief", "01.1", {"up": 1, "problems": [PROBLEM]})),
-    ("brief: the third try", state(OUTLINES, did("brief", "01.1", up=1, problems=[PROBLEM], fresh=True)),
-     ("brief", "01.1", {"up": 2, "problems": [PROBLEM]})),
+     ("brief", "01.1", {"up": 0, "tries": 1, "problems": [PROBLEM]})),
+    ("brief: the third try", state(OUTLINES, did("brief", "01.1", up=0, tries=1, problems=[PROBLEM], fresh=True)),
+     ("brief", "01.1", {"up": 0, "tries": 2, "problems": [PROBLEM]})),
     ("brief: a retry keeps the earlier tries' problems", state(OUTLINES, did(
-        "brief", "01.1", up=1, shown=[PROBLEM], problems=[{**PROBLEM, "msg": "no files"}, PROBLEM], fresh=True)),
-     ("brief", "01.1", {"up": 2, "problems": [PROBLEM, {**PROBLEM, "msg": "no files"}]})),
-    ("brief: the third failure halts", state(OUTLINES, did("brief", "01.1", up=2, problems=[PROBLEM], fresh=True)),
+        "brief", "01.1", up=0, tries=1, shown=[PROBLEM], problems=[{**PROBLEM, "msg": "no files"}, PROBLEM],
+        fresh=True)),
+     ("brief", "01.1", {"up": 0, "tries": 2, "problems": [PROBLEM, {**PROBLEM, "msg": "no files"}]})),
+    ("brief: the third failure halts", state(OUTLINES, did("brief", "01.1", up=0, tries=2, problems=[PROBLEM],
+                                                           fresh=True)),
      halted("brief-failed", "prepare", "01.1", "stage 01.1: the brief failed 3 tries: src/a.py: no goal")),
     ("brief: questions halt", state(OUTLINES, did("brief", "01.1", up=0, problems=[], questions=True, fresh=True)),
      halted("brief-questions", "prepare", "01.1", "stage 01.1: the brief call asked questions, in questions.json")),
@@ -283,3 +285,19 @@ def test_every_halt_reason_is_in_the_phase_schema():
     from pathlib import Path
     schema = json.loads((Path(__file__).parents[2] / "skills/plan-in-phases/phase.schema.json").read_text())
     assert set(NEXT) <= set(schema["definitions"]["halt_reason"]["enum"])
+
+
+def test_brief_retry_resumes_the_failed_try():
+    pair = {"model": "m", "effort": "high", "tier": 1}
+    failed = did("brief", "01.1", up=1, tries=0, problems=[PROBLEM], fresh=True, folder="/w/03-brief-01.1", pair=pair)
+    retry = next_action(state(OUTLINES, failed))
+    assert {k: retry.args[k] for k in ("up", "tries", "after", "pair")} == {
+        "up": 1, "tries": 1, "after": "/w/03-brief-01.1", "pair": pair}
+    # a try that found no folder retries on the same up with no session to resume
+    bare = next_action(state(OUTLINES, did("brief", "01.1", up=1, tries=0, problems=[PROBLEM], fresh=True,
+                                           folder=None, pair=pair)))
+    assert (bare.args["up"], bare.args["tries"]) == (1, 1) and "after" not in bare.args and "pair" not in bare.args
+    # the cap counts tries: up 0 on the third failure halts, up 2 on the second does not
+    third = next_action(state(OUTLINES, {**failed, "up": 0, "tries": 2}))
+    assert third.kind == "halt" and third.args["reason"] == "brief-failed"
+    assert next_action(state(OUTLINES, {**failed, "up": 2, "tries": 1})).kind == "brief"
