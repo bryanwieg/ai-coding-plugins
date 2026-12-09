@@ -245,15 +245,20 @@ def test_plan_items_step_lists_readers(repo):
     assert stored["reader_answers"] == [affected]
 
 
-@pytest.mark.xfail(strict=True, reason="02.5 runs the outline call's items step")
-def test_outline_items_step_answers_candidates(repo):
-    """O2: phase 01's outline draft gives 01.2 a retired name and a secret, so routing candidates one-fact and
-    band-edge hold; the items step lists them as c items of 01.2, and their answers land in 01.2's answers."""
+def candidate_draft():
+    """Phase 01's outline draft giving its last stage a retired name and a secret, so routing candidates one-fact and
+    band-edge hold for it unanswered; the draft and that stage's id."""
     draft = outline(P1)
     stages = draft["structured"]["stages"]
     last = stages[-1]["brief"]
     stages[-1] = {**stages[-1], "brief": {**last, "load": {**LOAD, "retires": ["old_check"], "semantics": ["secrets"]}}}
-    sid = stages[-1]["id"]
+    return draft, stages[-1]["id"]
+
+
+def test_outline_items_step_answers_candidates(repo):
+    """O2: phase 01's outline draft gives 01.2 a retired name and a secret, so routing candidates one-fact and
+    band-edge hold; the items step lists them as c items of 01.2, and their answers land in 01.2's answers."""
+    draft, sid = candidate_draft()
     answers = [{"stage": sid, "candidate": c, "answer": "keep", "reason": "both facts stand"}
                for c in ("one-fact", "band-edge")]
     items = {"structured": {"answers": answers}}
@@ -267,6 +272,24 @@ def test_outline_items_step_answers_candidates(repo):
     runs = [x for x in planning(repo)["runs"] if x["layer"] == "outline" and x["phase"] == "01"]
     assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "accepted")], runs
     assert not any(p["kind"] == "candidate-unanswered" for p in runs[-1]["gate"] or []), runs
+
+
+def test_outline_items_step_keep_needs_reason(repo):
+    """A keep answer with a blank reason leaves one-fact unanswered and an answer naming the unlisted stage 01.1 is
+    dropped: the items run fails with candidate-unanswered, the draft stays drafted, and the retry's questions halt."""
+    draft, sid = candidate_draft()
+    answers = [{"stage": sid, "candidate": "one-fact", "answer": "keep", "reason": " "},
+               {"stage": sid, "candidate": "band-edge", "answer": "keep", "reason": "one contract"},
+               {"stage": "01.1", "candidate": "one-fact", "answer": "keep", "reason": "not listed"}]
+    asked = {"structured": {"questions": [QUESTION]}}
+    result = plan(repo, [LEVEL1, draft, {"structured": {"answers": answers}}, asked], "--size", "quick")
+    assert result.returncode == 10, result.stderr
+    runs = [x for x in planning(repo)["runs"] if x["layer"] == "outline" and x["phase"] == "01"]
+    assert [(x["step"], x["result"]) for x in runs[:2]] == [("draft", "drafted"), ("items", "failed")], runs
+    assert [(p["kind"], p["where"]) for p in runs[1]["gate"]] == [("candidate-unanswered", sid)], runs
+    assert "one-fact" in runs[1]["gate"][0]["msg"], runs
+    first = json.loads((repo / "plan" / P1 / "01.1.json").read_text())["brief"]["answers"]
+    assert first == [], first
 
 
 def test_sessions_deleted_after_accepted_and_halted_runs(repo, monkeypatch):

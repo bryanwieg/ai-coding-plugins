@@ -21,7 +21,7 @@ from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_pr
 from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
-from pd.rules.pushback import pushback_problems, routed, tier_mix
+from pd.rules.pushback import answer_problems, pushback_problems, routed, tier_mix
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
 from pd.rules.tiers import choose
@@ -39,12 +39,14 @@ STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 class Checked(NamedTuple):
-    """A check's problems, the files it rendered, the documents whose quotes it checked and the plan's tier mix."""
+    """A check's problems, the files it rendered, the documents whose quotes it checked, the plan's tier mix and the
+    c items of the held routing candidates its routed outline stages leave open, each with its `stage`."""
 
     problems: list[dict]
     rendered: list[str]
     quotes: list[str]
     tiers: dict = {}  # noqa: RUF012 -- read only
+    items: list = []  # noqa: RUF012 -- read only
 
 
 def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
@@ -79,7 +81,19 @@ def _checked(plan_dir, repo, docs, mode):
     stages = flatten(staged)
     rendered = write(plan_dir, plan, staged, clean) if clean and not mode["gate"] else []
     return Checked(problems + pushback_problems(stages, fmt == LAYERED, scope), rendered, sorted(raw),
-                   tier_mix(stages))
+                   tier_mix(stages), _open_items(stages))
+
+
+def _open_items(stages):
+    """D5: the routed stages' held routing candidates that answer_problems finds open, as c items with their stage."""
+    tiered = [(sid, s) for sid, s in stages.items() if "tier" in s]
+    entries = itertools.chain.from_iterable(_open_candidates(sid, s) for sid, s in tiered)
+    return [{"id": f"{LETTERS['candidate']}{n}", "kind": "candidate", **e} for n, e in enumerate(entries, 1)]
+
+
+def _open_candidates(sid, s):
+    return [{"evidence": f"routing candidate {c} holds at tier {s['tier']['tier']}", "rule": c, "file": "", "stage": sid}
+            for c in s["held"] if answer_problems(sid, {**s, "held": [c]})]
 
 
 def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked:

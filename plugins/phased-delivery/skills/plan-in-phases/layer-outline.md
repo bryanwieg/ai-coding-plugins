@@ -26,6 +26,19 @@ The driver fills in these lines, in this order, each present when it applies:
 - Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
 - Findings: the architecture review's `build` findings for this phase, on every outline call, and the outline review's `now` findings on a revise, each followed by one JSON bullet per item
 
+The outline call answers in two steps of one session. The draft, from the
+lines above, returns `phase` and `stages`. When the routing candidates that
+hold for the written outline are left unanswered by their stages' `answers`,
+the driver marks the draft drafted and sends an items step: its input is the
+line `- Step: items` after the layer, then an Items line listing each such
+candidate as a `c` item, one JSON bullet each, with the `stage` it holds for
+and the candidate's name as its `rule`. The items step returns the top-level
+`answers` part, one `{stage, candidate, answer, reason}` per listed item, its
+answer as under "Needs and answers"; the driver adds each to that stage's
+`answers` and drops an entry naming a stage or candidate it did not list. It
+may also return `phase` and `stages`, which then replace the draft. A draft
+with no unanswered candidate gets no items step and is gated as it stands.
+
 ## What to settle
 
 Settle the phase brief first, then each stage in build order.
@@ -158,6 +171,7 @@ Each of these has failed an outline before; check the answer against each.
 ## Output
 
 One JSON object matching the call's schema: `phase`, the phase brief, and
-`stages`, each an `id` (NN.n) and its outline brief; or `questions`, each
+`stages`, each an `id` (NN.n) and its outline brief, from the draft;
+`answers`, from the items step; or `questions`, each
 with its options, a recommendation and why. The driver writes the files; edit
 no file.

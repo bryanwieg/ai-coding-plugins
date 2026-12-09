@@ -93,7 +93,7 @@ def _call(ctx, action):
         return {**found, "findings": out["findings"]}
     if layer == "plan":
         return _plan_steps(ctx, pair, res)
-    return _judged(ctx, found, _write_outline(ctx, phase, out))
+    return _outline_steps(ctx, {"phase": phase, "pair": pair}, res)
 
 
 def _found(res):
@@ -120,14 +120,48 @@ def _plan_steps(ctx, pair, res):
     if not asked:
         return _judged(ctx, _found(res), _plan_errors(ctx))
     _amend_run(ctx, {"result": "drafted"})
-    lines = ["- Layer: plan", "- Step: items", "- Items:", *(f"  - {json.dumps(x)}" for x in asked)]
-    ask = {"layer": "plan", "phase": None, "stage": None, "inputs": lines, "step": "items", "after": res["folder"]}
-    items = planner_call(ctx, ask, pair)
+    items = planner_call(ctx, _items_ask("plan", None, asked, res["folder"]), pair)
     if items["result"] != "accepted":
         return _found(items)
     given = items["output"]
     _write_plan(ctx, given.get("plan", out["plan"]), [*answers, *given["reader_answers"]])
     return _judged(ctx, _found(items), _plan_errors(ctx))
+
+
+def _outline_steps(ctx, call, res):
+    """D5: write the outline draft of call's phase ungated; with routing candidates it leaves open, mark the draft
+    drafted and fork an items step at call's pair listing them, then write its outline, when it returns one, with its
+    answers. Then gate the outline once."""
+    phase, out = call["phase"], res["output"]
+    _write_outline(ctx, phase, out)
+    listed = _outline_check(ctx, phase)
+    if not listed.items:
+        return _judged(ctx, _found(res), _errors(listed))
+    _amend_run(ctx, {"result": "drafted"})
+    items = planner_call(ctx, _items_ask("outline", phase, listed.items, res["folder"]), call["pair"])
+    if items["result"] != "accepted":
+        return _found(items)
+    given = items["output"]
+    _write_outline(ctx, phase, _with_answers({**out, **given}, given["answers"], listed.items))
+    return _judged(ctx, _found(items), _errors(_outline_check(ctx, phase)))
+
+
+def _items_ask(layer, phase, items, after):
+    """The ask of layer's items step listing items, forked from the after folder's step."""
+    lines = [f"- Layer: {layer}", "- Step: items", "- Items:", *(f"  - {json.dumps(x)}" for x in items)]
+    return {"layer": layer, "phase": phase, "stage": None, "inputs": lines, "step": "items", "after": after}
+
+
+def _with_answers(out, answers, items):
+    """The outline out with each answer to a listed candidate item added to its stage's answers; others dropped."""
+    listed = {(x["stage"], x["rule"]) for x in items}
+    given = [a for a in answers if (a["stage"], a["candidate"]) in listed]
+    return {**out, "stages": [_stage_answered(s, given) for s in out["stages"]]}
+
+
+def _stage_answered(s, given):
+    own = [{k: v for k, v in a.items() if k != "stage"} for a in given if a["stage"] == s["id"]]
+    return {**s, "brief": {**s["brief"], "answers": [*s["brief"].get("answers", []), *own]}}
 
 
 def _pair(ctx, a):
@@ -238,7 +272,7 @@ def _with_files(ph, added):
 
 
 def _write_outline(ctx, phase, out):
-    """Write phase's folder from level 2's output, a retry's stages replacing the last try's, and gate it."""
+    """Write phase's folder from level 2's output, a retry's stages replacing the last try's."""
     d = os.path.join(ctx.plan_dir, _entry(ctx, phase)["dir"])
     os.makedirs(d, exist_ok=True)
     for name in stage_names(d):
@@ -247,7 +281,11 @@ def _write_outline(ctx, phase, out):
     for s in out["stages"]:
         save_json(os.path.join(d, f"{s['id']}.json"), {"brief": s["brief"], "record": {}})
     _set_depends(ctx, phase)
-    return _errors(gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, _docs(ctx), phase))
+
+
+def _outline_check(ctx, phase):
+    """plan-check --outline-phase on phase's folder as written."""
+    return gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, _docs(ctx), phase)
 
 
 def _set_depends(ctx, phase):
