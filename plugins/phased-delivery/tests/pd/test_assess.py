@@ -556,7 +556,6 @@ def planning_run(layer, stage, tier, result="accepted", **fields):
             "gate": None, "findings": None, "outside": [], **fields}
 
 
-@pytest.mark.xfail(strict=True, reason="02.3 counts each layer's calls by step")
 def test_planning_steps_counted_per_layer():
     """O9: a layer's line counts its calls by step; a run without step is a draft."""
     runs = [planning_run("brief", "01.1", 1, "drafted", step="draft"),
@@ -575,8 +574,8 @@ PLANNING_CALLS = """- architecture 01: r m high, tier 3, 100 tokens, 40 cache re
 - brief 01.1: r m high, tier 1, 100 tokens, 40 cache read, $0.50, 30s, accepted
 - brief 01.2: r m high, tier None, ? tokens, 40 cache read, ?, 30s, accepted
 - brief 01.2: r m high, tier 1, 100 tokens, 40 cache read, $0.50, 30s, rejected
-- Layer architecture: 1 calls, tokens 100, cache read 40, cost $0.50, seconds 30
-- Layer brief: 4 calls, tokens 300 (1 unknown), cache read 160, cost $1.50 (1 unknown), seconds 120
+- Layer architecture: 1 calls (draft 1), tokens 100, cache read 40, cost $0.50, seconds 30
+- Layer brief: 4 calls (draft 4), tokens 300 (1 unknown), cache read 160, cost $1.50 (1 unknown), seconds 120
 - Boundary rejections: 1
 - Item verdicts: candidate keep sonnet high 1, kept kept sonnet high 1
 - Tiers as planned: 1: 2; estimated build cost: 4

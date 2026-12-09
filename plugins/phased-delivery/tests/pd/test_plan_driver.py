@@ -195,7 +195,8 @@ def test_planning_report(tmp_path):
     planning = {"runs": [{**RUN, "layer": "plan", "role": "plan", "phase": None, "result": "rejected", "outside": ["app/x.py"],
                           "tokens": None, "cost": None},
                          RUN, {**RUN, "layer": "outline-review", "role": "pass", "findings": [NOW]},
-                         {**RUN, "result": "stalled", "cost": "unknown"}],
+                         {**RUN, "result": "stalled", "cost": "unknown"},
+                         {**RUN, "step": "draft", "result": "drafted"}, {**RUN, "step": "items"}],
                 "halt": {"reason": "questions", "detail": "asked 1"}, "halts": [],
                 "planned_tiers": {"1": {"stages": 2, "cost": 1.5}, "3": {"stages": 1, "cost": 4}}}
     def item(kind, verdict, **fields):
@@ -216,6 +217,8 @@ def test_planning_report(tmp_path):
         "  - outline 01: outline opus high, tier 3, 1200 tokens, 800 cache read, $0.50, 42s, accepted",
         "  - outline-review 01: pass opus high, tier 3, 1200 tokens, 800 cache read, $0.50, 42s, accepted, 1 findings",
         "  - outline 01: outline opus high, tier 3, 1200 tokens, 800 cache read, ?, 42s, stalled",
+        "  - outline 01 draft: outline opus high, tier 3, 1200 tokens, 800 cache read, $0.50, 42s, drafted",
+        "  - outline 01 items: outline opus high, tier 3, 1200 tokens, 800 cache read, $0.50, 42s, accepted",
         "Boundary rejections: 1",
         "  - plan: app/x.py",
         "Item verdicts: candidate keep sonnet high 1, kept kept sonnet high 2",

@@ -53,7 +53,9 @@ def _first_builds(phases):
 
 def _layer_line(layer, runs):
     mine = [x for x in runs if x["layer"] == layer]
-    return (f"- Layer {layer}: {len(mine)} calls, tokens {_total(mine, 'tokens', '{}')}, cache read "
+    steps = Counter(x.get("step", "draft") for x in mine)
+    by_step = ", ".join(f"{name} {steps[name]}" for name in ("draft", "items", "retry") if steps[name])
+    return (f"- Layer {layer}: {len(mine)} calls ({by_step}), tokens {_total(mine, 'tokens', '{}')}, cache read "
             f"{_total(mine, 'cache_read', '{}')}, cost {_total(mine, 'cost', '${:.2f}')}, "
             f"seconds {_total(mine, 'seconds', '{}')}")
 
