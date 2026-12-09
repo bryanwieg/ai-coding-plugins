@@ -17,7 +17,7 @@ from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
 from pd.rules.load import needs
 from pd.rules.routing import is_top
-from pd.services.calls import call, keep_handoff, keep_patch, record_charged, route, stage_pair
+from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_charged, route, stage_pair
 from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
@@ -81,7 +81,8 @@ def _pass(ctx, stages, kind, rnd, standard=False):
     if kind == "reuse" or (kind != "conformance" and rnd == 2):
         save_json(path, {"findings": [], "verdict": "ready"})
         return None
-    lines, routed = _conformance(ctx, stages) if kind == "conformance" else _practice(ctx, stages, (kind, rnd))
+    lines, routed = (_conformance(ctx, stages) if kind == "conformance"
+                     else _practice(ctx, stages, (kind, rnd)))
     pair = route(ctx, "review", {}, {}) if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     ask = _ask(name[:-5], kind, None, lines, "review")
@@ -275,7 +276,8 @@ def _ladder(ctx, fix):
         if verdict == "halt":
             raise Halt("fix-failed", what)
         if verdict == "move":
-            say(f"fix {fix['stage']}: the fix needs {', '.join(at['outside'])}, which {what['stage']} owns: fixing there")
+            say(f"fix {fix['stage']}: the fix needs {', '.join(at['outside'])}, which {what['stage']} "
+                "owns: fixing there")
             fix, at = what, _FIRST
             continue
         up = 1 if verdict == "up" else _rung(ctx, fix, at)
@@ -289,7 +291,8 @@ def _rung(ctx, fix, at):
     """The next step up the ladder above the last try at whose pair the stage may try, or None when the ladder is
     used up: a ladder moved fewer steps than asked repeats its last pair."""
     sid, up, below = fix["stage"], at["up"] + 1, at["pair"]
-    inputs = prompt_inputs(call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"])), "fix", sid)[0]
+    record = call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"]))
+    inputs = prompt_inputs(record, "fix", sid)[0]
     while True:
         pair = _fix_pair(ctx, fix, up, inputs)
         if (pair["model"], pair["effort"]) == (below["model"], below["effort"]):
@@ -310,7 +313,7 @@ def _fix_try(ctx, fix, at):
     pair = _fix_pair(ctx, fix, at["up"], prompt_inputs(prepared, "fix", sid)[0])
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
-                     "prepared": prepared, **_fork(ctx, sid, pair)}, pair)
+                     "prepared": prepared, **fork_ask(ctx, sid, pair)}, pair)
     logged = record_charged(ctx, sid, pair, res, flags)
     report = res["report"] or {}
     stopped = stop_why(report)
@@ -327,14 +330,6 @@ def _fix_try(ctx, fix, at):
     restore(ctx)
     return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
                  "stopped": bool(stopped), "outside": (report["reason"] or {}).get("paths", []) if stopped else []}
-
-
-def _fork(ctx, sid, pair):
-    """A fix's ask session (D8): a fork of the stage's last accepted build on pair's model and effort, in this run."""
-    last = ([x for x in read_stages(ctx)[sid]["record"].get("attempts", []) if not x["fix"] and x["result"] == "accepted"] or [{}])[-1]
-    folder = last.get("session", {}).get("folder", "")
-    same = (last.get("model"), last.get("effort")) == (pair["model"], pair["effort"])
-    return {"session": {"mode": "fork", "after": folder}} if same and os.path.dirname(folder) == ctx.work else {}
 
 
 def _fix_pair(ctx, fix, up, inputs):

@@ -360,10 +360,10 @@ def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
     ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
     pair = {"model": "m0", "effort": "high"}
     here = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
-    assert review_fix._fork(ctx, "01.1", pair) == {"session": {"mode": "fork", "after": here["folder"]}}
+    assert calls.fork_ask(ctx, "01.1", pair) == {"session": {"mode": "fork", "after": here["folder"]}}
     built(phase, "01.1", "m0", tmp_path / "old-work" / "03-build-01.1")
-    assert review_fix._fork(ctx, "01.1", pair) == {}
+    assert calls.fork_ask(ctx, "01.1", pair) == {}
     doc = json.loads((phase / "01.1.json").read_text())
     del doc["record"]["attempts"][0]["session"]
     (phase / "01.1.json").write_text(json.dumps(doc))
-    assert review_fix._fork(ctx, "01.1", pair) == {}
+    assert calls.fork_ask(ctx, "01.1", pair) == {}

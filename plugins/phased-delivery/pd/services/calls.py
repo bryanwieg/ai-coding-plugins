@@ -72,7 +72,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
-            "edited": briefs or bool(added), "folder": folder, "session": _session(ask, result, folder), **timed, **_counts(result),
+            "edited": briefs or bool(added), "folder": folder, "session": _session(ask, result, folder), **timed,
+            **_counts(result),
             **_reported(ask, result, folder)}
 
 
@@ -84,6 +85,17 @@ def _session(ask, result, folder):
         return None
     parent = load_json(os.path.join(asked["after"], "session.json")).get("id") if asked["mode"] == "fork" else None
     return {"id": result.session_id, "mode": asked["mode"], "from": parent, "folder": folder}
+
+
+def fork_ask(ctx, sid: str, pair: dict) -> dict:
+    """A fix's ask session (D8): a fork of the stage's last accepted build when pair's model and effort are that
+    build's and its session folder is in this run's work folder, else none."""
+    builds = [x for x in read_stages(ctx)[sid]["record"].get("attempts", [])
+              if not x["fix"] and x["result"] == "accepted"]
+    last = (builds or [{}])[-1]
+    folder = last.get("session", {}).get("folder", "")
+    same = (last.get("model"), last.get("effort")) == (pair["model"], pair["effort"])
+    return {"session": {"mode": "fork", "after": folder}} if same and os.path.dirname(folder) == ctx.work else {}
 
 
 def _reported(ask, result, folder):
