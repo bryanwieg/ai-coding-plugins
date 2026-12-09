@@ -170,7 +170,7 @@ UUID_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 def session_call(tmp_path, session, script):
     pair = {**PAIR, "cap_usd": 1.0, "session": session}
-    result, runner, clock, folder = call(tmp_path, script, pair=pair)
+    result, runner, _clock, folder = call(tmp_path, script, pair=pair)
     claude = [c[0] for c in runner.calls if c[0][:2] == ["claude", "-p"]]
     written = folder / "session.json"
     return result, claude, json.loads(written.read_text()) if written.exists() else None
