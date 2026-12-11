@@ -93,7 +93,7 @@ phase not yet built and `plan.json`, once.
 | `revise-capped` | A stage was revised twice for failures in this run, or its model pairs are used up and the reviser changed nothing, or a blocked try (a check broken by an earlier stage's commit, named in the detail) left the reviser's plan unchanged. | **Ask the user**: go through the stage's attempts and brief with them, then revise the brief and raise its revision. |
 | `builder-stopped` | The builder reported the brief cannot be built, and the reviser changed nothing. | Read the detail; revise the brief and raise its revision. |
 | `brief-changed` | A brief changed without a higher revision. | Raise the stage's revision, or restore the brief. |
-| `record-changed` | A model call changed a record; the driver restored it. | Check the directions named in the detail with the user. |
+| `record-changed` | A model call changed a record other than only a stage record's `items[].answer`; the driver restored it. | Check the directions named in the detail with the user. |
 | `models-stale` | `models.md` no longer matches `models.json` (its `Table:` line holds another fingerprint). | Refresh as [model-selection.md](../plan-in-phases/model-selection.md) says ("Handle what the script reports"). |
 | `session-only` | The stage's brief sets `session_only`. | Build, record and commit it yourself ("A session-only stage", below). |
 | `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Remove the cause in the detail yourself; ask the user only when you cannot. |

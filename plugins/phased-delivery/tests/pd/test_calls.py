@@ -140,7 +140,6 @@ def answered_ctx(tmp_path, monkeypatch, changes):
     return ctx, phase
 
 
-@pytest.mark.xfail(reason="the answer-only record decision comes in stage 01.3", strict=True)
 def test_answer_only_record_change_continues(tmp_path, monkeypatch):
     ctx, phase = answered_ctx(tmp_path, monkeypatch, {"items": [{"id": "i1", "answer": "keep, reworded"}]})
     calls.call(ctx, ask(), PAIR)

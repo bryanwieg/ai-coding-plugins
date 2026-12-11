@@ -68,9 +68,10 @@ command, output and exit code, which it gets from `build-check.py record
   the needs each attempt was routed with and makes the commits, so nothing is counted or written by
   hand.
 - After every model call the driver restores what the call may not change
-  in the plan: any `record` (halt `record-changed`), and for a builder or
-  fixer also the briefs and any file it added to the plan folder. Only the
-  reviser may edit briefs.
+  in the plan: any `record`, and for a builder or fixer also the briefs and
+  any file it added to the plan folder. A change of only a stage record's
+  `items[].answer` is restored without a halt; any other record change halts
+  `record-changed`. Only the reviser may edit briefs.
 
 `CLAUDE_BUILD_PERMISSIONS` unset gives each call `acceptEdits`: file edits,
 and commands the project's allow rules permit. A session already in a

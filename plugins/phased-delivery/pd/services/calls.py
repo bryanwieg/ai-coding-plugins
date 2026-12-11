@@ -346,8 +346,17 @@ def _guard(before, keep_briefs):
 
 
 def _record_changed(old: dict, doc: dict | None) -> bool:
-    """Whether doc, the plan file after the call (None: gone or unreadable), holds a record other than old."""
-    return doc is None or doc.get("record") != old
+    """Whether doc, the plan file after the call (None: gone or unreadable), holds a record other than old, a stage
+    record's items[].answer apart."""
+    return doc is None or _unanswered(doc.get("record")) != _unanswered(old)
+
+
+def _unanswered(record):
+    items = record.get("items") if isinstance(record, dict) else None
+    if not isinstance(items, list):
+        return record
+    return {**record, "items": [{k: v for k, v in i.items() if k != "answer"} if isinstance(i, dict) else i
+                                for i in items]}
 
 
 def _doc(path):
