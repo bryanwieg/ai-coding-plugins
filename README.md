@@ -469,7 +469,7 @@ failed try gets `- Previous try failed:` lines with each failing check and
 the end of its output. The review sees
 the phase's diff made with `git diff --function-context`, so each change
 shows its whole function, and the context pack of the whole phase. A fix
-for a `bug` or `test` finding is recorded with `--fix-test PATH`, repeated
+is recorded with `--fix-test PATH`, repeated
 per file: it may change only the outside test files its findings name in
 `file` or `fix_paths`, saved as the attempt's `tests_outside` and listed in
 the report's `Fix test files:` section. A reopened stage's rebuild may change
