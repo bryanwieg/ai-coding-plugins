@@ -25,7 +25,6 @@ PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_
 REVIEWS = ("architecture", "outline-review")
 CHANGE_BANDS = (500, 1500)  # D5: an outline's thinking from its planned change lines
 NOTE = "Review round 1, at build: "  # D6: a build finding's line in its phase's notes
-NO_READERS = {"total": 0, "affected": 0}
 READER_FILE = {"action": "edit", "lines": "under 30"}  # D8: how an affected reader joins its phase's files
 STORED = [f"skills/{SCHEMAS[k]}" for k in ("plan", "phase", "stage")]  # the formats the plan folder's files are in
 
@@ -273,7 +272,7 @@ def _write_plan(ctx, drafted, answers):
     save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
     doc = _planning(ctx)
     counts = {"total": len(readers), "affected": len({a["id"] for a in affected} & {r["id"] for r in readers})}
-    _save_planning(ctx, {**doc, "readers": {"prepare": NO_READERS, **doc.get("readers", {}), "plan": counts}})
+    _save_planning(ctx, {**doc, "readers": {**doc.get("readers", {}), "plan": counts}})
     return readers
 
 

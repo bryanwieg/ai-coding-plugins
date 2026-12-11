@@ -352,8 +352,9 @@ def test_guides_describe_items():
                                            ("layer-brief.md", "layer-outline.md", "model-selection.md", "outline-reviewer.md"))
     assert brief.index("- Stage file:") < brief.index("- Items:") < brief.index("- Plan-check problems:")
     assert "`item_answers`. The driver copies" in brief
-    for verdict in ("covered_by_check", "`kept`", "in_checks", "pattern found", "fact dropped", "`keep`", "affected", "not_affected"):
+    for verdict in ("covered_by_check", "`kept`", "in_checks", "pattern found", "fact dropped", "`keep`"):
         assert verdict in brief
+    assert "affected" not in brief and "plan-gap" not in brief
     assert "Never answer `split`" in brief and "once, by its `id`" in brief and "unknown `id`" in brief
     assert "`answers`" not in brief
     for name, text in (("outline", outline), ("selection", selection), ("brief", brief)):

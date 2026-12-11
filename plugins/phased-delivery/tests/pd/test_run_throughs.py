@@ -798,37 +798,6 @@ def reader_repo(tmp_path):
     return repo, full
 
 
-def test_brief_reader_items(tmp_path):
-    """O3: the brief call lists r1 for a tracked test file quoting the stage's retired name; an affected answer
-    outside the stage's files fails the gate quoting r1, and the not_affected retry is accepted and recorded."""
-    repo, full = reader_repo(tmp_path)
-    tries = [[item_answer("r1", "affected", "it quotes old_limit", file="src/other.txt")],
-             [item_answer("r1", "not_affected", "the test only quotes the name")]]
-    drive(repo, [*itertools.chain.from_iterable(drafted(full, a) for a in tries), REVISED_NOTHING])
-    first = call_inputs(tmp_path / "work", "brief-01.1")[0]
-    assert '"id": "r1"' in first and "tests/test_old.py" in first, first
-    runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]
-    assert [x["result"] for x in runs] == ["drafted", "failed", "drafted", "accepted"], runs
-    assert any(p["kind"] == "item-file" and "r1" in p["msg"] for p in runs[1]["gate"]), runs
-    [reader] = [x for x in read(repo, "01.1.json")["record"]["items"] if x["id"] == "r1"]
-    assert (reader["file"], reader["answer"]["verdict"]) == ("tests/test_old.py", "not_affected"), reader
-
-
-def test_brief_reader_plan_gap(tmp_path):
-    """An accepted brief answering r1 affected with file plan-gap halts the run plan-gap at prepare naming the reader,
-    before any build, and planning.json's readers.prepare counts it affected."""
-    repo, full = reader_repo(tmp_path)
-    answers = [item_answer("r1", "affected", "the test asserts old_limit", file="plan-gap")]
-    result = drive(repo, drafted(full, answers))
-    assert result.returncode == 10 and halt(repo) == ("plan-gap", "01.1"), result.stdout + result.stderr
-    found = read(repo, "phase.json")["record"]["halt"]
-    assert found["step"] == "prepare" and "r1" in found["detail"] and "tests/test_old.py" in found["detail"], found
-    assert calls(repo) == 2 and not read(repo, "01.1.json")["record"].get("attempts")
-    planning = json.loads((repo / PLAN_DIR / "planning.json").read_text())
-    assert planning["readers"]["prepare"] == {"total": 1, "affected": 1}, planning
-
-
-@pytest.mark.xfail(strict=True, reason="prepare lists reader items until stage 01.3")
 def test_brief_lists_no_readers(tmp_path):
     """O1: a brief call for a stage whose retired old_limit the tracked tests/test_old.py quotes lists no reader item,
     and the accepted brief adds no prepare entry to planning.json's readers."""
