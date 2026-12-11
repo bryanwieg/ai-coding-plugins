@@ -17,7 +17,7 @@ from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
 from pd.rules.load import needs
 from pd.rules.routing import is_top
-from pd.services.calls import call, keep_handoff, keep_patch, record_charged, route, stage_pair
+from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_charged, route, stage_pair
 from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
@@ -313,7 +313,7 @@ def _fix_try(ctx, fix, at):
     pair = _fix_pair(ctx, fix, at["up"], prompt_inputs(prepared, "fix", sid)[0])
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
-                     "prepared": prepared}, pair)
+                     "prepared": prepared, **fork_ask(ctx, sid, pair)}, pair)
     logged = record_charged(ctx, sid, pair, res, flags)
     report = res["report"] or {}
     stopped = stop_why(report)

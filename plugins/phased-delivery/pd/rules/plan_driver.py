@@ -10,6 +10,7 @@ from pd.rules.plan import brief_items
 
 # The steps an action names, in the order a plan takes them.
 KINDS = ("plan", "architecture", "revise", "outline", "outline-review", "finish", "halt")
+REVIEW_KINDS = ("architecture", "outline-review")
 TRIES = 3  # D4: a layer's tries in a run, up 0, 1 and 2
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
           "outline-review": "outline-failed"}
@@ -63,7 +64,7 @@ def next_plan_action(state: PlanState) -> Action:
     if last["result"] == "questions":
         return _halt("questions", f"the {last['layer']} call asked {len(last['questions'])} questions",
                      last["layer"], last["phase"], questions=last["questions"])
-    if last["kind"] in ("architecture", "outline-review"):
+    if last["kind"] in REVIEW_KINDS:
         return _after_review(state, last, run)
     return _after_call(state, last, run)
 
@@ -161,15 +162,16 @@ def _after_call(state, last, run):
         if not gated or tries >= TRIES:
             return _halt(FAILED[layer], f"the revise after the review failed: {_text(problems)}", layer, phase)
         run = {**run, "tries": {**run["tries"], _key(layer, phase): tries}}
-        return _call("revise", phase, run, {"review": True, "findings": last["findings"], "problems": problems})
+        again = {"review": True, "findings": last["findings"], "problems": problems, **_resumed(last, (layer, phase))}
+        return _call("revise", phase, run, again)
     if layer == "outline" and gated:  # a depends problem is fixed in plan.json, which the outline call cannot edit
-        return _retry(state, run, _first_home(state, problems), last["kind"])
-    return _retry(state, run, (layer, phase, problems), last["kind"])
+        return _retry(state, run, _first_home(state, problems), last)
+    return _retry(state, run, (layer, phase, problems), last)
 
 
 def _after_review(state, last, run):
     if last["result"] != "accepted":
-        return _retry(state, run, (last["layer"], last["phase"], [_try_problem(last)]), last["kind"])
+        return _retry(state, run, (last["layer"], last["phase"], [_try_problem(last)]), last)
     findings = last.get("findings") or []
     now = [f for f in findings if f["when"] == "now"]
     build = [f for f in findings if f["when"] == "build"]
@@ -184,13 +186,14 @@ def _after_check(state, last, run):
     problems = last.get("problems") or []
     if last["step"] == "report" or not problems:
         return Action("finish", None, {"step": "report", "run": run})
-    return _retry(state, run, _first_home(state, problems), "finish")
+    return _retry(state, run, _first_home(state, problems), last)
 
 
-def _retry(state, run, target, kind):
-    """The target layer again at its next up with its problems, an outline with its kept build findings too, or its
-    halt after its last try."""
+def _retry(state, run, target, last):
+    """The target layer again with its problems, an outline with its kept build findings too, or its halt after its
+    last try. last is the failed step's outcome: see _resumed for what a retry keeps of it."""
     layer, phase, problems = target
+    kind = last["kind"]
     key = _key(layer, phase)
     tries = run["tries"].get(key, 0) + 1
     if tries >= TRIES:
@@ -200,7 +203,18 @@ def _retry(state, run, target, kind):
         return _halt(reason, f"{key} failed {tries} tries: {_text(problems)}", layer, phase)
     again = "revise" if layer == "plan" and kind != "plan" else layer
     kept = {"findings": _kept(state.planning, phase)} if layer == "outline" else {}
-    return _call(again, phase, {**run, "tries": {**run["tries"], key: tries}}, {"problems": problems, **kept})
+    resume = _resumed(last, (layer, phase))
+    return _call(again, phase, {**run, "tries": {**run["tries"], key: tries}}, {"problems": problems, **kept, **resume})
+
+
+def _resumed(last, target):
+    """D7: a plan, outline or revise retry keeps the failed step's up, and resumes its session on its pair when the
+    retry is of the layer that failed and the failed step left a session; a final-check or depends retry starts a new
+    session. A review's retry is a fresh call at the next up: {}."""
+    if last["kind"] in REVIEW_KINDS:
+        return {}
+    same = last["kind"] != "finish" and (last["layer"], last["phase"]) == target and last.get("session")
+    return {"retry": True, "up": last.get("up", 0), **({"after": last["folder"], "pair": last["pair"]} if same else {})}
 
 
 def _try_problem(last):

@@ -27,14 +27,19 @@ The driver fills in these lines, in this order, each present when it applies:
 - Problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
 - Findings: the architecture review's `now` findings, on a revise, each followed by one JSON bullet per item
 
-On a retry or a revise, an Items line after the documents lists the reader
-items the driver stored in plan.json's `readers`, one JSON bullet each: a
-tracked test file (`file`) that imports a non-test file of phase `phase`.
-Answer every listed item once in `reader_answers` as `{id, verdict, reason,
+The plan call answers in two steps of one session. The draft, from the lines
+above, returns `plan`. When the driver finds readers for that draft, it marks
+the draft drafted and sends an items step: its input is the line
+`- Step: items` after the layer, then an Items line listing the reader items it
+stored in plan.json's `readers`, one JSON bullet each: a tracked test file
+(`file`) that imports a non-test file of phase `phase`. The items step returns
+`reader_answers`, answering every listed item once as `{id, verdict, reason,
 command, file}`: `affected` with `file` the item's own file, when the phase's
 change reaches that test, or `not_affected` with an empty `file`; `command` is
-empty and `reason` says why. The driver adds an `affected` file to its phase's
-`files` as `edit`, `under 30`. With no item listed, `reader_answers` is `[]`.
+empty and `reason` says why. With no item listed, `reader_answers` is `[]`. It
+may also return `plan`, which then replaces the draft. The driver adds an
+`affected` file to its phase's `files` as `edit`, `under 30`. A draft with no
+readers gets no items step and is gated as it stands.
 
 ## What to settle
 
@@ -135,6 +140,7 @@ Each of these has failed a plan before; check the answer against each.
 
 ## Output
 
-One JSON object matching the call's schema: `plan`, the whole plan.json; or
+One JSON object matching the call's schema: `plan`, the whole plan.json, from
+the draft; `reader_answers`, from the items step; or
 `questions`, each with its options, a recommendation and why, when the spec
 leaves a choice open. The driver writes the files; edit no file.

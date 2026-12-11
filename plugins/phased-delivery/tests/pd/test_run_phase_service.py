@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import test_run_throughs as throughs
 
 import pd.measure
 from pd.effects.fakes import FakeClock
@@ -239,3 +240,99 @@ def test_build_json_stage_pairs_checked(tmp_path):
         path.write_text(json.dumps({**base, "stage_pairs": bad}))
         with pytest.raises(ValueError, match=f"{path}: stage_pairs must be an object of strings"):
             _read_build(str(path))
+
+
+def brief_repo(tmp_path):
+    """A repository whose stage 01.1 is an outline brief; (repo, the brief draft adding a permissions load fact,
+    the ids of the items its items step lists, their answers)."""
+    files = [{"path": p, "action": "create", "role": "a file", "lines": "under 30"}
+             for p in ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")]
+    load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "semantics": [],
+            "relies_on": [{"where": "src/base.txt:1", "shows": "base", "fact": "one is base's sibling"}],
+            "after_run": False, "retires": []}
+    full = {**{k: v for k, v in throughs.STAGES["01.1"]["brief"].items() if k != "model_basis"}, "files": files,
+            "load": load, "kind": "interfaces"}
+    outline = {**{k: full[k] for k in ("revision", "title", "kind", "order", "files", "provides", "uses", "load",
+                                       "tests")}, "answers": []}
+    plan = {**throughs.PLAN, "format": 3, "outcomes": [{**throughs.PLAN["outcomes"][0], "phase": "01"}],
+            "phases": [{**throughs.PLAN["phases"][0], "kind": "work", "provides": [],
+                        "files": [{k: f[k] for k in ("path", "action", "lines")} for f in files]},
+                       {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    repo = throughs.make_repo(tmp_path, {"01.1": {"brief": outline, "record": {}}}, plan,
+                              {"02-docs/phase.json": throughs.PHASE_JSON, "02-docs/02.1.json": throughs.docs_stage()})
+    throughs.full_table(repo)
+    union = ["k1", "k2", "c1", "c2", "c3"]  # k1 and c1 to c3 listed from the outline, k2 the permissions fact
+    answers = [throughs.item_answer(i, "keep" if i[0] == "c" else "kept", "the split costs more") for i in union]
+    return repo, {**full, "load": {**load, "semantics": ["permissions"]}}, union, answers
+
+
+def test_brief_items_step_lists_the_drafts_items(tmp_path):
+    """O1: the brief draft adds a permissions load fact that raises its tier; the items step lists the items listed
+    from the outline and those the draft adds, and its answers are accepted with no retry."""
+    repo, draft, union, answers = brief_repo(tmp_path)
+    throughs.drive(repo, [{"structured": {"brief": draft}}, {"structured": {"item_answers": answers}},
+                          throughs.REVISED_NOTHING], table=throughs.PLUGIN / "models.json")
+    [asked] = throughs.call_inputs(tmp_path / "work", "brief-01.1-items")
+    bullets = [json.loads(x.removeprefix("  - ")) for x in asked.splitlines() if x.startswith("  - {")]
+    items = throughs.read(repo, "01.1.json")["record"]["items"]
+    assert "- Step: items" in asked and sorted(b["id"] for b in bullets) == sorted(union), asked
+    listed = sorted(({k: x[k] for k in ("id", "kind", "evidence", "rule", "file")} for x in items), key=str)
+    assert listed == sorted(bullets, key=str), items
+    assert all(x["answer"]["verdict"] for x in items), items
+    runs = [x for x in json.loads((repo / throughs.PLAN_DIR / "planning.json").read_text())["runs"]
+            if x["stage"] == "01.1"]
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "drafted"), ("items", "accepted")], runs
+    assert not runs[-1]["gate"], runs
+
+
+def test_brief_retry_resumes_the_failed_session(tmp_path):
+    """A brief whose first draft fails its gate is retried by a call resuming that session on the same model, effort
+    and tier; the retry draft adds a load fact, so an items step in its session precedes the one gate."""
+    repo, draft, _union, answers = brief_repo(tmp_path)
+    plain = {**draft, "load": {**draft["load"], "semantics": []}}
+    throughs.drive(repo, [{"structured": {"brief": {**plain, "title": "Renamed"}}}, {"structured": {"brief": draft}},
+                          {"structured": {"item_answers": answers}}, throughs.REVISED_NOTHING],
+                   table=throughs.PLUGIN / "models.json")
+    runs = [x for x in json.loads((repo / throughs.PLAN_DIR / "planning.json").read_text())["runs"]
+            if x["stage"] == "01.1"]
+    assert [(x["step"], x["result"]) for x in runs] == [("draft", "failed"), ("retry", "drafted"),
+                                                         ("items", "accepted")], runs
+    assert len({(x["model"], x["effort"], x["tier"], x["session"]) for x in runs}) == 1, runs
+    log = (tmp_path / "claude.log").read_text().splitlines()[1:4]
+    assert [x.count("--resume") for x in log] == [0, 1, 1], log
+    assert "- Step: items" in throughs.call_inputs(tmp_path / "work", "brief-01.1-items")[0]
+
+
+def sessions_run(tmp_path, last):
+    """A phase run in tmp_path of a brief with its items step, a build, a review finding on it and its fix taking
+    last, each fake claude call writing a session file under its CLAUDE_CONFIG_DIR: (result, stage 01.1's record)."""
+    repo, draft, _union, answers = brief_repo(tmp_path)
+    paths = ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")
+    build = {"files": dict.fromkeys(paths, "one\n"), "structured": throughs.build_report(*paths)}
+    steps = [{"structured": {"brief": draft}}, {"structured": {"item_answers": answers}}, throughs.REVISED_NOTHING,
+             build, throughs.review_step(findings=[throughs.CONFORMANCE]), *throughs.PRACTICE, last]
+    # as claude, the session file is named by the id of --session-id or --resume, read from this call's argv
+    session = ('python3 -c \'import json, os; '
+               'a = json.loads(open(os.environ["FAKE_CLAUDE_PLAN"] + ".calls").readlines()[-1]); '
+               'i = next((a[a.index(f) + 1] for f in ("--session-id", "--resume") if f in a), str(os.getpid())); '
+               'p = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "projects", "repo"); os.makedirs(p, exist_ok=True); '
+               'open(os.path.join(p, i + ".jsonl"), "w")\'')
+    result = throughs.drive(repo, [{**s, "run": [session]} for s in steps], table=throughs.PLUGIN / "models.json")
+    return result, throughs.read(repo, "01.1.json")["record"]
+
+
+def test_phase_sessions_deleted_after_accepted_and_halted_runs(tmp_path, monkeypatch):
+    """O10: with CLAUDE_CONFIG_DIR at a user folder, a run whose fix forks its build's session leaves no session
+    file in that folder and no claude-config folder, accepted or halted; the fix attempt records the fork's own id."""
+    user = tmp_path / "user-config"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(user))
+    fixed = {"files": {"src/one.txt": "one, fixed\n"}, "structured": throughs.build_report("src/one.txt")}
+    for name, last, code in (("accepted", fixed, 0), ("halted", {"structured": throughs.stopped_report("cannot")}, 10)):
+        result, record = sessions_run(tmp_path / name, last)
+        assert result.returncode == code, result.stderr
+        assert list(user.rglob("*.jsonl")) == [] and list((tmp_path / name).rglob("claude-config")) == []
+        build, fix = (next(a for a in record["attempts"] if a["fix"] is f) for f in (False, True))
+        assert build["session"]["mode"] == "new" and fix["session"]["mode"] == "fork", record["attempts"]
+        assert fix["session"]["from"] == build["session"]["id"] != fix["session"]["id"]
+        argv = (tmp_path / name / "claude.log").read_text().splitlines()
+        assert len([x for x in argv if f"--resume {build['session']['id']} --fork-session" in x]) == 1, argv

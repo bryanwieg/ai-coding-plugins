@@ -556,14 +556,26 @@ def planning_run(layer, stage, tier, result="accepted", **fields):
             "gate": None, "findings": None, "outside": [], **fields}
 
 
+def test_planning_steps_counted_per_layer():
+    """O9: a layer's line counts its calls by step; a run without step is a draft."""
+    runs = [planning_run("brief", "01.1", 1, "drafted", step="draft"),
+            planning_run("brief", "01.1", 1, "failed", step="items"), planning_run("brief", "01.1", 1, step="retry"),
+            planning_run("outline", None, 1)]
+    lines = planning_calls({"runs": runs, "halt": None, "halts": [], "planned_tiers": {}}, [], {})
+    [brief] = [x for x in lines if x.startswith("- Layer brief:")]
+    [outline] = [x for x in lines if x.startswith("- Layer outline:")]
+    assert "3 calls (draft 1, items 1, retry 1)" in brief and "cost $1.50" in brief, brief
+    assert "1 calls (draft 1)" in outline, outline
+
+
 # assess-run.py's Planning calls lines for the plan test_planning_calls_section records
 PLANNING_CALLS = """- architecture 01: r m high, tier 3, 100 tokens, 40 cache read, $0.50, 30s, accepted, 0 findings
 - brief 01.1: r m high, tier 0, 100 tokens, 40 cache read, $0.50, 30s, failed, gate 1 problems
 - brief 01.1: r m high, tier 1, 100 tokens, 40 cache read, $0.50, 30s, accepted
 - brief 01.2: r m high, tier None, ? tokens, 40 cache read, ?, 30s, accepted
 - brief 01.2: r m high, tier 1, 100 tokens, 40 cache read, $0.50, 30s, rejected
-- Layer architecture: 1 calls, tokens 100, cache read 40, cost $0.50, seconds 30
-- Layer brief: 4 calls, tokens 300 (1 unknown), cache read 160, cost $1.50 (1 unknown), seconds 120
+- Layer architecture: 1 calls (draft 1), tokens 100, cache read 40, cost $0.50, seconds 30
+- Layer brief: 4 calls (draft 4), tokens 300 (1 unknown), cache read 160, cost $1.50 (1 unknown), seconds 120
 - Boundary rejections: 1
 - Item verdicts: candidate keep sonnet high 1, kept kept sonnet high 1
 - Tiers as planned: 1: 2; estimated build cost: 4
@@ -634,3 +646,14 @@ def test_load_lines_read_inputs_json(tmp_path):
     assert [s.returncode for s in sheets] == [0, 0], [s.stderr for s in sheets]
     assert "; inputs 1234 characters;" in sheets[0].stdout, sheets[0].stdout
     assert "; inputs unknown; context.md read: unknown" in sheets[1].stdout, sheets[1].stdout
+
+
+def test_fix_fork_row_in_tokens_by_role(tmp_path):
+    """O11: a fix attempt whose session is a fork counts as fix fork, a fix with no session as fix."""
+    session = {"id": "b", "mode": "fork", "from": "a", "folder": "f"}
+    fixes = [{**tried("m"), "n": 2, "fix": True, "session": session}, {**tried("m"), "n": 3, "fix": True}]
+    write_plan(tmp_path, {"01.1": [tried("m"), *fixes]})
+    plan, phases = read_recorded(str(tmp_path))
+    tokens = record_sections(plan, phases)[2]
+    assert any(line.startswith("| fix fork | 1 |") for line in tokens), tokens
+    assert any(line.startswith("| fix | 1 |") for line in tokens), tokens

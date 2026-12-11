@@ -120,7 +120,14 @@ a fixed order: [layer-plan.md](layer-plan.md),
 [outline-reviewer.md](outline-reviewer.md). It writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
 writes each phase's outline, gates it and runs the outline review. Stage
-briefs are written later, by the build driver's prepare step. The session
+briefs are written later, by the build driver's prepare step. A planning
+call takes a draft step, then an items step in the same session that
+answers the readers, routing candidates or items the draft raised; a draft
+with none skips the items step. A call that fails its gate is retried by
+resuming the failed session with the gate's problems, on the same model and
+tier. A fix after review forks the builder's session when it runs on the
+build's model and effort; a fix on another model or effort starts fresh.
+The session
 holds no planning context: it never writes or edits a plan file, never
 reviews, and never dispatches a planning call. The driver checks the usage
 window before each call as the build driver does. Run it from the
@@ -160,7 +167,8 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   updated spec.
 - **`plan-failed`:** `plan.json` failed its gate in three tries, or its
   revise after the architecture review failed it in three tries (each retry
-  is given the gate's problems). Read the problems in the
+  is given the gate's problems, by resuming the failed session on the same
+  tier). Read the problems in the
   detail, settle their cause with the user in the spec or the design, and
   rerun.
 - **`outline-failed`:** a phase's outline failed its gate in three tries

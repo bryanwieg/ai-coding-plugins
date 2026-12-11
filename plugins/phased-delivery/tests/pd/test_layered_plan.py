@@ -157,14 +157,20 @@ def test_layer_schemas():
     f = changed(layered, outlined)
     finding = {"type": "bug", "when": "now", "phase": "01", "stage": None, "evidence": "e", "recommendation": "r"}
     question = {"question": "q", "options": ["a", "b"], "recommendation": "a", "why": "w"}
-    samples = {"plan": {"plan": {**f["plan.json"], "reader_answers": []}}, "brief": {"brief": {**{k: v for k, v in brief(FILES, "01.1").items() if k != "files"}, "item_answers": []},
-                         "questions": [question]},
-               "outline": {"phase": PHASE["brief"], "stages": [{"id": "01.2", "brief": brief(f, "01.2")}]},
+    answer = {"stage": "01.2", "candidate": "one-fact", "answer": "keep", "reason": "r"}
+    draft = {k: v for k, v in brief(FILES, "01.1").items() if k not in ("files", "item_answers")}
+    samples = {"plan": {"plan": {k: v for k, v in f["plan.json"].items() if k != "reader_answers"},
+                        "reader_answers": []},
+               "brief": {"brief": draft, "item_answers": [], "questions": [question]},
+               "outline": {"phase": PHASE["brief"], "stages": [{"id": "01.2", "brief": brief(f, "01.2")}],
+                           "answers": [answer]},
                "architecture": {"findings": [finding]}, "outline-review": {"findings": []}}
     for layer, sample in samples.items():
         assert validate(sample, layer_schema(layer)) == [], layer
         assert validate({**sample, "extra": 1}, layer_schema(layer)), layer
         assert not {"anyOf", "oneOf", "allOf"} & set(layer_schema(layer)), layer  # the API refuses them at the top
+    for layer, part in (("plan", "reader_answers"), ("outline", "answers"), ("brief", "item_answers")):
+        assert part in layer_schema(layer)["properties"] and not layer_schema(layer).get("required"), layer
     stage = {"id": "01.1", "brief": brief(FILES, "01.1")}
     assert validate({"phase": PHASE["brief"], "stages": [stage]}, layer_schema("outline"))
     with pytest.raises(ValueError, match="other"):

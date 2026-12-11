@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from pd.effects.fakes import FakeClock
 from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
 from pd.rules.driver import Action
-from pd.services import review_fix
+from pd.services import calls, review_fix
 from pd.services.run_context import context, read_stages
 
 START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
@@ -293,3 +294,88 @@ def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
                                                                                  "reuse"]}))["found"]
     review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
     assert [a["label"] for a, _model, _folder in log.calls[2:]] == ["fix-01.2", "revise"]
+
+
+def built(phase, sid, model, folder):
+    """Stage sid's record given one accepted build at model, effort high, whose session lives in folder, its session
+    file in the claude-config folder beside it."""
+    session = {"id": f"build-{sid}", "mode": "new", "from": None, "folder": str(folder)}
+    folder.mkdir(parents=True)
+    (folder.parent / "claude-config" / "projects" / "repo").mkdir(parents=True, exist_ok=True)
+    (folder.parent / "claude-config" / "projects" / "repo" / f"build-{sid}.jsonl").write_text("")
+    (folder / "session.json").write_text(json.dumps({**session, "steps": 1, "totals": {}}))
+    path = phase / f"{sid}.json"
+    attempt = {"revision": 1, "n": 1, "fix": False, "model": model, "effort": "high", "result": "accepted",
+               "session": session}
+    path.write_text(json.dumps({**json.loads(path.read_text()), "record": {"attempts": [attempt]}}))
+    return session
+
+
+def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
+    """O5: 01.1's fix takes m0 high, its build's pair, and forks the build's session from the build attempt's
+    session.folder, recorded as a fork; 01.3's build took m9, so its fix has no session in its call or attempt."""
+    script = [("review", "done", reports(finding("01.1", "a.py", 1), finding("01.3", "c.py", 2))),
+              ("review-structure", "done", reports()), ("fix-01.1", "accepted", nothing),
+              ("fix-01.3", "accepted", nothing)]
+    ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    ctx.models.config = os.path.join(ctx.work, "claude-config")
+    build = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
+    built(phase, "01.3", "m9", Path(ctx.work) / "00-build-01.3")
+    git(top, "commit", "-q", "-am", "built")
+    scripted, charged = review_fix.call, []
+
+    def call(c, ask, pair):  # the real _session builds the attempt session from the ask and a reported fork id
+        res = scripted(c, ask, pair)
+        reported = SimpleNamespace(session_id="fork-01.1" if ask.get("session") else None)
+        return {**res, "session": calls._session(ask, reported, res["folder"])}
+
+    monkeypatch.setattr(review_fix, "call", call)
+    monkeypatch.setattr(review_fix, "record_charged", lambda _c, what, pair, res, flags: charged.append(res) or {
+        "result": res["result"], "measured": [], "outside": []})
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
+                                                                                "reuse"]}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    fixes = {a["label"]: a for a, _, _ in log.calls if a["label"].startswith("fix-")}
+    assert fixes["fix-01.1"].get("session") == {"mode": "fork", "after": build["folder"]}
+    assert fixes["fix-01.3"].get("session") is None
+    sessions = {Path(r["folder"]).name.split("-", 1)[1]: r.get("session") for r in charged if "folder" in r}
+    assert sessions["fix-01.1"] == {"id": "fork-01.1", "mode": "fork", "from": build["id"],
+                                    "folder": str(log.calls[2][2])}
+    assert sessions["fix-01.3"] is None
+
+
+def test_second_fix_forks_the_build_not_the_failed_fix(tmp_path, monkeypatch):
+    """01.1's fix fails on its build's pair and is tried again on that pair: both fixes fork the build's folder."""
+    script = [("review", "done", reports(finding("01.1", "a.py", 1))), ("review-structure", "done", reports()),
+              ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n"))]
+    ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    monkeypatch.setattr(review_fix, "stage_pair", lambda *a: {"model": "m0", "effort": "high", "premium": False})
+    ctx.models.config = os.path.join(ctx.work, "claude-config")
+    build = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
+    git(top, "commit", "-q", "-am", "built")
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
+                                                                                "reuse"]}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    fixes = [(a.get("session"), folder) for a, _, folder in log.calls if a["label"] == "fix-01.1"]
+    assert [s for s, _ in fixes] == [{"mode": "fork", "after": build["folder"]}] * 2
+    assert fixes[1][0]["after"] != str(fixes[0][1])
+
+
+def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
+    """A build whose session file is not in this run's config folder (an earlier run's, even in the same work
+    folder), a run with no config folder, or a build holding no session, is not forked."""
+    ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
+    pair = {"model": "m0", "effort": "high"}
+    ctx.models.config = os.path.join(ctx.work, "claude-config")
+    here = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
+    assert calls.fork_ask(ctx, "01.1", pair) == {"session": {"mode": "fork", "after": here["folder"]}}
+    os.remove(os.path.join(ctx.models.config, "projects", "repo", "build-01.1.jsonl"))  # the earlier run's, removed
+    assert calls.fork_ask(ctx, "01.1", pair) == {}
+    built(phase, "01.1", "m0", tmp_path / "old-work" / "03-build-01.1")
+    assert calls.fork_ask(ctx, "01.1", pair) == {}
+    ctx.models.config = None
+    assert calls.fork_ask(ctx, "01.1", pair) == {}
+    doc = json.loads((phase / "01.1.json").read_text())
+    del doc["record"]["attempts"][0]["session"]
+    (phase / "01.1.json").write_text(json.dumps(doc))
+    assert calls.fork_ask(ctx, "01.1", pair) == {}

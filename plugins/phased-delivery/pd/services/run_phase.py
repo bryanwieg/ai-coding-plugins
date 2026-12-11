@@ -7,6 +7,7 @@ import os
 from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
 from pd.data.settings import load_settings
+from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
@@ -18,7 +19,7 @@ from pd.services.gate import Refused
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
 from pd.rules.items import stage_items
-from pd.services.plan_check import listed_items
+from pd.services.plan_check import draft_items, listed_items
 from pd.services.readers import stage_readers
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
@@ -34,7 +35,24 @@ CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # 
 
 
 def run(ctx) -> int:
-    """Builds ctx's phase (run_context.context's); 0 built, 10 halted. The report goes to stdout."""
+    """Builds ctx's phase (run_context.context's); 0 built, 10 halted. The report goes to stdout. Its claude calls
+    run in the run's own config folder."""
+    return configured(ctx, _loop)
+
+
+def configured(ctx, loop):
+    """loop(ctx) with ctx.models.config at the run's own <work>/claude-config, closed on every exit, after closing
+    the folders crashed runs left under the plan's runs/ folder."""
+    sweep_configs(os.path.join(ctx.plan_dir, "runs"))
+    folder = open_config(ctx.work)
+    ctx.models.config = folder
+    try:
+        return loop(ctx)
+    finally:
+        close_config(folder)
+
+
+def _loop(ctx):
     last = None
     while True:
         phase = load_json(os.path.join(ctx.pdir, "phase.json"))
@@ -140,31 +158,67 @@ def _brief(ctx, action):
     sid, args = action.stage, action.args
     path = os.path.join(ctx.pdir, f"{sid}.json")
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
-    pair = route(ctx, "prepare", needs(dims), {"up": args["up"]})
+    pair = args.get("pair") or route(ctx, "prepare", needs(dims), {"up": args["up"]})
     say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
              f"- Stage file: `{path}`", *_bullets("- Items:", _list_items(ctx, path, dims)),
              *_bullets("- Plan-check problems:", args["problems"])]
-    ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines}
+    again = {"step": "retry", "after": args.get("after")} if args["tries"] else {}
+    ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
+    job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
     res = planner.planner_call(ctx, ask, pair)
+    ended = _ended(ctx, ask, res)
+    return {**ended, "folder": None, "pair": pair} if ended else _drafted(ctx, {**job, "folder": res["folder"]}, res)
+
+
+def _ended(ctx, ask, res):
+    """None for an accepted step; else {questions}, saved to questions.json, or {problems} naming how it ended."""
     if res["result"] == "questions":
         save_json(os.path.join(ctx.plan_dir, "questions.json"), {**{k: ask[k] for k in ("layer", "phase", "stage")},
                                                                  "questions": res["output"]["questions"]})
         return {"questions": True}
     if res["result"] != "accepted":
         outside = f", changed {', '.join(res['outside'])}" if res["outside"] else ""
-        return {"problems": [{"file": "", "where": sid, "msg": f"the brief call ended {res['result']}{outside}"}]}
-    problems = _write_brief(ctx, path, res["output"]["brief"])
-    if not problems:
-        _answer_items(path, pair)
+        return {"problems": [{"file": "", "where": ask["stage"], "msg": f"the brief call ended {res['result']}{outside}"}]}
+    return None
+
+
+def _drafted(ctx, job, res):
+    """D5: write the draft ungated with item_answers []; with items in its union, mark it drafted and fork the items
+    step from its folder, then write its brief, when it returns one, with its item_answers. Then gate it once."""
+    draft = res["output"]["brief"]
+    problems = _write_brief(ctx, job, {**draft, "item_answers": []})
+    items = [] if problems else _union(ctx, job["path"])
+    if problems or not items:
+        return _brief_gated(ctx, job, problems or _phase_errors(ctx))
+    _amend_run(ctx, {"result": "drafted"})
+    ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", items)], "step": "items",
+           "after": res["folder"]}
+    step = planner.planner_call(ctx, ask, job["pair"])
+    ended = _ended(ctx, ask, step)
+    if ended:
+        save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline
+        return {**ended, "folder": job["folder"], "pair": job["pair"]}
+    given, job = step["output"], {**job, "folder": step["folder"]}
+    problems = _write_brief(ctx, job, {**given.get("brief", draft), "item_answers": given["item_answers"]})
+    return _brief_gated(ctx, job, problems or _phase_errors(ctx))
+
+
+def _brief_gated(ctx, job, problems):
+    """The gated step's run amended with problems: the outline put back on any, else the items answered and the
+    readers counted; {problems, folder, pair}: the last accepted call's folder and pair, which a retry resumes."""
+    if problems:
+        save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline, not a brief that failed
+    else:
+        _answer_items(job["path"], job["pair"])
     _amend_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
     if not problems:
-        _count_readers(ctx, sid, path)
-    return {"problems": problems}
+        _count_readers(ctx, job["ask"]["stage"], job["path"])
+    return {"problems": problems, "folder": job["folder"], "pair": job["pair"]}
 
 
 def _amend_run(ctx, fields):
-    """planning.json's last run, the brief call just made, with the gate's fields."""
+    """planning.json's last run, the brief step just made, with the gate's fields."""
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path)
     save_json(path, {**doc, "runs": [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]})
@@ -214,26 +268,32 @@ def _answer_items(path, pair):
     save_json(path, {**s, "record": {**s["record"], "items": items}})
 
 
-def _write_brief(ctx, path, brief):
-    """Write brief over the outline at path and check the phase, the outline put back when the check fails; the
-    problems of a changed outline field or test, else the check's errors."""
+def _union(ctx, path):
+    """D5: the listed items plus those the written draft adds, numbered after them as the brief gate numbers them,
+    saved as the stage's record.items."""
     s = load_json(path)
-    old = s["brief"]
+    dims = dimensions(s["brief"], ctx.git, phase_record(ctx)["start_commit"])
+    rules = load_settings(ctx.top, ctx.plan_dir)["check_rules"]
+    items = draft_items(ctx.plan_dir, s["brief"], s["record"].get("items", []), dims, rules)
+    save_json(path, {**s, "record": {**s["record"], "items": items}})
+    return items
+
+
+def _write_brief(ctx, job, brief):
+    """Write brief over the stage file at job's path, ungated; the problems of an outline field or outcome test it
+    changes, nothing written then."""
+    old = job["outline"]["brief"]
     # files is not in the brief's schema and kind is optional there: a locked field left out keeps the outline's
     brief = {**{k: old[k] for k in LOCKED if k in old}, **brief, "files": old["files"]}
-    sid, file = os.path.basename(path)[:-5], os.path.relpath(path, ctx.plan_dir)
+    sid, file = job["ask"]["stage"], os.path.relpath(job["path"], ctx.plan_dir)
     changed_keys = [k for k in LOCKED if brief.get(k) != old.get(k)]
     lost = [t["test"] for t in old["tests"] if t not in brief.get("tests", [])]
     problems = [{"file": file, "where": f"{sid}/{k}", "msg": f"the brief changed the outline's {k}"}
                 for k in changed_keys] + [{"file": file, "where": f"{sid}/tests", "msg": f"the brief changed the "
                                            f"outline's outcome test {t}"} for t in lost]
-    if problems:
-        return problems
-    save_json(path, {**s, "brief": brief})
-    errors = _phase_errors(ctx)
-    if errors:
-        save_json(path, s)  # every retry and rerun starts from the outline, not a brief that failed
-    return errors
+    if not problems:
+        save_json(job["path"], {**load_json(job["path"]), "brief": brief})
+    return problems
 
 
 def _phase_errors(ctx):
@@ -264,7 +324,7 @@ def _build(ctx, action):
         return {"tried_out": True}
     say(f"stage {sid}: build")
     ask = {"label": f"build-{sid}", "kind": "build", "sid": sid, "extra": extra, "keep_briefs": True, "what": sid,
-           "flags": {"fix": args["fix"]}, "prepared": prepared}
+           "flags": {"fix": args["fix"]}, "prepared": prepared, "session": {"mode": "new"}}
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
     flags = {"fix": args["fix"], "fix_tests": args["fix"]}

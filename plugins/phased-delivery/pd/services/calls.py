@@ -2,7 +2,9 @@
 reruns with their undo, the plan-files guard after it, and the record, patch and handoff kept of a try."""
 
 import contextlib
+import glob
 import os
+import re
 import sys
 import threading
 import time
@@ -37,20 +39,29 @@ COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure"})
 
 
+def call_folder(work: str, label: str) -> str:
+    """The next call folder in work: numbered by the entries named NN-..., so the run's claude-config shifts no
+    number."""
+    count = sum(1 for name in os.listdir(work) if re.match(r"\d+-", name))
+    return os.path.join(work, f"{count + 1:02d}-{label}")
+
+
 def call(ctx, ask: dict, pair: dict) -> dict:
-    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, and prepared: call_inputs' result
-    when the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None
-    for a kind given no schema or a call cut short), feedback?, stderr, edited, folder, started,
-    seconds, ...counts}.
+    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
+    Models.call, and prepared: call_inputs' result when the caller built it to route the call) on pair: {exit, tokens,
+    cost, report (the checked report.json, None for a kind given no schema or a call cut short), feedback?, stderr,
+    edited, folder, started, seconds, session (the attempt session, None with no session), ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
     guide = GUIDES[ask["kind"]]
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
-    folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{ask['label']}")
+    folder = call_folder(ctx.work, ask["label"])
     schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
-    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder, "pair": pair | schema,
+    session = {"session": ask["session"]} if ask.get("session") else {}  # every rerun asks the same session
+    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder,
+           "pair": pair | schema | session,
            "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
     (result, timed), before = _tries(ctx, job, present)
@@ -62,8 +73,33 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
-            "edited": briefs or bool(added), "folder": folder, **timed, **_counts(result),
+            "edited": briefs or bool(added), "folder": folder, "session": _session(ask, result, folder), **timed,
+            **_counts(result),
             **_reported(ask, result, folder)}
+
+
+def _session(ask, result, folder):
+    """The attempt session of the call: {id, mode, from: a fork's parent id read from its after folder, folder};
+    None with no session asked or none reported."""
+    asked = ask.get("session")
+    if not (asked and result.session_id):
+        return None
+    parent = load_json(os.path.join(asked["after"], "session.json")).get("id") if asked["mode"] == "fork" else None
+    return {"id": result.session_id, "mode": asked["mode"], "from": parent, "folder": folder}
+
+
+def fork_ask(ctx, sid: str, pair: dict) -> dict:
+    """A fix's ask session (D8): a fork of the stage's last accepted build when pair's model and effort are that
+    build's and its session file is in this run's config folder, else none. The file is found by a glob over
+    projects/*, so the CLI's folder-naming rule is never copied."""
+    builds = [x for x in read_stages(ctx)[sid]["record"].get("attempts", [])
+              if not x["fix"] and x["result"] == "accepted"]
+    last = (builds or [{}])[-1]
+    session, config = last.get("session") or {}, ctx.models.config
+    same = (last.get("model"), last.get("effort")) == (pair["model"], pair["effort"])
+    pattern = os.path.join(glob.escape(config or ""), "projects", "*", f"{session.get('id')}.jsonl")
+    kept = config and session and glob.glob(pattern)
+    return {"session": {"mode": "fork", "after": session["folder"]}} if same and kept else {}
 
 
 def _reported(ask, result, folder):
@@ -201,7 +237,7 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         seconds=res["seconds"], started=res["started"], feedback=res.get("feedback"), why=why or None,
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
-        if "load" in pair else None,
+        if "load" in pair else None, session=res.get("session"),
         **{k: res.get(k) for k in COUNTS})
     # a build's or fix's try says when its checks start; a review, prepare or revise run has none
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")

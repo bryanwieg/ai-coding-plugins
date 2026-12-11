@@ -48,13 +48,15 @@ def _known(value, fmt="{}"):
 
 
 def run_line(x: dict) -> str:
-    """One call: layer and phase, role, model and effort, tier, tokens, cache read, cost, seconds and result."""
+    """One call: layer and phase, its step when it is not a plain draft, role, model and effort, tier, tokens, cache read, cost, seconds and result."""
     outcome = [x["result"]]
     if x.get("gate"):
         outcome.append(f"gate {len(x['gate'])} problems")
     if x.get("findings") is not None:
         outcome.append(f"{len(x['findings'])} findings")
-    return (f"{_where(x)}: {x['role']} {x['model']} {x['effort']}, tier {x['tier']}, "
+    step = x.get("step")
+    named = f" {step}" if step in ("items", "retry") or x["result"] == "drafted" else ""
+    return (f"{_where(x)}{named}: {x['role']} {x['model']} {x['effort']}, tier {x['tier']}, "
             f"{_known(x['tokens'])} tokens, {_known(x['cache_read'])} cache read, {_known(x['cost'], '${:.2f}')}, "
             f"{x['seconds']}s, {', '.join(outcome)}")
 

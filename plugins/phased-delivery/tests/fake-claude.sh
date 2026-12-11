@@ -27,7 +27,7 @@ case " $* " in *" --version "*) echo "error: option '--thinking-display <display
 # the prompt, in a file: the heredoc below takes stdin next, and one variable or argument holds at most 128 KiB
 FAKE_CLAUDE_STDIN=$(mktemp) && cat > "$FAKE_CLAUDE_STDIN" && export FAKE_CLAUDE_STDIN
 exec python3 - "$@" <<'PY'
-import json, os, subprocess, sys, time
+import json, os, subprocess, sys, time, uuid
 
 plan = os.environ["FAKE_CLAUDE_PLAN"]
 steps = json.load(open(plan))
@@ -61,6 +61,13 @@ print(json.dumps({"type": "assistant", "message": {"content": [
     {"type": "tool_use", "name": "Bash", "input": {"command": "true"}}]}}))
 result = {"type": "result", "subtype": "success", "result": step.get("report", ""), "usage": usage,
           "total_cost_usd": step.get("cost", 0.01), "duration_api_ms": 2000}
+argv = sys.argv[1:]
+# claude's session id: --session-id's, a plain --resume's, a new one for --fork-session, none without persistence
+if "--session-id" in argv:
+    result["session_id"] = argv[argv.index("--session-id") + 1]
+elif "--resume" in argv:
+    resumed = argv[argv.index("--resume") + 1]
+    result["session_id"] = str(uuid.uuid4()) if "--fork-session" in argv else resumed
 if "structured" in step:
     result["structured_output"] = step["structured"]
 if "cache_read" in step:

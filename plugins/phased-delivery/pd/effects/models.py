@@ -2,11 +2,13 @@
 
 import json
 import os
+import re
 import sys
+import uuid
 from functools import partial
 from typing import NamedTuple
 
-from pd.data.files import json_object
+from pd.data.files import json_object, save_json
 from pd.effects import stream_reads
 from pd.effects.commands import Watch, blocks, short, stop_commands, write
 from pd.effects.system import ENTRYPOINT, Clock, Proc, Runner
@@ -20,6 +22,8 @@ STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 BUILD_TOOLS = ("Bash", "Read", "Edit", "Write", "LSP")
+SESSION_TOTALS = ("tokens", "output_tokens", "cache_read", "cost", "model_seconds")
+UUID_FORM = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
 class CallResult(NamedTuple):
@@ -34,6 +38,18 @@ class CallResult(NamedTuple):
     report: str
     structured: object = None  # the result event's structured_output, from a call given a --json-schema
     cache_read: int | str = UNKNOWN
+    session_id: str | None = None  # the claude session of a call given pair's session key
+
+
+class _Step(NamedTuple):
+    """A call's session flags and budget, and for a session step what its session.json records."""
+    mode: str | None  # None for a call with no session
+    id: str | None  # None for a fork until its stream names the new session
+    parent: str | None
+    steps: int
+    before: dict  # the previous step's cumulative totals, each a number or absent
+    flags: list
+    budget: str
 
 
 class Models:
@@ -45,32 +61,42 @@ class Models:
         self.repo = repo
         self.say = partial(print, file=sys.stderr)  # as usage.wait_under_limit's say; a service may replace it
         self._fixed = None  # (settings JSON, thinking-display flags), read on the first call
+        self.config = None  # the run's own claude config folder, CLAUDE_CONFIG_DIR of every call when set
 
     def call(self, guide: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
              limits: dict) -> CallResult:
         """Run one call with the directions file guide and the input lines, at pair's model, effort and cap_usd;
         pair's json_schema, when given, is the output's --json-schema and its tools the call's tools.
+        pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
         limits maps each watchdog state and "hung" to its seconds without progress (pd.rules.watchdog).
         """
         given = write_inputs(folder, inputs, reference)
+        step = _step(pair.get("session"), pair["cap_usd"])
+        if step is None:
+            self.say(f"pd.effects.models: {pair['session'].get('after')}/session.json is missing, malformed or holds "
+                     "no session id in UUID form; the call is refused")
+            return CallResult(1, *(UNKNOWN,) * 6, "")
         with open(guide) as g:
             write(os.path.join(folder, "prompt.md"), g.read() + given)  # the whole call, for reading
         settings, think = self._fixed_flags()
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
-               "--max-budget-usd", str(pair["cap_usd"]), "--settings", settings, *schema,
+               "--max-budget-usd", step.budget, "--settings", settings, *schema,
                "--tools", ",".join(pair.get("tools", BUILD_TOOLS)), "--strict-mcp-config", "--disable-slash-commands",
                *think,
                "--append-system-prompt-file", os.path.abspath(guide), "--exclude-dynamic-system-prompt-sections",
                "--permission-mode", os.environ.get("CLAUDE_BUILD_PERMISSIONS") or "acceptEdits",
-               "--no-session-persistence", "--output-format", "stream-json", "--verbose",
+               *step.flags, "--output-format", "stream-json", "--verbose",
                "--include-partial-messages", "--forward-subagent-text"]
-        env = _child_env(folder, self.say)
+        env = _child_env(folder, self.say, self.config)
         watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner, _heartbeat(self.say))
         (status, results), stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
+        if step.mode:
+            outcome, record = _own(step, outcome, results[-1] if results and not stalled else {})
+            save_json(os.path.join(folder, "session.json"), record)
         return outcome._replace(**stream_reads.measures(self.repo, folder))
 
     def _fixed_flags(self) -> tuple:
@@ -136,11 +162,13 @@ def plugin_settings(say) -> dict:
     return {"enabledPlugins": {**plugins, OWN: False}}
 
 
-def _child_env(folder: str, say) -> dict:
+def _child_env(folder: str, say, config: str | None) -> dict:
     """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh, and the
     5-minute prompt cache unless the environment names a TTL: a call's turns come seconds apart, and the 1-hour
-    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always."""
-    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ, **ENTRYPOINT}
+    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always;
+    CLAUDE_CONFIG_DIR at config when it is set."""
+    own = {"CLAUDE_CONFIG_DIR": config} if config else {}
+    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ, **ENTRYPOINT, **own}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
         say("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written")
         return {k: v for k, v in base.items() if k != "CLAUDE_BUILD_COMMANDS"}
@@ -208,6 +236,50 @@ def _result(status: int, results: list, folder: str) -> CallResult:
     return CallResult(_exit(status, results), tokens, round(cost, 2) if isinstance(cost, (int, float)) else UNKNOWN,
                       output, round(api_ms / 1000) if isinstance(api_ms, (int, float)) else UNKNOWN,
                       UNKNOWN, UNKNOWN, report, found.get("structured_output"), _cache_read(found))
+
+
+def _step(session: dict | None, cap: float) -> _Step | None:
+    """The call's session step from pair's session key; None when a resume or fork's after folder holds no
+    session.json with an id in UUID form. An unusable steps or total counts as unknown (decision D10)."""
+    if not session:
+        return _Step(None, None, None, 0, {}, ["--no-session-persistence"], str(cap))
+    if session["mode"] == "new":
+        new = str(uuid.uuid4())
+        return _Step("new", new, None, 1, dict.fromkeys(SESSION_TOTALS, 0), ["--session-id", new], str(cap))
+    after = _read(os.path.join(session["after"], "session.json"))
+    parent = after.get("id")
+    if not (isinstance(parent, str) and UUID_FORM.fullmatch(parent)):
+        return None
+    totals = after.get("totals") if isinstance(after.get("totals"), dict) else {}
+    before = {k: totals[k] for k in SESSION_TOTALS if _number(totals.get(k))}
+    done = after.get("steps")
+    steps = (done if isinstance(done, int) and not isinstance(done, bool) and done > 0 else 1) + 1
+    budget = before["cost"] + cap if "cost" in before else cap * steps
+    fork = session["mode"] == "fork"
+    return _Step(session["mode"], None if fork else parent, parent, steps, before,
+                 ["--resume", parent, *(["--fork-session"] if fork else [])], str(round(budget, 6)))
+
+
+def _own(step: _Step, outcome: CallResult, found: dict) -> tuple:
+    """(the step's own outcome and session id, its session.json record): the result event found's cumulative
+    totals less the previous step's, a total unknown on either side unknown (decision D3)."""
+    cost = found.get("total_cost_usd")
+    totals = {"tokens": outcome.tokens, "output_tokens": outcome.output_tokens, "cache_read": outcome.cache_read,
+              "cost": cost if _number(cost) else UNKNOWN, "model_seconds": outcome.model_seconds}
+    reported = found.get("session_id")
+    sid = reported if step.mode == "fork" and isinstance(reported, str) else step.id
+    own = {k: _less(totals[k], step.before.get(k)) for k in SESSION_TOTALS if k != "cost"}
+    spent = _less(totals["cost"], step.before.get("cost"))
+    record = {"id": sid, "mode": step.mode, "from": step.parent, "steps": step.steps, "totals": totals}
+    return outcome._replace(**own, cost=round(spent, 2) if _number(spent) else UNKNOWN, session_id=sid), record
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _less(total, before):
+    return total - before if _number(total) and _number(before) else UNKNOWN
 
 
 def _tokens(result: dict) -> tuple:

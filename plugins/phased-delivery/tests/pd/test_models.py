@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import time
 
 import pytest
@@ -31,7 +32,7 @@ def has(cmd, flag):
     return any(cmd[i:i + len(flag)] == flag for i in range(len(cmd)))
 
 
-def call(tmp_path, script, reference=None):
+def call(tmp_path, script, reference=None, pair=PAIR):
     clock = FakeClock(1000.0)
     runner = FakeRunner(clock, script)
     guide = tmp_path / "guide.md"
@@ -39,7 +40,7 @@ def call(tmp_path, script, reference=None):
     folder = tmp_path / "call"
     folder.mkdir(exist_ok=True)
     result = Models(runner, clock, str(tmp_path)).call(str(guide), ["- Stage: 02.1", "- Check: pytest"], reference,
-                                                       PAIR, str(folder), LIMITS)
+                                                       pair, str(folder), LIMITS)
     return result, runner, clock, folder
 
 
@@ -160,3 +161,144 @@ def test_empty_permissions_default(tmp_path, monkeypatch):
     _, runner, _, _ = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")])
     cmd = next(c[0] for c in runner.calls if c[0][:2] == ["claude", "-p"])
     assert has(cmd, ["--permission-mode", "acceptEdits"])
+
+
+PARENT = "4bae852f-0855-43b9-96a3-b4eeb566ff5c"
+FORKED = "9c1d2e3f-0000-4000-8000-0123456789ab"
+UUID_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+
+def session_call(tmp_path, session, script):
+    pair = {**PAIR, "cap_usd": 1.0, "session": session}
+    result, runner, _clock, folder = call(tmp_path, script, pair=pair)
+    claude = [c[0] for c in runner.calls if c[0][:2] == ["claude", "-p"]]
+    written = folder / "session.json"
+    return result, claude, json.loads(written.read_text()) if written.exists() else None
+
+
+def after(tmp_path, record):
+    earlier = tmp_path / "earlier"
+    earlier.mkdir()
+    (earlier / "session.json").write_text(record if isinstance(record, str) else json.dumps(record))
+    return {"after": str(earlier)}
+
+
+def resumed_result(cost, cache_read, session_id=PARENT):
+    return json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "ok",
+                       "total_cost_usd": cost, "duration_api_ms": 90000, "session_id": session_id,
+                       "usage": {"input_tokens": 50, "output_tokens": 30, "cache_read_input_tokens": cache_read,
+                                 "cache_creation_input_tokens": 120}}) + "\n"
+
+
+def test_session_new_flags_and_session_json(tmp_path):
+    result, [cmd], record = session_call(tmp_path, {"mode": "new"}, [Spawn([INIT, RESULT]), Completed(0, "", "")])
+    new = cmd[cmd.index("--session-id") + 1]
+    assert re.fullmatch(UUID_RE, new) and "--no-session-persistence" not in cmd
+    assert has(cmd, ["--max-budget-usd", "1.0"])
+    assert record == {"id": new, "mode": "new", "from": None, "steps": 1,
+                      "totals": {"tokens": 100, "output_tokens": 20, "cache_read": 30, "cost": 1.234,
+                                 "model_seconds": 61}}
+    assert result.session_id == new and (result.tokens, result.cache_read) == (100, 30)
+    assert result.cost == pytest.approx(1.23)
+
+
+def test_session_resume_own_usage_and_budget(tmp_path):
+    previous = {"id": PARENT, "mode": "new", "from": None, "steps": 1,
+                "totals": {"tokens": 1000, "output_tokens": 10, "cache_read": 5000, "cost": 0.30, "model_seconds": 60}}
+    session = {"mode": "resume", **after(tmp_path, previous)}
+    script = [Spawn([INIT, resumed_result(0.34, 25000)]), Completed(0, "", "")]
+    result, [cmd], record = session_call(tmp_path, session, script)
+    assert has(cmd, ["--resume", PARENT]) and "--fork-session" not in cmd and "--no-session-persistence" not in cmd
+    assert has(cmd, ["--max-budget-usd", "1.3"])
+    assert result.cost == pytest.approx(0.04) and result.cache_read == 20000
+    assert (result.tokens, result.output_tokens, result.model_seconds) == (25200 - 1000, 20, 30)
+    assert result.session_id == PARENT
+    assert record == {"id": PARENT, "mode": "resume", "from": PARENT, "steps": 2,
+                      "totals": {"tokens": 25200, "output_tokens": 30, "cache_read": 25000, "cost": 0.34,
+                                 "model_seconds": 90}}
+
+
+def test_session_fork_new_id(tmp_path):
+    previous = {"id": PARENT, "mode": "new", "from": None, "steps": 1,
+                "totals": {"tokens": 1000, "output_tokens": 10, "cache_read": 5000, "cost": 0.30, "model_seconds": 60}}
+    script = [Spawn([INIT, resumed_result(0.50, 9000, FORKED)]), Completed(0, "", "")]
+    result, [cmd], record = session_call(tmp_path, {"mode": "fork", **after(tmp_path, previous)}, script)
+    assert has(cmd, ["--resume", PARENT, "--fork-session"]) and "--session-id" not in cmd
+    assert (record["id"], record["mode"], record["from"], record["steps"]) == (FORKED, "fork", PARENT, 2)
+    assert result.session_id == FORKED and result.cost == pytest.approx(0.20)
+
+
+@pytest.mark.parametrize("totals, steps", [({"cost": "unknown"}, 2), ({"cost": "lots", "tokens": None}, 2),
+                                           ("not totals", "x")])
+def test_session_after_totals_unknown_budget(tmp_path, totals, steps):
+    previous = {"id": PARENT, "mode": "resume", "from": PARENT, "steps": steps, "totals": totals}
+    script = [Spawn([INIT, resumed_result(0.34, 25000)]), Completed(0, "", "")]
+    result, [cmd], record = session_call(tmp_path, {"mode": "resume", **after(tmp_path, previous)}, script)
+    count = steps + 1 if isinstance(steps, int) else 2
+    assert has(cmd, ["--max-budget-usd", str(1.0 * count)])
+    assert result[1:5] == ("unknown",) * 4 and result.cache_read == "unknown"
+    assert record["steps"] == count and record["totals"]["cost"] == 0.34
+
+
+@pytest.mark.parametrize("record", [None, "{not json", json.dumps(["a list"]),
+                                    json.dumps({"id": "../..", "steps": 1, "totals": {}}),
+                                    json.dumps({"id": 7, "steps": 1})])
+def test_session_after_unusable_id_refused(tmp_path, record):
+    folder = tmp_path / "earlier"
+    folder.mkdir()
+    if record is not None:
+        (folder / "session.json").write_text(record)
+    pair = {**PAIR, "session": {"mode": "fork", "after": str(folder)}}
+    said = []
+    clock = FakeClock(1000.0)
+    runner = FakeRunner(clock, [Spawn([INIT, RESULT]), Completed(0, "", "")])
+    models = Models(runner, clock, str(tmp_path))
+    models.say = said.append
+    guide = tmp_path / "guide.md"
+    guide.write_text("# Directions\n")
+    (tmp_path / "call").mkdir()
+    result = models.call(str(guide), ["- Stage: 02.1"], None, pair, str(tmp_path / "call"), LIMITS)
+    assert [c for c in runner.calls if c[0][:2] == ["claude", "-p"]] == []
+    assert result.exit == 1 and result.session_id is None and result[1:5] == ("unknown",) * 4
+    assert len(said) == 1 and "UUID" in said[0]
+    assert not (tmp_path / "call" / "session.json").exists()
+
+
+@pytest.mark.parametrize("mode, known", [("new", True), ("resume", True), ("fork", False)])
+def test_session_stalled_writes_unknown_totals(tmp_path, mode, known):
+    previous = {"id": PARENT, "mode": "new", "from": None, "steps": 1, "totals": {"cost": 0.30}}
+    session = {"mode": mode, **({} if mode == "new" else after(tmp_path, previous))}
+    result, [_cmd], record = session_call(tmp_path, session, [Spawn([INIT, 400.0, RESULT], code=-15),
+                                                             Completed(0, "", "")])
+    assert result.exit == 7 and (tmp_path / "call" / "stalled").exists()
+    assert record["totals"] == dict.fromkeys(["tokens", "output_tokens", "cache_read", "cost", "model_seconds"],
+                                             "unknown")
+    assert (record["mode"], record["steps"]) == (mode, 1 if mode == "new" else 2)
+    assert (record["id"] is not None) == known and result.session_id == record["id"]
+    assert result.cost == "unknown"
+
+
+def test_session_id_from_probe_stream(tmp_path):
+    lines = (Path(__file__).parents[1] / "fixtures" / "probe-stream.jsonl").read_text().splitlines(keepends=True)
+    probe = json.loads(lines[-1])["session_id"]
+    previous = {"id": FORKED, "mode": "new", "from": None, "steps": 1,
+                "totals": {"tokens": 0, "output_tokens": 0, "cache_read": 0, "cost": 0.0, "model_seconds": 0}}
+    result, [cmd], record = session_call(tmp_path, {"mode": "fork", **after(tmp_path, previous)},
+                                         [Spawn(lines), Completed(0, "", "")])
+    assert has(cmd, ["--resume", FORKED, "--fork-session"])
+    assert result.session_id == record["id"] == probe != FORKED and record["from"] == FORKED
+
+
+@pytest.mark.parametrize("config", [None, "run-config"])
+def test_child_env_uses_models_config(tmp_path, monkeypatch, config):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "user"))
+    clock = FakeClock(1000.0)
+    runner = FakeRunner(clock, [Spawn([INIT, RESULT]), Completed(0, "", "")])
+    models = Models(runner, clock, str(tmp_path))
+    models.config = config and str(tmp_path / config)
+    guide = tmp_path / "guide.md"
+    guide.write_text("# Directions\n")
+    (tmp_path / "call").mkdir()
+    models.call(str(guide), ["- Stage: 02.1"], None, PAIR, str(tmp_path / "call"), LIMITS)
+    env = next(c[2] for c in runner.calls if c[0][:2] == ["claude", "-p"])
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / (config or "user"))

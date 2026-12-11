@@ -17,7 +17,7 @@ from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.planner_call import EMPTY_PLANNING, LAYER_ROLES, planner_call
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, say, utc
-from pd.services.run_phase import load_json, save_json, set_halt
+from pd.services.run_phase import configured, load_json, save_json, set_halt
 
 PLANNED, HALTED = 0, 10
 PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_pair"}  # build.json's pins
@@ -30,7 +30,12 @@ STORED = [f"skills/{SCHEMAS[k]}" for k in ("plan", "phase", "stage")]  # the for
 
 
 def run(ctx) -> int:
-    """Plan ctx.plan_dir: the exit status, PLANNED or HALTED; the planning report is printed on stdout."""
+    """Plan ctx.plan_dir: the exit status, PLANNED or HALTED; the planning report is printed on stdout. Its
+    claude calls run in the run's own config folder."""
+    return configured(ctx, _loop)
+
+
+def _loop(ctx):
     if (_read(ctx.plan_dir, "planning.json") or {}).get("halt"):
         _save_halt(ctx, None)  # a rerun means the session has handled the halt
     last = None
@@ -73,14 +78,20 @@ def _carry(ctx, action):
 
 
 def _call(ctx, action):
-    """One planning call of action's layer, its output written and gated; its outcome for the next decision."""
+    """One planning call of action's layer, its output written and gated; its outcome for the next decision, with
+    the pair it took, which a retry of it resumes. A retry that resumes carries its pair."""
     a = action.args
+    pair = a.get("pair") or _pair(ctx, a)
+    return {**_step(ctx, a, pair), "pair": pair}
+
+
+def _step(ctx, a, pair):
+    """The call of action args a at pair, its output written and gated: its outcome. A retry is step retry, forking
+    its after folder's session when it has one."""
     layer, phase = a["layer"], a["phase"]
-    pair = _pair(ctx, a)
-    res = planner_call(ctx, {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a)}, pair)
-    found, out = {"result": res["result"], "outside": res["outside"]}, res["output"]
-    if res["result"] == "questions":
-        return {**found, "questions": out["questions"]}
+    again = {"step": "retry", "after": a.get("after")} if a.get("retry") else {}
+    res = planner_call(ctx, {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a), **again}, pair)
+    found, out = _found(res), res["output"]
     if res["result"] != "accepted":
         return found
     if layer in REVIEWS:
@@ -88,10 +99,79 @@ def _call(ctx, action):
         if layer == "outline-review":
             _renote(ctx, phase)
         return {**found, "findings": out["findings"]}
-    problems = _write_plan(ctx, out) if layer == "plan" else _write_outline(ctx, phase, out)
+    if layer == "plan":
+        return _plan_steps(ctx, pair, res)
+    return _outline_steps(ctx, {"phase": phase, "pair": pair}, res)
+
+
+def _found(res):
+    """A call's outcome for the next decision: its result, the paths it changed, its folder and its own session id,
+    which a retry resumes, and, when it asked, its questions."""
+    asked = {"questions": res["output"]["questions"]} if res["result"] == "questions" else {}
+    return {"result": res["result"], "outside": res["outside"], "folder": res["folder"],
+            "session": res["own_session"], **asked}
+
+
+def _judged(ctx, found, problems):
+    """found accepted or failed by the gate's problems, recorded on the last run."""
     outcome = "failed" if problems else "accepted"
     _amend_run(ctx, {"gate": problems, "result": outcome})
     return {**found, "result": outcome, "problems": problems}
+
+
+def _plan_steps(ctx, pair, res):
+    """D5: write the plan draft and its readers; with readers unanswered, mark the draft drafted and fork an items
+    step listing them, whose answers (and plan, when it returns one) are written. Then gate the plan once."""
+    out = res["output"]
+    answers = out.get("reader_answers", [])
+    readers = _write_plan(ctx, out["plan"], answers)
+    answered = {x["id"] for x in answers}
+    asked = [r for r in readers if r["id"] not in answered]
+    if not asked:
+        return _judged(ctx, _found(res), _plan_errors(ctx))
+    _amend_run(ctx, {"result": "drafted"})
+    items = planner_call(ctx, _items_ask("plan", None, asked, res["folder"]), pair)
+    if items["result"] != "accepted":
+        return _found(items)
+    given = items["output"]
+    _write_plan(ctx, given.get("plan", out["plan"]), [*answers, *given["reader_answers"]])
+    return _judged(ctx, _found(items), _plan_errors(ctx))
+
+
+def _outline_steps(ctx, call, res):
+    """D5: write the outline draft of call's phase ungated; with routing candidates it leaves open, mark the draft
+    drafted and fork an items step at call's pair listing them, then write its outline, when it returns one, with its
+    answers. Then gate the outline once."""
+    phase, out = call["phase"], res["output"]
+    _write_outline(ctx, phase, out)
+    listed = _outline_check(ctx, phase)
+    if not listed.items:
+        return _judged(ctx, _found(res), _errors(listed))
+    _amend_run(ctx, {"result": "drafted"})
+    items = planner_call(ctx, _items_ask("outline", phase, listed.items, res["folder"]), call["pair"])
+    if items["result"] != "accepted":
+        return _found(items)
+    given = items["output"]
+    _write_outline(ctx, phase, _with_answers({**out, **given}, given["answers"], listed.items))
+    return _judged(ctx, _found(items), _errors(_outline_check(ctx, phase)))
+
+
+def _items_ask(layer, phase, items, after):
+    """The ask of layer's items step listing items, forked from the after folder's step."""
+    lines = [f"- Layer: {layer}", "- Step: items", "- Items:", *(f"  - {json.dumps(x)}" for x in items)]
+    return {"layer": layer, "phase": phase, "stage": None, "inputs": lines, "step": "items", "after": after}
+
+
+def _with_answers(out, answers, items):
+    """The outline out with each answer to a listed candidate item added to its stage's answers; others dropped."""
+    listed = {(x["stage"], x["rule"]) for x in items}
+    given = [a for a in answers if (a["stage"], a["candidate"]) in listed]
+    return {**out, "stages": [_stage_answered(s, given) for s in out["stages"]]}
+
+
+def _stage_answered(s, given):
+    own = [{k: v for k, v in a.items() if k != "stage"} for a in given if a["stage"] == s["id"]]
+    return {**s, "brief": {**s["brief"], "answers": [*s["brief"].get("answers", []), *own]}}
 
 
 def _pair(ctx, a):
@@ -128,16 +208,10 @@ def _inputs(ctx, a):
     """The call's input lines: its layer and phase, the plan folder and documents, and what it must address."""
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_items(ctx, a["layer"]), *_self_hosted(ctx, a["layer"])]
+             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_self_hosted(ctx, a["layer"])]
     for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
-
-
-def _items(ctx, layer):
-    """D8: a plan call's `- Items:` block, one JSON bullet per reader stored in plan.json; none when none is stored."""
-    stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", []) if layer == "plan" else []
-    return ["- Items:", *(f"  - {json.dumps(x)}" for x in stored)] if stored else []
 
 
 def _self_hosted(ctx, layer):
@@ -173,18 +247,23 @@ def _errors(checked):
     return [p for p in checked.problems if p["level"] == "error"]
 
 
-def _write_plan(ctx, out):
-    """Write level 1's plan.json with its stored and new readers and their affected files, count the readers in
-    planning.json and gate the plan alone; the gate's errors."""
+def _write_plan(ctx, drafted, answers):
+    """Write level 1's plan.json from the drafted plan with its stored and new readers, the reader answers and their
+    affected files, and count the readers in planning.json; the readers."""
     stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", [])
-    written = {**out["plan"], "readers": stored, "format": 3}
+    written = {**drafted, "readers": stored, "reader_answers": answers, "format": 3}
     readers = plan_readers(ctx.top, ctx.git.tracked(), written)
-    affected = [a for a in written.get("reader_answers", []) if a["verdict"] == "affected"]
+    affected = [a for a in answers if a["verdict"] == "affected"]
     plan = _with_readers(written, readers, affected)
     save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
     doc = _planning(ctx)
     counts = {"total": len(readers), "affected": len({a["id"] for a in affected} & {r["id"] for r in readers})}
     _save_planning(ctx, {**doc, "readers": {"prepare": NO_READERS, **doc.get("readers", {}), "plan": counts}})
+    return readers
+
+
+def _plan_errors(ctx):
+    """The errors of plan-check on the plan alone."""
     return _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, _docs(ctx)))
 
 
@@ -203,7 +282,7 @@ def _with_files(ph, added):
 
 
 def _write_outline(ctx, phase, out):
-    """Write phase's folder from level 2's output, a retry's stages replacing the last try's, and gate it."""
+    """Write phase's folder from level 2's output, a retry's stages replacing the last try's."""
     d = os.path.join(ctx.plan_dir, _entry(ctx, phase)["dir"])
     os.makedirs(d, exist_ok=True)
     for name in stage_names(d):
@@ -212,7 +291,11 @@ def _write_outline(ctx, phase, out):
     for s in out["stages"]:
         save_json(os.path.join(d, f"{s['id']}.json"), {"brief": s["brief"], "record": {}})
     _set_depends(ctx, phase)
-    return _errors(gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, _docs(ctx), phase))
+
+
+def _outline_check(ctx, phase):
+    """plan-check --outline-phase on phase's folder as written."""
+    return gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, _docs(ctx), phase)
 
 
 def _set_depends(ctx, phase):

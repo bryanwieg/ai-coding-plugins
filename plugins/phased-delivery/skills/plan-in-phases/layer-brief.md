@@ -17,14 +17,27 @@ The driver fills in these lines, in this order, each present when it applies:
   `evidence`, `rule`, `file`)
 - Plan-check problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
 
+The brief call answers in two steps of one session. The draft, from the lines
+above, returns `brief`. The driver writes it over the outline and lists its
+items: those of the Items line plus those your draft adds (a load fact, a
+check rule a new file matches, a routing candidate that now holds), numbered
+after the listed ones of their kind. When there are any, it marks the draft
+drafted and sends an items step: its input is the line `- Step: items` after
+the layer, then an Items line listing every item of the draft, listed and
+added, one JSON bullet each. The items step returns the top-level
+`item_answers` part, answering them as under "Load and item answers". It may
+also return `brief`, which then replaces the draft; an item that brief adds
+beyond the list is left unanswered and fails the gate. A draft with no items
+gets no items step and is gated with `item_answers` `[]`.
+
 ## What to settle
 
 The stage file holds the outline's brief. Read the code its `files`, `uses`
 and `load` name as it is now, since earlier stages have changed it, then write
 the whole brief in this field order: `revision`, `title`, `kind`, `order`,
 `provides`, `uses`, `goal`, `context`, `behaviour`,
-`external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`,
-`item_answers`. The driver copies `files` from the outline, and `kind` when
+`external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`;
+the items step returns `item_answers`. The driver copies `files` from the outline, and `kind` when
 it is left out.
 
 **Kept unchanged:** `revision`, `title`, `kind`, `order`, `provides`,
@@ -77,8 +90,8 @@ contract or structure change; stop and ask under Output.
 
 **Load and item answers.** The full brief can change the facts the outline
 was answered on. Re-read `load` against the code: fix a `where` that moved,
-add a fact the behaviour now shows, drop one that no longer holds. Then answer
-every item of `- Items:` once, by its `id`, in `item_answers`. An answer is
+add a fact the behaviour now shows, drop one that no longer holds. Then, in the items
+step, answer every item it lists once, by its `id`, in `item_answers`. An answer is
 `{"id", "verdict", "reason", "command", "file"}`, all strings, with a
 non-empty `reason`. The verdict follows the item's kind (the letter of its
 `id`):

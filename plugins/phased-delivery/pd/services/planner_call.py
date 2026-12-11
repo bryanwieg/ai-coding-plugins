@@ -3,12 +3,12 @@ on read-only tools, its repository changes outside the plan folder undone."""
 
 import os
 
-from pd.data.plan import SKILLS, layer_schema
+from pd.data.plan import ANSWERS, SKILLS, layer_schema
 from pd.effects.commands import write
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
-from pd.services.calls import call_limits, following
+from pd.services.calls import call_folder, call_limits, following
 from pd.services.models import recent_streams
 from pd.services.run_context import Halt, plan_rel, say, utc
 from pd.services.run_phase import load_json, save_json
@@ -20,26 +20,51 @@ PLANNING_GUIDES = tuple(os.path.join(SKILLS, "plan-in-phases", name) for name in
 PLANNING_TOOLS = ("Read", "Grep", "Glob", "LSP")
 LAYER_ROLES = {"plan": "plan", "outline": "outline", "brief": "prepare", "architecture": "review",
                "outline-review": "pass"}
+# the call folder's file naming its exchange's session id, the draft's, which every later step's run records
+EXCHANGE = "exchange"
 EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_tiers": {}}
 
 
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
-    """Run ask's planning call ({layer, phase, stage, inputs}) at pair; {exit, result, output, tokens, cache_read,
-    cost, seconds, outside}. Reads only ctx.plan_dir, top, work, git, models, clock and routing.
+    """Run ask's planning call ({layer, phase, stage, inputs, step, after}) at pair; {exit, result, output, tokens,
+    cache_read, cost, seconds, outside, session_id, own_session, folder}. Reads only ctx.plan_dir, top, work, git,
+    models, clock and routing.
+
+    A draft (step draft or none), or a retry with no after folder, starts a new session; an items step, or a retry
+    with an after folder, forks the session of that folder with the same pair, schema, tools and guide. session_id
+    is the exchange's: its draft's, or a new session's own; own_session is the step's own, None when it ended with
+    none, which a retry must not resume.
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
     planning.json, its gate and findings None for the driver's gate to fill."""
-    label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase")) if x)
-    folder = os.path.join(ctx.work, f"{len(os.listdir(ctx.work)) + 1:02d}-{label}")
-    job = {"ask": ask, "label": label, "folder": folder, "guide": _prefix(ctx.work),
-           "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS}}
+    step = ask.get("step") or "draft"
+    after = ask.get("after")
+    # each later step its own run folder after the draft's label (D2)
+    label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), step != "draft" and step)
+                     if x)
+    folder = call_folder(ctx.work, label)
+    job = {"ask": ask, "step": step, "label": label, "folder": folder, "guide": _prefix(ctx.work),
+           "exchange": None if after is None else _exchange(after),
+           "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
+                    "session": {"mode": "new"} if after is None else {"mode": "fork", "after": after}}}
     result, tried = _tries(ctx, job)
-    verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"])
-    _record(ctx, job, result, {**tried, "result": verdict})
+    verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step)
+    session = _record(ctx, job, result, {**tried, "result": verdict})
+    if session:
+        write(os.path.join(folder, EXCHANGE), session)
     return {"exit": result.exit, "result": verdict, "output": result.structured, "tokens": result.tokens,
             "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
-            "outside": tried["outside"]}
+            "outside": tried["outside"], "session_id": session, "own_session": result.session_id, "folder": folder}
+
+
+def _exchange(after):
+    """The exchange's session id that the after folder's step recorded; None when it holds none."""
+    path = os.path.join(after, EXCHANGE)
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        return f.read().strip() or None
 
 
 def _prefix(work):
@@ -122,26 +147,33 @@ def _bytes(path):
         return f.read()
 
 
-def _verdict(result, layer):
-    """error, questions or accepted: an accepted output holds every answer field of its layer."""
+def _verdict(result, layer, step):
+    """error, questions or accepted: an accepted output holds every field of the part its step must fill, the
+    answers part for an items step, the draft part for any other (D1)."""
     out = result.structured
     if result.exit != 0 or not isinstance(out, dict):
         return "error"
     if "questions" in out:
         return "questions"
-    return "accepted" if set(layer_schema(layer)["properties"]) - {"questions"} <= set(out) else "error"
+    answers = {ANSWERS.get(layer)}
+    fields = set(layer_schema(layer)["properties"]) - {"questions"}
+    part = fields & answers if step == "items" else fields - answers
+    return "accepted" if part <= set(out) else "error"
 
 
 def _record(ctx, job, result, outcome):
-    """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share."""
+    """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share; the
+    exchange's session id, which the run records."""
     ask, pair = job["ask"], job["pair"]
+    session = result.session_id if pair["session"]["mode"] == "new" else job["exchange"]
     run = {"layer": ask["layer"], "phase": ask.get("phase"), "stage": ask.get("stage"),
            "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"], "tier": pair["tier"],
            "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
-           "findings": None, "outside": outcome["outside"]}
+           "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
     save_json(path, {**doc, "runs": [*doc["runs"], run]})
     cost = result.cost if isinstance(result.cost, (int, float)) else None
     ctx.routing.charge(pair, cost, ask.get("stage") or ask.get("phase") or ask["layer"])
+    return session
