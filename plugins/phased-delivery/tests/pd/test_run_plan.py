@@ -388,27 +388,47 @@ def test_retry_after_an_ended_session_starts_new(repo):
     assert "- Problems:" in argv[-1]
 
 
-@pytest.mark.slow
-@pytest.mark.xfail(reason="dropping plan-listed internal contracts comes in stage 01.4", strict=True)
-def test_plan_listed_internal_contract_dropped(repo):
-    """O3: a contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
-    check and recorded under planning.json's dropped; the outline retry step left for phase 01 is not needed."""
-    helper = {"kind": "function", "name": "unused_helper", "shape": "unused_helper() -> None", "used_by": []}
-    planned = PLANNED["plan.json"]
-    phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], helper]},
-              *planned["phases"][1:]]
+HELPER = {"kind": "function", "name": "unused_helper", "shape": "unused_helper() -> None", "used_by": []}
+
+
+def helper_draft():
+    """Phase 01's outline draft whose first stage also provides HELPER, which nothing uses."""
     draft = outline(P1)
     stages = draft["structured"]["stages"]
     first = stages[0]["brief"]
-    stages[0] = {**stages[0], "brief": {**first, "provides": [*first["provides"], helper]}}
-    steps = [{"structured": {"plan": {**planned, "phases": phases}, "reader_answers": []}}, draft, outline("02-p/"),
-             outline(P1)]
+    stages[0] = {**stages[0], "brief": {**first, "provides": [*first["provides"], HELPER]}}
+    return draft
+
+
+@pytest.mark.slow
+def test_plan_listed_internal_contract_dropped(repo):
+    """O3: a contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
+    check and recorded under planning.json's dropped; the outline retry step left for phase 01 is not needed."""
+    planned = PLANNED["plan.json"]
+    phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], HELPER]},
+              *planned["phases"][1:]]
+    steps = [{"structured": {"plan": {**planned, "phases": phases}, "reader_answers": []}}, helper_draft(),
+             outline("02-p/"), outline(P1)]
     result = plan(repo, steps, "--size", "quick")
     assert result.returncode == 0, result.stderr
     assert "unused_helper" not in (repo / "plan" / "plan.json").read_text()
     record = planning(repo)
     assert [{k: d[k] for k in ("phase", "name")} for d in record["dropped"]] == [{"phase": "01", "name": "unused_helper"}]
     assert record["dropped"][0]["at"] and record["halt"] is None
+
+
+def test_unlisted_internal_contract_still_routes_to_outline(repo):
+    """An internal problem for a contract only a stage provides leaves plan.json's provides and planning.json's
+    dropped as they were and goes back to the outline of phase 01, whose gate reports it before the final check."""
+    steps = [{"structured": {"plan": PLANNED["plan.json"], "reader_answers": []}}, helper_draft(), outline(P1),
+             outline("02-p/")]
+    result = plan(repo, steps, "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    phases = json.loads((repo / "plan" / "plan.json").read_text())["phases"]
+    assert [ph.get("provides") for ph in phases] == [ph.get("provides") for ph in PLANNED["plan.json"]["phases"]]
+    assert "dropped" not in planning(repo)
+    found = retries(repo, "outline", "01")
+    assert [(r["step"], r["result"]) for r, _ in found] == [("draft", "failed"), ("retry", "accepted")], found
 
 
 def test_found_carries_the_steps_own_session_not_the_exchange():

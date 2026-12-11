@@ -310,17 +310,48 @@ def _set_depends(ctx, phase):
 
 def _final_check(ctx):
     """The full check of the plan, with outcome coverage; a clean one saves the planned tiers."""
-    checked = gated("plan-check", check, ctx.plan_dir, ctx.top, _docs(ctx), False, None)
-    problems = _drop_internal(ctx, _errors(checked))
+    checked = _drop_internal(ctx, _plan_check(ctx))
+    problems = _errors(checked)
     if not problems:
         _save_planning(ctx, {**_planning(ctx), "planned_tiers": checked.tiers})
     return {"problems": problems}
 
 
-def _drop_internal(ctx, problems):
-    """Delete from plan.json each phase's provides entry an `internal` problem names, record it under planning.json's
-    dropped and check again; the problems left."""
-    return problems
+def _plan_check(ctx):
+    return gated("plan-check", check, ctx.plan_dir, ctx.top, _docs(ctx), False, None)
+
+
+def _drop_internal(ctx, checked):
+    """D2: delete from plan.json each phase's provides entry an `internal` problem names that no other phase lists,
+    record it under planning.json's dropped and check again; the check to route."""
+    plan = _read(ctx.plan_dir, "plan.json")
+    named = dict.fromkeys(filter(None, map(_internal, _errors(checked))))
+    drops = [(phase, name) for phase, name in named if _listers(plan, name) == [phase]]
+    if not drops:
+        return checked
+    phases = [{**ph, "provides": [c for c in ph["provides"] if (ph["phase"], c["name"]) not in drops]}
+              if "provides" in ph else ph for ph in plan["phases"]]
+    save_json(os.path.join(ctx.plan_dir, "plan.json"), {**plan, "phases": phases})
+    at, doc = utc(ctx.clock.now()), _planning(ctx)
+    added = [{"phase": phase, "name": name, "at": at} for phase, name in drops]
+    _save_planning(ctx, {**doc, "dropped": [*doc.get("dropped", []), *added]})
+    for phase, name in drops:
+        say(f"dropped {name} from phase {phase}'s provides in plan.json: nothing uses it")
+    return _plan_check(ctx)
+
+
+def _internal(p):
+    """The phase and contract name of an `internal` problem, from its providing stage's id and its msg; else None."""
+    return (p["where"].split(".")[0], p["msg"].split(":")[0]) if p["kind"] == "internal" else None
+
+
+def _listers(plan, name):
+    """The phases whose plan.json provides list name."""
+    return [ph["phase"] for ph in plan["phases"] if name in _provided_names(ph)]
+
+
+def _provided_names(ph):
+    return {c["name"] for c in ph.get("provides", [])}
 
 
 def _renote(ctx, phase):
