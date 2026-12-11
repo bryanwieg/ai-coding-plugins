@@ -279,7 +279,7 @@ def _fix_step(ctx, step, args):
 def _note_removed(ctx, key, base):
     """Note each test the committed fix removed from its outside test files in key's pass and round, never measured."""
     head, stages = ctx.git.head(), read_stages(ctx)
-    # a stage's record holds its last commit, short
+    # not the fix step's stage: a moved fix commits on the stage owning its fix_paths; records hold short commits
     sid = next((s for s, x in stages.items() if x["record"].get("commit") and head.startswith(x["record"]["commit"])),
                None)
     paths = stages[sid]["record"]["attempts"][-1].get("tests_outside", []) if sid else []
@@ -287,8 +287,9 @@ def _note_removed(ctx, key, base):
               "evidence": f"the fix removed the test {t['name']}", "level": "medium", "by": "driver", "fix_paths": [],
               "removes": []} for t in ctx.gate.measurer.removed_tests(ctx.top, base, paths)]
     path = os.path.join(ctx.pdir, NAMES[key[:2]])
-    had = read_review(path)["findings"]
-    save_json(path, {**load_json(path), "findings": had + notes})
+    doc = read_review(path)
+    had = doc["findings"]
+    save_json(path, {**doc, "findings": had + notes})
     added = {(*key[:2], len(had) + i): f for i, f in enumerate(notes)}
     _save_findings(ctx, review.round_entries(added, phase_record(ctx).get("findings", []))[1])
 
