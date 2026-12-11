@@ -140,8 +140,10 @@ writes:
     fix is routed as a build, with its stage's needs and the finding's
     change lines.
   - `fix_paths`: every repository path the fix edits, `[]` when no fix is
-    asked (`note`, `question`, `plan-gap`); `removes`: each name the fix
-    deletes (a function, class, field, option or file's contract), written as
+    asked (`note`, `question`, `plan-gap`); a `bug` finding names there the
+    test file its regression test goes in, since a fix may change only the
+    test files outside its stage that its findings name; `removes`: each
+    name the fix deletes (a function, class, field, option or file's contract), written as
     the code or the plan names it (`Plan.stage_path` or `stage_path`), `[]`
     for none. Both are required on every finding: before any fixer runs the
     driver halts `plan-gap` for a removed planned contract and sends a fix

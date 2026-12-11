@@ -507,11 +507,13 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   the order of its first finding, with all its findings as the assignment
   (stage-builder.md, "Fixing review findings"), recorded with `--fix` and
   committed with `Fixes-Stage:`; all of them are then marked `fixed`. A fix
-  with a `bug` or `test` finding, and a reopened stage's rebuild, is
-  recorded with `--fix --fix-tests`: it may change test files outside its
-  brief, which are not counted as outside but saved as the attempt's
-  `tests_outside`, committed with it and listed in the report's
-  `Fix test files:` section. Each
+  is recorded with `--fix` and one `--fix-test PATH` per test path its
+  findings name in `file` or `fix_paths`: it may change those test files
+  outside its brief, which are not counted as outside but saved as the
+  attempt's `tests_outside`, committed with it and listed in the report's
+  `Fix test files:` section. A first build and a reopened stage's rebuild
+  are recorded with no test paths: any outside test file they change fails
+  with `changed files outside the stage`. Each
   fix routes as a build with `--role build` and the stage's needs, its
   change lines from its findings (15 per `local` finding, plus the stage's
   change lines when any is not `local`), then once more one tier up

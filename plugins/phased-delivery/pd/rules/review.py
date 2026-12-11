@@ -3,8 +3,10 @@ no longer measured, what follows a failed fix, and the one restart.
 
 Pure: no file, process or clock access.
 """
+import itertools
 from typing import NamedTuple
 
+from pd.data.plan import is_test
 from pd.rules.driver import SIZE_KINDS, practice_line
 from pd.rules.gate import scope
 
@@ -128,7 +130,8 @@ def _conflicts(found):
 
 def fix_tests(found: list) -> list[str]:
     """The test paths FOUND name in `file` or `fix_paths`, in order, once each: those a fix of FOUND may change."""
-    return []
+    named = itertools.chain.from_iterable([f["file"], *f["fix_paths"]] for f in found)
+    return list(dict.fromkeys(p for p in named if is_test(p)))
 
 
 def describe(f: dict, status: str) -> str:

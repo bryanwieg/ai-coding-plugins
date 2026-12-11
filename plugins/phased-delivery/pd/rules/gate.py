@@ -2,8 +2,6 @@
 try a stage again, the premium spend and whether a builder's checks may be reused. Pure functions of records
 and paths."""
 
-from pd.data.plan import is_test
-
 
 def _is_cache(path: str) -> bool:
     parts = path.split("/")
@@ -19,7 +17,7 @@ def scope(changed: list[str], brief: dict, fix: bool, fix_tests: list[str], plan
     a fix with fix_tests, the test paths it may change outside brief, takes instead; caches and the plan folder at plan_rel are never outside."""
     allowed = {f["path"] for f in brief["files"]}
     outside = [p for p in changed if p not in allowed and not _is_cache(p) and not _in_dir(p, plan_rel)]
-    tests = [p for p in outside if is_test(p)] if fix and fix_tests else []
+    tests = [p for p in outside if p in fix_tests] if fix and fix_tests else []
     return [p for p in outside if p not in tests], tests
 
 

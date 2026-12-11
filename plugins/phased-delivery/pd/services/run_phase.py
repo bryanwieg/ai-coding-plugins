@@ -301,7 +301,7 @@ def _build(ctx, action):
            "flags": {"fix": args["fix"]}, "prepared": prepared, "session": {"mode": "new"}}
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
-    flags = {"fix": args["fix"], "fix_tests": args["fix"]}
+    flags = {"fix": args["fix"], "fix_tests": []}  # no findings name the outside tests a build may change
     return {"call": {**res, "pair": pair, "flags": flags}, "run": {**args["run"], "patches": rest}}
 
 

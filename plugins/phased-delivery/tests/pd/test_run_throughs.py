@@ -814,7 +814,6 @@ def fix_attempts(repo, sid="01.1"):
     return [x for x in read(repo, f"{sid}.json")["record"]["attempts"] if x["fix"]]
 
 
-@pytest.mark.xfail(strict=True, reason="fix_tests names no test path until stage 01.4")
 def test_fix_named_outside_test(tmp_path):
     """O2: a fix whose bug finding names tests/test_one.py in fix_paths may change it: accepted and committed."""
     repo = make_repo(tmp_path)
@@ -829,7 +828,6 @@ def test_fix_named_outside_test(tmp_path):
     assert "- 01.1: tests/test_one.py" in result.stdout.split("Fix test files:", 1)[1], result.stdout
 
 
-@pytest.mark.xfail(strict=True, reason="a reopened rebuild may change any test until stage 01.4")
 def test_fix_unnamed_outside_test_fails(tmp_path):
     """O3: a fix whose findings name only src/one.txt, and a reopened stage's rebuild, that change tests/test_two.py
     fail the gate as for any outside file."""

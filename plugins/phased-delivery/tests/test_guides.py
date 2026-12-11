@@ -363,6 +363,17 @@ def test_guides_describe_items():
     assert "Kept facts" not in reviewer and "kept-wrong" not in reviewer and "no fact is left out" in reviewer
 
 
+def test_guides_name_fix_test_paths():
+    def read(name):
+        return " ".join((ROOT / "skills" / "implement-in-phases" / name).read_text().split())
+    builder, reviewer, guide = (read(n) for n in ("stage-builder.md", "phase-reviewer.md", "build-guide.md"))
+    assert "test files outside the stage's files that your findings name in `file` or `fix_paths`" in builder
+    assert "in an existing test file" not in builder
+    assert "a `bug` finding names there the test file its regression test goes in" in reviewer
+    assert "one `--fix-test PATH` per test path its findings name" in guide
+    assert "reopened stage's rebuild are recorded with no test paths" in guide
+    assert all("--fix-tests" not in text for text in (builder, reviewer, guide))
+
 def test_skills_name_the_planning_halts():
     plan = " ".join((ROOT / "skills" / "plan-in-phases" / "SKILL.md").read_text().split())
     build = " ".join((ROOT / "skills" / "implement-in-phases" / "SKILL.md").read_text().split())
