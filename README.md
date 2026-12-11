@@ -244,7 +244,9 @@ back), so no session appears in the user's `claude --resume` list.
 `planning.json` records every call (layer, role, pair, step, session, tokens,
 cost, result): each run is a draft, items or retry step, a draft or retry handed
 to an items step is recorded `drafted`, and each step records its own cost and
-tokens. It also records the halts and the boundary rejections, and `readers` with the `plan` and
+tokens. It also records the halts and the boundary rejections, `dropped` (`{phase, name, at}`: a
+plan.json contract the whole-plan check reports as an `internal` problem, which the driver deletes
+from plan.json itself, without a model call), and `readers` with the `plan` and
 `prepare` hit rates, each `{total, affected}`. The accepted brief's
 `record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
@@ -380,7 +382,7 @@ the class. The default limits are:
 A value up to 1.25 times its limit is `low`, up to 1.5 times `medium`,
 beyond that `high`; growth of a file is `medium` and growth of a function
 one level above its value's. A high finding (or medium, under `fail_level`
-`medium`) fails the stage gate like a failed check; `checks` prints each finding on stderr as `[measure-NN.n]
+`medium`) fails the stage gate like a failed check; `checks` prints each finding on stderr as `[measure-NN.n-script]
 <finding JSON>` and `record` keeps them on the attempt as `measured`.
 
 The practice settings come from two optional files: the repository's
@@ -559,7 +561,10 @@ marked `session_only`. Version 1 builds with Claude only: Codex building
 (below) is deprecated and unwired.
 
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
-`feed.log` and a folder per model call. `runs/` holds its own `.gitignore`,
+`feed.log` and a folder per model call. Every feed line starts with a label:
+`[<job>[-<scope>]-<model>-<l|m|h>]` for a model call or
+`[<job>[-<scope>]-script]` for none, such as `[driver-script]`,
+`[check-01.1-script]` or `[build-01.1-<model>-<letter>]`. `runs/` holds its own `.gitignore`,
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
 `Fix test files:` section after the review findings, a
 `Prepare:` line before the `Codex:` line (`run`, `skipped (nothing
