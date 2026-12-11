@@ -5,7 +5,7 @@ Usage:
   python3 -m pd.cli.build_check can-try PHASE_DIR STAGE MODEL EFFORT
   python3 -m pd.cli.build_check record PHASE_DIR STAGE|review|prepare|revise --tool T --model M
                                 --effort E --exit N --tokens X --cost Y [--cap USD]
-                                [--tool-calls N] [--premium] [--fix [--fix-tests]] [--started ISO8601]
+                                [--tool-calls N] [--premium] [--fix [--fix-test PATH]...] [--started ISO8601]
                                 [--seconds N] [--reuse FILE] [--repo DIR]
   python3 -m pd.cli.build_check checks PHASE_DIR STAGE [--repo DIR]
   python3 -m pd.cli.build_check reject PHASE_DIR STAGE WHY
@@ -83,8 +83,9 @@ raise the revision. Every subcommand validates phase.json and the stage
 files as start does; but for start, another problem is exit 2, one JSON
 line each.
 record exits 2, nothing logged, for a stage with a commit without --fix,
-and for --fix-tests without --fix. --fix-tests: changed test paths outside
-the brief are the attempt's tests_outside, not outside; commit takes them.
+and for --fix-test without --fix. --fix-test PATH, repeated: a test path
+outside the brief the fix may change; changed, it is in the attempt's
+tests_outside, not outside, and commit takes it.
 
 Exit codes not listed: 0 done; 1 refused (one JSON line per problem for
 invalid JSON); 2 bad usage, a missing file, or start has not run."""
@@ -175,8 +176,9 @@ def record_options(sub, staged):
     s.add_argument("--exit", type=int, required=True, dest="exit_code")
     for k in ("--tokens", "--cost", "--cap", "--tool-calls"):
         s.add_argument(k, type=number, required=k in ("--tokens", "--cost"))
-    for k in ("--premium", "--fix", "--fix-tests", "--live"):
+    for k in ("--premium", "--fix", "--live"):
         s.add_argument(k, action="store_true")
+    s.add_argument("--fix-test", action="append", default=[], dest="fix_tests", metavar="PATH")
     s.add_argument("--seconds", type=int)
     for k in ("--beyond-pack", "--test-runs", "--output-tokens", "--model-seconds"):
         s.add_argument(k, type=whole)
@@ -225,8 +227,8 @@ COMMANDS = {"start": cmd_start, "can-try": cmd_can_try, "record": cmd_record, "c
 
 def main(argv):
     a = parse_args(argv)
-    if getattr(a, "fix_tests", False) and not a.fix:
-        print("--fix-tests is valid only with --fix", file=sys.stderr)
+    if getattr(a, "fix_tests", []) and not a.fix:
+        print("--fix-test is valid only with --fix", file=sys.stderr)
         return 2
     try:
         return COMMANDS[a.cmd](a)

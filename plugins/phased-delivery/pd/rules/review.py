@@ -126,9 +126,9 @@ def _conflicts(found):
     return [k for k in found if any(j[0] != k[0] and spot[j] == spot[k] for j in found)]
 
 
-def fix_tests(found: list) -> bool:
-    """Whether a fix of FOUND may change test files: a bug or test finding may need a regression test or a repair."""
-    return any(f["type"] in ("bug", "test") for f in found)
+def fix_tests(found: list) -> list[str]:
+    """The test paths FOUND name in `file` or `fix_paths`, in order, once each: those a fix of FOUND may change."""
+    return []
 
 
 def describe(f: dict, status: str) -> str:

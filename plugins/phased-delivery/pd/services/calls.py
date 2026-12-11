@@ -243,7 +243,7 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool="claude-code", model=pair["model"], effort=pair["effort"],
         exit_code=res["exit"], tokens=_number(res["tokens"]), cost=_number(res["cost"]),
         cap=_number(pair["cap_usd"]), tool_calls=None, premium=bool(pair["premium"]),
-        fix=flags.get("fix", False), fix_tests=flags.get("fix_tests", False), live=True,
+        fix=flags.get("fix", False), fix_tests=flags.get("fix_tests", []), live=True,
         seconds=res["seconds"], started=res["started"], feedback=res.get("feedback"), why=why or None,
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
@@ -270,7 +270,7 @@ def _report_why(report):
 def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
     """Write failed.patch into folder: the diff from HEAD of the paths outside the plan folder, new files
     included; its path, None when no path is left."""
-    kept = scope(paths, {"files": []}, False, False, plan_rel(ctx))[0]
+    kept = scope(paths, {"files": []}, False, [], plan_rel(ctx))[0]
     if not kept:
         return None
     path = os.path.join(folder, "failed.patch")

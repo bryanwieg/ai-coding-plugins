@@ -20,6 +20,8 @@ from pd.cli import plan_check, run_phase, select_models
 from pd.data.files import validate
 from pd.data.plan import call_schema
 from pd.effects import models, system
+from pd.rules.review import entry_key
+from pd.services.review_fix import NAMES
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -824,6 +826,92 @@ def test_brief_reader_plan_gap(tmp_path):
     assert calls(repo) == 2 and not read(repo, "01.1.json")["record"].get("attempts")
     planning = json.loads((repo / PLAN_DIR / "planning.json").read_text())
     assert planning["readers"]["prepare"] == {"total": 1, "affected": 1}, planning
+
+
+@pytest.mark.xfail(strict=True, reason="prepare lists reader items until stage 01.3")
+def test_brief_lists_no_readers(tmp_path):
+    """O1: a brief call for a stage whose retired old_limit the tracked tests/test_old.py quotes lists no reader item,
+    and the accepted brief adds no prepare entry to planning.json's readers."""
+    repo, full = reader_repo(tmp_path)
+    drive(repo, [{"structured": {"brief": full}}, REVISED_NOTHING])
+    first = call_inputs(tmp_path / "work", "brief-01.1")[0]
+    assert '"id": "r1"' not in first and '"kind": "reader"' not in first, first
+    planning = json.loads((repo / PLAN_DIR / "planning.json").read_text())
+    assert [x["result"] for x in planning["runs"]] == ["accepted"], planning
+    assert "prepare" not in planning.get("readers", {}), planning
+
+
+def fix_attempts(repo, sid="01.1"):
+    return [x for x in read(repo, f"{sid}.json")["record"]["attempts"] if x["fix"]]
+
+
+@pytest.mark.xfail(strict=True, reason="fix_tests names no test path until stage 01.4")
+def test_fix_named_outside_test(tmp_path):
+    """O2: a fix whose bug finding names tests/test_one.py in fix_paths may change it: accepted and committed."""
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
+    fixed = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
+             "structured": build_report("src/one.txt", "tests/test_one.py")}
+    result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, fixed])
+    built(result)
+    [accepted] = [x for x in fix_attempts(repo) if x["result"] == "accepted"]
+    assert accepted["tests_outside"] == ["tests/test_one.py"], accepted
+    assert "tests/test_one.py" in git(repo, "show", "--name-only", "--format=", accepted["commit"]).split()
+    assert "- 01.1: tests/test_one.py" in result.stdout.split("Fix test files:", 1)[1], result.stdout
+
+
+@pytest.mark.xfail(strict=True, reason="a reopened rebuild may change any test until stage 01.4")
+def test_fix_unnamed_outside_test_fails(tmp_path):
+    """O3: a fix whose findings name only src/one.txt, and a reopened stage's rebuild, that change tests/test_two.py
+    fail the gate as for any outside file."""
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "fix_paths": ["src/one.txt"]}
+    stray = {"files": {"src/one.txt": "one, fixed\n", "tests/test_two.py": "def test_two():\n    pass\n"},
+             "structured": build_report("src/one.txt", "tests/test_two.py")}
+    reopen = {"brief": {PHASE + "/01.1.json": {"revision": 2}},
+              "structured": revise_report("revised", PHASE + "/01.1.json")}
+    # the stepped-up fixer stops, so the reviser reopens 01.1 for a rebuild
+    drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, stray, {"structured": stopped_report("cannot")},
+                 reopen, stray])
+    why = "changed files outside the stage: tests/test_two.py"
+    tried = [(x["revision"], x["result"], x["why"]) for x in fix_attempts(repo) if x["result"] != "rejected"]
+    assert tried == [(1, "failed", why), (2, "failed", why)], fix_attempts(repo)
+
+
+def driver_notes(repo):
+    """The review findings of phase.json's noted findings entries that the driver wrote."""
+    noted = [x for x in read(repo, "phase.json")["record"].get("findings", []) if x["status"] == "noted"]
+    found = [read(repo, NAMES[entry_key(x)[:2]])["findings"][x["index"]] for x in noted]
+    return [f for f in found if f.get("by") == "driver"]
+
+
+@pytest.mark.xfail(strict=True, reason="no removed-test warning until stage 01.5")
+def test_fix_removed_test_warned(tmp_path):
+    """O4: a fix naming tests/test_one.py that deletes its test_b is committed, and the review gets a noted driver
+    test finding naming it, kept after a later fix of 01.2 goes to the reviser and restarts the review."""
+    (tmp_path / "repo" / "tests").mkdir(parents=True)
+    (tmp_path / "repo" / "tests" / "test_one.py").write_text("def test_a():\n    pass\n\n\ndef test_b():\n    pass\n")
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
+    high = practice_finding("structure", "limit", "high", severity="blocking", action="fix", stage="01.2",
+                            file="src/two.txt")
+    removes = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
+               "structured": build_report("src/one.txt", "tests/test_one.py")}
+    reopen = {"brief": {PHASE + "/01.2.json": {"revision": 2}},
+              "structured": revise_report("revised", PHASE + "/01.2.json")}
+    steps = [*HAPPY[:3], review_step(findings=[finding]), *practice(structure=[high]), removes,
+             {"structured": stopped_report("cannot")}, reopen, BUILD_TWO, REVIEW, *PRACTICE]
+    result = drive(repo, steps)
+    built(result)
+    [accepted] = [x for x in fix_attempts(repo) if x["result"] == "accepted"]
+    assert "tests/test_one.py" in git(repo, "show", "--name-only", "--format=", accepted["commit"]).split()
+    [note] = driver_notes(repo)
+    assert {k: note[k] for k in ("type", "level", "action", "stage", "file")} == {
+        "type": "test", "level": "medium", "action": "note", "stage": "01.1", "file": "tests/test_one.py"}, note
+    assert "test_b" in note["evidence"], note
+    assert all("test_b" not in json.dumps(x["measured"]) for x in read(repo, "01.1.json")["record"]["attempts"])
+    listed = result.stdout.split("Review findings:", 1)[1].split("Fix test files:", 1)[0]
+    assert "test_b" in listed, result.stdout
 
 
 def test_practice_revise_tier(tmp_path):

@@ -14,9 +14,9 @@ def _in_dir(path: str, directory: str) -> bool:
     return directory == "." or (path + "/").startswith(directory + "/")
 
 
-def scope(changed: list[str], brief: dict, fix: bool, fix_tests: bool, plan_rel: str) -> tuple[list[str], list[str]]:
+def scope(changed: list[str], brief: dict, fix: bool, fix_tests: list[str], plan_rel: str) -> tuple[list[str], list[str]]:
     """(outside, tests_outside): the changed paths the stage may not touch, and the test paths among them
-    a fix with fix_tests takes instead; caches and the plan folder at plan_rel are never outside."""
+    a fix with fix_tests, the test paths it may change outside brief, takes instead; caches and the plan folder at plan_rel are never outside."""
     allowed = {f["path"] for f in brief["files"]}
     outside = [p for p in changed if p not in allowed and not _is_cache(p) and not _in_dir(p, plan_rel)]
     tests = [p for p in outside if is_test(p)] if fix and fix_tests else []
