@@ -14,7 +14,6 @@ import argparse
 import os
 import sys
 import time
-from functools import partial
 from types import SimpleNamespace
 
 from pd.effects.models import Models
@@ -82,7 +81,7 @@ def main(argv):
     stderr = sys.stderr
     with open(os.path.join(work, "feed.log"), "a") as log:
         sys.stderr = Tee(stderr, log)
-        ctx.models.say = partial(print, file=sys.stderr)  # Models bound the stderr it was made with
+        ctx.models.say = say  # Models bound the stderr it was made with, unlabelled
         try:
             say(f"work: {work}")
             return run_plan.run(ctx)

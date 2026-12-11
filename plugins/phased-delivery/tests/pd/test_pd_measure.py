@@ -374,9 +374,9 @@ def test_gate_checks_print_and_fail(tmp_path):
         with contextlib.chdir(tmp_path), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             code = build_check.main(list(args))
         assert code != 2, err.getvalue()
-        assert "[check-01.1] $ true" in err.getvalue().splitlines()
-        return code, [x.removeprefix("[measure-01.1] ") for x in err.getvalue().splitlines()
-                      if x.startswith("[measure-01.1] ")]
+        assert "[check-01.1-script] $ true" in err.getvalue().splitlines()
+        return code, [x.removeprefix("[measure-01.1-script] ") for x in err.getvalue().splitlines()
+                      if x.startswith("[measure-01.1-script] ")]
     with contextlib.chdir(tmp_path), contextlib.redirect_stdout(io.StringIO()):
         assert build_check.main(["start", phase]) == 0
     write(tmp_path, {"src/report.py": function("build_report", 40), "web/page.php": "<?php\necho 1;\n"})

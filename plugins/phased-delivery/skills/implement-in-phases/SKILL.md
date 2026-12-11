@@ -59,9 +59,11 @@ works this way is in
    or invalid `build.json`: fix what it names). Run it as a background
    shell, its output neither redirected nor piped: a phase outlasts a
    foreground command's time limit, and the user watches the live feed on
-   its stderr (each call's thinking, messages and tool calls, the driver's
-   own steps as `[driver]` lines and each stage check's command, output and
-   exit as `[check-NN.n]` lines) in the tool's view of that shell. The
+   its stderr (each call's thinking, messages and tool calls as
+   `[<call>-<model>-<l|m|h>]` lines such as `[build-01.2-sonnet-h]`, the
+   driver's own steps as `[driver-script]` lines and each stage check's
+   command, output and exit as `[check-NN.n-script]` lines) in the tool's
+   view of that shell. The
    driver keeps the same feed in `feed.log` in its work folder, named on
    its first stderr line. Do not read the feed into your own context; wait
    for the exit and read the report.

@@ -128,7 +128,6 @@ def test_run_plan_quick_skips_reviews(repo):
     assert checked(repo) == {"01": 0, "02": 0}
 
 
-@pytest.mark.xfail(strict=True, reason="feed_label is a mock until 02.2")
 def test_run_plan_feed_labels(repo):
     assert plan(repo, QUICK, "--size", "quick").returncode == 0
     lines = (repo.parent / "work" / "feed.log").read_text().splitlines()

@@ -254,7 +254,7 @@ def record_reuses_checks(repo, tmp_path, monkeypatch):
     built = record(repo, "01.1", "opus", "high", 0, "1200", "0.40", "--reuse", str(result), "--live")
     assert built.returncode == 0, built.stdout + built.stderr
     assert ran.read_text() == "run\n"
-    assert "[check-01.1] reused" in built.stderr
+    assert "[check-01.1-script] reused" in built.stderr
     attempt = stage_file(repo, "01.1")["record"]["attempts"][0]
     assert (attempt["result"], attempt["checks_reused"], attempt["check_seconds"]) == ("accepted", True, 0)
 
@@ -422,7 +422,7 @@ def failed_check_then_retry(repo, tmp_path, monkeypatch):
     assert "[check-" not in first.stderr
     live = record(repo, "01.1", "sonnet", "high", 0, "600", "0.20", "--live")
     assert live.returncode == 1
-    assert live.stderr.splitlines() == ["[check-01.1] $ test -f src/done.txt", "[check-01.1] exit 1"]
+    assert live.stderr.splitlines() == ["[check-01.1-script] $ test -f src/done.txt", "[check-01.1-script] exit 1"]
     for run in (first, live):
         assert len(run.stdout.splitlines()) == 1
         assert [{k: c[k] for k in ("cmd", "exit")} for c in json.loads(run.stdout)["checks"]] == \

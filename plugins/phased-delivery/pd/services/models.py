@@ -14,6 +14,7 @@ import sys
 from pd.data.files import load_json, save_json
 from pd.effects import usage
 from pd.effects.system import Clock, Git
+from pd.render.feed import EFFORT_LETTERS, feed_label
 from pd.rules import routing as rules
 from pd.rules.load import needs
 from pd.rules.tiers import PASS_NEEDS, choose, tier0_fast
@@ -69,7 +70,7 @@ class Routing:
         room = rules.room(record, here["plan"], phases, here["phase"], pace)
         cap, why = rules.premium_cap(record, room, False, pace, fable)
         if why:
-            print(f"[driver] {why}", file=sys.stderr, flush=True)
+            print(f"{feed_label('driver')} {why}", file=sys.stderr, flush=True)
         return cap
 
     def week(self, now: float) -> tuple[float | None, float | None, float | None]:
@@ -219,6 +220,8 @@ def offered_rows(available_path: str, table_path: str) -> list[dict]:
     rows = []
     for row in load_models(table_path)["candidates"]:
         entry = next((e for e in available["models"] if names_row(e, row)), None)
+        if entry and row["effort"] not in EFFORT_LETTERS:
+            raise ValueError(f"{table_path}: row {row['model']} {row['effort']}: effort must be low, medium or high")
         rows += [{**row, "tool_model": entry["id"]}] if entry else []
     kept = session_rows(available, rows)
     if all(r["premium"] for r in kept):

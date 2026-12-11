@@ -47,12 +47,16 @@ output and `report.md` in a numbered folder: it is
 `runs/.gitignore`, unless `--work` names another; the first stderr line
 names it, and its `feed.log` keeps all of stderr. While a
 call runs, the driver prints its feed to stderr, each line tagged with the
-call (`[build-01.2]`): its thinking summaries, messages, tool calls, failed
-tool results and result. It also prints a `[driver]` line for each step it
-takes (stage build, checks, result, commit, reject, prepare, revise, review, fixes,
-finish, halt) and passes through `[check-01.2]` lines for each check's
-command, output and exit code, which it gets from `build-check.py record
---live`.
+call, its stage or else the phase, its model and its effort letter (`l`,
+`m`, `h`), such as `[build-01.2-sonnet-h]` or `[review-01-opus-m]`: its
+thinking summaries, messages, tool calls, failed tool results and result.
+A line no model wrote names a script instead. The driver prints a
+`[driver-script]` line for each step it takes (stage build, checks, result,
+commit, reject, prepare, revise, review, fixes, finish, halt), the suite's
+lines as `[suite-script]`, and passes through `[check-01.2-script]` lines for
+each check's command, output and exit code, which it gets from
+`build-check.py record --live`, and `[measure-01.2-script]` lines for the
+measurer's findings.
 
 ## The parts
 

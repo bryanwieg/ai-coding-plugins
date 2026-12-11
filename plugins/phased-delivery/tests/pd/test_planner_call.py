@@ -70,7 +70,7 @@ def test_structured_output_and_prefix(ctx, monkeypatch, capsys):
     assert [(r["layer"], r["phase"], r["role"], r["cache_read"], r["result"]) for r in runs] == \
         [("plan", None, "plan", 700, "accepted"), ("outline", "01", "outline", 900, "accepted")]
     feed = capsys.readouterr().err  # each call's progress.log is followed into the feed
-    assert "[plan] thinking: fake thinking" in feed and "[outline-01] thinking: fake thinking" in feed
+    assert "[plan-opus-h] thinking: fake thinking" in feed and "[outline-01-opus-h] thinking: fake thinking" in feed
 
 
 def test_boundary_and_plan_files_restored(ctx, monkeypatch):
