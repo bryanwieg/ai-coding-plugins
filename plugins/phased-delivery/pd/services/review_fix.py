@@ -6,13 +6,11 @@ import itertools
 import json
 import os
 import re
-import sys
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
-from pd.render.feed import feed_label
 from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
@@ -24,7 +22,7 @@ from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
 from pd.services.review_report import report_problems, write_review
 from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
-                                     say, utc)
+                                     review_suite, say, suite_after_fixes)
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
@@ -42,7 +40,7 @@ def carry(ctx, action) -> dict:
         return _review(ctx, action.args["round"], action.args["passes"])
     if action.kind == "fix":
         return _fix(ctx, action.args)
-    return {"suite": _suite, "settle": _settle, "finish": _finish}[action.args["step"]](ctx, action.args)
+    return {"suite": suite_after_fixes, "settle": _settle, "finish": _finish}[action.args["step"]](ctx, action.args)
 
 
 # ---- review
@@ -121,7 +119,7 @@ def _review_call(ctx, ask, pair):
 
 def _conformance(ctx, stages):
     """(lines, pair) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest."""
-    suite = _review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
+    suite = review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
     base = phase_record(ctx)["start_commit"]
@@ -452,15 +450,6 @@ def shelve(ctx, passes) -> None:
 
 # ---- finish
 
-def _suite(ctx, _args):
-    """The suite after the fixes, unless a passing run on HEAD is reused: {failed: its result, or None}."""
-    if review.suite_reused(phase_record(ctx).get("suite", []), ctx.git.head()):
-        return {"failed": None}
-    say("suite: after fixes")
-    entry, lines = _run_suite(ctx, "fixes")
-    return {"failed": _suite_result(entry, lines) if entry["exit"] else None}
-
-
 def _settle(ctx, args):
     """Note what a practice pass's round 2 left open, as no round 3 follows; ask the rest: {asked, gap}."""
     marks = [x for x in phase_record(ctx).get("findings", []) if x["status"] == "open"]
@@ -478,41 +467,6 @@ def _settle(ctx, args):
 def _finish(ctx, _args):
     gated("finish", ctx.gate.finish, False, ctx.settings["trailers"])
     return {}
-
-
-def _review_suite(ctx):
-    """The suite's result for the review: a passing run on this commit is reused, otherwise the suite runs."""
-    entry = review.suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
-    if entry:
-        say("suite: reused")
-        return _suite_result(entry, [])
-    return _suite_result(*_run_suite(ctx, "review"))
-
-
-def _run_suite(ctx, when):
-    """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
-    label = feed_label("suite")
-    print(f"{label} $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
-    started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
-    proc, lines = ctx.runner.spawn(["sh", "-c", ctx.settings["suite"]], ctx.top, None, None), []
-    for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
-        print(f"{label} {line}", file=sys.stderr, flush=True)
-        lines = [*lines[-59:], line]
-    code = proc.wait()
-    print(f"{label} exit {code}", file=sys.stderr, flush=True)
-    entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
-             "head": ctx.git.head(), "when": when}
-    path = os.path.join(ctx.pdir, "phase.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
-    say("suite: " + ("passed" if not code else f"failed, exit {code}"))
-    return entry, lines
-
-
-def _suite_result(entry, lines):
-    if not entry["exit"]:
-        return f"Suite: passed in {entry['seconds']}s"
-    return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])
 
 
 # ---- shared
