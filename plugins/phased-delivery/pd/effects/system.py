@@ -203,8 +203,9 @@ class Git:
             raise RuntimeError(f"git diff {base}: {failed[0].err.strip()}")
         return sorted(set("".join(r.out for r in runs).split("\0")) - {""})
 
-    def restore(self, paths: list[str]) -> None:
-        """Put paths back as HEAD has them: a path HEAD lacks is unstaged and removed."""
+    def restore(self, paths: list[str]) -> list[str]:
+        """Put paths back as HEAD has them: a path HEAD lacks is unstaged and removed; the failures, one line per
+        path refused."""
         for p in paths:
             if self.runner.run(["git", "-C", self.top, "cat-file", "-e", f"HEAD:{p}"], self.top).code == 0:
                 self._git("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
@@ -212,6 +213,7 @@ class Git:
             self._git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)  # -f: staged by git mv, then edited
             if os.path.lexists(os.path.join(self.top, p)):
                 os.remove(os.path.join(self.top, p))
+        return []
 
     @contextmanager
     def worktree(self, commit: str) -> Iterator[str]:

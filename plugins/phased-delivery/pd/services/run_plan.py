@@ -311,10 +311,16 @@ def _set_depends(ctx, phase):
 def _final_check(ctx):
     """The full check of the plan, with outcome coverage; a clean one saves the planned tiers."""
     checked = gated("plan-check", check, ctx.plan_dir, ctx.top, _docs(ctx), False, None)
-    problems = _errors(checked)
+    problems = _drop_internal(ctx, _errors(checked))
     if not problems:
         _save_planning(ctx, {**_planning(ctx), "planned_tiers": checked.tiers})
     return {"problems": problems}
+
+
+def _drop_internal(ctx, problems):
+    """Delete from plan.json each phase's provides entry an `internal` problem names, record it under planning.json's
+    dropped and check again; the problems left."""
+    return problems
 
 
 def _renote(ctx, phase):

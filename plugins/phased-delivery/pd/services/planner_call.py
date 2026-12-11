@@ -10,7 +10,7 @@ from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.services.calls import call_folder, call_limits, following
 from pd.services.models import recent_streams
-from pd.services.run_context import Halt, plan_rel, say, utc
+from pd.services.run_context import Halt, plan_rel, restore, say, utc
 from pd.services.run_phase import load_json, save_json
 
 # D9: the same prefix in the same order for every planning call, so the calls share the prompt cache
@@ -120,7 +120,7 @@ def _undo(ctx, before):
     clean_before, plan_before = before
     changed = [p for p in ctx.git.changed_paths() if p not in clean_before]
     outside = scope(changed, {"files": []}, False, False, plan_rel(ctx))[0]
-    ctx.git.restore(outside)
+    restore(ctx, outside)
     plan_now = _plan_files(ctx.plan_dir)
     for path in plan_now.keys() - plan_before.keys():
         os.remove(path)

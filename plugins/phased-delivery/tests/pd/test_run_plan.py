@@ -388,6 +388,29 @@ def test_retry_after_an_ended_session_starts_new(repo):
     assert "- Problems:" in argv[-1]
 
 
+@pytest.mark.slow
+@pytest.mark.xfail(reason="dropping plan-listed internal contracts comes in stage 01.4", strict=True)
+def test_plan_listed_internal_contract_dropped(repo):
+    """O3: a contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
+    check and recorded under planning.json's dropped; the outline retry step left for phase 01 is not needed."""
+    helper = {"kind": "function", "name": "unused_helper", "shape": "unused_helper() -> None", "used_by": []}
+    planned = PLANNED["plan.json"]
+    phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], helper]},
+              *planned["phases"][1:]]
+    draft = outline(P1)
+    stages = draft["structured"]["stages"]
+    first = stages[0]["brief"]
+    stages[0] = {**stages[0], "brief": {**first, "provides": [*first["provides"], helper]}}
+    steps = [{"structured": {"plan": {**planned, "phases": phases}, "reader_answers": []}}, draft, outline("02-p/"),
+             outline(P1)]
+    result = plan(repo, steps, "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    assert "unused_helper" not in (repo / "plan" / "plan.json").read_text()
+    record = planning(repo)
+    assert [{k: d[k] for k in ("phase", "name")} for d in record["dropped"]] == [{"phase": "01", "name": "unused_helper"}]
+    assert record["dropped"][0]["at"] and record["halt"] is None
+
+
 def test_found_carries_the_steps_own_session_not_the_exchange():
     """A forked step that ended with no session id of its own has none for a retry to resume, though its exchange
     id (the draft's) is set; resuming that folder would be refused."""

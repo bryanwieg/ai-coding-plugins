@@ -339,10 +339,15 @@ def _guard(before, keep_briefs):
         right = old if new is None or keep_briefs else {**new, "record": old["record"]}
         if right != new:
             save_json(p, right)
-    records = any(after[p] is None or after[p].get("record") != old["record"] for p, old in before.items())
+    records = any(_record_changed(old["record"], after[p]) for p, old in before.items())
     briefs = keep_briefs and any(after[p] is not None and after[p].get("brief") != old["brief"]
                                  for p, old in before.items())
     return records, briefs
+
+
+def _record_changed(old: dict, doc: dict | None) -> bool:
+    """Whether doc, the plan file after the call (None: gone or unreadable), holds a record other than old."""
+    return doc is None or doc.get("record") != old
 
 
 def _doc(path):

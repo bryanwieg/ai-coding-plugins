@@ -118,7 +118,8 @@ def restore(ctx, paths: list[str] | None = None) -> None:
     if paths is None:
         kept = {"files": [{"path": p} for p in phase_record(ctx).get("preexisting", [])]}
         paths = scope(ctx.git.changed_paths(), kept, False, False, plan_rel(ctx))[0]
-    ctx.git.restore(paths)
+    for line in ctx.git.restore(paths):
+        say(line)
 
 
 def plan_rel(ctx) -> str:
