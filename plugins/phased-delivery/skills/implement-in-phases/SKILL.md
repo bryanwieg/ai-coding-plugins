@@ -59,9 +59,11 @@ works this way is in
    or invalid `build.json`: fix what it names). Run it as a background
    shell, its output neither redirected nor piped: a phase outlasts a
    foreground command's time limit, and the user watches the live feed on
-   its stderr (each call's thinking, messages and tool calls, the driver's
-   own steps as `[driver]` lines and each stage check's command, output and
-   exit as `[check-NN.n]` lines) in the tool's view of that shell. The
+   its stderr (each call's thinking, messages and tool calls as
+   `[<call>-<model>-<l|m|h>]` lines such as `[build-01.2-sonnet-h]`, the
+   driver's own steps as `[driver-script]` lines and each stage check's
+   command, output and exit as `[check-NN.n-script]` lines) in the tool's
+   view of that shell. The
    driver keeps the same feed in `feed.log` in its work folder, named on
    its first stderr line. Do not read the feed into your own context; wait
    for the exit and read the report.
@@ -93,7 +95,7 @@ phase not yet built and `plan.json`, once.
 | `revise-capped` | A stage was revised twice for failures in this run, or its model pairs are used up and the reviser changed nothing, or a blocked try (a check broken by an earlier stage's commit, named in the detail) left the reviser's plan unchanged. | **Ask the user**: go through the stage's attempts and brief with them, then revise the brief and raise its revision. |
 | `builder-stopped` | The builder reported the brief cannot be built, and the reviser changed nothing. | Read the detail; revise the brief and raise its revision. |
 | `brief-changed` | A brief changed without a higher revision. | Raise the stage's revision, or restore the brief. |
-| `record-changed` | A model call changed a record; the driver restored it. | Check the directions named in the detail with the user. |
+| `record-changed` | A model call changed a record other than only a stage record's `items[].answer`; the driver restored it. | Check the directions named in the detail with the user. |
 | `models-stale` | `models.md` no longer matches `models.json` (its `Table:` line holds another fingerprint). | Refresh as [model-selection.md](../plan-in-phases/model-selection.md) says ("Handle what the script reports"). |
 | `session-only` | The stage's brief sets `session_only`. | Build, record and commit it yourself ("A session-only stage", below). |
 | `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Remove the cause in the detail yourself; ask the user only when you cannot. |

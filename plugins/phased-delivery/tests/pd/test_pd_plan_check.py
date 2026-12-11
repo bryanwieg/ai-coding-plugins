@@ -768,3 +768,15 @@ def test_over_limit_reported(tmp_path):
     bad = [x for x in rows if x["kind"] == "settings"]
     assert code == 1 and summary["errors"] == 1 and len(bad) == 1, rows
     assert bad[0]["file"] == ".phased-delivery/helpers.json" and "limits.lines" in bad[0]["msg"], rows
+
+
+def test_quick_limits():
+    from pd.rules.plan_checks import _quick
+    phases = [{"phase": "01", "dir": "01-a", "kind": "work"}, {"phase": "02", "dir": "02-b", "kind": "work"},
+              {"phase": "03", "dir": "03-d", "kind": "docs"}]
+    stages = {f"01.{i}": {"phase": "01"} for i in range(1, 5)} | {"03.1": {"phase": "03"}, "03.2": {"phase": "03"},
+                                                                   "03.3": {"phase": "03"}, "03.4": {"phase": "03"}}
+    found = _quick({"phases": phases}, stages)
+    assert [(x["file"], x["where"], x["kind"]) for x in found] == [
+        ("plan.json", "phases", "phase"), ("01-a/phase.json", "01", "stages")]
+    assert _quick({"phases": [phases[0], phases[2]]}, {k: v for k, v in stages.items() if k != "01.4"}) == []

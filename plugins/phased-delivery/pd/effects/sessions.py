@@ -22,7 +22,8 @@ def _user_config() -> str:
 
 
 def _warn(text: str) -> None:
-    print(f"pd.effects.sessions: {text}", file=sys.stderr)
+    # effects may not import render's feed_label, so the driver's script label is written out
+    print(f"[driver-script] {text}", file=sys.stderr)
 
 
 def _try_lock(folder: str):

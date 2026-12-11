@@ -44,9 +44,9 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           stage and commit; not a try of the pair). Exit 2, nothing logged,
           for --model orchestrator on a stage that is not session_only.
           Stages "review", "prepare" and "revise" are logged for spend only. --live
-          streams each check to stderr as it runs: "[check-<stage>] $ <cmd>",
-          each output line (stdout and stderr merged) and "[check-<stage>]
-          exit N". --started and --seconds (the call's start and whole
+          streams each check to stderr as it runs: "[check-<stage>-script] $ <cmd>",
+          each output line (stdout and stderr merged) and
+          "[check-<stage>-script] exit N". --started and --seconds (the call's start and whole
           seconds) are stored in the attempt or run, as are --beyond-pack
           and --test-runs (lines read beyond the context pack, test runs:
           whole numbers, 0 or more) and --output-tokens and --model-seconds
@@ -56,11 +56,11 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           of the checks command: when its stage and commands are the
           brief's, every exit is 0 and its fingerprint is the tree's now,
           its checks are recorded instead of a run, with checks_reused
-          true and check_seconds 0 (--live prints "[check-<stage>] reused
+          true and check_seconds 0 (--live prints "[check-<stage>-script] reused
           $ <cmd>" for each).
 checks    runs the stage's checks like record --live, printing each command,
           its output and exit, then pd.measure's findings and unmeasured
-          paths ("[measure-<stage>] ..."); exit 0 when all pass and no
+          paths ("[measure-<stage>-script] ..."); exit 0 when all pass and no
           finding is high, 1 otherwise. When
           CLAUDE_BUILD_COMMANDS is set it writes checks.json beside that
           folder: the stage, the checks, the started time and the tree's

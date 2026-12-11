@@ -6,10 +6,11 @@
         "options": {"type": "array", "minItems": 2, "items": {"type": "string"}},
         "recommendation": {"type": "string"}, "why": {"type": "string"}}}},
     "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
-      "required": ["type", "when", "phase", "stage", "evidence", "recommendation"],
+      "required": ["type", "when", "phase", "stage", "files", "evidence", "recommendation"],
       "properties": {"type": {"type": "string"}, "when": {"enum": ["now", "build"]},
         "phase": {"type": "string", "pattern": "^\\d\\d$"},
         "stage": {"type": ["string", "null"], "pattern": "^\\d\\d\\.\\d+$"},
+        "files": {"type": "array", "items": {"type": "string"}},
         "evidence": {"type": "string"}, "recommendation": {"type": "string"}}}}
   }
 }

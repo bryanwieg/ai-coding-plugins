@@ -240,13 +240,13 @@ def happy_path(tmp_path):
     assert [s[:4] for s in subjects(repo)[1:3]] == ["01.2", "01.1"]
     assert git(repo, "status", "--porcelain") == ""
     assert all(x in result.stdout for x in ("Codex: off (driver version 1)", "Prepare: run", "Halt: none"))
-    assert result.stderr.splitlines()[0] == f"[driver] work: {tmp_path / 'work'}"
+    assert result.stderr.splitlines()[0] == f"[driver-script] work: {tmp_path / 'work'}"
     assert (tmp_path / "work" / "feed.log").read_text() == result.stderr
-    in_order(result, ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption",
-                      "[driver] stage 01.1: build", "[build-01.1] thinking: fake thinking", "[build-01.1] Bash: true",
-                      "[driver] stage 01.1: checks", "[check-01.1] $ cat src/one.txt && echo warn >&2",
-                      "[check-01.1] one", "[check-01.1] warn", "[check-01.1] exit 0", "[driver] stage 01.1: accepted",
-                      "[driver] review: start", "[driver] review round 1: 0 findings", "[driver] finish: built"])
+    in_order(result, ["[driver-script] phase 01-demo: start", "[driver-script] prepare: an open assumption",
+                      "[driver-script] stage 01.1: build", "[build-01.1-gpt-9-sol-h] thinking: fake thinking", "[build-01.1-gpt-9-sol-h] Bash: true",
+                      "[driver-script] stage 01.1: checks", "[check-01.1-script] $ cat src/one.txt && echo warn >&2",
+                      "[check-01.1-script] one", "[check-01.1-script] warn", "[check-01.1-script] exit 0", "[driver-script] stage 01.1: accepted",
+                      "[driver-script] review: start", "[driver-script] review round 1: 0 findings", "[driver-script] finish: built"])
 
 
 def halt_and_resume(tmp_path):
@@ -293,7 +293,7 @@ def fix_and_move(tmp_path):
     fixed = {"files": {"src/two.txt": "two, fixed\n"}, "structured": build_report("src/two.txt")}
     result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, outside, fixed])
     built(result)
-    assert "[driver] fix 01.1: the fix needs src/two.txt, which 01.2 owns: fixing there" in result.stderr
+    assert "[driver-script] fix 01.1: the fix needs src/two.txt, which 01.2 owns: fixing there" in result.stderr
     assert "one step up" not in result.stderr
     assert "src/two.txt" in git(repo, "log", "--grep=Fixes-Stage: 01.2", "--name-only", "--format=")
 
@@ -341,7 +341,7 @@ def suite_reuse(tmp_path):
     # the passing run on the same commit is reused by the review after the halt
     second = drive(repo, [REVIEW, *PRACTICE])
     built(second)
-    assert "[driver] suite: reused" in second.stderr
+    assert "[driver-script] suite: reused" in second.stderr
     assert (tmp_path / "suite.log").read_text() == "ran\n"
     assert [x["when"] for x in read(repo, "phase.json")["record"]["suite"]] == ["review"]
 
@@ -371,7 +371,7 @@ def self_hosting(tmp_path):
     result = drive(repo, HAPPY, process=True)
     built(result)
     lines = result.stderr.splitlines()
-    assert lines.count("[snapshot] loaded") == 1 and lines.count(f"[driver] plugin: repo at {short}") == 1, result.stderr
+    assert lines.count("[snapshot] loaded") == 1 and lines.count(f"[driver-script] plugin: repo at {short}") == 1, result.stderr
     assert (repo / PLAN_DIR / "runs" / "01-demo" / f"plugin-{short}" / "pd" / "cli" / "run_phase.py").is_file()
     assert read(repo, "phase.json")["record"].get("built")
     assert not git(repo, "status", "--porcelain")
@@ -437,6 +437,19 @@ SCENARIOS = [happy_path, halt_and_resume, stall, refused_call, fix_and_move, rev
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[f.__name__ for f in SCENARIOS])
 def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
+
+
+FEED_LABEL = re.compile(r"^\[[a-z][a-z0-9.-]*-(l|m|h|script)\] ")
+
+
+def test_feed_labels(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, HAPPY))
+    lines = (tmp_path / "work" / "feed.log").read_text().splitlines()
+    assert [x for x in lines if not FEED_LABEL.match(x)] == []
+    labels = {x.split("] ", 1)[0] + "]" for x in lines}
+    assert {"[driver-script]", "[check-01.1-script]"} <= labels
+    assert any(x.startswith("[build-01.1-") for x in labels) and any(x.startswith("[review-01-") for x in labels)
 
 
 def test_structured_reports_written(tmp_path):
@@ -699,10 +712,10 @@ def test_prepare_writes_outline_briefs(tmp_path):
     [second] = call_inputs(tmp_path / "work", "brief-01.1-retry")
     assert "- Plan-check problems:" not in first and "- Plan-check problems:" in second, second
     assert call_labels(tmp_path / "work")[:2] == ["brief-01.1", "brief-01.1-retry"]
-    in_order(result, ["[driver] phase 01-demo: start", "[driver] prepare: an open assumption",
-                      "[driver] stage 01.1: build"])
-    brief = [x for x in result.stderr.splitlines() if x.startswith("[driver] brief")]
-    assert result.stderr.index(brief[0]) < result.stderr.index("[driver] prepare: an open assumption"), result.stderr
+    in_order(result, ["[driver-script] phase 01-demo: start", "[driver-script] prepare: an open assumption",
+                      "[driver-script] stage 01.1: build"])
+    brief = [x for x in result.stderr.splitlines() if x.startswith("[driver-script] brief")]
+    assert result.stderr.index(brief[0]) < result.stderr.index("[driver-script] prepare: an open assumption"), result.stderr
     assert read(repo, "01.1.json")["brief"] == full
     assert read(repo, "01.2.json")["brief"] == before
     runs = json.loads((repo / PLAN_DIR / "planning.json").read_text())["runs"]

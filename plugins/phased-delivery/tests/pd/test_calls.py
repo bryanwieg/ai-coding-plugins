@@ -124,6 +124,36 @@ def test_call_reruns(tmp_path, monkeypatch):
     assert background.value.reason == "stalled" and "review call stalled: Stopped" in background.value.detail
 
 
+ANSWERED = {"commit": "abc", "items": [{"id": "i1", "answer": "keep"}]}
+
+
+def answered_ctx(tmp_path, monkeypatch, changes):
+    """make_ctx whose stage 01.1 holds ANSWERED, with one call step changing the record's keys in changes."""
+    def step(folder):
+        stage = folder.parents[3] / "01-x" / "01.1.json"
+        doc = json.loads(stage.read_text())
+        stage.write_text(json.dumps({**doc, "record": {**doc["record"], **changes}}))
+        return 0, REPORT
+    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [step])
+    (phase / "01.1.json").write_text(json.dumps({"brief": {"goal": "g"}, "record": ANSWERED}))
+    git(top, "commit", "-q", "-am", "answered")
+    return ctx, phase
+
+
+def test_answer_only_record_change_continues(tmp_path, monkeypatch):
+    ctx, phase = answered_ctx(tmp_path, monkeypatch, {"items": [{"id": "i1", "answer": "keep, reworded"}]})
+    calls.call(ctx, ask(), PAIR)
+    assert json.loads((phase / "01.1.json").read_text())["record"] == ANSWERED
+
+
+def test_other_record_change_halts(tmp_path, monkeypatch):
+    ctx, phase = answered_ctx(tmp_path, monkeypatch, {"commit": "def", "items": [{"id": "i1", "answer": "drop"}]})
+    with pytest.raises(Halt) as changed:
+        calls.call(ctx, ask(), PAIR)
+    assert changed.value.reason == "record-changed"
+    assert json.loads((phase / "01.1.json").read_text())["record"] == ANSWERED
+
+
 def test_call_guard(tmp_path, monkeypatch):
     def revise(report):
         def step(folder):

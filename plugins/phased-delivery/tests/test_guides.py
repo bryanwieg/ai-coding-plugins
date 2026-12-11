@@ -315,8 +315,8 @@ def test_guides_describe_session_steps():
         raise TermsMissing(missing)
 
 
-PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Problems", "Findings"]
-OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems", "Findings"]
+PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
+OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
 PLANNING_TERMS = [
     ("layer-plan", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], PLAN_INPUTS,
      ["jumping to code", "interfaces first", "pattern"]),

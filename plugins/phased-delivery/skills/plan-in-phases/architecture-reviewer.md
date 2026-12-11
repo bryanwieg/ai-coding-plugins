@@ -92,5 +92,5 @@ phase it affects most.
 
 One JSON object matching the call's schema: `findings`, each with its type,
 when (`now` for a revise before level 2, `build` for the phase's notes), phase,
-stage or null, evidence and recommendation; an empty list when there is
-none. Edit no file.
+stage or null, `files` (the repository paths its fix edits, empty when none),
+evidence and recommendation; an empty list when there is none. Edit no file.

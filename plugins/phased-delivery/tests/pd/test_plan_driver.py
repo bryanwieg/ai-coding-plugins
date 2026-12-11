@@ -14,6 +14,8 @@ STAGES = {"01": {"01.1": {"phase": "01", "brief": {"provides": [{"name": "api"},
           "03": {"03.1": {"phase": "03", "brief": {}}}}
 BUILD = {"type": "gap", "when": "build", "phase": "01", "stage": None, "evidence": "e", "recommendation": "r"}
 NOW = {**BUILD, "when": "now"}
+MOVED = {**BUILD, "when": "plan", "files": ["docs/x.md"]}  # an outline review finding no phase listed
+LISTS = {**PLAN, "phases": [{**PLAN["phases"][0], "files": [{"path": "docs/x.md"}]}, *PLAN["phases"][1:]]}
 QUESTION = {"question": "q?", "options": ["a", "b"], "recommendation": "a", "why": "w"}
 
 
@@ -141,6 +143,31 @@ STEPS = [
      state(did("outline-review", "01", findings=[BUILD]), phases={"01": STAGES["01"]},
            planning=ran(("architecture", None), ("outline", "01"), ("outline-review", "01"))),
      ("outline", "outline", "02", 0), {"notes": [BUILD]}),
+    ("an unlisted file goes to a plan revise, not the notes",
+     state(did("outline-review", "01", findings=[MOVED, NOW, BUILD]), phases={"01": STAGES["01"]},
+           planning=ran(("architecture", None))),
+     ("revise", "plan", None, 0), {"review": True, "findings": [MOVED], "notes": [BUILD]}),
+    ("a rerun after the unlisted-file plan revise halted",
+     state(phases={"01": STAGES["01"]}, planning=runs(("architecture", None, "accepted", None),
+                                                      ("outline", "01", "accepted", None),
+                                                      ("outline-review", "01", "accepted", [MOVED]))),
+     ("revise", "plan", None, 0), {"review": True, "findings": [MOVED]}),
+    ("the phase that now lists the file is outlined again with it",
+     state(plan=LISTS, phases={"01": STAGES["01"]},
+           planning=runs(("architecture", None, "accepted", None), ("outline", "01", "accepted", None),
+                         ("outline-review", "01", "accepted", [MOVED]), ("plan", None, "accepted", None))),
+     ("outline", "outline", "01", 0), {"findings": [MOVED]}),
+    ("the moved finding joins its phase's outline revise",
+     state(plan=LISTS, phases={"01": STAGES["01"]},
+           planning=runs(("architecture", None, "accepted", None), ("outline", "01", "accepted", None),
+                         ("outline-review", "01", "accepted", [MOVED, NOW]), ("plan", None, "accepted", None))),
+     ("revise", "outline", "01", 0), {"review": True, "findings": [NOW, MOVED]}),
+    ("outlined again: the next phase",
+     state(plan=LISTS, phases={"01": STAGES["01"]},
+           planning=runs(("architecture", None, "accepted", None), ("outline", "01", "accepted", None),
+                         ("outline-review", "01", "accepted", [MOVED]), ("plan", None, "accepted", None),
+                         ("outline", "01", "accepted", None))),
+     ("outline", "outline", "02", 0), {"findings": []}),
     ("the plan revise after the review fails: again with its problems",
      state(did("revise", result="failed", review=True, findings=[NOW], problems=[problem("id")]), planning=REVIEWED),
      ("revise", "plan", None, 0), {"review": True, "findings": [NOW], "problems": [problem("id")]}),
@@ -270,3 +297,13 @@ def test_planning_report(tmp_path):
         "Halt: questions: asked 1"]
     assert planning_report(str(tmp_path / "01-a")) == ["Planning calls:", "Boundary rejections: 0",
                                                        "Item verdicts: none", "Tiers as planned: none", "Halt: none"]
+
+
+def test_unlisted_findings_marked_and_gated():
+    from pd.rules.plan_driver import mark_unlisted, unlisted_problems
+    found = {**BUILD, "files": ["docs/x.md", "app/a.py"]}
+    plan = {"phases": [{"phase": "01", "files": [{"path": "app/a.py"}]}]}
+    assert mark_unlisted(plan, [found, {**BUILD, "files": ["app/a.py"]}, BUILD]) == [
+        {**found, "when": "plan"}, {**BUILD, "files": ["app/a.py"]}, BUILD]
+    assert [p["where"] for p in unlisted_problems(plan, [{**found, "when": "plan"}])] == ["docs/x.md"]
+    assert unlisted_problems(LISTS, [MOVED]) == []

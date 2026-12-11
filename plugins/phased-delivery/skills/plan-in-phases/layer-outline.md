@@ -23,8 +23,10 @@ The driver fills in these lines, in this order, each present when it applies:
 - Plan folder: the plan folder's path
 - Spec: the specification's path
 - Design: the design document's path
+- Size: on a quick run, the quick limits: the work phase has at most 3
+  stages, in any order; plan-check refuses more
 - Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
-- Findings: the architecture review's `build` findings for this phase, on every outline call, and the outline review's `now` findings on a revise, each followed by one JSON bullet per item
+- Findings: the architecture review's `build` findings for this phase, on every outline call, the outline review's `now` findings on a revise, and the outline review findings marked `plan` whose `files` a plan revise moved into this phase: give each such path to the stage that edits it, each followed by one JSON bullet per item
 
 The outline call answers in two steps of one session. The draft, from the
 lines above, returns `phase` and `stages`. When the routing candidates that

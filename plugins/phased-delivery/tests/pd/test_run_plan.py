@@ -128,6 +128,14 @@ def test_run_plan_quick_skips_reviews(repo):
     assert checked(repo) == {"01": 0, "02": 0}
 
 
+def test_run_plan_feed_labels(repo):
+    assert plan(repo, QUICK, "--size", "quick").returncode == 0
+    lines = (repo.parent / "work" / "feed.log").read_text().splitlines()
+    assert [x for x in lines if not re.match(r"^\[[a-z][a-z0-9.-]*-(l|m|h|script)\] ", x)] == []
+    labels = {x.split("] ", 1)[0] + "]" for x in lines}
+    assert "[driver-script]" in labels and any(x.startswith("[plan-") and x[-3:-1] in ("-l", "-m", "-h") for x in labels)
+
+
 def test_run_plan_questions_halt_and_resume(repo):
     result = plan(repo, [{"structured": {"questions": [QUESTION]}}])
     assert result.returncode == 10, result.stderr
@@ -388,6 +396,48 @@ def test_retry_after_an_ended_session_starts_new(repo):
     assert "- Problems:" in argv[-1]
 
 
+HELPER = {"kind": "function", "name": "unused_helper", "shape": "unused_helper() -> None", "used_by": []}
+
+
+def helper_draft():
+    """Phase 01's outline draft whose first stage also provides HELPER, which nothing uses."""
+    draft = outline(P1)
+    stages = draft["structured"]["stages"]
+    first = stages[0]["brief"]
+    stages[0] = {**stages[0], "brief": {**first, "provides": [*first["provides"], HELPER]}}
+    return draft
+
+
+def test_plan_listed_internal_contract_dropped(repo):
+    """O3: a contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
+    check and recorded under planning.json's dropped; the outline retry step left for phase 01 is not needed."""
+    planned = PLANNED["plan.json"]
+    phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], HELPER]},
+              *planned["phases"][1:]]
+    steps = [{"structured": {"plan": {**planned, "phases": phases}, "reader_answers": []}}, helper_draft(),
+             outline("02-p/"), outline(P1)]
+    result = plan(repo, steps, "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    assert "unused_helper" not in (repo / "plan" / "plan.json").read_text()
+    record = planning(repo)
+    assert [{k: d[k] for k in ("phase", "name")} for d in record["dropped"]] == [{"phase": "01", "name": "unused_helper"}]
+    assert record["dropped"][0]["at"] and record["halt"] is None
+
+
+def test_unlisted_internal_contract_still_routes_to_outline(repo):
+    """An internal problem for a contract only a stage provides leaves plan.json's provides and planning.json's
+    dropped as they were and goes back to the outline of phase 01, whose gate reports it before the final check."""
+    steps = [{"structured": {"plan": PLANNED["plan.json"], "reader_answers": []}}, helper_draft(), outline(P1),
+             outline("02-p/")]
+    result = plan(repo, steps, "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    phases = json.loads((repo / "plan" / "plan.json").read_text())["phases"]
+    assert [ph.get("provides") for ph in phases] == [ph.get("provides") for ph in PLANNED["plan.json"]["phases"]]
+    assert "dropped" not in planning(repo)
+    found = retries(repo, "outline", "01")
+    assert [(r["step"], r["result"]) for r, _ in found] == [("draft", "failed"), ("retry", "accepted")], found
+
+
 def test_found_carries_the_steps_own_session_not_the_exchange():
     """A forked step that ended with no session id of its own has none for a retry to resume, though its exchange
     id (the draft's) is set; resuming that folder would be refused."""
@@ -395,3 +445,37 @@ def test_found_carries_the_steps_own_session_not_the_exchange():
            "own_session": None, "output": None}
     assert run_plan_service._found(res)["session"] is None
     assert run_plan_service._found({**res, "own_session": "own-id"})["session"] == "own-id"
+
+
+def test_quick_run_tells_the_limits_and_a_full_rerun_writes_its_size(repo):
+    assert plan(repo, QUICK, "--size", "quick").returncode == 0
+    size = json.loads((repo / "plan" / "plan.json").read_text())["size"]
+    assert size == {"verdict": "quick", "evidence": ["a shared contract changes", "planned with --size quick"]}
+    assert [bool(re.search(r"^- Size: quick", p, re.MULTILINE)) for p in prompts(repo)] == [True, True, True]
+    result = plan(repo, [REVIEW] * 3)  # the rerun after a rescore: the reviews the quick run skipped
+    assert result.returncode == 0, result.stderr
+    assert json.loads((repo / "plan" / "plan.json").read_text())["size"]["verdict"] == "full"
+    assert not any("- Size:" in p for p in prompts(repo))
+
+
+def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
+    finding = {"type": "load-fact-wrong", "when": "build", "phase": "01", "stage": None, "files": ["spec.md"],
+               "evidence": "spec.md quotes the old label.", "recommendation": "List spec.md in phase 01."}
+    revised = json.loads(json.dumps(PLANNED["plan.json"]))
+    revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
+    steps = [LEVEL1, REVIEW, outline(P1), {"structured": {"findings": [finding]}},
+             {"structured": {"plan": {**PLANNED["plan.json"]}, "reader_answers": []}},  # forgets the file: gated
+             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), outline("02-p/"), REVIEW]
+    result = plan(repo, steps)
+    assert result.returncode == 0, result.stderr
+    runs = planning(repo)["runs"]
+    assert [(x["layer"], x["result"]) for x in runs] == [
+        ("plan", "accepted"), ("architecture", "accepted"), ("outline", "accepted"), ("outline-review", "accepted"),
+        ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"), ("outline", "accepted"),
+        ("outline-review", "accepted")]
+    assert runs[3]["findings"][0]["when"] == "plan"
+    assert "spec.md: a review finding needs it" in runs[4]["gate"][0]["msg"]
+    calls = prompts(repo)
+    assert "spec.md quotes the old label." in calls[4] and "spec.md quotes the old label." in calls[6]
+    notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"].get("notes", [])
+    assert not any("spec.md" in n for n in notes), notes

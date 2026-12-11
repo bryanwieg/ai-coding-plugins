@@ -103,5 +103,8 @@ stage's tier is `now`.
 
 One JSON object matching the call's schema: `findings`, each with its type,
 when (`now` for a revise of the outline, `build` for the phase's notes),
-phase, stage or null, evidence and recommendation; an empty list when there
-is none. Edit no file.
+phase, stage or null, `files` (the repository paths its fix edits, empty
+when none), evidence and recommendation; an empty list when there is none.
+Edit no file. A finding whose `files` hold a path no phase of `plan.json`
+lists goes to a plan revise, whatever its when, and then to the outline of the
+phase that lists the path: name every such path.

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from pd.data.files import load_json
 from pd.effects.models import Models
 from pd.effects.system import Git
+from pd.render.feed import feed_label
 from pd.rules.gate import scope
 from pd.data.plan import STAGE_FILE
 from pd.services.gate import Gate, Refused
@@ -63,7 +64,9 @@ def planning() -> SimpleNamespace:
 
 
 def say(text: str) -> None:
-    print(f"[driver] {text}", file=sys.stderr, flush=True)
+    """Print text to stderr as driver feed lines, each line labelled."""
+    label = feed_label("driver")
+    print("\n".join(f"{label} {line}" for line in text.split("\n")), file=sys.stderr, flush=True)
 
 
 def phase_record(ctx) -> dict:
@@ -118,7 +121,8 @@ def restore(ctx, paths: list[str] | None = None) -> None:
     if paths is None:
         kept = {"files": [{"path": p} for p in phase_record(ctx).get("preexisting", [])]}
         paths = scope(ctx.git.changed_paths(), kept, False, False, plan_rel(ctx))[0]
-    ctx.git.restore(paths)
+    for line in ctx.git.restore(paths):
+        say(line)
 
 
 def plan_rel(ctx) -> str:

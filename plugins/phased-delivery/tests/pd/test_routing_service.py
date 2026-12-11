@@ -6,7 +6,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 from pd.effects.system import Git, Runner
+from pd.render.feed import feed_label
 from pd.rules import routing as rules
 from pd.services import models
 from test_pd_load import briefs, repository, without
@@ -94,7 +97,7 @@ def check_charge(routing, monkeypatch, capsys):
     routing.charge(pair, 40.0, "02.2")
     capsys.readouterr()
     assert routing.premium_cap() == 0.0
-    assert capsys.readouterr().err == "[driver] Fable off: phase share spent\n"
+    assert capsys.readouterr().err == "[driver-script] Fable off: phase share spent\n"
     assert json.loads(path.read_text())["calls"][2]["cost"] == 9.0
 
 
@@ -143,11 +146,11 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     now[0] += models.SCREEN_KEEP
     capsys.readouterr()
     assert routing.premium_cap() == 0.0 and len(screens) == 2
-    assert capsys.readouterr().err == "[driver] Fable off: week ahead of pace\n"
+    assert capsys.readouterr().err == "[driver-script] Fable off: week ahead of pace\n"
     screen = {"seven_day": (40.0, half), "fable_week": (rules.FABLE_METER_LIMIT, half)}
     now[0] += models.SCREEN_KEEP
     assert routing.premium_cap() == 0.0
-    assert capsys.readouterr().err == f"[driver] Fable off: Fable week {rules.FABLE_METER_LIMIT:g}% used\n"
+    assert capsys.readouterr().err == f"[driver-script] Fable off: Fable week {rules.FABLE_METER_LIMIT:g}% used\n"
 
 
 def test_planning_premium_cap(tmp_path, monkeypatch, capsys):
@@ -167,3 +170,13 @@ def test_planning_premium_cap(tmp_path, monkeypatch, capsys):
     left = rules.PLAN_PERCENT - charged["percent"]
     assert routing.premium_cap() == rules.cap_usd(rules.charged(record, charged), left)
     capsys.readouterr()
+
+
+def test_effort_without_letter_refused(tmp_path):
+    table = json.loads(TABLE.read_text())
+    maxed = {**table, "candidates": [*table["candidates"], {**table["candidates"][4], "effort": "max"}]}
+    (tmp_path / "maxed.json").write_text(json.dumps(maxed))
+    with pytest.raises(ValueError, match=r"maxed\.json: row opus max"):
+        models.offered_rows(str(plan(tmp_path) / "models-available.json"), str(tmp_path / "maxed.json"))
+    with pytest.raises(ValueError, match="max"):
+        feed_label("build", "02.3", "opus", "max")

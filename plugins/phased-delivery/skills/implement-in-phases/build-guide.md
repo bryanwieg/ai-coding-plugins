@@ -47,12 +47,16 @@ output and `report.md` in a numbered folder: it is
 `runs/.gitignore`, unless `--work` names another; the first stderr line
 names it, and its `feed.log` keeps all of stderr. While a
 call runs, the driver prints its feed to stderr, each line tagged with the
-call (`[build-01.2]`): its thinking summaries, messages, tool calls, failed
-tool results and result. It also prints a `[driver]` line for each step it
-takes (stage build, checks, result, commit, reject, prepare, revise, review, fixes,
-finish, halt) and passes through `[check-01.2]` lines for each check's
-command, output and exit code, which it gets from `build-check.py record
---live`.
+call, its stage or else the phase, its model and its effort letter (`l`,
+`m`, `h`), such as `[build-01.2-sonnet-h]` or `[review-01-opus-m]`: its
+thinking summaries, messages, tool calls, failed tool results and result.
+A line no model wrote names a script instead. The driver prints a
+`[driver-script]` line for each step it takes (stage build, checks, result,
+commit, reject, prepare, revise, review, fixes, finish, halt), the suite's
+lines as `[suite-script]`, and passes through `[check-01.2-script]` lines for
+each check's command, output and exit code, which it gets from
+`build-check.py record --live`, and `[measure-01.2-script]` lines for the
+measurer's findings.
 
 ## The parts
 
@@ -68,9 +72,10 @@ command, output and exit code, which it gets from `build-check.py record
   the needs each attempt was routed with and makes the commits, so nothing is counted or written by
   hand.
 - After every model call the driver restores what the call may not change
-  in the plan: any `record` (halt `record-changed`), and for a builder or
-  fixer also the briefs and any file it added to the plan folder. Only the
-  reviser may edit briefs.
+  in the plan: any `record`, and for a builder or fixer also the briefs and
+  any file it added to the plan folder. A change of only a stage record's
+  `items[].answer` is restored without a halt; any other record change halts
+  `record-changed`. Only the reviser may edit briefs.
 
 `CLAUDE_BUILD_PERMISSIONS` unset gives each call `acceptEdits`: file edits,
 and commands the project's allow rules permit. A session already in a

@@ -21,6 +21,7 @@ from pd.rules.load import needs
 from pd.rules.tiers import highest
 from pd.data.plan import STAGE_FILE, call_schema
 from pd.render.call_report import report_text
+from pd.render.feed import feed_label
 from pd.render.inputs import prompt_inputs
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
@@ -150,14 +151,22 @@ def _tries(ctx, job, present):
 
 def _one(ctx, job):
     """One try of the call, its progress.log followed into the feed: (CallResult, {started, seconds})."""
-    label, pair, folder = job["label"], job["pair"], job["folder"]
-    print(f"[{label}] {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log",
+    label, pair, folder = _feed_label(ctx, job), job["pair"], job["folder"]
+    print(f"{label} {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log",
           file=sys.stderr, flush=True)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     _save_inputs(ctx, job, started)
     with following(label, folder):
         result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, call_limits())
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
+
+
+def _feed_label(ctx, job):
+    """The call's feed label: its recorded label, scoped to its stage or else the run's phase unless the label holds
+    the scope already."""
+    scope = job["sid"] or phase_number(ctx)
+    held = scope in job["label"].split("-")
+    return feed_label(job["label"], None if held else scope, job["pair"]["model"], job["pair"]["effort"])
 
 
 def _save_inputs(ctx, job, started):
@@ -194,7 +203,8 @@ def call_limits() -> dict:
 
 @contextlib.contextmanager
 def following(label, folder):
-    """Follow the call folder's progress.log into the feed while the block runs, then to the file's end."""
+    """Follow the call folder's progress.log into the feed, each line after the feed label label, while the block
+    runs, then to the file's end."""
     done = threading.Event()
     watcher = threading.Thread(target=_follow, args=(label, os.path.join(folder, "progress.log"), done), daemon=True)
     watcher.start()
@@ -221,7 +231,7 @@ def _follow(label, path, done):
                 time.sleep(0.5)
             *lines, pending = (pending + chunk).split(b"\n")
             for line in lines:
-                print(f"[{label}] {line.decode()}", file=sys.stderr, flush=True)
+                print(f"{label} {line.decode()}", file=sys.stderr, flush=True)
 
 
 def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
@@ -339,10 +349,24 @@ def _guard(before, keep_briefs):
         right = old if new is None or keep_briefs else {**new, "record": old["record"]}
         if right != new:
             save_json(p, right)
-    records = any(after[p] is None or after[p].get("record") != old["record"] for p, old in before.items())
+    records = any(_record_changed(old["record"], after[p]) for p, old in before.items())
     briefs = keep_briefs and any(after[p] is not None and after[p].get("brief") != old["brief"]
                                  for p, old in before.items())
     return records, briefs
+
+
+def _record_changed(old: dict, doc: dict | None) -> bool:
+    """Whether doc, the plan file after the call (None: gone or unreadable), holds a record other than old, a stage
+    record's items[].answer apart."""
+    return doc is None or _unanswered(doc.get("record")) != _unanswered(old)
+
+
+def _unanswered(record):
+    items = record.get("items") if isinstance(record, dict) else None
+    if not isinstance(items, list):
+        return record
+    return {**record, "items": [{k: v for k, v in i.items() if k != "answer"} if isinstance(i, dict) else i
+                                for i in items]}
 
 
 def _doc(path):

@@ -131,7 +131,7 @@ seen yet.
 
   It also reports growth of code already over a limit, unused and
   duplicated code, leftover residue and code a helper forbids. The check
-  command prints each measured finding as `[measure-NN.n] <finding JSON>`
+  command prints each measured finding as `[measure-NN.n-script] <finding JSON>`
   and each file it could not measure on stderr, and exits 1 on a high
   finding as on a failed check.
 - A file, function or body already over a limit (Headroom shows it) must

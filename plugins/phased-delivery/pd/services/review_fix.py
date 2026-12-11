@@ -12,6 +12,7 @@ from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
+from pd.render.feed import feed_label
 from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
@@ -454,14 +455,15 @@ def _review_suite(ctx):
 
 def _run_suite(ctx, when):
     """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
-    print(f"[suite] $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
+    label = feed_label("suite")
+    print(f"{label} $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     proc, lines = ctx.runner.spawn(["sh", "-c", ctx.settings["suite"]], ctx.top, None, None), []
     for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
-        print(f"[suite] {line}", file=sys.stderr, flush=True)
+        print(f"{label} {line}", file=sys.stderr, flush=True)
         lines = [*lines[-59:], line]
     code = proc.wait()
-    print(f"[suite] exit {code}", file=sys.stderr, flush=True)
+    print(f"{label} exit {code}", file=sys.stderr, flush=True)
     entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
              "head": ctx.git.head(), "when": when}
     path = os.path.join(ctx.pdir, "phase.json")

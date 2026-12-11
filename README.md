@@ -220,7 +220,10 @@ outline-only stage files; the brief layer writes full stage briefs. Each
 layer is gated by `plan-check.py` (the `--plan-only` gate after the plan, the
 `--outline-phase` gate after each phase's outline). A full plan also gets an
 architecture review of the plan with its revise, and an outline review of each
-phase; `--size quick` makes no review calls. Briefs are not written by
+phase; `--size quick` makes no review calls, tells the plan and outline calls
+the quick limits (one work phase of at most 3 stages) and gates them. The
+driver writes the run's size into `plan.json`, so a `--size full` rerun after
+a rescore is checked, and assessed, as full. Briefs are not written by
 run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare,
 one call per stage, and checks the phase clean before building it. Each plan,
 outline and brief call takes a draft step, then an items step in the same
@@ -244,7 +247,9 @@ back), so no session appears in the user's `claude --resume` list.
 `planning.json` records every call (layer, role, pair, step, session, tokens,
 cost, result): each run is a draft, items or retry step, a draft or retry handed
 to an items step is recorded `drafted`, and each step records its own cost and
-tokens. It also records the halts and the boundary rejections, and `readers` with the `plan` and
+tokens. It also records the halts and the boundary rejections, `dropped` (`{phase, name, at}`: a
+plan.json contract the whole-plan check reports as an `internal` problem, which the driver deletes
+from plan.json itself, without a model call), and `readers` with the `plan` and
 `prepare` hit rates, each `{total, affected}`. The accepted brief's
 `record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
@@ -281,7 +286,7 @@ stage's files nor its checks, and `spec-numbers` for a number in the spec
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
-in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run).
+in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes.
 A work phase not yet built whose two or more stages with internals do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
 stage other than that scaffold stage estimated under 80 non-test lines that shares a file or contract with
@@ -380,7 +385,7 @@ the class. The default limits are:
 A value up to 1.25 times its limit is `low`, up to 1.5 times `medium`,
 beyond that `high`; growth of a file is `medium` and growth of a function
 one level above its value's. A high finding (or medium, under `fail_level`
-`medium`) fails the stage gate like a failed check; `checks` prints each finding on stderr as `[measure-NN.n]
+`medium`) fails the stage gate like a failed check; `checks` prints each finding on stderr as `[measure-NN.n-script]
 <finding JSON>` and `record` keeps them on the attempt as `measured`.
 
 The practice settings come from two optional files: the repository's
@@ -559,7 +564,10 @@ marked `session_only`. Version 1 builds with Claude only: Codex building
 (below) is deprecated and unwired.
 
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
-`feed.log` and a folder per model call. `runs/` holds its own `.gitignore`,
+`feed.log` and a folder per model call. Every feed line starts with a label:
+`[<job>[-<scope>]-<model>-<l|m|h>]` for a model call or
+`[<job>[-<scope>]-script]` for none, such as `[driver-script]`,
+`[check-01.1-script]` or `[build-01.1-<model>-<letter>]`. `runs/` holds its own `.gitignore`,
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
 `Fix test files:` section after the review findings, a
 `Prepare:` line before the `Codex:` line (`run`, `skipped (nothing
