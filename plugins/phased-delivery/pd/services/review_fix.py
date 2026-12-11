@@ -60,8 +60,10 @@ def _review(ctx, rnd, passes):
     reviewed = {p: _checked(ctx, (p, rnd), old) for p in names}
     # round 2 has no reviewer: round 1's rulings drop its driver findings
     rulings = {p: _checked(ctx, (p, 1), old) if rnd == 2 and p != "conformance" else fs for p, fs in reviewed.items()}
-    loaded = {p: fs if p == "conformance" or _recorded(old, p, rnd) else fs + _driver_findings(ctx, p, rulings[p])
-              for p, fs in reviewed.items()}
+    fresh = {p: [] if p == "conformance" else _driver_findings(ctx, p, rulings[p]) for p in names
+             if not _recorded(old, p, rnd)}
+    # a shelved pass's removed-test notes come back after its other findings
+    loaded = {p: fs + fresh[p] + _carried(ctx, names[p], fs) if p in fresh else fs for p, fs in reviewed.items()}
     found = {}
     for p, fs in loaded.items():
         found.update({(p, rnd, i): f for i, f in enumerate(fs)})
@@ -171,13 +173,26 @@ def _checked(ctx, key, old):
     if invalid:
         raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]
-    if (kind == "conformance" or not _recorded(old, kind, rnd)) and any("by" in f for f in findings):
+    if (kind == "conformance" or not _recorded(old, kind, rnd)) and not all(_test_note(f) for f in findings if "by" in f):
         raise Halt("review-invalid", f"{name} has `by` entries: only the driver writes `by`")
     return findings
 
 
 def _recorded(old, kind, rnd):
     return any(review.entry_key(x)[:2] == (kind, rnd) for x in old)
+
+
+def _test_note(f):
+    return f.get("by") == "driver" and (f["type"], f["action"], f.get("level")) == ("test", "note", "medium")
+
+
+def _carried(ctx, name, fs):
+    """The removed-test notes of the review file name's shelved copies, once each, that fs lacks."""
+    shelved = re.compile(re.escape(name[:-5]) + r"-\d+\.json")
+    found = itertools.chain.from_iterable(load_json(os.path.join(ctx.pdir, n))["findings"]
+                                          for n in sorted(os.listdir(ctx.pdir)) if shelved.fullmatch(n))
+    notes = {json.dumps(f, sort_keys=True): f for f in found if _test_note(f)}
+    return [f for f in notes.values() if f not in fs]
 
 
 def _driver_findings(ctx, kind, reviewed):
@@ -248,15 +263,36 @@ def _fix_step(ctx, step, args):
                                              f"{', '.join(found[k]['fix_paths'])}" for k in keys])
         say(f"fix {sid}: findings {named}")
         # a moved finding is fixed on the stage owning its fix_paths, and is not moved again
+        base = ctx.git.head()
         lines = _ladder(ctx, {"stage": sid, "found": [{**found[k], "stage": sid} for k in keys], "tries": 0,
                               "routed": rnd == 1, "moved": step.action == "move"})
-        return _unfixed(ctx, sid, keys, lines) if lines else _mark(ctx, keys, "fixed")
+        if lines:
+            return _unfixed(ctx, sid, keys, lines)
+        _note_removed(ctx, keys[0], base)
+        return _mark(ctx, keys, "fixed")
     except Halt as h:
         restore(ctx)  # a rerun starts from a clean tree
         if review.fix_halt(rnd, h.reason) == "halt":
             raise Halt(h.reason, h.detail).at("fix", sid) from None
         say(f"fix {sid}: failed in round 2, noted")
         return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
+
+
+def _note_removed(ctx, key, base):
+    """Note each test the committed fix removed from its outside test files in key's pass and round, never measured."""
+    head, stages = ctx.git.head(), read_stages(ctx)
+    # a stage's record holds its last commit, short
+    sid = next((s for s, x in stages.items() if x["record"].get("commit") and head.startswith(x["record"]["commit"])),
+               None)
+    paths = stages[sid]["record"]["attempts"][-1].get("tests_outside", []) if sid else []
+    notes = [{"type": "test", "severity": "should-fix", "stage": sid, "file": t["file"], "line": 0, "action": "note",
+              "evidence": f"the fix removed the test {t['name']}", "level": "medium", "by": "driver", "fix_paths": [],
+              "removes": []} for t in ctx.gate.measurer.removed_tests(ctx.top, base, paths)]
+    path = os.path.join(ctx.pdir, NAMES[key[:2]])
+    had = read_review(path)["findings"]
+    save_json(path, {**load_json(path), "findings": had + notes})
+    added = {(*key[:2], len(had) + i): f for i, f in enumerate(notes)}
+    _save_findings(ctx, review.round_entries(added, phase_record(ctx).get("findings", []))[1])
 
 
 def _plan_gap(ctx, steps, found):

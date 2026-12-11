@@ -513,8 +513,15 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   attempt's `tests_outside`, committed with it and listed in the report's
   `Fix test files:` section. A first build and a reopened stage's rebuild
   are recorded with no test paths: any outside test file they change fails
-  with `changed files outside the stage`. Each
-  fix routes as a build with `--role build` and the stage's needs, its
+  with `changed files outside the stage`. A fix that removes a Python
+  `test_*` function or `Test*` class's `test_*` method, or a Go
+  `func Test*`, from a named outside test file is still accepted; the
+  driver then adds a `by: driver` finding, type `test`, level `medium`,
+  action `note`, marked `noted`, naming the fix's stage, the file and the
+  removed test, to the review file of the fix's first finding. It is never
+  a measured finding, is listed in the report's `Review findings:`, and
+  is carried into the pass's new review file when the review restarts.
+  Each fix routes as a build with `--role build` and the stage's needs, its
   change lines from its findings (15 per `local` finding, plus the stage's
   change lines when any is not `local`), then once more one tier up
   (`--up 1`). In round 1 a fix that

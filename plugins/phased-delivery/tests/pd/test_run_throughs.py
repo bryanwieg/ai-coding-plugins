@@ -852,7 +852,6 @@ def driver_notes(repo):
     return [f for f in found if f.get("by") == "driver"]
 
 
-@pytest.mark.xfail(strict=True, reason="no removed-test warning until stage 01.5")
 def test_fix_removed_test_warned(tmp_path):
     """O4: a fix naming tests/test_one.py that deletes its test_b is committed, and the review gets a noted driver
     test finding naming it, kept after a later fix of 01.2 goes to the reviser and restarts the review."""

@@ -52,7 +52,7 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     log = SimpleNamespace(calls=[], rejected=[], tried=[], finished=[])
     ctx.gate = SimpleNamespace(
         measurer=SimpleNamespace(plan_existing=lambda d: [], stage_scope=lambda b, e: {"allow": [], "contract_paths": [], "provided": []},
-                                 measure=lambda *a: NO_MEASURE),
+                                 measure=lambda *a: NO_MEASURE, removed_tests=lambda top, base, paths: []),
         can_try=lambda sid, model, effort: (log.tried.append(model) or model != "m2", ""),
         reject=lambda sid, why: log.rejected.append(sid),
         commit=lambda sid, suffix, trailers: git(top, "commit", "-q", "--allow-empty", "-am", sid) or "abc123",
@@ -188,6 +188,36 @@ def test_review_and_fix(tmp_path, monkeypatch):
     for sid in ("04.10", "04.2", "04.11", "04.1"):
         (numbered / f"{sid}.json").write_text("{}")
     assert list(read_stages(SimpleNamespace(pdir=str(numbered)))) == ["04.1", "04.2", "04.10", "04.11"]
+
+
+def test_driver_test_note_kept_across_review_and_shelve(tmp_path, monkeypatch):
+    ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
+    note = {**finding("01.1", "tests/t.py", 0), "type": "test", "severity": "should-fix", "action": "note",
+            "level": "medium", "by": "driver", "fix_paths": [], "evidence": "the fix removed the test test_b"}
+    other = finding("01.2", "b.py", 5)
+
+    def review(name, *found):
+        (phase / name).write_text(json.dumps({"findings": list(found), "verdict": "not-ready"}))
+        return review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": [name[7:-5] or "conformance"]}))
+
+    def conformance():
+        return json.loads((phase / "review.json").read_text())["findings"]
+
+    # the driver's note passes the by check of a conformance file; any other `by` entry still halts
+    review("review.json", other, note)
+    with pytest.raises(review_fix.Halt) as halted:
+        review("review-structure.json", finding("01.2", "b.py", 5, type="structure", kind="pattern", level="low",
+                                                by="driver"))
+    assert halted.value.detail == "review-structure.json has `by` entries: only the driver writes `by`"
+    (phase / "review-structure.json").unlink()
+    # a rebuild shelves every pass, twice: the restarted file holds the note once, after its other findings, noted
+    for found, index in (([other], 1), ([], 0)):
+        review_fix.shelve(ctx, ["conformance", "structure", "reuse"])
+        review("review.json", *found)
+        assert conformance() == [*found, note]
+        entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
+        assert {"index": index, "status": "noted", "pass": "conformance", "round": 1} in entries
+    assert (phase / "review-2.json").exists()
 
 
 def test_cut_short_review_leaves_no_file(tmp_path, monkeypatch):
