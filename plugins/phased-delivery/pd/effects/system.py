@@ -2,6 +2,7 @@
 
 import os
 import select
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -203,17 +204,39 @@ class Git:
             raise RuntimeError(f"git diff {base}: {failed[0].err.strip()}")
         return sorted(set("".join(r.out for r in runs).split("\0")) - {""})
 
+    def _inside(self, path: str) -> bool:
+        """Whether path's own location, its parent folders' links followed but not its last part, is under top."""
+        full = os.path.join(self.top, path)
+        # a link is judged by where it lies, not by what it points to: it is unlinked, its target left whole
+        last = os.path.basename(full)
+        where = os.path.realpath(full) if last in ("", ".", "..") else os.path.join(os.path.realpath(os.path.dirname(full)), last)
+        top = os.path.realpath(self.top)
+        return where != top and os.path.commonpath([top, where]) == top
+
+    def _clear(self, path: str) -> None:
+        """Remove a path HEAD lacks: a registered worktree through git, so that git forgets it, then any leftover."""
+        full = os.path.join(self.top, path)
+        if os.path.isdir(full) and not os.path.islink(full):
+            self.runner.run(["git", "-C", self.top, "worktree", "remove", "--force", "--", path], self.top)  # fails on a plain folder
+        if os.path.islink(full) or os.path.isfile(full):
+            os.remove(full)
+        elif os.path.lexists(full):
+            shutil.rmtree(full)
+
     def restore(self, paths: list[str]) -> list[str]:
-        """Put paths back as HEAD has them: a path HEAD lacks is unstaged and removed; the failures, one line per
-        path refused."""
-        for p in paths:
-            if self.runner.run(["git", "-C", self.top, "cat-file", "-e", f"HEAD:{p}"], self.top).code == 0:
+        """Put paths back as HEAD has them: a path HEAD lacks, a folder or worktree too, is unstaged and removed; the
+        failures, one `<path>: outside the repository` line per path refused."""
+        failures = []
+        for given in paths:
+            p = given.rstrip("/") or given  # git status prints a nested worktree with a trailing slash
+            if not self._inside(p):
+                failures.append(f"{given}: outside the repository")
+            elif self.runner.run(["git", "-C", self.top, "cat-file", "-e", f"HEAD:{p}"], self.top).code == 0:
                 self._git("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
-                continue
-            self._git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)  # -f: staged by git mv, then edited
-            if os.path.lexists(os.path.join(self.top, p)):
-                os.remove(os.path.join(self.top, p))
-        return []
+            else:
+                self._git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)  # -f: staged by git mv, then edited
+                self._clear(p)
+        return failures
 
     @contextmanager
     def worktree(self, commit: str) -> Iterator[str]:

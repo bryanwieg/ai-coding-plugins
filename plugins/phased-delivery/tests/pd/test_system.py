@@ -5,8 +5,6 @@ import json
 import os
 import signal
 
-import pytest
-
 from pd.effects.fakes import FakeClock
 from pd.effects.system import Git, Runner
 from pd.effects.usage import rejected, wait_under_limit
@@ -106,7 +104,6 @@ def new_repo(path):
     return git
 
 
-@pytest.mark.xfail(reason="restoring folders and worktrees comes in stage 01.2", strict=True)
 def test_restore_removes_untracked_worktree(tmp_path):
     repo = tmp_path / "repo"
     git = new_repo(repo)
@@ -118,7 +115,6 @@ def test_restore_removes_untracked_worktree(tmp_path):
     assert "o1wt" not in git.runner.run(["git", "worktree", "list", "--porcelain"], str(repo)).out
 
 
-@pytest.mark.xfail(reason="refusing outside paths comes in stage 01.2", strict=True)
 def test_restore_refuses_outside_paths(tmp_path):
     repo = tmp_path / "repo"
     git = new_repo(repo)
@@ -129,6 +125,28 @@ def test_restore_refuses_outside_paths(tmp_path):
     assert outside.exists()
     assert len(failures) == 2
     assert all(p in line and "outside the repository" in line for p, line in zip(paths, failures)), failures
+
+
+def test_restore_edge_cases(tmp_path):
+    repo = tmp_path / "repo"
+    git = new_repo(repo)
+    run = git.runner.run
+    assert run(["git", "worktree", "add", "-q", "wt"], str(repo)).code == 0
+    (repo / "plain" / "deep").mkdir(parents=True)
+    (repo / "plain" / "deep" / "f").write_text("f\n")
+    assert git.restore(["wt", "plain/"]) == []
+    assert not (repo / "wt").exists() and not (repo / "plain").exists()
+    assert "wt" not in run(["git", "worktree", "list", "--porcelain"], str(repo)).out
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    (folder / "kept.txt").write_text("k\n")
+    (repo / "link").symlink_to(folder)
+    (repo / "a.txt").write_text("changed\n")
+    (repo / "new.txt").write_text("n\n")
+    assert git.restore(["a.txt", "../folder/kept.txt", "link", "new.txt"]) == ["../folder/kept.txt: outside the repository"]
+    assert (repo / "a.txt").read_text() == "a\n" and not (repo / "new.txt").exists()
+    assert not (repo / "link").is_symlink() and (folder / "kept.txt").read_text() == "k\n"
+    assert git.restore(["."]) == [".: outside the repository"] and (repo / "a.txt").exists()
 
 
 def test_git_reads(tmp_path):
