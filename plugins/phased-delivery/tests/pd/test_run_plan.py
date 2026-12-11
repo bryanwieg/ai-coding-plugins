@@ -128,6 +128,15 @@ def test_run_plan_quick_skips_reviews(repo):
     assert checked(repo) == {"01": 0, "02": 0}
 
 
+@pytest.mark.xfail(strict=True, reason="feed_label is a mock until 02.2")
+def test_run_plan_feed_labels(repo):
+    assert plan(repo, QUICK, "--size", "quick").returncode == 0
+    lines = (repo.parent / "work" / "feed.log").read_text().splitlines()
+    assert [x for x in lines if not re.match(r"^\[[a-z][a-z0-9.-]*-(l|m|h|script)\] ", x)] == []
+    labels = {x.split("] ", 1)[0] + "]" for x in lines}
+    assert "[driver-script]" in labels and any(x.startswith("[plan-") and x[-3:-1] in ("-l", "-m", "-h") for x in labels)
+
+
 def test_run_plan_questions_halt_and_resume(repo):
     result = plan(repo, [{"structured": {"questions": [QUESTION]}}])
     assert result.returncode == 10, result.stderr

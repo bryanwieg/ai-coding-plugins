@@ -439,6 +439,20 @@ def test_run_throughs(scenario, tmp_path):
     scenario(tmp_path)
 
 
+FEED_LABEL = re.compile(r"^\[[a-z][a-z0-9.-]*-(l|m|h|script)\] ")
+
+
+@pytest.mark.xfail(strict=True, reason="feed_label is a mock until 02.2")
+def test_feed_labels(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, HAPPY))
+    lines = (tmp_path / "work" / "feed.log").read_text().splitlines()
+    assert [x for x in lines if not FEED_LABEL.match(x)] == []
+    labels = {x.split("] ", 1)[0] + "]" for x in lines}
+    assert {"[driver-script]", "[check-01.1-script]"} <= labels
+    assert any(x.startswith("[build-01.1-") for x in labels) and any(x.startswith("[review-01-") for x in labels)
+
+
 def test_structured_reports_written(tmp_path):
     repo = make_repo(tmp_path)
     wrong = {"needs": "a new contract", "paths": [], "why": "the contract is wrong"}
