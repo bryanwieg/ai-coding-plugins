@@ -3,6 +3,7 @@
 Pure: no file, process or clock access; the loop in pd.services.run_plan reads the state and carries out each
 action.
 """
+from itertools import chain
 from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
@@ -120,6 +121,51 @@ def _unrevised(planning, review, layer, phase):
     return [f for f in runs[at].get("findings") or [] if f["when"] == "now"]
 
 
+def mark_unlisted(plan: dict, findings: list[dict]) -> list[dict]:
+    """findings with each one whose files name a path no phase of plan lists marked when plan: its fix needs a plan
+    revise first, never a phase's notes."""
+    return [{**f, "when": "plan"} if _unlisted(plan, f) else f for f in findings]
+
+
+def unlisted_problems(plan: dict, findings: list[dict]) -> list[dict]:
+    """The gate problems of a plan revise after the plan findings: each path of theirs plan's phases still lack."""
+    paths = sorted(set().union(*(_unlisted(plan, f) for f in findings if f["when"] == "plan")))
+    return [{"file": "plan.json", "where": p, "kind": "files", "level": "error",
+             "msg": f"{p}: a review finding needs it, but no phase's files list it; add it to the phase that edits it"}
+            for p in paths]
+
+
+def _unlisted(plan, f):
+    return set(f.get("files", [])) - set().union(*map(_files, plan["phases"]))
+
+
+def _files(ph):
+    return {x["path"] for x in ph.get("files", [])}
+
+
+def _plan_findings(r):
+    """The findings an accepted outline review run r marked plan."""
+    if r["layer"] != "outline-review" or r["result"] != "accepted":
+        return []
+    return [f for f in r.get("findings") or [] if f["when"] == "plan"]
+
+
+def _unreplanned(planning):
+    """The plan findings of each accepted outline review with no accepted plan revise after it."""
+    runs = planning.get("runs", [])
+    return list(chain.from_iterable(map(_plan_findings, runs[_last(runs, "plan", None, True) + 1:])))
+
+
+def _moved(state, phase):
+    """The plan findings the last plan revise moved into phase's files after phase was outlined: its outline takes
+    them again."""
+    runs = state.planning.get("runs", [])
+    outlined, revised = _last(runs, "outline", phase, True), _last(runs, "plan", None, True)
+    files = set().union(*(_files(ph) for ph in state.plan["phases"] if ph["phase"] == phase))
+    between = chain.from_iterable(map(_plan_findings, runs[outlined + 1:max(revised, outlined + 1)]))
+    return [f for f in between if files & set(f.get("files", []))]
+
+
 def _kept(planning, phase):
     """D6: the architecture review's build findings for phase, which go to its outline."""
     review = _done(planning, "architecture", None) or {}
@@ -142,11 +188,14 @@ def _forward(state, run, extra):
         return _call("plan", None, run, extra)
     if full and _done(planning, "architecture", None) is None:
         return _call("architecture", None, run, extra)
+    if replan := _unreplanned(planning):
+        return _revise(None, replan, run, extra)
     for n in [ph["phase"] for ph in state.plan["phases"]]:
+        moved = _moved(state, n)
         if now := _unrevised(planning, "outline-review", "outline", n):
-            return _revise(n, now, run, extra)
-        if n not in state.phases or _result(planning, "outline", n) != "accepted":
-            return _call("outline", n, run, {**extra, "findings": _kept(planning, n)})
+            return _revise(n, now + moved, run, extra)
+        if n not in state.phases or _result(planning, "outline", n) != "accepted" or moved:
+            return _call("outline", n, run, {**extra, "findings": _kept(planning, n) + moved})
         if full and _done(planning, "outline-review", n) is None:
             return _call("outline-review", n, run, extra)
     return Action("finish", None, {"step": "check", "run": run, **extra})
@@ -177,6 +226,8 @@ def _after_review(state, last, run):
     build = [f for f in findings if f["when"] == "build"]
     # D6: an outline review's build findings go into its phase's notes; the architecture review's to the outlines
     extra = {"notes": build} if build and last["kind"] == "outline-review" else {}
+    if replan := [f for f in findings if f["when"] == "plan"]:  # a file no phase lists: plan.json first
+        return _revise(None, replan, run, extra)
     if now:
         return _revise(last["phase"], now, run, extra)
     return _forward(state, run, extra)

@@ -9,6 +9,7 @@ SIZE = {"under 30": 1, "30-150": 2, "over 150": 5}
 UNSURE = "unsure"  # sketch only: a line count the request does not show
 REACHES = {"interface", "architecture", "data"}
 DIRECT_MAX, QUICK_MAX = 4, 15
+QUICK_PHASES, QUICK_STAGES = 1, 3  # a quick plan's work phases and stages per phase; more is full
 MODES = ["direct", "quick", "full"]
 MAX_TERMS, MAX_FILES_PER_TERM = 5, 10
 

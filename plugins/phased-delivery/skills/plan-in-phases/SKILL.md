@@ -36,7 +36,8 @@ prints, unless the user asked for a particular one:
   out bigger, re-score as mode-guide.md says.
 - **quick:** grill, then run the driver below with `--size quick`: it plans
   `plan.json`, one work phase and the final docs phase, with `size` set to
-  `quick` and the score in its evidence. Its checks stand in for a review.
+  `quick` and the score in its evidence. Its checks stand in for a review
+  and hold it to one work phase of at most 3 stages.
   When `plan.json` passes, run `scripts/plan-mode.py rescore` on the plan
   (mode-guide.md, "Re-scoring"): on full, rerun the driver with `--size
   full`; on direct, stop planning and make the change.

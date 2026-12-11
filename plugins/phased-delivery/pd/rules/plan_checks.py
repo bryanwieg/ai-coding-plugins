@@ -4,6 +4,7 @@ import re
 from pd.data.plan import is_test
 from pd.data.records import stage_status
 from pd.rules.citations import WHERE
+from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import brief_items, build_positions, outcome_rows, registry
 from pd.rules.stage_checks import problem
 from pd.rules.stage_shape import shape_problems
@@ -33,11 +34,24 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
         files = [problem(s["file"], sid, "files", msg) for msg in _file_msgs(s["brief"], present, earlier)]
         per_stage += (_uses(sid, s, names) + (files if todo else [])
                       + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
-    kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else []
+    kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else _quick(plan, stages)
     uncovered = [] if outline else _uncovered(plan, stages)  # tests are not an outline field
     return (_numbering(plan) + _decisions(plan) + _registry(plan, names) + _existing_paths(plan, present, stages)
             + _plan_shapes(plan) + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
             + _phase_depends(plan, stages, contracts) + kinds + uncovered + _outcome_tests(plan, stages, pos))
+
+
+def _quick(plan, stages):
+    """A quick plan's limits: QUICK_PHASES work phases before the docs phase, each of QUICK_STAGES stages."""
+    work = [ph for ph in plan["phases"] if ph["kind"] != "docs"]
+    found = [problem(F, "phases", "phase", f"a quick plan has at most {QUICK_PHASES} work phase, got {len(work)}: "
+                                           "merge them, or the change needs a full plan")] if len(work) > QUICK_PHASES else []
+    for ph in work:
+        n = sum(1 for s in stages.values() if s["phase"] == ph["phase"])
+        if n > QUICK_STAGES:
+            found.append(problem(f"{ph['dir']}/phase.json", ph["phase"], "stages",
+                                 f"a quick plan's phase has at most {QUICK_STAGES} stages, got {n}: merge stages"))
+    return found
 
 
 def _numbering(plan):

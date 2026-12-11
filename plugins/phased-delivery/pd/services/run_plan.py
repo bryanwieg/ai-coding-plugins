@@ -7,8 +7,9 @@ import os
 from pd.data.plan import SCHEMAS, stage_names
 from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
+from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import derived_depends
-from pd.rules.plan_driver import PlanState, next_plan_action
+from pd.rules.plan_driver import PlanState, mark_unlisted, next_plan_action, unlisted_problems
 from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
 from pd.services.calls import route
@@ -38,6 +39,9 @@ def run(ctx) -> int:
 def _loop(ctx):
     if (_read(ctx.plan_dir, "planning.json") or {}).get("halt"):
         _save_halt(ctx, None)  # a rerun means the session has handled the halt
+    plan = _read(ctx.plan_dir, "plan.json")
+    if plan and plan["size"]["verdict"] != ctx.args.size:  # a rerun at another size, as after a rescore
+        save_json(os.path.join(ctx.plan_dir, "plan.json"), _sized(plan, ctx.args.size))
     last = None
     while True:
         action = next_plan_action(_state(ctx, last))
@@ -95,12 +99,15 @@ def _step(ctx, a, pair):
     if res["result"] != "accepted":
         return found
     if layer in REVIEWS:
-        _amend_run(ctx, {"findings": out["findings"]})
+        findings = out["findings"]
+        if layer == "outline-review":
+            findings = mark_unlisted(_read(ctx.plan_dir, "plan.json"), findings)
+        _amend_run(ctx, {"findings": findings})
         if layer == "outline-review":
             _renote(ctx, phase)
-        return {**found, "findings": out["findings"]}
+        return {**found, "findings": findings}
     if layer == "plan":
-        return _plan_steps(ctx, pair, res)
+        return _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res)
     return _outline_steps(ctx, {"phase": phase, "pair": pair}, res)
 
 
@@ -119,23 +126,24 @@ def _judged(ctx, found, problems):
     return {**found, "result": outcome, "problems": problems}
 
 
-def _plan_steps(ctx, pair, res):
+def _plan_steps(ctx, call, res):
     """D5: write the plan draft and its readers; with readers unanswered, mark the draft drafted and fork an items
-    step listing them, whose answers (and plan, when it returns one) are written. Then gate the plan once."""
-    out = res["output"]
+    step listing them, whose answers (and plan, when it returns one) are written. Then gate the plan once, a revise
+    after call's plan findings also on listing each path they need."""
+    pair, findings, out = call["pair"], call["findings"], res["output"]
     answers = out.get("reader_answers", [])
     readers = _write_plan(ctx, out["plan"], answers)
     answered = {x["id"] for x in answers}
     asked = [r for r in readers if r["id"] not in answered]
     if not asked:
-        return _judged(ctx, _found(res), _plan_errors(ctx))
+        return _judged(ctx, _found(res), _plan_errors(ctx, findings))
     _amend_run(ctx, {"result": "drafted"})
     items = planner_call(ctx, _items_ask("plan", None, asked, res["folder"]), pair)
     if items["result"] != "accepted":
         return _found(items)
     given = items["output"]
     _write_plan(ctx, given.get("plan", out["plan"]), [*answers, *given["reader_answers"]])
-    return _judged(ctx, _found(items), _plan_errors(ctx))
+    return _judged(ctx, _found(items), _plan_errors(ctx, findings))
 
 
 def _outline_steps(ctx, call, res):
@@ -208,7 +216,7 @@ def _inputs(ctx, a):
     """The call's input lines: its layer and phase, the plan folder and documents, and what it must address."""
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_self_hosted(ctx, a["layer"])]
+             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_self_hosted(ctx, a["layer"]), *_quick(ctx, a["layer"])]
     for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
@@ -225,6 +233,13 @@ def _self_hosted(ctx, layer):
         paths = [f["path"] for f in ph.get("files", [])]
         edits += [f"phase {ph['phase']} edits `{p}`" for p in paths if _plugin_schema(ctx.top, p)]
     return [f"- Self-hosted: {'; '.join(edits)}"] if edits else []
+
+
+def _quick(ctx, layer):
+    """The plan and outline calls' `- Size:` line on a quick run: the limits plan-check holds a quick plan to."""
+    if ctx.args.size != "quick" or layer not in ("plan", "outline"):
+        return []
+    return [f"- Size: quick: at most {QUICK_PHASES} work phase before the docs phase, of at most {QUICK_STAGES} stages"]
 
 
 def _plugin_schema(top, path):
@@ -251,7 +266,7 @@ def _write_plan(ctx, drafted, answers):
     """Write level 1's plan.json from the drafted plan with its stored and new readers, the reader answers and their
     affected files, and count the readers in planning.json; the readers."""
     stored = (_read(ctx.plan_dir, "plan.json") or {}).get("readers", [])
-    written = {**drafted, "readers": stored, "reader_answers": answers, "format": 3}
+    written = {**_sized(drafted, ctx.args.size), "readers": stored, "reader_answers": answers, "format": 3}
     readers = plan_readers(ctx.top, ctx.git.tracked(), written)
     affected = [a for a in answers if a["verdict"] == "affected"]
     plan = _with_readers(written, readers, affected)
@@ -262,9 +277,19 @@ def _write_plan(ctx, drafted, answers):
     return readers
 
 
-def _plan_errors(ctx):
-    """The errors of plan-check on the plan alone."""
-    return _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, _docs(ctx)))
+def _sized(plan, size):
+    """plan with the run's size as its verdict, plan-check's and assess's source; a change from the estimate's is
+    noted in its evidence."""
+    held = plan["size"]
+    if held["verdict"] == size:
+        return plan
+    return {**plan, "size": {"verdict": size, "evidence": [*held["evidence"], f"planned with --size {size}"]}}
+
+
+def _plan_errors(ctx, findings):
+    """The errors of plan-check on the plan alone, and each path the plan findings need that no phase lists."""
+    checked = _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, _docs(ctx)))
+    return checked + unlisted_problems(_read(ctx.plan_dir, "plan.json"), findings)
 
 
 def _with_readers(plan, readers, affected):

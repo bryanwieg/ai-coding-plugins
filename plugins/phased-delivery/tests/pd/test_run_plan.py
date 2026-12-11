@@ -445,3 +445,37 @@ def test_found_carries_the_steps_own_session_not_the_exchange():
            "own_session": None, "output": None}
     assert run_plan_service._found(res)["session"] is None
     assert run_plan_service._found({**res, "own_session": "own-id"})["session"] == "own-id"
+
+
+def test_quick_run_tells_the_limits_and_a_full_rerun_writes_its_size(repo):
+    assert plan(repo, QUICK, "--size", "quick").returncode == 0
+    size = json.loads((repo / "plan" / "plan.json").read_text())["size"]
+    assert size == {"verdict": "quick", "evidence": ["a shared contract changes", "planned with --size quick"]}
+    assert [bool(re.search(r"^- Size: quick", p, re.MULTILINE)) for p in prompts(repo)] == [True, True, True]
+    result = plan(repo, [REVIEW] * 3)  # the rerun after a rescore: the reviews the quick run skipped
+    assert result.returncode == 0, result.stderr
+    assert json.loads((repo / "plan" / "plan.json").read_text())["size"]["verdict"] == "full"
+    assert not any("- Size:" in p for p in prompts(repo))
+
+
+def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
+    finding = {"type": "load-fact-wrong", "when": "build", "phase": "01", "stage": None, "files": ["spec.md"],
+               "evidence": "spec.md quotes the old label.", "recommendation": "List spec.md in phase 01."}
+    revised = json.loads(json.dumps(PLANNED["plan.json"]))
+    revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
+    steps = [LEVEL1, REVIEW, outline(P1), {"structured": {"findings": [finding]}},
+             {"structured": {"plan": {**PLANNED["plan.json"]}, "reader_answers": []}},  # forgets the file: gated
+             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), outline("02-p/"), REVIEW]
+    result = plan(repo, steps)
+    assert result.returncode == 0, result.stderr
+    runs = planning(repo)["runs"]
+    assert [(x["layer"], x["result"]) for x in runs] == [
+        ("plan", "accepted"), ("architecture", "accepted"), ("outline", "accepted"), ("outline-review", "accepted"),
+        ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"), ("outline", "accepted"),
+        ("outline-review", "accepted")]
+    assert runs[3]["findings"][0]["when"] == "plan"
+    assert "spec.md: a review finding needs it" in runs[4]["gate"][0]["msg"]
+    calls = prompts(repo)
+    assert "spec.md quotes the old label." in calls[4] and "spec.md quotes the old label." in calls[6]
+    notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"].get("notes", [])
+    assert not any("spec.md" in n for n in notes), notes

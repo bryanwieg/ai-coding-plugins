@@ -155,7 +155,8 @@ def test_phase_contracts(tmp_path):
 
 def test_layer_schemas():
     f = changed(layered, outlined)
-    finding = {"type": "bug", "when": "now", "phase": "01", "stage": None, "evidence": "e", "recommendation": "r"}
+    finding = {"type": "bug", "when": "now", "phase": "01", "stage": None, "files": [], "evidence": "e",
+                   "recommendation": "r"}
     question = {"question": "q", "options": ["a", "b"], "recommendation": "a", "why": "w"}
     answer = {"stage": "01.2", "candidate": "one-fact", "answer": "keep", "reason": "r"}
     draft = {k: v for k, v in brief(FILES, "01.1").items() if k not in ("files", "item_answers")}

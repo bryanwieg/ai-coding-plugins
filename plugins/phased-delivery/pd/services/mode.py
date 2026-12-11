@@ -5,7 +5,7 @@ import os
 from pd.data.files import load_json, validate
 from pd.data.plan import schema, stage_names
 from pd.effects.system import Git, Runner
-from pd.rules.mode import MAX_FILES_PER_TERM, REACHES, UNSURE, plan_parts, score
+from pd.rules.mode import MAX_FILES_PER_TERM, QUICK_PHASES, QUICK_STAGES, REACHES, UNSURE, plan_parts, score
 
 MAX_OPENED = 5
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".plan"}
@@ -192,8 +192,9 @@ def rescore(plan_dir: str, repo: str) -> dict:
     parts = [_reached(p, (_users(corpus, p) - in_plan) | p["listed"]) for p in plan_parts(plan, phases)]
     mode, total, rows, reasons = score(parts, [], [])
     stages = max((len(ph) for ph in phases), default=0)
-    if len(phases) > 1 or stages > 3:
-        reasons.append(f"{len(phases)} phases, up to {stages} stages: more than one phase of 3 stages -> full")
+    if len(phases) > QUICK_PHASES or stages > QUICK_STAGES:
+        reasons.append(f"{len(phases)} phases, up to {stages} stages: more than {QUICK_PHASES} phase of "
+                       f"{QUICK_STAGES} stages -> full")
         mode = "full"
     shown = [{**r, "kind": p["kind"], "reach_files": p["reach"][:MAX_FILES_PER_TERM]} for r, p in zip(rows, parts)]
     return {"mode": mode, "total": total, "parts": shown, "reasons": reasons}

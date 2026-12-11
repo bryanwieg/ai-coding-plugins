@@ -24,8 +24,10 @@ The driver fills in these lines, in this order, each present when it applies:
 - Plan folder: the plan folder's path
 - Spec: the specification's path
 - Design: the design document's path
+- Size: on a quick run, the quick limits: at most one work phase before the
+  docs phase; plan-check refuses more
 - Problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
-- Findings: the architecture review's `now` findings, on a revise, each followed by one JSON bullet per item
+- Findings: on a revise, the architecture review's `now` findings, or the outline review's findings marked `plan`: each names in `files` a path no phase lists; add it to the `files` of the phase that edits it (the driver's gate checks it), each followed by one JSON bullet per item
 
 The plan call answers in two steps of one session. The draft, from the lines
 above, returns `plan`. When the driver finds readers for that draft, it marks
@@ -50,7 +52,7 @@ Settle each field in the order below, from the spec and the code you read.
   sentences each on what exists when every phase is built and what that is for.
 - `size`: `verdict` (`quick` or `full`) and `evidence` (its total and one line
   per part) as `scripts/plan-mode.py score` printed in the session's estimate;
-  copy them, do not recompute.
+  copy them, do not recompute. The driver sets `verdict` to the run's size.
 - `outcomes`, `id` O1.. in order. Each has `title`, `observable` (what a user
   can do or see afterwards, through which entry point, with the concrete values
   that show it; at most 3 sentences), `how_to_check` (the command, request or
