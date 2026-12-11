@@ -231,8 +231,8 @@ session that answers the readers, routing candidates or items the draft raised;
 a draft with none skips the items step. The plan
 call lists a reader item for each test file importing a phase's files and takes
 `reader_answers`: an `affected` file is added to the phase's `files`, and
-plan.json stores `readers`. Prepare lists the readers of a stage's changed or
-retired names; a `plan-gap` answer halts the run. A brief
+plan.json stores `readers`. Prepare lists no reader items: it keeps the
+`kept`, `check` and `candidate` items. A brief
 may not change the outline's title, kind, order, files, provides, uses or
 outcome tests (the locked fields); a stage file that already holds a full
 brief gets no brief call. Each layer gets three tries; a try that fails its
@@ -249,8 +249,8 @@ cost, result): each run is a draft, items or retry step, a draft or retry handed
 to an items step is recorded `drafted`, and each step records its own cost and
 tokens. It also records the halts and the boundary rejections, `dropped` (`{phase, name, at}`: a
 plan.json contract the whole-plan check reports as an `internal` problem, which the driver deletes
-from plan.json itself, without a model call), and `readers` with the `plan` and
-`prepare` hit rates, each `{total, affected}`. The accepted brief's
+from plan.json itself, without a model call), and `readers` with the `plan`
+hit rate `{total, affected}`. The accepted brief's
 `record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
 Planning calls section. The driver exits 0 when planned, 10 when halted (read
@@ -469,10 +469,16 @@ failed try gets `- Previous try failed:` lines with each failing check and
 the end of its output. The review sees
 the phase's diff made with `git diff --function-context`, so each change
 shows its whole function, and the context pack of the whole phase. A fix
-for a `bug` or `test` finding, and a reopened stage's rebuild, is recorded
-with `--fix-tests`: it may change test files outside its brief, which are
-saved as the attempt's `tests_outside` and listed in the report's
-`Fix test files:` section.
+for a `bug` or `test` finding is recorded with `--fix-test PATH`, repeated
+per file: it may change only the outside test files its findings name in
+`file` or `fix_paths`, saved as the attempt's `tests_outside` and listed in
+the report's `Fix test files:` section. A reopened stage's rebuild may change
+no outside test file, and any other changed outside test file fails with
+`changed files outside the stage`. A fix that deletes a Python `test_*`
+function or method, or a Go `func Test*`, from a test file it changed is
+accepted; the driver adds a `by: driver` finding of type `test`, level
+`medium`, action `note` (a removed test warning, never a gate finding), listed
+in the report's `Review findings:`.
 A build records its session; a fix on the stage's accepted build's model and
 effort forks that session, and a fix on another model starts with no session.
 The driver runs a phase's prepare step only for an open assumption, an
@@ -537,8 +543,9 @@ first. A review fix that fails is routed the same way in round 1, and a
 failed fix may restart the review once per phase. Each review finding
 carries `fix_paths` (the files its fix edits) and `removes` (the names it
 deletes), both required arrays that may be empty, and the script routes
-every finding before any fix try. Test paths a fix may change, caches and
-the plan folder do not count as outside the stage. A finding whose
+every finding before any fix try. The test paths its findings name, caches
+and the plan folder do not count as outside the stage; a `bug` finding names
+the file for its regression test in `fix_paths`. A finding whose
 `fix_paths` all belong to one other stage moves to that stage with no fix
 try on its own. A finding whose `fix_paths` no single stage holds, whether
 they reach outside every stage or split between its own stage and another,
