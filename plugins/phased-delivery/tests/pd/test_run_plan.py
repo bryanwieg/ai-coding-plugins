@@ -408,7 +408,6 @@ def helper_draft():
     return draft
 
 
-@pytest.mark.slow
 def test_plan_listed_internal_contract_dropped(repo):
     """O3: a contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
     check and recorded under planning.json's dropped; the outline retry step left for phase 01 is not needed."""
