@@ -18,19 +18,16 @@ from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, pre
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
-from pd.rules.items import stage_items
 from pd.services.plan_check import draft_items, listed_items
-from pd.services.readers import stage_readers
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
-                                     plan_rel, read_stages, restore, say, utc)
+                                     read_stages, restore, say, utc)
 from pd.services.stats import work_report
 
 # a module import: planner_call imports this module's load_json, so a name import here would be circular
 from pd.services import planner_call as planner
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
-NO_READERS = {"total": 0, "affected": 0}  # run_plan's, which imports this module
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
@@ -205,15 +202,13 @@ def _drafted(ctx, job, res):
 
 
 def _brief_gated(ctx, job, problems):
-    """The gated step's run amended with problems: the outline put back on any, else the items answered and the
-    readers counted; {problems, folder, pair}: the last accepted call's folder and pair, which a retry resumes."""
+    """The gated step's run amended with problems: the outline put back on any, else the items answered;
+    {problems, folder, pair}: the last accepted call's folder and pair, which a retry resumes."""
     if problems:
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline, not a brief that failed
     else:
         _answer_items(job["path"], job["pair"])
     _amend_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
-    if not problems:
-        _count_readers(ctx, job["ask"]["stage"], job["path"])
     return {"problems": problems, "folder": job["folder"], "pair": job["pair"]}
 
 
@@ -233,30 +228,9 @@ def _bullets(head, rows):
 def _list_items(ctx, path, dims):
     """The outline stage's items at dims, saved in its record.items before the brief call, which may not change it."""
     s = load_json(path)
-    plan = plan_rel(ctx) + "/"
-    # the working tree is at the stage's base (D9); the plan's own files name its contracts but never read them
-    tracked = [p for p in ctx.git.tracked() if not p.startswith(plan)]
-    hits = stage_readers(ctx.top, tracked, s["brief"])
-    # listed_items lists no readers: stage_items numbers them, without rows, as the r items after listed_items' own
-    readers = [i for i in stage_items([], s["brief"], dims, [], hits) if i["kind"] == "reader"]
-    items = listed_items(ctx.plan_dir, s["brief"], dims, load_settings(ctx.top, ctx.plan_dir)["check_rules"]) + readers
+    items = listed_items(ctx.plan_dir, s["brief"], dims, load_settings(ctx.top, ctx.plan_dir)["check_rules"])
     save_json(path, {**s, "record": {**s["record"], "items": items}})
     return items
-
-
-def _count_readers(ctx, sid, path):
-    """Add the accepted brief's reader items to planning.json's readers.prepare; halt plan-gap at a reader answered
-    affected with file plan-gap, which only a plan change settles (D9)."""
-    readers = [i for i in load_json(path)["record"].get("items", []) if i["kind"] == "reader"]
-    affected = [i for i in readers if i["answer"]["verdict"] == "affected"]
-    planning = os.path.join(ctx.plan_dir, "planning.json")
-    doc = load_json(planning)
-    old = {"plan": NO_READERS, "prepare": NO_READERS, **doc.get("readers", {})}
-    counts = {"total": old["prepare"]["total"] + len(readers), "affected": old["prepare"]["affected"] + len(affected)}
-    save_json(planning, {**doc, "readers": {**old, "prepare": counts}})
-    gaps = [f"reader {i['id']}: {i['file']}: {i['evidence']}" for i in affected if i["answer"]["file"] == "plan-gap"]
-    if gaps:
-        raise Halt("plan-gap", "\n".join(gaps)).at("prepare", sid)
 
 
 def _answer_items(path, pair):
@@ -327,7 +301,7 @@ def _build(ctx, action):
            "flags": {"fix": args["fix"]}, "prepared": prepared, "session": {"mode": "new"}}
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
-    flags = {"fix": args["fix"], "fix_tests": args["fix"]}
+    flags = {"fix": args["fix"], "fix_tests": []}  # no findings name the outside tests a build may change
     return {"call": {**res, "pair": pair, "flags": flags}, "run": {**args["run"], "patches": rest}}
 
 

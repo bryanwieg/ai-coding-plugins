@@ -592,9 +592,11 @@ def fix_may_change_tests(repo, tmp_path, monkeypatch):
     outside = json.loads(alone.stdout)["outside"]
     assert (alone.returncode, sorted(outside)) == (1, tests)
     assert f"changed files outside the stage: {', '.join(outside)}" == stage_file(repo, "01.1")["record"]["attempts"][-1]["why"]
-    no_fix = record(repo, "01.1", *fix[:-1], "--fix-tests")
-    assert no_fix.returncode == 2 and "--fix-tests" in no_fix.stderr
-    assert record(repo, "01.1", *fix, "--fix-tests").returncode == 0
+    named = [x for p in tests for x in ("--fix-test", p)]
+    no_fix = record(repo, "01.1", *fix[:-1], *named)
+    assert no_fix.returncode == 2 and "--fix-test is valid only with --fix" in no_fix.stderr
+    assert record(repo, "01.1", *fix, "--fix-tests").returncode == 2  # retired
+    assert record(repo, "01.1", *fix, *named).returncode == 0
     attempts = stage_file(repo, "01.1")["record"]["attempts"]
     assert [sorted(x["tests_outside"]) for x in attempts] == [[], [], [], tests]
     assert bc(repo, "commit", PHASE, "01.1").returncode == 0

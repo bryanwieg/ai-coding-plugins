@@ -257,7 +257,7 @@ class Gate:
     def _save_stage(self, sid, s):
         files.save_json(os.path.join(self.pdir, f"{sid}.json"), s)
 
-    def _outside(self, changed, allowed, fix=False, fix_tests=False):
+    def _outside(self, changed, allowed, fix=False, fix_tests=()):
         """(outside, tests_outside) of the changed paths against the allowed ones; caches and the plan folder are
         never outside."""
         plan_rel = os.path.relpath(self.plan_dir, self.top)

@@ -5,11 +5,12 @@ import sys
 import time
 from types import SimpleNamespace
 
-from pd.data.files import load_json
+from pd.data.files import load_json, save_json
 from pd.effects.models import Models
 from pd.effects.system import Git
 from pd.render.feed import feed_label
 from pd.rules.gate import scope
+from pd.rules.review import suite_reused
 from pd.data.plan import STAGE_FILE
 from pd.services.gate import Gate, Refused
 from pd.services.models import Routing
@@ -134,3 +135,47 @@ def last_line(text: str) -> str:
     """The last non-blank line of text, trimmed; empty when there is none."""
     lines = [x for x in text.splitlines() if x.strip()]
     return lines[-1].strip() if lines else ""
+
+
+def suite_after_fixes(ctx, _args):
+    """The suite after the fixes, unless a passing run on HEAD is reused: {failed: its result, or None}."""
+    if suite_reused(phase_record(ctx).get("suite", []), ctx.git.head()):
+        return {"failed": None}
+    say("suite: after fixes")
+    entry, lines = _run_suite(ctx, "fixes")
+    return {"failed": _suite_result(entry, lines) if entry["exit"] else None}
+
+
+def review_suite(ctx):
+    """The suite's result for the review: a passing run on this commit is reused, otherwise the suite runs."""
+    entry = suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
+    if entry:
+        say("suite: reused")
+        return _suite_result(entry, [])
+    return _suite_result(*_run_suite(ctx, "review"))
+
+
+def _run_suite(ctx, when):
+    """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
+    label = feed_label("suite")
+    print(f"{label} $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
+    started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
+    proc, lines = ctx.runner.spawn(["sh", "-c", ctx.settings["suite"]], ctx.top, None, None), []
+    for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
+        print(f"{label} {line}", file=sys.stderr, flush=True)
+        lines = [*lines[-59:], line]
+    code = proc.wait()
+    print(f"{label} exit {code}", file=sys.stderr, flush=True)
+    entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
+             "head": ctx.git.head(), "when": when}
+    path = os.path.join(ctx.pdir, "phase.json")
+    doc = load_json(path)
+    save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
+    say("suite: " + ("passed" if not code else f"failed, exit {code}"))
+    return entry, lines
+
+
+def _suite_result(entry, lines):
+    if not entry["exit"]:
+        return f"Suite: passed in {entry['seconds']}s"
+    return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])

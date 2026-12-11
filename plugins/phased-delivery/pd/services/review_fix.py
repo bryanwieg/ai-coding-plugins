@@ -6,13 +6,11 @@ import itertools
 import json
 import os
 import re
-import sys
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
-from pd.render.feed import feed_label
 from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
@@ -24,7 +22,7 @@ from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
 from pd.services.review_report import report_problems, write_review
 from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
-                                     say, utc)
+                                     review_suite, say, suite_after_fixes)
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
@@ -42,7 +40,7 @@ def carry(ctx, action) -> dict:
         return _review(ctx, action.args["round"], action.args["passes"])
     if action.kind == "fix":
         return _fix(ctx, action.args)
-    return {"suite": _suite, "settle": _settle, "finish": _finish}[action.args["step"]](ctx, action.args)
+    return {"suite": suite_after_fixes, "settle": _settle, "finish": _finish}[action.args["step"]](ctx, action.args)
 
 
 # ---- review
@@ -60,8 +58,10 @@ def _review(ctx, rnd, passes):
     reviewed = {p: _checked(ctx, (p, rnd), old) for p in names}
     # round 2 has no reviewer: round 1's rulings drop its driver findings
     rulings = {p: _checked(ctx, (p, 1), old) if rnd == 2 and p != "conformance" else fs for p, fs in reviewed.items()}
-    loaded = {p: fs if p == "conformance" or _recorded(old, p, rnd) else fs + _driver_findings(ctx, p, rulings[p])
-              for p, fs in reviewed.items()}
+    fresh = {p: [] if p == "conformance" else _driver_findings(ctx, p, rulings[p]) for p in names
+             if not _recorded(old, p, rnd)}
+    # a shelved pass's removed-test notes come back after its other findings
+    loaded = {p: fs + fresh[p] + _carried(ctx, names[p], fs) if p in fresh else fs for p, fs in reviewed.items()}
     found = {}
     for p, fs in loaded.items():
         found.update({(p, rnd, i): f for i, f in enumerate(fs)})
@@ -119,7 +119,7 @@ def _review_call(ctx, ask, pair):
 
 def _conformance(ctx, stages):
     """(lines, pair) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest."""
-    suite = _review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
+    suite = review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
     base = phase_record(ctx)["start_commit"]
@@ -171,13 +171,26 @@ def _checked(ctx, key, old):
     if invalid:
         raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]
-    if (kind == "conformance" or not _recorded(old, kind, rnd)) and any("by" in f for f in findings):
+    if (kind == "conformance" or not _recorded(old, kind, rnd)) and not all(_test_note(f) for f in findings if "by" in f):
         raise Halt("review-invalid", f"{name} has `by` entries: only the driver writes `by`")
     return findings
 
 
 def _recorded(old, kind, rnd):
     return any(review.entry_key(x)[:2] == (kind, rnd) for x in old)
+
+
+def _test_note(f):
+    return f.get("by") == "driver" and (f["type"], f["action"], f.get("level")) == ("test", "note", "medium")
+
+
+def _carried(ctx, name, fs):
+    """The removed-test notes of the review file name's shelved copies, once each, that fs lacks."""
+    shelved = re.compile(re.escape(name[:-5]) + r"-\d+\.json")
+    found = itertools.chain.from_iterable(load_json(os.path.join(ctx.pdir, n))["findings"]
+                                          for n in sorted(os.listdir(ctx.pdir)) if shelved.fullmatch(n))
+    notes = {json.dumps(f, sort_keys=True): f for f in found if _test_note(f)}
+    return [f for f in notes.values() if f not in fs]
 
 
 def _driver_findings(ctx, kind, reviewed):
@@ -248,15 +261,37 @@ def _fix_step(ctx, step, args):
                                              f"{', '.join(found[k]['fix_paths'])}" for k in keys])
         say(f"fix {sid}: findings {named}")
         # a moved finding is fixed on the stage owning its fix_paths, and is not moved again
+        base = ctx.git.head()
         lines = _ladder(ctx, {"stage": sid, "found": [{**found[k], "stage": sid} for k in keys], "tries": 0,
                               "routed": rnd == 1, "moved": step.action == "move"})
-        return _unfixed(ctx, sid, keys, lines) if lines else _mark(ctx, keys, "fixed")
+        if lines:
+            return _unfixed(ctx, sid, keys, lines)
+        _note_removed(ctx, keys[0], base)
+        return _mark(ctx, keys, "fixed")
     except Halt as h:
         restore(ctx)  # a rerun starts from a clean tree
         if review.fix_halt(rnd, h.reason) == "halt":
             raise Halt(h.reason, h.detail).at("fix", sid) from None
         say(f"fix {sid}: failed in round 2, noted")
         return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
+
+
+def _note_removed(ctx, key, base):
+    """Note each test the committed fix removed from its outside test files in key's pass and round, never measured."""
+    head, stages = ctx.git.head(), read_stages(ctx)
+    # not the fix step's stage: a moved fix commits on the stage owning its fix_paths; records hold short commits
+    sid = next((s for s, x in stages.items() if x["record"].get("commit") and head.startswith(x["record"]["commit"])),
+               None)
+    paths = stages[sid]["record"]["attempts"][-1].get("tests_outside", []) if sid else []
+    notes = [{"type": "test", "severity": "should-fix", "stage": sid, "file": t["file"], "line": 0, "action": "note",
+              "evidence": f"the fix removed the test {t['name']}", "level": "medium", "by": "driver", "fix_paths": [],
+              "removes": []} for t in ctx.gate.measurer.removed_tests(ctx.top, base, paths)]
+    path = os.path.join(ctx.pdir, NAMES[key[:2]])
+    doc = read_review(path)
+    had = doc["findings"]
+    save_json(path, {**doc, "findings": had + notes})
+    added = {(*key[:2], len(had) + i): f for i, f in enumerate(notes)}
+    _save_findings(ctx, review.round_entries(added, phase_record(ctx).get("findings", []))[1])
 
 
 def _plan_gap(ctx, steps, found):
@@ -416,15 +451,6 @@ def shelve(ctx, passes) -> None:
 
 # ---- finish
 
-def _suite(ctx, _args):
-    """The suite after the fixes, unless a passing run on HEAD is reused: {failed: its result, or None}."""
-    if review.suite_reused(phase_record(ctx).get("suite", []), ctx.git.head()):
-        return {"failed": None}
-    say("suite: after fixes")
-    entry, lines = _run_suite(ctx, "fixes")
-    return {"failed": _suite_result(entry, lines) if entry["exit"] else None}
-
-
 def _settle(ctx, args):
     """Note what a practice pass's round 2 left open, as no round 3 follows; ask the rest: {asked, gap}."""
     marks = [x for x in phase_record(ctx).get("findings", []) if x["status"] == "open"]
@@ -442,41 +468,6 @@ def _settle(ctx, args):
 def _finish(ctx, _args):
     gated("finish", ctx.gate.finish, False, ctx.settings["trailers"])
     return {}
-
-
-def _review_suite(ctx):
-    """The suite's result for the review: a passing run on this commit is reused, otherwise the suite runs."""
-    entry = review.suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
-    if entry:
-        say("suite: reused")
-        return _suite_result(entry, [])
-    return _suite_result(*_run_suite(ctx, "review"))
-
-
-def _run_suite(ctx, when):
-    """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
-    label = feed_label("suite")
-    print(f"{label} $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
-    started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
-    proc, lines = ctx.runner.spawn(["sh", "-c", ctx.settings["suite"]], ctx.top, None, None), []
-    for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
-        print(f"{label} {line}", file=sys.stderr, flush=True)
-        lines = [*lines[-59:], line]
-    code = proc.wait()
-    print(f"{label} exit {code}", file=sys.stderr, flush=True)
-    entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
-             "head": ctx.git.head(), "when": when}
-    path = os.path.join(ctx.pdir, "phase.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
-    say("suite: " + ("passed" if not code else f"failed, exit {code}"))
-    return entry, lines
-
-
-def _suite_result(entry, lines):
-    if not entry["exit"]:
-        return f"Suite: passed in {entry['seconds']}s"
-    return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])
 
 
 # ---- shared

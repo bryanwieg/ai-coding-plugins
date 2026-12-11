@@ -31,15 +31,14 @@ COMMANDED = {"covered_by_check", "in_checks"}  # the verdicts that name a checks
 RELIES = "relies_on "
 
 
-def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict], readers: list[dict]) -> list[dict]:
-    """The items of a stage with brief and dims routed on rows, its check rules and its reader hits: k, t, c, r."""
+def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) -> list[dict]:
+    """The items of a stage with brief and dims routed on rows and its check rules: k, t, c."""
     got = _routed(rows, brief, dims)
     kept = [{"evidence": f"raises {f['need']}: {f['text']}", "rule": f["key"], "file": _fact_file(f["key"], got)}
             for f in got["facts"] if f["declared"]]
     held = [{"evidence": f"routing candidate {name} holds at tier {got['tier']}", "rule": name, "file": ""}
             for name in got["held"]]
-    return (_numbered("kept", kept) + _numbered("check", _check_entries(brief, rules)) + _numbered("candidate", held)
-            + _numbered("reader", readers))
+    return (_numbered("kept", kept) + _numbered("check", _check_entries(brief, rules)) + _numbered("candidate", held))
 
 
 def _routed(rows, brief, dims):

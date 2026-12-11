@@ -59,22 +59,20 @@ def test_kept_and_candidate_items():
     relied = [{"where": "`lib/base.py:1-5`", "why": "w"}, {"where": "src/util.py:3", "why": "w"}]
     brief = outline(after_run=True, relies_on=relied)
     # span 2 from dimensions plus the 2 relied-on modules counted uncovered reaches comprehension 1, as does after_run
-    found = stage_items(ROWS, brief, dims(reasoning=1, span=2, thinking=1), [], [])
+    found = stage_items(ROWS, brief, dims(reasoning=1, span=2, thinking=1), [])
     assert [(i["id"], i["kind"], i["rule"], i["file"]) for i in found] == [
         ("k1", "kept", "after_run", ""), ("k2", "kept", "relies_on lib/base", "lib/base.py"),
         ("k3", "kept", "relies_on src/util", "src/util.py"), ("c1", "candidate", "band-edge", "")]
     assert all(i["evidence"] for i in found) and not any(i["rule"] == "no checks" for i in found)
 
 
-def test_check_and_reader_items():
+def test_check_items():
     rules = [{"files": "src/*.py", "tests": "tests/test_a.py"}, {"files": "docs/*.md", "tests": "tests/test_d.py"}]
-    hit = {"file": "tests/test_a.py", "evidence": "imports src.a", "rule": "import"}
-    found = stage_items(ROWS, outline(after_run=True), dims(), rules, [hit])
+    found = stage_items(ROWS, outline(after_run=True), dims(), rules)
     assert found == [{"id": "t1", "kind": "check", "rule": "src/*.py", "file": "src/a.py",
-                      "evidence": "src/a.py matches check rule src/*.py; a check must run tests/test_a.py"},
-                     {"id": "r1", "kind": "reader", **hit}]
+                      "evidence": "src/a.py matches check rule src/*.py; a check must run tests/test_a.py"}]
     assert stage_items([], outline(after_run=True, relies_on=[{"where": "lib/base.py:1", "why": "w"}]),
-                       dims(reasoning=1, span=2, thinking=1), rules, [hit]) == found
+                       dims(reasoning=1, span=2, thinking=1), rules) == found
 
 
 def answer(id_, verdict, command="", file=""):

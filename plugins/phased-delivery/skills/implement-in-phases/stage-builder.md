@@ -266,10 +266,11 @@ Everything above applies, with these changes:
   for and which files are the stage's.
 - Change each finding only as its Action names, within the collapse scope,
   and only inside the stage's files.
-- For a `bug` or `test` finding you may also change test files outside
-  the stage's files: add one regression test per `bug` finding, in an
-  existing test file, and repair the tests a suite failure or a `test`
-  finding names. Nothing else outside the stage's files.
+- You may also change the test files outside the stage's files that your
+  findings name in `file` or `fix_paths`: add one regression test per `bug`
+  finding, in the test file it names, and repair the tests a `test` finding
+  names. Nothing else outside the stage's files: the gate fails a fix that
+  changes any other outside file, a test file too.
 - If a finding is wrong, stop and report. If its fix needs files outside
   the stage's files and those test files, stop with `result` `stopped` and
   every file the fix needs in `reason.paths`: the driver gives the findings
