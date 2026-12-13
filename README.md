@@ -664,11 +664,11 @@ line must save it. In `~/.claude/settings.json`, set `statusLine` to
 quotes escaped):
 
 ```sh
-d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; t="$d/claude-usage.json.$$"; find "$d" -maxdepth 1 -name 'claude-usage.json.*' -mmin +1 -delete 2>/dev/null; cat > "$t"; bash "$d/ponytail-statusline.sh" < "$t"; if grep -q '"rate_limits"' "$t"; then mv "$t" "$d/claude-usage.json"; else rm -f "$t"; fi
+d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; t="$d/claude-usage.json.$$"; find "$d" -maxdepth 1 -name 'claude-usage.json.*' -mmin +1 -delete 2>/dev/null; cat > "$t"; if grep -q '"rate_limits"' "$t"; then mv "$t" "$d/claude-usage.json"; else rm -f "$t"; fi
 ```
 
-`bash "$d/ponytail-statusline.sh" < "$t"` stands for your own status line
-command, which then reads `< "$t"`; drop it if you have none. ai-coding
+To keep a status line of your own, run its command reading `< "$t"` right
+after `cat > "$t";`. ai-coding
 sandbox images with `AI_CODEX` support set this up themselves. The usage
 data needs a Claude Pro, Max or Ultra plan; without it, routing stays
 narrow-only. Set `CODEX_BUILD_SANDBOX=danger-full-access` only when Claude
