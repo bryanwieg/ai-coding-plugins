@@ -69,9 +69,9 @@ again after the fixes and halts while it still fails.
   broken callers and contract mismatches between stages.
 - **Done:** each stage's "Done when" is met, and the phase's "After" holds.
   Say which you confirmed by running something and which only by reading.
-- **Tests:** the tests each brief names exist, check what a user would
-  observe, and pass; the outcome tests `phase.md` says pass from this
-  phase have no expected-fail mark left.
+- **Tests:** the stages add no test function (the gate fails one that
+  does); an existing test the phase changed still checks what it checked,
+  for the new behaviour, and was not weakened or deleted to pass.
 - **Assumptions:** the phase's assumptions still hold in the built code.
 - **Rules:** project rules and limits are kept.
 - **Unasked-for code:** options and wrappers no brief asks for.
@@ -98,7 +98,7 @@ types below are the same for every kind.
 | `internal-check` | a validation or error check on data this code produced or received through a settled contract | a check at an external input a brief lists |
 | `bug` | the code does something a brief's goal, contract or behaviour rule says it must not, or breaks a caller or another stage's contract; shown by a run or a cited line | behaviour the brief leaves to the builder |
 | `not-done` | a "Done when" item or the phase's "After" does not hold | an item you could only check by reading and have no reason to doubt |
-| `test` | a test a brief names is missing, does not check what a user observes, fails, is flaky or over the budget, or an expected-fail mark is left on a test that should pass; or a test no brief names | a test you would structure differently |
+| `test` | an existing test the phase changed fails, is flaky, or was weakened or deleted where the brief's behaviour change does not explain it | a missing test: builders write none; a test you would structure differently |
 | `assumption` | a phase assumption is false in the built code; say in `evidence` which later phase or earlier architecture it affects | |
 | `rule` | a project rule or limit is broken | |
 | `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the structure pass and the driver's measured reuse findings cover those |
@@ -140,9 +140,9 @@ writes:
     fix is routed as a build, with its stage's needs and the finding's
     change lines.
   - `fix_paths`: every repository path the fix edits, `[]` when no fix is
-    asked (`note`, `question`, `plan-gap`); a `bug` finding names there the
-    test file its regression test goes in, since a fix may change only the
-    test files outside its stage that its findings name; `removes`: each
+    asked (`note`, `question`, `plan-gap`); a finding whose fix repairs an existing
+    test names that test file there, since a fix may change only the
+    test files outside its stage that its findings name, and adds no test; `removes`: each
     name the fix deletes (a function, class, field, option or file's contract), written as
     the code or the plan names it (`Plan.stage_path` or `stage_path`), `[]`
     for none. Both are required on every finding: before any fixer runs the

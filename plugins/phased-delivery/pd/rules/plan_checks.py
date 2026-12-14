@@ -18,8 +18,7 @@ _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
 LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
 
 
-def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None, outline: bool,
-                  suite: str) -> list[dict]:
+def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None, suite: str) -> list[dict]:
     """The problems of the plan; present holds the plan's paths that exist in the repository."""
     pos = build_positions(stages)
     contracts = registry(stages)
@@ -35,10 +34,9 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
         per_stage += (_uses(sid, s, names) + (files if todo else [])
                       + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
     kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else _quick(plan, stages)
-    uncovered = [] if outline else _uncovered(plan, stages)  # tests are not an outline field
     return (_numbering(plan) + _decisions(plan) + _registry(plan, names) + _existing_paths(plan, present, stages)
             + _plan_shapes(plan) + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
-            + _phase_depends(plan, stages, contracts) + kinds + uncovered + _outcome_tests(plan, stages, pos))
+            + _phase_depends(plan, stages, contracts) + kinds + _outcome_tests(plan, stages, pos))
 
 
 def _quick(plan, stages):
@@ -269,12 +267,6 @@ def _later_levels(stages, sid, pos):
     first = _levels(s["brief"]["kind"])[0]
     return [p for p, x in stages.items() if x["phase"] == s["phase"] and pos[p] < pos[sid]
             and x["brief"].get("kind") and _levels(x["brief"]["kind"])[1] > first]
-
-
-def _uncovered(plan, stages):
-    covered = {t["outcome"] for t in outcome_rows(stages)}
-    return [problem(F, x, "coverage", f"outcome {x} has no outcome test")
-            for x in sorted({x["id"] for x in plan["outcomes"]} - covered)]
 
 
 def _outcome_tests(plan, stages, pos):

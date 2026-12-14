@@ -129,10 +129,8 @@ Files:           exact paths it may create, change or delete, each with what
 Behaviour:       what other code, tests or the user can observe, as given /
                  when / then rules, edge cases included
 External inputs: trust boundaries it may check; "none" means no checks
-Tests:           the outcome tests it writes or turns on, then any other
-                 tests it writes, keeps passing or deletes, each with its
-                 kind (outcome, integration, unit) and what it proves; a
-                 unit test also says why a run-through cannot cover it
+Tests:           empty: builders write no tests; a phase's tests are
+                 written after its stages
 Done when:       observable properties of the changed files
 Checks:          the commands that show it is done
 Out of scope:    code beside its files it must not change

@@ -43,14 +43,14 @@ INTERNALS = stages(stage("01.1", tests=[TEST], files=("app/a.py", "tests/test_a.
 
 # (rule, its arguments, the problem kinds it reports)
 ROWS = [
-    (plan_problems, (plan(), GOOD, set(), None, False, ""), set()),
-    (plan_problems, (plan(outcomes=[{**OUTCOME, "id": "O2"}]), GOOD, set(), None, False, ""),
-     {"id", "coverage", "ref"}),
-    (plan_problems, (plan(phases=NO_DOCS), UNKNOWN_USE, set(), None, False, ""), {"phase", "ref"}),
-    (plan_problems, (plan(), GOOD, {"app/a.py"}, None, False, ""), {"files"}),
-    (plan_problems, (plan(), GOOD, {"app/a.py"}, "02", False, ""), set()),
-    (plan_problems, (plan(phases=NO_DOCS), SUITE, set(), None, False, "pytest"), {"phase", "checks"}),
-    (plan_problems, (plan(outcomes=[{**OUTCOME, "id": "O1"}, {**OUTCOME, "id": "O2"}]), GOOD, set(), None, True, ""),
+    (plan_problems, (plan(), GOOD, set(), None, ""), set()),
+    (plan_problems, (plan(outcomes=[{**OUTCOME, "id": "O2"}]), GOOD, set(), None, ""),
+     {"id", "ref"}),
+    (plan_problems, (plan(phases=NO_DOCS), UNKNOWN_USE, set(), None, ""), {"phase", "ref"}),
+    (plan_problems, (plan(), GOOD, {"app/a.py"}, None, ""), {"files"}),
+    (plan_problems, (plan(), GOOD, {"app/a.py"}, "02", ""), set()),
+    (plan_problems, (plan(phases=NO_DOCS), SUITE, set(), None, "pytest"), {"phase", "checks"}),
+    (plan_problems, (plan(outcomes=[{**OUTCOME, "id": "O1"}, {**OUTCOME, "id": "O2"}]), GOOD, set(), None, ""),
      set()),
     (shape_problems, (plan(), GOOD, {"01.1": 0, "02.1": 1}), set()),
     (shape_problems, (plan(phases=NO_DOCS), INTERNALS, {"01.1": 0, "01.2": 1}), {"layers"}),

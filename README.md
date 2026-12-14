@@ -234,7 +234,7 @@ call lists a reader item for each test file importing a phase's files and takes
 plan.json stores `readers`. Prepare lists no reader items: it keeps the
 `kept`, `check` and `candidate` items. A brief
 may not change the outline's title, kind, order, files, provides, uses or
-outcome tests (the locked fields); a stage file that already holds a full
+tests (the locked fields); a stage file that already holds a full
 brief gets no brief call. Each layer gets three tries; a try that fails its
 gate, gives no usable output or changes a file outside the plan folder (undone,
 recorded as rejected with the paths) is retried by resuming the failed session
@@ -277,10 +277,12 @@ layers) checks what needs no
 judgment (each contract listed by its provider and users, each phase's
 `depends_on` against the contracts its stages use, build order, the stage
 kind order in a full plan, one final docs phase that updates the
-documentation the change made stale, files, outcome coverage, the load
+documentation the change made stale, files, the load
 of each stage, spec and design quotes, code
 citations, found by their shows words with line numbers as hints, no code
-in briefs). It also warns, never failing a run: `script-tests` for a
+in briefs). Builders write no tests: a stage's `tests` list is `[]`, no
+check asks for a test per outcome, and the stage gate fails a build or fix
+whose change adds a test function (`adds tests: file::name`). It also warns, never failing a run: `script-tests` for a
 tracked test file that names a file the stage edits but is in neither the
 stage's files nor its checks, and `spec-numbers` for a number in the spec
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`

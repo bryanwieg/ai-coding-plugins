@@ -2,7 +2,7 @@
 check and the level-2 gate of one phase's outline keep."""
 
 from pd.rules.load import modules
-from pd.rules.plan import brief_items, outcome_rows, registry
+from pd.rules.plan import brief_items, registry
 from pd.rules.stage_checks import problem
 
 F = "plan.json"
@@ -28,7 +28,7 @@ def _phase_fields(work):
 
 def _outcome_phases(plan, work):
     names = {ph["phase"] for ph in work}
-    unnamed = [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names no phase whose outline holds its outcome test")
+    unnamed = [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names no phase")
                for x in plan["outcomes"] if "phase" not in x]
     return unnamed + [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names phase {x['phase']}, which is not a "
                                                      "work phase of the plan")
@@ -77,19 +77,14 @@ def plan_only_problems(found: list[dict]) -> list[dict]:
     return [x for x in found if x["kind"] in PLAN_ONLY]
 
 
-def outline_phase_problems(plan: dict, stages: dict, found: list[dict], phase: str) -> list[dict]:
+def outline_phase_problems(plan: dict, found: list[dict], phase: str) -> list[dict]:
     """Of found, those the level-2 gate of phase keeps: plan.json's and phase's own files', but coverage, other
-    phases' depends_on and internal for a contract plan.json gives phase, which need phases not outlined yet; then a
-    coverage error for each outcome of phase with no outcome test written in phase's stages."""
+    phases' depends_on and internal for a contract plan.json gives phase, which need phases not outlined yet."""
     ph = next(ph for ph in plan["phases"] if ph["phase"] == phase)
     later = {c["name"] for c in ph.get("provides", [])}  # its users may be in phases not outlined yet
-    kept = [x for x in found if (x["file"].startswith(ph["dir"] + "/")
+    return [x for x in found if (x["file"].startswith(ph["dir"] + "/")
                                  and not (x["kind"] == "internal" and x["msg"].split(":", 1)[0] in later))
             or _plan_kept(x, phase)]
-    tested = {t["outcome"] for t in outcome_rows(stages) if stages[t["written_in"]]["phase"] == phase}
-    return kept + [problem("plan.json", x["id"], "coverage", f"outcome {x['id']} of phase {phase} has no outcome "
-                                                             "test in its outline")
-                   for x in plan["outcomes"] if x.get("phase") == phase and x["id"] not in tested]
 
 
 def _plan_kept(x, phase):

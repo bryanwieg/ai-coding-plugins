@@ -253,7 +253,6 @@ ERRORS = [
      (), {"registry"}, False),
     ("existing and provided", lambda f: f["plan.json"]["phases"][0].update(
         provides=[{"kind": "function", "name": "login", "shape": "login() -> Response", "used_by": []}]), (), {"existing"}, False),
-    ("outcome untested", lambda f: brief(f, "01.2")["tests"].clear(), (), {"coverage"}, False),
     ("quote not in spec",
      lambda f: f["plan.json"]["outcomes"][0]["sources"][0].update(quote="Ten failed logins"), (), {"quote"}, False),
     ("edited file missing",
@@ -278,7 +277,7 @@ ERRORS = [
     ("stage id outside its phase", lambda f: f.update({P1 + "02.1.json": f[P1 + "01.2.json"]}), (), {"id"}, True),
     ("use without provider", lambda f: brief(f, "01.1")["provides"].clear(), (), {"ref"}, True),
     ("outcome test without outcome", lambda f: brief(f, "01.2")["tests"][0].pop("outcome"), (),
-     {"tests", "coverage"}, True),
+     {"tests"}, True),
     # a stage failing its schema is dropped, so 01.2 names a stage and a contract that are gone
     ("brief field unknown", set_("01.1", newer_field=1), (), DROPPED, True),
     ("phase.json not written", lambda f: f.pop(P1 + "phase.json"), (), {"missing"}, True),
@@ -321,6 +320,7 @@ def test_errors(tmp_path, change, flags, expected, blocked):
 # --- passes: (id, change, flags); each checks with no error ---------------------------------------------------------
 PASSES = [
     ("example", lambda _: None, ()),
+    ("no stage lists a test", lambda f: (brief(f, "01.1")["tests"].clear(), brief(f, "01.2")["tests"].clear()), ()),
     ("outline without phase.json", lambda f: f.pop(P1 + "phase.json"), ("--outline",)),
     ("valid citation", append("01.2", "context", "code_read", cite("app/views.py:1-2", "def login")), ()),
     ("unknown record field", lambda f: f[P1 + "01.1.json"]["record"].update(attempts=[NEWER_ATTEMPT]), ()),

@@ -818,7 +818,7 @@ def test_fix_named_outside_test(tmp_path):
     """O2: a fix whose bug finding names tests/test_one.py in fix_paths may change it: accepted and committed."""
     repo = make_repo(tmp_path)
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
-    fixed = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
+    fixed = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "LIMIT = 2\n"},
              "structured": build_report("src/one.txt", "tests/test_one.py")}
     result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, fixed])
     built(result)
@@ -826,6 +826,18 @@ def test_fix_named_outside_test(tmp_path):
     assert accepted["tests_outside"] == ["tests/test_one.py"], accepted
     assert "tests/test_one.py" in git(repo, "show", "--name-only", "--format=", accepted["commit"]).split()
     assert "- 01.1: tests/test_one.py" in result.stdout.split("Fix test files:", 1)[1], result.stdout
+
+
+def test_attempt_adding_a_test_fails(tmp_path):
+    """A fix that adds a test function, even in a test file its finding names, fails the gate: builders write no
+    tests."""
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
+    adds = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
+            "structured": build_report("src/one.txt", "tests/test_one.py")}
+    drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, adds])
+    assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
+        ("failed", "adds tests: tests/test_one.py::test_a")], fix_attempts(repo)
 
 
 def test_fix_unnamed_outside_test_fails(tmp_path):

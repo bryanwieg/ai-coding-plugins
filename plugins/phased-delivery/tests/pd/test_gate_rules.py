@@ -71,3 +71,14 @@ def test_gate_rule_tables():
         assert gate.spend(spent) == pytest.approx(total), spent
     for run, stage, commands, fingerprint, want in REUSE:
         assert gate.reused(run, stage, commands, fingerprint) == want, (stage, commands, fingerprint)
+
+
+def test_added_tests_names_only_new_test_functions():
+    """A test kept, renamed away or moved between files is not added; a new Python or Go test is."""
+    texts = {"tests/test_a.py": ("def test_kept():\n    pass\ndef test_moved():\n    pass\n",
+                                 "def test_kept():\n    pass\n\nasync def test_new():\n    pass\n"),
+             "tests/test_b.py": ("", "def helper():\n    pass\ndef test_moved():\n    pass\n"),
+             "pkg/a_test.go": ("", "func TestGo(t *testing.T) {}\n")}
+    assert gate.added_tests(texts) == ["pkg/a_test.go::TestGo", "tests/test_a.py::test_new"]
+    assert gate.verdict(0, [], [], [], ["tests/test_a.py::test_new"]) == (
+        "failed", "adds tests: tests/test_a.py::test_new")

@@ -73,17 +73,16 @@ seen yet.
 
 - Change only the brief's files, and only for the brief's goal and the
   collapse scope under "Build within the measured limits".
-- Write the tests the brief's Tests line names, and remove the
-  expected-fail marks it says to. Add no others: if the goal seems to need
-  another test, stop and report. Keep tests deterministic and fast. The
-  test budget the stage packet gives limits the time the stage's
-  new tests add, not the checks' whole run; `Check times:` shows what
-  they take now.
+- Write no tests: add no test function, in a build or in a fix. The gate
+  fails an attempt whose change adds one (`adds tests: file::name`). A
+  phase's tests are written after its stages, not by you. You may change
+  an existing test in the brief's files that the stage's change breaks:
+  repair it to check the new behaviour; never weaken or delete it to pass.
 - When your inputs hold `Earlier commit:`, you rebuild a stage against a
   new brief: you may also repair the tests your brief's checks run that
   the new brief breaks, outside the brief's files only for that.
-- The gate runs only the stage's checks, which run the stage's own tests;
-  run those, not the whole suite. As your last step, after your last edit,
+- The gate runs only the stage's checks, which run existing tests of the
+  code the stage changes; run those, not the whole suite. As your last step, after your last edit,
   run the check command from your inputs (`build-check.py checks`); the gate
   reuses that run when nothing changed after it. The driver runs the whole
   suite once at the phase end, before the review.
@@ -140,8 +139,7 @@ seen yet.
   put the new code in another of the brief's files that has room.
 - In a stage of kind skeleton, interfaces or skeleton+interfaces, write
   only files, signatures, wiring and mock bodies that return the brief's
-  fixed values or raise NotImplementedError, and the outcome tests marked
-  expected-fail; never the logic, which the later internals stages write.
+  fixed values or raise NotImplementedError; never the logic, which the later internals stages write.
   There the gate does not report a mock body's unused parameters or a new
   definition nothing calls yet, so keep such definitions; the phase review
   still finds any mock left at the phase's end.
@@ -267,9 +265,8 @@ Everything above applies, with these changes:
 - Change each finding only as its Action names, within the collapse scope,
   and only inside the stage's files.
 - You may also change the test files outside the stage's files that your
-  findings name in `file` or `fix_paths`: add one regression test per `bug`
-  finding, in the test file it names, and repair the tests a `test` finding
-  names. Nothing else outside the stage's files: the gate fails a fix that
+  findings name in `file` or `fix_paths`, to repair the existing tests a
+  finding names; a fix adds no test function either. Nothing else outside the stage's files: the gate fails a fix that
   changes any other outside file, a test file too.
 - If a finding is wrong, stop and report. If its fix needs files outside
   the stage's files and those test files, stop with `result` `stopped` and
