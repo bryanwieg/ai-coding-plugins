@@ -117,9 +117,6 @@ def gated(f):
 
 
 def test_outline_phase_gate(tmp_path):
-    code, rows, _ = run(tmp_path, changed(gated), "--outline-phase", "02")
-    assert code == 1 and [(x["where"], x["kind"]) for x in rows] == [("O1", "coverage")], rows
-
     def owned_by_01(f):  # O1's test is 01's; an error in 01's files; 02.1 needs thinking 2, retires with no reason
         f["plan.json"]["outcomes"][0]["phase"] = "01"
         brief(f, "01.1")["order"] = "after 09.9"

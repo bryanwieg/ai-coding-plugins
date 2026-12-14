@@ -1,6 +1,10 @@
 """The gate's decisions: which changed paths fall outside a stage, an attempt's result, whether a pair may
 try a stage again, the premium spend and whether a builder's checks may be reused. Pure functions of records
 and paths."""
+import itertools
+import re
+
+TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+(test_\w+)|^func[ \t]+(Test\w+)", re.MULTILINE)
 
 
 def _is_cache(path: str) -> bool:
@@ -21,13 +25,30 @@ def scope(changed: list[str], brief: dict, fix: bool, fix_tests: list[str], plan
     return [p for p in outside if p not in tests], tests
 
 
-def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[str]) -> tuple[str, str]:
+def added_tests(texts: dict[str, tuple[str, str]]) -> list[str]:
+    """The `path::name` of each test function the new text of a test file defines that no old text of texts
+    ({path: (old, new)}) defines: a test moved between files or kept under its name is not added."""
+    old = set(_test_names("\n".join(before for before, _ in texts.values())))
+    return sorted(itertools.chain.from_iterable(_added(p, texts[p][1], old) for p in texts))
+
+
+def _added(path, text, old):
+    return [f"{path}::{n}" for n in _test_names(text) if n not in old]
+
+
+def _test_names(text):
+    return list(dict.fromkeys(a or b for a, b in TEST_DEF.findall(text)))
+
+
+def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[str],
+            added: tuple[str, ...] | list[str] = ()) -> tuple[str, str]:
     """(result, why) of an attempt: stopped on build exit 8, error on another non-zero exit, failed on
-    outside paths, a failed check or a high measured finding, else accepted."""
+    outside paths, added tests (builders write none), a failed check or a high measured finding, else accepted."""
     return next((result, why) for hit, result, why in (
         (exit == 8, "stopped", "budget reached"),
         (exit != 0, "error", f"build exit {exit}"),
         (bool(outside), "failed", f"changed files outside the stage: {', '.join(outside)}"),
+        (bool(added), "failed", f"adds tests: {', '.join(added)}"),
         (any(c["exit"] for c in checks), "failed", "check failed"),
         (any(f["level"] == "high" for f in measured), "failed", "measured"),
         (True, "accepted", "")) if hit)

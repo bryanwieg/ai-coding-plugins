@@ -55,10 +55,10 @@ Settle each field in the order below, from the spec and the code you read.
   copy them, do not recompute. The driver sets `verdict` to the run's size.
 - `outcomes`, `id` O1.. in order. Each has `title`, `observable` (what a user
   can do or see afterwards, through which entry point, with the concrete values
-  that show it; at most 3 sentences), `how_to_check` (the command, request or
-  test call and what its result must contain), `sources` (`doc`, `section`
+  that show it; at most 3 sentences), `how_to_check` (the command or request
+  and what its result must contain; never the name of a test to write), `sources` (`doc`, `section`
   and `quote` copied exactly from the spec or design) and `phase`: the work
-  phase whose outline holds the outcome's test. Good: "six failed logins from
+  phase whose stages deliver the outcome. Good: "six failed logins from
   one address within 60 s get HTTP 429 on the sixth", checked by a test client
   posting six times. Bad: "rate limiting works well". An outcome you cannot
   write a check for means the goal is not understood: ask under Output.

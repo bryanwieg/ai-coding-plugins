@@ -75,7 +75,7 @@ def _checked(plan_dir, repo, docs, mode):
     git = Git(repo, Runner())
     phases, found = _plan_checked(plan_dir, plan, {"git": git, "raw": raw, **mode, "layered": fmt == LAYERED})
     every = loaded + found + (layer_problems(plan, flatten(phases)) if fmt == LAYERED else [])
-    problems = outline_phase_problems(plan, flatten(phases), every, scope) if mode["gate"] else every
+    problems = outline_phase_problems(plan, every, scope) if mode["gate"] else every
     clean = [n for n in _clean(phases, problems) if not mode["gate"] or n == scope]
     staged = with_tiers(plan_dir, with_loads(git, phases, clean))
     stages = flatten(staged)
@@ -101,7 +101,7 @@ def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked
     fmt, plan, loaded, raw = _opened(plan_dir, repo, docs)
     if not plan:
         return Checked(loaded, [], sorted(raw))
-    own = plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, True, ""))
+    own = plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, ""))
     contracts = layer_problems(plan, {}) if fmt == LAYERED else []
     readers = item_problems("plan.json", "readers", plan.get("readers", []), plan.get("reader_answers", []),
                             {"files": None, "checks": []})
@@ -167,7 +167,7 @@ def _plan_checked(plan_dir, plan, opts):
     ctx = {**opts, "plan_dir": plan_dir, "decisions": plan["decisions"], **loaded,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
-    found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], outline, _suite(plan_dir))
+    found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], _suite(plan_dir))
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan) + unlisted_types(plan, stages, git)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], _foreign(ctx, ph["phase"])) for ph, pj, _ in phases if pj]

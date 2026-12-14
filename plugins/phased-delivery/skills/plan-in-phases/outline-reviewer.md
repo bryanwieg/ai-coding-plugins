@@ -38,15 +38,14 @@ Four things are yours, each reported only as a finding type below:
   its `skeleton+interfaces` stage, which provides every contract a later stage
   uses; each later `internals` stage then builds one module. Check the stage
   kinds and order, each stage's `provides` and `uses` against the files that
-  call them, and that every outcome of the phase has its outcome test written
-  in one stage and turned on in one.
+  call them, and that every outcome of the phase is delivered by a stage whose
+  files hold its entry point.
 
 `plan-check.py --outline-phase` has already checked what needs no judgment: the
 stage files' shape, numbering and order, every `uses` name having a provider
 built before it, edited files existing, parallel stages sharing no file, the
 stage weight limit of 12, cited lines existing and showing what they claim, an
-`answers` entry for each candidate, and an outcome test for each outcome of
-the phase. Do not re-check those.
+`answers` entry for each candidate. Do not re-check those.
 Goals, behaviour, checks and context are level 3's: report nothing about them.
 
 ## Inputs
@@ -73,7 +72,7 @@ Report only these, each with evidence; wording and style are not findings.
 | `padding-uses` | a `uses` name no file of the stage calls, or a `provides` entry nothing outside the stage uses | a contract the stage's tests alone observe |
 | `contract-conflict` | two stages give one name or interface different shapes, or a stage's contract leaves undecided something other stages or code see | a naming detail inside one stage |
 | `contradicts-code` | a `provides` shape, `files` entry or `uses` name is false about the code, or breaks the pattern the code uses for that kind of interface; cite the line | a detail a builder will notice when opening the file |
-| `outcome-untestable` | an outcome test cannot run through its entry point at the stage that turns it on, or is written after the stage that needs it | a test you would structure differently |
+| `outcome-untestable` | an outcome cannot be observed through its entry point once the phase's last stage is built, or a stage's `tests` is not `[]` | an outcome you would word differently |
 | `order-wrong` | a stage uses work a later stage builds, or the phase leaves the repository incoherent after a stage | an order mark that could be parallel |
 | `over-specified` | an outline field holds code: a function body, an expression, a statement order or a private helper | precise interfaces, routes or formats |
 
@@ -88,8 +87,8 @@ Mark each finding with when it must be dealt with:
 
 - `now`: the outline's shape is wrong, or level 3 would build on the mistake:
   a stage split or merge, a stage kind or order, a contract in `provides` or
-  `uses`, a `keep` the code contradicts, an outcome test placed where it
-  cannot pass. The planner revises once and the outline is not reviewed
+  `uses`, a `keep` the code contradicts, an outcome no stage
+  delivers. The planner revises once and the outline is not reviewed
   again; a revise that fails its gate is retried with the gate's problems
   and halts the plan after three tries.
 - `build`: the mistake stays inside one stage and level 3 settles it against

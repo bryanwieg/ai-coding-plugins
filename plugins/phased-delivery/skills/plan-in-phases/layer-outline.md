@@ -88,13 +88,8 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   with mock bodies, and a later stage keeps each signature.
 - `uses`: the names of contracts the stage relies on, each provided by an
   earlier stage or listed in plan.json's `existing`.
-- `tests`: only the outcome tests: for
-  each outcome of plan.json whose `phase` is this one, one entry with `kind`
-  `outcome`, `action` `writes` and `outcome` its id in the stage that
-  writes it (the opening stage, marked expected-fail while mocks stand in),
-  and the same `test` with `turns on` in the stage that makes it pass. Name
-  the test as `path::name`. An outcome test is written once and made to pass
-  once. Other tests are level 3's.
+- `tests`: always `[]`. Builders write no tests, and the gate fails a build
+  that adds a test function; a phase's tests are written after its stages.
 - `load`: the facts each stage's needs are computed from, all six fields,
   recorded from the code you read:
   `pattern` (`{"where": "path:line-line", "shows": "..."}` for the existing

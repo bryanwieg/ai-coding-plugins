@@ -369,7 +369,7 @@ def test_guides_name_fix_test_paths():
     builder, reviewer, guide = (read(n) for n in ("stage-builder.md", "phase-reviewer.md", "build-guide.md"))
     assert "test files outside the stage's files that your findings name in `file` or `fix_paths`" in builder
     assert "in an existing test file" not in builder
-    assert "a `bug` finding names there the test file its regression test goes in" in reviewer
+    assert "a finding whose fix repairs an existing test names that test file there" in reviewer
     assert "one `--fix-test PATH` per test path its findings name" in guide
     assert "reopened stage's rebuild are recorded with no test paths" in guide
     assert all("--fix-tests" not in text for text in (builder, reviewer, guide))

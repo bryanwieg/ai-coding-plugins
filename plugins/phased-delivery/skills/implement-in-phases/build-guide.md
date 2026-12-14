@@ -511,7 +511,9 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   findings name in `file` or `fix_paths`: it may change those test files
   outside its brief, which are not counted as outside but saved as the
   attempt's `tests_outside`, committed with it and listed in the report's
-  `Fix test files:` section. A first build and a reopened stage's rebuild
+  `Fix test files:` section. An attempt, build or fix, whose change adds a
+  test function fails the gate with `adds tests: file::name`: builders
+  write no tests. A first build and a reopened stage's rebuild
   are recorded with no test paths: any outside test file they change fails
   with `changed files outside the stage`. A fix that removes a Python
   `test_*` function or `Test*` class's `test_*` method, or a Go

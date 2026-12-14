@@ -9,7 +9,7 @@ import sys
 import time
 
 from pd.data import files
-from pd.data.plan import STAGE_FILE, is_outline, load_checked, outline_schema, schema
+from pd.data.plan import STAGE_FILE, is_outline, is_test, load_checked, outline_schema, schema
 from pd.data.records import add_attempt, add_run, pin_revision, pinned_start, stage_status
 from pd.render import gate as render
 from pd.rules import gate as rules
@@ -98,12 +98,13 @@ class Gate:
         uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         outside, tests_outside = self._outside(self.git.changed_paths(), allowed, a.fix, a.fix_tests)
-        gated = not a.exit_code and not outside
+        added = self._added_tests(pj["record"]["preexisting"])
+        gated = not a.exit_code and not outside and not added
         if gated and s["brief"]["checks"] and on_checks:
             on_checks()
         checks, check_fields = self._gate_checks(a, s["brief"]["checks"], gated)
         found = self._measured(pj, s["brief"]) if gated else {"findings": []}
-        result, why = rules.verdict(a.exit_code, checks, found["findings"], outside)
+        result, why = rules.verdict(a.exit_code, checks, found["findings"], outside, added)
         # a fix's rebuild is never blamed: it would blame a later stage and loop through the reviser
         blame = self._blame(a.stage, checks) if why == "check failed" and not a.fix else {}
         saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,
@@ -256,6 +257,21 @@ class Gate:
 
     def _save_stage(self, sid, s):
         files.save_json(os.path.join(self.pdir, f"{sid}.json"), s)
+
+    def _added_tests(self, preexisting):
+        """The test functions the uncommitted change adds, as `path::name`; paths changed before the phase and
+        the plan folder left out."""
+        plan_rel = os.path.relpath(self.plan_dir, self.top)
+        paths = [p for p in self.git.changed_paths() if is_test(p) and p not in preexisting
+                 and not (p + "/").startswith(plan_rel + "/")]
+        return rules.added_tests({p: (self.git.show("HEAD", p) or "", self._text(p)) for p in paths})
+
+    def _text(self, path):
+        try:
+            with open(os.path.join(self.top, path), encoding="utf-8") as f:
+                return f.read()
+        except (OSError, UnicodeDecodeError):
+            return ""
 
     def _outside(self, changed, allowed, fix=False, fix_tests=()):
         """(outside, tests_outside) of the changed paths against the allowed ones; caches and the plan folder are

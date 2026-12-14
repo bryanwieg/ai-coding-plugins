@@ -41,7 +41,7 @@ the items step returns `item_answers`. The driver copies `files` from the outlin
 it is left out.
 
 **Kept unchanged:** `revision`, `title`, `kind`, `order`, `provides`,
-`uses` and each outcome entry of `tests`. A change to one of these is a
+`uses` and `tests` (`[]`). A change to one of these is a
 contract or structure change; stop and ask under Output.
 
 **Written here**, each as follows:
@@ -53,20 +53,15 @@ contract or structure change; stop and ask under Output.
 - `behaviour`: at most 8 items of `given`, `when`, `then` and `target`, each a
   rule a test could check; keep to four items unless a fifth is new behaviour.
 - `external_inputs`: only trust boundaries this stage checks; `[]` otherwise.
-- `tests`: the outcome entries as given, plus the stage's other tests under
-  these rules: an integration test only for a contract or trust boundary no
-  outcome test exercises; a unit test only with a `why_unit` that a
-  run-through cannot reach the cases cheaply. Each test is `path::name` and
-  states what it proves. Pin each spec number the stage's behaviour holds in
-  one test. Tests are deterministic: no real clocks, randomness, sleeps or
-  outside services, polling with a timeout instead of sleeping. The stage's
-  tests fit the phase's `test_budget`, which defaults to about a minute for
-  one stage's tests (see [layer-outline.md](layer-outline.md)).
+- `tests`: always `[]`. Builders write no tests, and the gate fails a build
+  that adds a test function; a phase's tests are written after its stages.
+  List an existing test file among the stage's files only when the stage's
+  change breaks a test in it, for the builder to repair.
 - `done_when`: at most 6 observable properties, following the stage's kind
   below.
 - `checks`: commands that exist in the project, run from the repository root,
-  selecting the tests the stage writes or turns on (`file::test`), never the
-  suite; cite where each is defined in `code_read`.
+  selecting existing tests of the code the stage changes (`file::test` or a
+  test file), never the suite, and `[]` when the project has none for it; cite where each is defined in `code_read`.
 - `out_of_scope`: at most 5 things beside the stage's files it must not change.
 
 **Done when, by kind:**
@@ -74,18 +69,14 @@ contract or structure change; stop and ask under Output.
 - `skeleton`: the files exist and are wired, the project builds, existing
   tests pass, behaviour is unchanged, the harness drives the real entry point.
 - `interfaces`: the flow traces end to end through mock bodies returning fixed
-  data, the contracts are in the code, every outcome test is written and runs,
-  marked expected-fail where the mocks cannot produce the outcome. Say such a
-  test "fails until stage N" (the stage that turns it on), not which
-  assertion fails: an earlier check in the flow can fail first.
+  data, the contracts are in the code, existing tests pass.
 - `skeleton+interfaces`: both of the above for the whole phase; mock bodies
   only, no logic.
-- `internals`: the mocks it replaces are gone, its outcome tests have their
-  expected-fail marks removed and pass, its other tests pass, the contracts
-  are unchanged.
+- `internals`: the mocks it replaces are gone, the existing tests its
+  checks run pass, the contracts are unchanged.
 - `integration`: the new path is the only path, the old one is gone or kept
-  with a reason, every outcome test of the phase passes with no expected-fail
-  mark, the phase suite passes within its budget.
+  with a reason, each outcome of the phase can be observed through its entry
+  point, the phase suite passes within its budget.
 - `docs`: the documentation files match the built code, with no stale text.
 
 **Load and item answers.** The full brief can change the facts the outline
@@ -136,11 +127,9 @@ Each of these has failed a brief before; check the answer against each.
 - Quoting from memory: a `code_read` `where` or `shows` copied from the
   outline without reading the file now, or a `design` quote that is a
   paraphrase.
-- Planning tests that prove pieces run: a unit test for wiring or a
-  pass-through, an outcome test dropped from `tests`, a `checks` command that
-  runs the whole suite or leaves out a test the stage writes.
-- An outcome `turns on` test with its expected-fail mark still named in
-  `done_when`, or a `writes` test the stage's checks never run.
+- Planning tests: any entry in `tests`, a behaviour or "Done when" item
+  that asks for a new test, or a `checks` command that runs the whole suite
+  or names a test that does not exist yet.
 
 ## Output
 
