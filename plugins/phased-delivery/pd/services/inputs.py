@@ -8,7 +8,8 @@ from pd.data.files import load_json
 from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
 from pd.rules.driver import PASSES
-from pd.services.run_context import phase_number, phase_record, read_stages
+from pd.rules.gate import scope
+from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages
 from pd.services.sources import imported
 
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -180,13 +181,11 @@ def _test_writer(ctx, sid, extra):
     existing tests of the phase's changed code and the Conventions line; no context sections."""
     del sid, extra
     pj = load_json(os.path.join(ctx.pdir, "phase.json"))
-    brief, number = pj["brief"], phase_number(ctx)
-    outcomes = [x for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"] if x.get("phase") == number]
+    brief = pj["brief"]
     command = ctx.settings.get("test_command")
     return _items(
-        ("outcomes", "plan.json outcomes", render.nested("Outcomes of the phase", outcomes, render.outcome_line)),
-        ("brief", "phase.json brief", [f"- Role: {brief['role']}", f"- Why: {brief['why']}",
-                                       f"- After: {brief['after']}", f"- Test budget: {brief['test_budget']}"]),
+        _outcomes(ctx),
+        ("brief", "phase.json brief", [*_brief_lines(brief), f"- Test budget: {brief['test_budget']}"]),
         _diff(pj["record"]),
         ("test command", "build.json test_command",
          [f"- Test command: `{command}`" if command else "- Test command: none; no new test is run"]),
@@ -204,21 +203,64 @@ def _existing_tests(ctx, base):
     return [(t, found) for t, found in hits if found]
 
 
+def _outcomes(ctx):
+    """The outcomes group: the plan outcomes whose phase is this phase."""
+    number = phase_number(ctx)
+    outcomes = [x for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"] if x.get("phase") == number]
+    return "outcomes", "plan.json outcomes", render.nested("Outcomes of the phase", outcomes, render.outcome_line)
+
+
+def _brief_lines(brief):
+    return [f"- Role: {brief['role']}", f"- Why: {brief['why']}", f"- After: {brief['after']}"]
+
+
 def _test_reviewer(ctx, sid, extra):
-    """The test reviewer's items: the phase's outcomes and brief lines, the phase and test patch files in the run's
-    work folder, the writer's report, the new tests and the existing tests. Mock: fixed values, writing no file."""
+    """The test reviewer's items: the phase's outcomes and brief lines, the phase and test patch files written in the
+    run's work folder, the writer's report, its new tests and the existing tests the writer's commit did not create."""
     del sid, extra
-    work = ctx.work
+    pj = load_json(os.path.join(ctx.pdir, "phase.json"))
+    rec = pj["record"]
+    writer = rec["tests"]["writer"]
+    report = os.path.join(ctx.plan_dir, writer["folder"], "report.json")
+    tests_patch, created = _tests_patch(ctx, writer["commit"])
+    new = [t["test"] for t in load_json(report)["tests"]]
+    existing = [hit for hit in _existing_tests(ctx, rec["start_commit"]) if hit[0] not in created]
     return _items(
-        ("outcomes", "plan.json outcomes", ["- Outcomes of the phase: none"]),
-        ("brief", "phase.json brief", ["- Role: none", "- Why: none", "- After: none"]),
+        _outcomes(ctx),
+        ("brief", "phase.json brief", _brief_lines(pj["brief"])),
         ("phase patch", "git diff of non-test files since start_commit",
-         [f"- Phase diff: `{os.path.join(work, 'test-review-phase.patch')}`"]),
-        ("test patch", "git diff of the writer's test commit",
-         [f"- Test diff: `{os.path.join(work, 'test-review-tests.patch')}`"]),
-        ("writer report", "record.tests.writer folder", ["- Writer report: none"]),
-        ("new tests", "the writer report's tests", ["- New tests: none"]),
-        ("existing tests", "tracked test files importing changed code", ["- Existing tests: none"])), []
+         [f"- Phase diff, to Read: `{_phase_patch(ctx, rec)}`"]),
+        ("test patch", "git diff of the writer's test commit", [f"- Test diff, to Read: `{tests_patch}`"]),
+        ("writer report", "record.tests.writer folder", [f"- Writer report: `{report}`"]),
+        ("new tests", "the writer report's tests", render.nested("New tests", new, "`{}`".format)),
+        ("existing tests", "tracked test files importing changed code",
+         render.nested("Existing tests", existing, render.importer_line))), []
+
+
+def _phase_patch(ctx, rec):
+    """test-review-phase.patch's path: the diff since start_commit of the changed non-test paths outside the plan
+    folder, the caches, CONVENTIONS.md and the preexisting paths."""
+    kept = {*rec["preexisting"], "CONVENTIONS.md"}
+    inside = scope(ctx.git.changed_since(rec["start_commit"]), {"files": []}, False, [], plan_rel(ctx))[0]
+    paths = [p for p in inside if not is_test(p) and p not in kept]
+    return _saved(ctx, "test-review-phase.patch", ctx.git.patch(rec["start_commit"], paths))
+
+
+def _tests_patch(ctx, commit):
+    """(test-review-tests.patch's path, the test files commit created): the diff from commit's parent of the test files
+    changed since it; empty with no commit."""
+    parent = f"{commit}^"
+    paths = [p for p in ctx.git.changed_since(parent) if is_test(p)] if commit else []
+    created = {p for p in paths if ctx.git.show(parent, p) is None}
+    return _saved(ctx, "test-review-tests.patch", ctx.git.patch(parent, paths) if paths else ""), created
+
+
+def _saved(ctx, name, text):
+    """The path of name in the run's work folder, text written to it."""
+    path = os.path.join(ctx.work, name)
+    with open(path, "w") as f:
+        f.write(text)
+    return path
 
 
 _KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
