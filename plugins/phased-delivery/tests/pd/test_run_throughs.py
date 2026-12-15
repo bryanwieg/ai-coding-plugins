@@ -53,22 +53,19 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
               "record": {}}
 
 
-def stage(title, order, path, tests=(), check=None):
+def stage(title, order, path, check=None):
     return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
                       "files": [{"path": path, "action": "create", "role": "the file", "lines": "under 30"}],
                       "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
-                      "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["it exists"],
+                      "behaviour": [], "external_inputs": [], "tests": [], "done_when": ["it exists"],
                       "checks": [check or f"test -f {path}"], "out_of_scope": [],
                       "model_basis": dict.fromkeys("JRCKPVS", 0)},
             "record": {}}
 
 
 STAGES = {
-    "01.1": stage("Write one", "first", "src/one.txt",
-                  [{"test": "src/one.txt", "kind": "outcome", "action": "writes", "proves": "one exists",
-                    "outcome": "O1"}],
-                  "cat src/one.txt && echo warn >&2"),
+    "01.1": stage("Write one", "first", "src/one.txt", check="cat src/one.txt && echo warn >&2"),
     "01.2": stage("Write two", "after 01.1", "src/two.txt"),
 }
 
@@ -397,7 +394,7 @@ def snapshot_before_pd(tmp_path):
 
 def blocked_by_earlier_stage(tmp_path):
     # 01.1's build breaks src/base.txt, which 01.2's check reads: 01.2's try is blocked, not failed
-    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"], STAGES["01.1"]["brief"]["checks"][0])
+    one = stage("Write one", "first", "src/one.txt", check=STAGES["01.1"]["brief"]["checks"][0])
     one["brief"]["files"].append({"path": "src/base.txt", "action": "edit", "role": "the base", "lines": "under 30"})
     repo = make_repo(tmp_path, {"01.1": one, "01.2": stage("Write two", "after 01.1", "src/two.txt",
                                                            check="grep -qx base src/base.txt")})
@@ -660,7 +657,7 @@ def full_table(repo, build=BUILD):
 def test_prepare_and_revise_tiers(tmp_path):
     # coding 2 with comprehension 0 routes both stages to sonnet high, rated coding 2, so prepare takes its floor,
     # tier 1; 01.2's builder stops, and the revise takes the comprehension 2 and context 2 tier, opus medium
-    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"])
+    one = stage("Write one", "first", "src/one.txt")
     two = stage("Write two", "after 01.1", "src/two.txt")
     one["brief"]["model_basis"].update(P=2, J=2)
     two["brief"]["model_basis"].update(P=2, J=2)
