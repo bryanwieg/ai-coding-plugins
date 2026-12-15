@@ -39,25 +39,36 @@ def drop_test(path: str, text: str, name: str) -> str:
     if not starts:
         raise ValueError(f"{path} defines no test {name}")
     lines = text.splitlines(keepends=True)
-    first, last = _python_span(path, text, starts[0]) if path.endswith(".py") else _go_span(lines, starts[0])
+    (first, last), filler = _python_span(path, lines, starts[0]) if path.endswith(".py") else _go_span(lines, starts[0])
     blanks = len(list(itertools.takewhile(lambda line: not line.strip(), reversed(lines[:first]))))
-    return "".join(lines[:first - blanks] + lines[last + 1:])
+    return "".join(lines[:first - blanks] + filler + lines[last + 1:])
 
 
-def _python_span(path, text, start):
-    """The first and last line index of the function defined at line index start, its decorators included."""
-    found = [n for n in ast.walk(ast.parse(text, path))
+def _python_span(path, lines, start):
+    """The first and last line index of the function defined at line index start, its decorators included, and the
+    `pass` line that keeps its block valid when the function is the block's only statement."""
+    tree = ast.parse("".join(lines), path)
+    found = [n for n in ast.walk(tree)
              if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.lineno - 1 == start]
     if not found:
         raise ValueError(f"{path} defines no test function at line {start + 1}")
-    return min([start] + [d.lineno - 1 for d in found[0].decorator_list]), found[0].end_lineno - 1
+    node = found[0]
+    alone = any(p is not tree and [node] in _blocks(p) for p in ast.walk(tree))
+    indent = lines[start][:len(lines[start]) - len(lines[start].lstrip())]
+    first = min([start] + [d.lineno - 1 for d in node.decorator_list])
+    return (first, node.end_lineno - 1), [f"{indent}pass\n"] if alone else []
+
+
+def _blocks(node):
+    """The statement lists of node: its body, else and finally blocks, None for each it lacks."""
+    return [getattr(node, field, None) for field in ("body", "orelse", "finalbody")]
 
 
 def _go_span(lines, start):
-    """The func line index start and the index of its closing brace line."""
+    """The func line index start and the index of its closing brace line, and no filler lines."""
     # shortcut: assumes gofmt layout (closing brace alone at column 0), upgrade to a Go parser if tests are not gofmt'd
     one_line = lines[start].rstrip().endswith("}")
-    return start, start if one_line else next(i for i in range(start, len(lines)) if lines[i].startswith("}"))
+    return (start, start if one_line else next(i for i in range(start, len(lines)) if lines[i].startswith("}"))), []
 
 
 def _asserted(test):
