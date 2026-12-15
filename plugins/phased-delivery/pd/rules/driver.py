@@ -286,7 +286,8 @@ def _stages(state, run, **extra):
 def _tests_then_review(state, run):
     """The first step of the `tests` action not in record.tests.done; with all done, review round 1."""
     done = state.phase["record"].get("tests", {}).get("done", [])
-    skipped = () if state.settings.get("test_review", True) else ("review",)  # build.json test_review false
+    # a review after `run` would commit removes and cuts that were never run
+    skipped = () if state.settings.get("test_review", True) and "run" not in done else ("review",)
     step = next((x for x in TEST_STEPS if x not in done and x not in skipped), None)
     if step:
         return Action("tests", None, {"step": step, "run": run})
