@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from pd.measure import removed_tests
+from pd.measure import changed_tests, removed_tests
 
 GO = pytest.mark.skipif(shutil.which("go") is None, reason="go not found")
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -110,3 +110,17 @@ def test_renamed_untouched_and_unparsed_files(tmp_path):
                      "t/test_new.py": "def test_z():\n    pass\n", "notes.md": ""})
     paths = ["t/test_ren.py", "t/test_same.py", "t/test_bad.py", "t/test_new.py", "notes.md", "t/test_missing.py"]
     assert removed_tests(str(tmp_path), base, paths) == [{"file": "t/test_ren.py", "name": "test_old"}]
+
+
+def test_changed_python_tests(tmp_path):
+    base = repo(tmp_path, {"t/test_one.py": PY_BASE, "t/test_gone.py": "def test_g():\n    pass\n",
+                           "t/test_kept.py": PY_BASE})
+    edited = PY_BASE.replace("def test_a():\n    pass", "def test_a():\n    # same code\n    pass")
+    edited = edited.replace("def test_b():\n    pass", "def test_b():\n    assert 1").replace("        pass\n\n    def test_n",
+                            "        assert 2\n\n    def test_n")
+    write(tmp_path, {"t/test_one.py": edited + "\n\ndef test_new():\n    pass\n"})
+    (tmp_path / "t/test_gone.py").unlink()
+    found = changed_tests(str(tmp_path), base, ["t/test_one.py", "t/test_gone.py", "t/test_kept.py", "t/test_new.py"])
+    assert [(t["file"], t["name"], t["change"]) for t in found] == [
+        ("t/test_one.py", "test_b", "changed"), ("t/test_one.py", "TestX.test_m", "changed"),
+        ("t/test_gone.py", "test_g", "removed")]

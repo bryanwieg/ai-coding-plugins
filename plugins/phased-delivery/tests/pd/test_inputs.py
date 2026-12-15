@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
 
 from pd.render.inputs import failed_patch_line, prompt_inputs
@@ -197,3 +199,17 @@ def test_handoff_caps_at_rendering():
         _, _, shown = prompt_inputs({**record, "handoffs": many}, kind, None)
         assert shown == "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(
             ["(1 earlier handoffs dropped to keep them under 300 lines)", *texts[1:]])
+
+
+def convention_lines(c, sid, kind):
+    return [x for x in rendered(c, sid, kind, ["- x"])[0] if x.startswith("- Conventions:")]
+
+
+@pytest.mark.parametrize("sid, kind", [("02.1", "build"), ("02.1", "fix"), ("02.1", "revise"), (None, "prepare"),
+                                       (None, "conformance"), (None, "reuse")])
+def test_conventions_line_follows_the_file(tmp_path, sid, kind):
+    c = fixture(tmp_path)
+    (Path(c.pdir) / "phase.md").write_text("# Phase 02: docs\n")
+    assert convention_lines(c, sid, kind) == []
+    (Path(c.top) / "CONVENTIONS.md").write_text("# Conventions\n")
+    assert convention_lines(c, sid, kind) == [f"- Conventions: `{c.top}/CONVENTIONS.md`"]

@@ -785,3 +785,10 @@ def test_quick_limits():
     assert [(x["file"], x["where"], x["kind"]) for x in found] == [
         ("plan.json", "phases", "phase"), ("01-a/phase.json", "01", "stages")]
     assert _quick({"phases": [phases[0], phases[2]]}, {k: v for k, v in stages.items() if k != "01.4"}) == []
+
+
+def test_unbuilt_stage_listing_tests_is_refused(tmp_path):
+    code, rows, _ = run(tmp_path, changed(lambda f: brief(f, "01.2")["tests"].append(dict(SIXTH))))
+    assert code != 0
+    assert [(x["where"], x["kind"]) for x in rows if x["level"] == "error"] == [("01.2", "tests")]
+    assert run(tmp_path, changed(sixth_listed))[0] == 0
