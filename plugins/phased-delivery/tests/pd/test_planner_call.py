@@ -9,7 +9,7 @@ import pytest
 from test_run_throughs import fake_env, git
 
 from pd.data.plan import layer_schema
-from pd.effects.models import Models
+from pd.effects.models import NAVIGATION, Models
 from pd.effects.system import Clock, Git, Runner
 from pd.services.models import Routing
 from pd.services.planner_call import PLANNING_GUIDES, planner_call
@@ -62,7 +62,7 @@ def test_structured_output_and_prefix(ctx, monkeypatch, capsys):
                                           {"structured": outline, "cache_read": 900}], asks)
     assert [(f["result"], f["output"], f["cache_read"], f["outside"]) for f in found] == \
         [("accepted", {"plan": PLAN}, 700, []), ("accepted", outline, 900, [])]
-    prefix = "\n".join(Path(p).read_text() for p in PLANNING_GUIDES)
+    prefix = "\n".join(Path(p).read_text() for p in PLANNING_GUIDES) + Path(NAVIGATION).read_text()
     assert [Path(option(a, "--append-system-prompt-file")).read_text() for a in argvs] == [prefix, prefix]
     assert [json.loads(option(a, "--json-schema")) for a in argvs] == [layer_schema("plan"), layer_schema("outline")]
     assert {option(a, "--tools") for a in argvs} == {"Read,Grep,Glob,LSP"}
@@ -137,8 +137,10 @@ def test_each_step_session_mode_and_part(ctx, monkeypatch):
     assert all("--no-session-persistence" not in a and "--resume" not in a for a in argvs[:2])
     assert all(option(a, "--resume") == new[1] and "--fork-session" in a and "--session-id" not in a
                for a in argvs[2:])
-    for name in ("--json-schema", "--model", "--effort", "--tools", "--append-system-prompt-file"):
+    for name in ("--json-schema", "--model", "--effort", "--tools"):
         assert len({option(a, name) for a in argvs}) == 1, name
+    # each call folder keeps its own system.md; the prompt cache needs the same text, not the same path
+    assert len({Path(option(a, "--append-system-prompt-file")).read_text() for a in argvs}) == 1
     runs = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
     assert [(r["step"], r["session"]) for r in runs] == [
         ("draft", new[0]), ("draft", new[1]), *[(s, new[1]) for s in ("items", "items", "retry", "retry")]]
