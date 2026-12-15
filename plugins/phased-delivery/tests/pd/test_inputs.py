@@ -213,3 +213,10 @@ def test_conventions_line_follows_the_file(tmp_path, sid, kind):
     assert convention_lines(c, sid, kind) == []
     (Path(c.top) / "CONVENTIONS.md").write_text("# Conventions\n")
     assert convention_lines(c, sid, kind) == [f"- Conventions: `{c.top}/CONVENTIONS.md`"]
+
+
+def test_writer_inputs_carry_the_send_back_lines(tmp_path):
+    c = fixture(tmp_path)
+    c.settings, c.git = {}, SimpleNamespace(changed_since=lambda base: [], tracked=list)
+    sent = "- The last report's problems: no new test is named x"
+    assert rendered(c, None, "test-writer", [sent])[0][-1].startswith(sent)

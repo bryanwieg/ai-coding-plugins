@@ -190,8 +190,9 @@ def changed_tests_lines(ctx, base):
 
 def _test_writer(ctx, sid, extra):
     """The test writer's items: the phase's outcomes, brief lines and diff, the test command, test_limit, the
-    existing tests of the phase's changed code and the Conventions line; no context sections."""
-    del sid, extra
+    existing tests of the phase's changed code, the Conventions line and, in a resumed call, the driver's send-back
+    problems or the reviewer's cuts; no context sections."""
+    del sid
     pj = load_json(os.path.join(ctx.pdir, "phase.json"))
     brief = pj["brief"]
     command = ctx.settings.get("test_command")
@@ -204,7 +205,7 @@ def _test_writer(ctx, sid, extra):
         ("test limit", "build.json test_limit", [f"- Test limit: {ctx.settings.get('test_limit', 3)}"]),
         ("existing tests", "tracked test files importing changed code",
          render.nested("Existing tests", _existing_tests(ctx, pj["record"]["start_commit"]), render.importer_line)),
-        _conventions(ctx)), []
+        _conventions(ctx), ("loop", "driver loop", extra)), []
 
 
 def _existing_tests(ctx, base):
