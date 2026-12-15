@@ -8,7 +8,7 @@ def report_text(kind: str, report: dict) -> str:
     head = _head(report)
     body = [*_reason(report.get("reason")), *_files(report.get("files")), *_done_when(report.get("done_when")),
             *_verified(report.get("verified")), *_findings(report.get("findings")),
-            *_list("Deviations", report.get("deviations")), *_list("Handoff", report.get("handoff"))]
+            *(_verdicts(report) if kind == "test-reviewer" else _written(report)), *_list("Deviations", report.get("deviations")), *_list("Handoff", report.get("handoff"))]
     process = report.get("process")
     return "\n\n".join([f"# {kind} report", *head, *body, *([f"## Process\n\n{process}"] if process else [])]) + "\n"
 
@@ -16,8 +16,28 @@ def report_text(kind: str, report: dict) -> str:
 def _head(report):
     if "verdict" in report:
         return [f"Verdict: {report['verdict']}"]
+    if "result" not in report:  # a test writer's report has neither
+        return []
     level = report.get("level")
     return [f"Result: {report['result']}" + (f" ({level})" if level else "")]
+
+
+def _written(report):
+    """A test writer's lists: its tests and their outcomes, the covered, skipped and failing ones, its conventions."""
+    rows = [("Tests", "tests", "`{test}`: {outcomes}"), ("Covered", "covered", "{outcome}: by {by}"),
+            ("Skipped", "skipped", "{outcome}: {why}"), ("Failing", "failing", "`{test}`: {observed}"),
+            ("Conventions", "conventions", "{id} {rule} (source: {source}; effect: {effect}; test: {test})")]
+    sections = []
+    for title, key, form in rows:
+        sections += _bullets(title, [form.format_map({**x, "outcomes": ", ".join(x.get("outcomes", []))})
+                                     for x in report.get(key) or []])
+    return sections
+
+
+def _verdicts(report):
+    """A test reviewer's tests: each with its verdict, the checks its cut parts fail, those parts and its reason."""
+    return _bullets("Tests", [f"`{x['test']}`: {x['verdict']} (failed checks: {', '.join(map(str, x['failed'])) or 'none'}; "
+                              f"cut: {'; '.join(x['cut']) or 'none'}): {x['reason']}" for x in report["tests"]])
 
 
 def _bullets(title, items):

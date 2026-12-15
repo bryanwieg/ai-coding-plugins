@@ -33,18 +33,21 @@ def stages(*items):
     return {s["file"].split("/")[1][:-5]: s for s in items}
 
 
-GOOD = stages(stage("01.1", tests=[TEST], files=("app/a.py", "tests/test_a.py")),
+GOOD = stages(stage("01.1", files=("app/a.py", "tests/test_a.py")),
               stage("02.1", kind="docs", order="after 01.1", files=("README.md",)))
+# a built stage keeps the outcome test it listed: an unbuilt one may list none
+BUILT = stages({**stage("01.1", tests=[TEST], files=("app/a.py", "tests/test_a.py")), "record": {"commit": "abc1234"}},
+               stage("02.1", kind="docs", order="after 01.1", files=("README.md",)))
 NO_DOCS = [{"phase": "01", "dir": "01-work", "name": "work", "kind": "work", "depends_on": []}]
-UNKNOWN_USE = stages(stage("01.1", tests=[TEST], files=("app/a.py", "tests/test_a.py"), uses=["nowhere"]))
-SUITE = stages(stage("01.1", tests=[TEST], files=("app/a.py", "tests/test_a.py"), checks=["pytest"]))
-INTERNALS = stages(stage("01.1", tests=[TEST], files=("app/a.py", "tests/test_a.py")),
+UNKNOWN_USE = stages(stage("01.1", files=("app/a.py", "tests/test_a.py"), uses=["nowhere"]))
+SUITE = stages(stage("01.1", files=("app/a.py", "tests/test_a.py"), checks=["pytest"]))
+INTERNALS = stages(stage("01.1", files=("app/a.py", "tests/test_a.py")),
                    stage("01.2", order="after 01.1", files=("app/b.py",)))
 
 # (rule, its arguments, the problem kinds it reports)
 ROWS = [
     (plan_problems, (plan(), GOOD, set(), None, ""), set()),
-    (plan_problems, (plan(outcomes=[{**OUTCOME, "id": "O2"}]), GOOD, set(), None, ""),
+    (plan_problems, (plan(outcomes=[{**OUTCOME, "id": "O2"}]), BUILT, set(), None, ""),
      {"id", "ref"}),
     (plan_problems, (plan(phases=NO_DOCS), UNKNOWN_USE, set(), None, ""), {"phase", "ref"}),
     (plan_problems, (plan(), GOOD, {"app/a.py"}, None, ""), {"files"}),

@@ -16,8 +16,9 @@ from pd.rules.review import entry_key
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
                                stage_pair)
 from pd.services.gate import Refused
-from pd.services.inputs import call_inputs
+from pd.services.inputs import call_inputs, conventions_line
 from pd.services.load import dimensions
+from pd.services.phase_tests import test_step
 from pd.services.plan_check import draft_items, listed_items
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
@@ -158,7 +159,7 @@ def _brief(ctx, action):
     pair = args.get("pair") or route(ctx, "prepare", needs(dims), {"up": args["up"]})
     say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
-             f"- Stage file: `{path}`", *_bullets("- Items:", _list_items(ctx, path, dims)),
+             f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", _list_items(ctx, path, dims)),
              *_bullets("- Plan-check problems:", args["problems"])]
     again = {"step": "retry", "after": args.get("after")} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
@@ -353,4 +354,5 @@ def _save_halt(ctx, halt):
     ctx.planning.render_plan(ctx.plan_dir)
 
 
-STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit}
+STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,
+         "tests": test_step}

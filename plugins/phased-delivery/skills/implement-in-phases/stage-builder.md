@@ -10,6 +10,7 @@ follows these rules too for a `session_only` stage.
 Inputs the orchestrator fills in:
 
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
+- Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Anything else the brief links to: `<paths>`
 - Stage packet: the output of `plan-check.py PLAN_DIR --packet NN.n`, pasted
   in full
@@ -175,7 +176,7 @@ seen yet.
 
 ## Write it the way the phase review measures it
 
-After the last stage, the structure reviewer and the driver's measure
+After the last stage, the code-reviewer and the driver's measure
 report each of these kinds as a finding, and most findings cost a fix call.
 Write the code so none applies:
 
@@ -248,6 +249,7 @@ When the inputs are these, you are fixing one or more findings of the phase
 review on one stage, not building the stage:
 
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
+- Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Findings: one entry per finding
   - `<type>` at `<file>:<line>`
     - Evidence: `<what the review saw>`

@@ -6,7 +6,11 @@ import subprocess
 
 import pytest
 
+from types import SimpleNamespace
+
+from pd import measure
 from pd.measure import removed_tests
+from pd.services.inputs import changed_tests_lines
 
 GO = pytest.mark.skipif(shutil.which("go") is None, reason="go not found")
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
@@ -110,3 +114,19 @@ def test_renamed_untouched_and_unparsed_files(tmp_path):
                      "t/test_new.py": "def test_z():\n    pass\n", "notes.md": ""})
     paths = ["t/test_ren.py", "t/test_same.py", "t/test_bad.py", "t/test_new.py", "notes.md", "t/test_missing.py"]
     assert removed_tests(str(tmp_path), base, paths) == [{"file": "t/test_ren.py", "name": "test_old"}]
+
+
+def test_conformance_input_lists_changed_and_removed_tests(tmp_path):
+    base = repo(tmp_path, {"t/test_one.py": PY_BASE, "t/test_gone.py": "def test_g():\n    pass\n",
+                           "t/test_same.py": PY_BASE})
+    edited = PY_BASE.replace("def test_a():\n    pass", "def test_a():\n    assert True").replace("helper():\n    pass",
+                                                                                                  "helper():\n    return 1")
+    write(tmp_path, {"t/test_one.py": edited})
+    (tmp_path / "t/test_gone.py").unlink()
+    ctx = SimpleNamespace(top=str(tmp_path), gate=SimpleNamespace(measurer=measure),
+                          git=SimpleNamespace(changed_since=lambda b: ["t/test_one.py", "t/test_gone.py", "t/test_same.py"]))
+    assert changed_tests_lines(ctx, base) == ["- Tests the phase changed or removed:",
+                                              "  - t/test_one.py::test_a (changed)",
+                                              "  - t/test_gone.py::test_g (removed)"]
+    ctx.git.changed_since = lambda b: ["t/test_same.py"]
+    assert changed_tests_lines(ctx, base) == ["- Tests the phase changed or removed:", "  none"]

@@ -310,7 +310,7 @@ def sessions_run(tmp_path, last):
     paths = ("src/one.txt", "src/a.py", "src/b.py", "src/c.py")
     build = {"files": dict.fromkeys(paths, "one\n"), "structured": throughs.build_report(*paths)}
     steps = [{"structured": {"brief": draft}}, {"structured": {"item_answers": answers}}, throughs.REVISED_NOTHING,
-             build, throughs.review_step(findings=[throughs.CONFORMANCE]), *throughs.PRACTICE, last]
+             build, throughs.WRITER, throughs.review_step(findings=[throughs.CONFORMANCE]), *throughs.PRACTICE, last]
     # as claude, the session file is named by the id of --session-id or --resume, read from this call's argv
     session = ('python3 -c \'import json, os; '
                'a = json.loads(open(os.environ["FAKE_CLAUDE_PLAN"] + ".calls").readlines()[-1]); '

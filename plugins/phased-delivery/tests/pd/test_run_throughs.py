@@ -53,22 +53,19 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
               "record": {}}
 
 
-def stage(title, order, path, tests=(), check=None):
+def stage(title, order, path, check=None):
     return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
                       "files": [{"path": path, "action": "create", "role": "the file", "lines": "under 30"}],
                       "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
-                      "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["it exists"],
+                      "behaviour": [], "external_inputs": [], "tests": [], "done_when": ["it exists"],
                       "checks": [check or f"test -f {path}"], "out_of_scope": [],
                       "model_basis": dict.fromkeys("JRCKPVS", 0)},
             "record": {}}
 
 
 STAGES = {
-    "01.1": stage("Write one", "first", "src/one.txt",
-                  [{"test": "src/one.txt", "kind": "outcome", "action": "writes", "proves": "one exists",
-                    "outcome": "O1"}],
-                  "cat src/one.txt && echo warn >&2"),
+    "01.1": stage("Write one", "first", "src/one.txt", check="cat src/one.txt && echo warn >&2"),
     "01.2": stage("Write two", "after 01.1", "src/two.txt"),
 }
 
@@ -117,6 +114,9 @@ def practice(structure=()):
 
 REVIEW, PRACTICE = review_step(), practice()
 HAPPY = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+# the test-writer's step for a phase a plan outcome names: it writes no test and skips the outcome
+WRITER = {"structured": {"tests": [], "covered": [], "skipped": [{"outcome": "O1", "why": "w"}], "failing": [],
+                         "conventions": [], "process": None}}
 
 # a call claude refused for usage: its rate-limit event is rejected (the reset already passed, so no wait)
 REFUSED = {"events": [{"type": "rate_limit_event", "written_at": "2026-12-02T23:26:37Z", "rate_limit_info": {
@@ -394,7 +394,7 @@ def snapshot_before_pd(tmp_path):
 
 def blocked_by_earlier_stage(tmp_path):
     # 01.1's build breaks src/base.txt, which 01.2's check reads: 01.2's try is blocked, not failed
-    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"], STAGES["01.1"]["brief"]["checks"][0])
+    one = stage("Write one", "first", "src/one.txt", check=STAGES["01.1"]["brief"]["checks"][0])
     one["brief"]["files"].append({"path": "src/base.txt", "action": "edit", "role": "the base", "lines": "under 30"})
     repo = make_repo(tmp_path, {"01.1": one, "01.2": stage("Write two", "after 01.1", "src/two.txt",
                                                            check="grep -qx base src/base.txt")})
@@ -495,11 +495,11 @@ def test_review_from_structured_output(tmp_path):
     assert read(repo, "review-structure.json") == {"findings": [{k: v for k, v in noted.items() if k != "size"}],
                                                    "verdict": "ready"}
     work = tmp_path / "work"
-    for label, kind in (("review", "conformance"), ("review-structure", "structure")):
+    for label, kind in (("review", "conformance"), ("code-reviewer", "structure")):
         folder = [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
                   if p.is_dir() and p.name.split("-", 1)[1] == label][-1]
         assert validate(json.loads((folder / "report.json").read_text()), call_schema(kind)) == [], label
-    first, second = call_inputs(work, "review-structure")
+    first, second = call_inputs(work, "code-reviewer")
     assert "- The last report's problems:" not in first and "- The last report's problems:" in second, second
     twice = make_repo(tmp_path / "twice")
     result = drive(twice, [*HAPPY[:3], review_report("ready", broken), review_report("ready", broken)])
@@ -534,7 +534,7 @@ def test_fix_paths_outside_revised(tmp_path):
     drive(repo, steps)
     labels = call_labels(tmp_path / "work")
     assert "revise" in labels and "fix-01.1" not in labels, labels
-    assert labels[labels.index("review-structure") + 1] == "revise", labels
+    assert labels[labels.index("code-reviewer") + 1] == "revise", labels
     [problem] = call_inputs(tmp_path / "work", "revise")
     assert "- Problem:" in problem and "src/three.txt" in problem, problem
     assert read(repo, "phase.json")["record"]["review_restarts"] == 1
@@ -594,7 +594,7 @@ HANDED = [REVISED_NOTHING,
                                  "line": 1, "evidence": "e", "action": "fix"}]), *PRACTICE,
           {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}]
 INPUTS_KINDS = {"prepare": "prepare", "revise": "revise", "build-01.1": "build", "build-01.2": "build",
-                "fix-01.1": "fix", "review": "conformance", "review-structure": "structure"}
+                "fix-01.1": "fix", "review": "conformance", "code-reviewer": "structure"}
 
 
 def inputs_record(folder):
@@ -657,7 +657,7 @@ def full_table(repo, build=BUILD):
 def test_prepare_and_revise_tiers(tmp_path):
     # coding 2 with comprehension 0 routes both stages to sonnet high, rated coding 2, so prepare takes its floor,
     # tier 1; 01.2's builder stops, and the revise takes the comprehension 2 and context 2 tier, opus medium
-    one = stage("Write one", "first", "src/one.txt", STAGES["01.1"]["brief"]["tests"])
+    one = stage("Write one", "first", "src/one.txt")
     two = stage("Write two", "after 01.1", "src/two.txt")
     one["brief"]["model_basis"].update(P=2, J=2)
     two["brief"]["model_basis"].update(P=2, J=2)
@@ -706,9 +706,10 @@ def test_prepare_writes_outline_briefs(tmp_path):
     draft = {k: v for k, v in full.items() if k != "item_answers"}  # no items: no items step, item_answers []
     retry = {"structured": {"brief": {k: v for k, v in draft.items() if k not in ("files", "kind")}},
              "run": [f"cp '{stage_file}' '{between}'"]}
-    result = drive(repo, [{"structured": {"brief": {**draft, "title": "Renamed"}}}, retry, *HAPPY])
+    result = drive(repo, [{"structured": {"brief": {**draft, "title": "Renamed"}}}, retry, *HAPPY[:3], WRITER,
+                          *HAPPY[3:]])
     built(result)
-    assert calls(repo) == len(HAPPY) + 2
+    assert calls(repo) == len(HAPPY) + 3  # and the test-writer call
     assert json.loads(between.read_text())["brief"] == outline
     [first] = call_inputs(tmp_path / "work", "brief-01.1")
     [second] = call_inputs(tmp_path / "work", "brief-01.1-retry")

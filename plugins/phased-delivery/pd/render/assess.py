@@ -10,14 +10,16 @@ from pd.render.planning import item_verdicts_line, run_line, tiers_line
 from pd.render.stats import TITLE
 
 # format contract: the assess skill names the fact sheet's sections
-SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings", "Process feedback",
-            "Planning sessions", "Planning calls", "Load and routing", TITLE)
+SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings", "Tests",
+            "Process feedback", "Planning sessions", "Planning calls", "Load and routing", TITLE)
 
 
 def record_sections(plan: dict, phases: list[RecordedPhase]) -> list[list[str]]:
-    """The bodies of Plan, Time, Tokens by role, Failures, Halts, Revisions, Review findings and Process feedback."""
+    """The bodies of Plan, Time, Tokens by role, Failures, Halts, Revisions, Review findings, Tests and
+    Process feedback."""
     return [_plan_lines(plan, phases), _time_lines(phases), _token_lines(phases), _failure_lines(phases),
-            _halt_lines(phases), _revision_lines(phases), _finding_lines(phases), _feedback_lines(phases)]
+            _halt_lines(phases), _revision_lines(phases), _finding_lines(phases), _test_lines(phases),
+            _feedback_lines(phases)]
 
 
 def sheet(description: str, bodies: list[list[str]], work: str | None) -> str:
@@ -273,6 +275,51 @@ def _finding_lines(phases):
             lines += [f"- {ph.id} {sid} allow {x['where']} {x['metric']} {x['value']}: {x['why']}"
                       for x in s["brief"].get("allow", [])]
     return lines
+
+
+def _call_figures(x):
+    tokens = "unknown" if x["tokens"] is None else f"{x['tokens']:.0f}"
+    cost = "unknown" if x["cost"] is None else f"${x['cost']:.2f}"
+    return f"{_who(x)}, tokens {tokens}, cost {cost}, {_span(x['seconds'])}"
+
+
+def _verdict_counts(v):
+    return f"keep {v['keep']}, cut {v['cut']}, remove {v['remove']}, keep rate {v['keep']}/{sum(v.values())}"
+
+
+def _test_writer(w):
+    if w is None:
+        return "writer no call"
+    skipped = ", ".join(x["outcome"] for x in w["skipped"]) or "none"
+    return f"writer {_call_figures(w)}, written {w['written']}, skipped {skipped}, conventions {w['conventions']}"
+
+
+def _test_reviewer(r):
+    if r is None:
+        return "reviewer no call, keep rate 0/0"
+    return f"reviewer {_call_figures(r)}, {_verdict_counts(r['verdicts'])}"
+
+
+def _test_plan_line(tests):
+    """The plan's sums over the phases' test records (record.tests)."""
+    writers = [t["writer"] for t in tests if t["writer"]]
+    reviewers = [t["reviewer"] for t in tests if t["reviewer"]]
+    verdicts = sum((Counter(r["verdicts"]) for r in reviewers), Counter())
+    sums = [f"{label} {len(found)} calls, tokens {_total(found, 'tokens', '{:.0f}')}, cost "
+            f"{_total(found, 'cost', '${:.2f}')}, seconds {_total(found, 'seconds', '{}')}"
+            for label, found in (("writer", writers), ("reviewer", reviewers))]
+    return (f"- Plan: {sums[0]}, written {sum(w['written'] for w in writers)}; {sums[1]}, "
+            f"{_verdict_counts(verdicts)}")
+
+
+def _test_lines(phases):
+    # a phase no outcome names records tests with neither call; it has no figures to show
+    tested = [ph for ph in phases if ph.rec.get("tests", {}).get("writer") or ph.rec.get("tests", {}).get("reviewer")]
+    if not tested:
+        return []
+    lines = [f"- {ph.id} {_test_writer(ph.rec['tests']['writer'])}; {_test_reviewer(ph.rec['tests']['reviewer'])}"
+             for ph in tested]
+    return lines + [_test_plan_line([ph.rec["tests"] for ph in tested])]
 
 
 def _feedback_lines(phases):

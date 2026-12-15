@@ -5,10 +5,12 @@ import itertools
 import os
 
 from pd.data.files import load_json
-from pd.data.plan import read_plan
+from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
 from pd.rules.driver import PASSES
-from pd.services.run_context import phase_record, read_stages
+from pd.rules.gate import scope
+from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages
+from pd.services.sources import imported
 
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -40,6 +42,10 @@ def _items(*groups):
     return list(itertools.chain.from_iterable(_sourced(*g) for g in groups))
 
 
+def _conventions(ctx):
+    return "conventions", "CONVENTIONS.md", conventions_line(ctx.top)
+
+
 def _section(title, source, text):
     return {"title": title, "source": source, "text": text}
 
@@ -52,7 +58,7 @@ def _build(ctx, sid, extra):
     high = [f for f in attempts[-1].get("measured", []) if f["level"] == "high"] if attempts else []
     earlier = [render.earlier_line(rec["commit"])] if rec.get("commit") else []
     return _stage_call(ctx, sid, _items(
-        ("instructions", "project instructions", [ctx.instructions]),
+        ("instructions", "project instructions", [ctx.instructions]), _conventions(ctx),
         ("links", "driver", ["- Anything else the brief links to: none"]),
         ("earlier commit", f"{sid}.json record commit", earlier),
         ("previous try", f"{sid}.json record attempts", render.previous_lines(high, tried)),
@@ -61,7 +67,7 @@ def _build(ctx, sid, extra):
 
 def _fix(ctx, sid, extra):
     return _stage_call(ctx, sid, _items(("instructions", "project instructions", [ctx.instructions]),
-                                        ("findings", "phase review", extra)))
+                                        _conventions(ctx), ("findings", "phase review", extra)))
 
 
 def _stage_call(ctx, sid, items):
@@ -74,7 +80,8 @@ def _stage_call(ctx, sid, items):
 def _revise(ctx, sid, extra):
     guides = render.guides_line(os.path.join(PLUGIN, "skills", "plan-in-phases"), PLUGIN, ctx.top)
     head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), ("problem", "driver loop", extra),
-                  ("instructions", "project instructions", [ctx.instructions]), ("guides", "plugin", [guides]))
+                  ("instructions", "project instructions", [ctx.instructions]), _conventions(ctx),
+                  ("guides", "plugin", [guides]))
     if sid is None:
         return [*head, *_items(("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, None)]))], []
     inline, sections = _split(ctx, sid)
@@ -86,20 +93,22 @@ def _review(ctx, kind, extra):
     """The conformance review gets the phase's phase.md and the handoffs, and no Helpers or Headroom; the structure
     and reuse passes no handoffs: each gets what its guide uses."""
     rec = phase_record(ctx)
-    head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]),
-                  ("diff", "phase.json start_commit",
-                   [f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"]))
+    head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), _diff(rec))
     instructions = ("instructions", "project instructions", [ctx.instructions])
     if kind != "conformance":
-        return [*head, *_items(instructions, (kind, "driver", extra),
+        return [*head, *_items(instructions, _conventions(ctx), (kind, "driver", extra),
                                ("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, ())]))], []
     with open(os.path.join(ctx.pdir, "phase.md")) as f:
         phase_md = f.read()
     return [*head, *_items(("preexisting", "phase.json preexisting", [render.preexisting_line(rec["preexisting"])]),
-                           instructions, (kind, "driver", extra),
+                           instructions, _conventions(ctx), (kind, "driver", extra),
                            ("phase.md", "phase.md", ["- The phase's phase.md:", "", phase_md]),
                            ("phase pack", "pack of the phase's stages", [_phase_pack(ctx, ("helpers", "headroom"))]))
             ], []
+
+
+def _diff(rec):
+    return "diff", "phase.json start_commit", [f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"]
 
 
 def _split(ctx, sid):
@@ -166,4 +175,106 @@ def _run_folders(ctx, phase_dir):
     return [os.path.join(runs, w) for w in os.listdir(runs)] if os.path.isdir(runs) else []
 
 
-_KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise}
+def conventions_line(top: str) -> list[str]:
+    """The Conventions input line naming top's CONVENTIONS.md when that file exists, else none."""
+    path = os.path.join(top, "CONVENTIONS.md")
+    return [f"- Conventions: `{path}`"] if os.path.exists(path) else []
+
+
+def changed_tests_lines(ctx, base):
+    """The conformance input line of the existing tests the phase changed or removed since base, nested, or none."""
+    paths = [p for p in ctx.git.changed_since(base) if is_test(p)]
+    found = ctx.gate.measurer.changed_tests(ctx.top, base, paths)
+    return render.nested("Tests the phase changed or removed", found, lambda t: f"{t['file']}::{t['name']} ({t['change']})")
+
+
+def _test_writer(ctx, sid, extra):
+    """The test writer's items: the phase's outcomes, brief lines and diff, the test command, test_limit, the
+    existing tests of the phase's changed code, the Conventions line and, in a resumed call, the driver's send-back
+    problems or the reviewer's cuts; no context sections."""
+    del sid
+    pj = load_json(os.path.join(ctx.pdir, "phase.json"))
+    brief = pj["brief"]
+    command = ctx.settings.get("test_command")
+    return _items(
+        _outcomes(ctx),
+        ("brief", "phase.json brief", [*_brief_lines(brief), f"- Test budget: {brief['test_budget']}"]),
+        _diff(pj["record"]),
+        ("test command", "build.json test_command",
+         [f"- Test command: `{command}`" if command else "- Test command: none; no new test is run"]),
+        ("test limit", "build.json test_limit", [f"- Test limit: {ctx.settings.get('test_limit', 3)}"]),
+        ("existing tests", "tracked test files importing changed code",
+         render.nested("Existing tests", _existing_tests(ctx, pj["record"]["start_commit"]), render.importer_line)),
+        _conventions(ctx), ("loop", "driver loop", extra)), []
+
+
+def _existing_tests(ctx, base):
+    """(test file, the changed non-test files it imports) of each tracked Python or Go test file importing one."""
+    changed = {p for p in ctx.git.changed_since(base) if not is_test(p)}
+    tests = sorted(t for t in ctx.git.tracked() if is_test(t) and t.endswith((".py", ".go")))
+    hits = [(t, sorted(changed & set(imported(ctx.top, t)))) for t in tests]
+    return [(t, found) for t, found in hits if found]
+
+
+def _outcomes(ctx):
+    """The outcomes group: the plan outcomes whose phase is this phase."""
+    number = phase_number(ctx)
+    outcomes = [x for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"] if x.get("phase") == number]
+    return "outcomes", "plan.json outcomes", render.nested("Outcomes of the phase", outcomes, render.outcome_line)
+
+
+def _brief_lines(brief):
+    return [f"- Role: {brief['role']}", f"- Why: {brief['why']}", f"- After: {brief['after']}"]
+
+
+def _test_reviewer(ctx, sid, extra):
+    """The test reviewer's items: the phase's outcomes and brief lines, the phase and test patch files written in the
+    run's work folder, the writer's report, its new tests and the existing tests the writer's commit did not create."""
+    del sid, extra
+    pj = load_json(os.path.join(ctx.pdir, "phase.json"))
+    rec = pj["record"]
+    writer = rec["tests"]["writer"]
+    report = os.path.join(ctx.plan_dir, writer["folder"], "report.json")
+    tests_patch, created = _tests_patch(ctx, writer["commit"])
+    new = [t["test"] for t in load_json(report)["tests"]]
+    existing = [hit for hit in _existing_tests(ctx, rec["start_commit"]) if hit[0] not in created]
+    return _items(
+        _outcomes(ctx),
+        ("brief", "phase.json brief", _brief_lines(pj["brief"])),
+        ("phase patch", "git diff of non-test files since start_commit",
+         [f"- Phase diff, to Read: `{_phase_patch(ctx, rec)}`"]),
+        ("test patch", "git diff of the writer's test commit", [f"- Test diff, to Read: `{tests_patch}`"]),
+        ("writer report", "record.tests.writer folder", [f"- Writer report: `{report}`"]),
+        ("new tests", "the writer report's tests", render.nested("New tests", new, "`{}`".format)),
+        ("existing tests", "tracked test files importing changed code",
+         render.nested("Existing tests", existing, render.importer_line))), []
+
+
+def _phase_patch(ctx, rec):
+    """test-review-phase.patch's path: the diff since start_commit of the changed non-test paths outside the plan
+    folder, the caches, CONVENTIONS.md and the preexisting paths."""
+    kept = {*rec["preexisting"], "CONVENTIONS.md"}
+    inside = scope(ctx.git.changed_since(rec["start_commit"]), {"files": []}, False, [], plan_rel(ctx))[0]
+    paths = [p for p in inside if not is_test(p) and p not in kept]
+    return _saved(ctx, "test-review-phase.patch", ctx.git.patch(rec["start_commit"], paths))
+
+
+def _tests_patch(ctx, commit):
+    """(test-review-tests.patch's path, the test files commit created): the diff from commit's parent of the test files
+    changed since it; empty with no commit."""
+    parent = f"{commit}^"
+    paths = [p for p in ctx.git.changed_since(parent) if is_test(p)] if commit else []
+    created = {p for p in paths if ctx.git.show(parent, p) is None}
+    return _saved(ctx, "test-review-tests.patch", ctx.git.patch(parent, paths) if paths else ""), created
+
+
+def _saved(ctx, name, text):
+    """The path of name in the run's work folder, text written to it."""
+    path = os.path.join(ctx.work, name)
+    with open(path, "w") as f:
+        f.write(text)
+    return path
+
+
+_KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
+          "test-reviewer": _test_reviewer}

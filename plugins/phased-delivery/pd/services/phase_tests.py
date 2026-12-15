@@ -1,0 +1,236 @@
+"""The `tests` action of the driver: the writer's call, its commit, the test reviewer's call with its removes and
+cuts, and the run of the new tests, one step at a time."""
+
+import os
+import re
+import shlex
+
+from pd.data.files import load_json, save_json
+from pd.data.plan import is_test
+from pd.measure import test_assertions
+from pd.rules.gate import scope
+from pd.rules.phase_tests import drop_test, reviewer_verdicts, writer_problems
+from pd.services.calls import call, record_charged, route
+from pd.services.review_fix import NAMES, file_owners
+from pd.services.review_report import write_review
+from pd.services.run_context import (Halt, changed, gated, phase_number, phase_record, plan_rel, read_stages,
+                                     restore, say)
+
+CONVENTIONS = "CONVENTIONS.md"
+CAPPED = 8  # the exit of a call stopped at its cost cap
+DECIDES = re.compile(r"`?(?:\./)?([\w./-]+):(\d+)")  # a part's `decides`: file:line, then the line's text
+READ_TOOLS = ("Read", "Grep", "Glob", "LSP")  # planner_call's PLANNING_TOOLS; importing it would make an import cycle
+VERDICTS = ("keep", "cut", "remove")
+WRITER_ASK = {"label": "test-writer", "kind": "test-writer", "sid": None, "extra": [], "keep_briefs": False,
+              "what": "test-writer", "flags": {}, "session": {"mode": "new"}}
+# test-writer.md says nothing of cuts, so the request is stated whole
+CUT_REQUEST = ("- Cut request: the test reviewer cut parts of the tests you wrote. Remove each part listed below from "
+               "its test and keep the rest; change no other test; report the tests as they now stand.")
+
+
+def test_step(ctx, action) -> dict:
+    """Carry the step action names of a `tests` action and add it to phase.json's record.tests.done; the `run` step
+    gives {failed: [file::name]}. Raises Halt."""
+    step = action.args["step"]
+    tests = phase_record(ctx).get("tests", {"done": [], "writer": None, "reviewer": None})
+    writer = _write(ctx) if step == "write" else tests["writer"]
+    reviewer = _review(ctx, tests) if step == "review" else tests["reviewer"]
+    result = {"failed": _run(ctx, writer, (reviewer or {}).get("removed", []))} if step == "run" else {}
+    path = os.path.join(ctx.pdir, "phase.json")
+    phase = load_json(path)  # read after the write step, whose calls add runs
+    record = {**phase["record"], "tests": {**tests, "done": [*tests["done"], step], "writer": writer,
+                                                "reviewer": reviewer}}
+    save_json(path, {**phase, "record": record})
+    return result
+
+
+def _review(ctx, tests):
+    """record.tests.reviewer: None when the writer made no call, was rejected or wrote no test; else the test-reviewer
+    call's verdicts, its removes deleted and its cuts sent to the writer's session, committed once."""
+    writer = tests["writer"]
+    if not writer or writer.get("rejected") or not writer["written"]:
+        say("tests: no new tests to review; no test-reviewer call")
+        return None
+    pair = {**route(ctx, "test-reviewer", {}, {}), "tools": READ_TOOLS}
+    ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
+    res = _reviewer_call(ctx, ask, pair)
+    new = [t["test"] for t in load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"]]
+    verdicts = {} if res["rejected"] else reviewer_verdicts(res["report"], new)
+    removed = [t for t, entry in verdicts.items() if entry["verdict"] == "remove"]
+    cuts = [entry for entry in verdicts.values() if entry["verdict"] == "cut"]
+    _remove(ctx, removed)
+    cut = _cut(ctx, writer["folder"], cuts) if cuts else ""
+    if cut:  # the cut call's undo brought the removed tests back
+        _remove(ctx, removed)
+    _kept(ctx, pair, "")
+    counts = {v: sum(entry["verdict"] == v for entry in verdicts.values()) for v in VERDICTS}
+    say(f"tests: reviewed: {', '.join(f'{v} {n}' for v, n in counts.items())}")
+    return {"model": pair["model"], "effort": pair["effort"], "tokens": _total([res], "tokens"),
+            "cost": _total([res], "cost"), "seconds": res["seconds"], "verdicts": counts, "removed": removed,
+            "rejected": res["rejected"] or cut}
+
+
+def _reviewer_call(ctx, ask, pair):
+    """The test-reviewer call, charged, with `rejected` naming the cost cap or the first path it changed, every such
+    path restored at once; a call that failed to run halts."""
+    res = _charged(ctx, ask, pair)
+    paths = _written(ctx)
+    if paths:
+        restore(ctx, paths)
+    capped = "the test-reviewer call reached its cost cap" if res["exit"] else ""
+    rejected = capped or (f"it changed a path: {paths[0]}" if paths else "")
+    if rejected:
+        say(f"tests: the test-reviewer call is rejected: {rejected}")
+    return {**res, "rejected": rejected}
+
+
+def _remove(ctx, removed):
+    """Delete each removed test, file::name, from its file."""
+    for test in removed:
+        path, name = test.split("::", 1)
+        full = os.path.join(ctx.top, path)
+        with open(full) as f:
+            text = f.read()
+        kept = gated(f"remove test {test}", drop_test, path, text, name)
+        with open(full, "w") as f:
+            f.write(kept)
+
+
+def _cut(ctx, folder, cuts):
+    """The rejection of the writer's call resumed after folder and asked to cut the cuts' parts, empty when accepted;
+    a rejected call is undone."""
+    lines = [f"- Cut from `{x['test']}` (fails checks {', '.join(map(str, x['failed']))}): {'; '.join(x['cut'])}"
+             for x in cuts]
+    ask = {**WRITER_ASK, "extra": [CUT_REQUEST, *lines],
+           "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
+    rejected = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))["rejected"]
+    if rejected:
+        say(f"tests: the cut call is undone: {rejected}")
+        restore(ctx)
+    return rejected
+
+
+def _write(ctx):
+    """record.tests.writer: None when no plan outcome names the phase, else the writer's call, its failing report
+    sent back once to its session, then its tests committed or the whole call undone and rejected."""
+    number = phase_number(ctx)
+    outcomes = [x["id"] for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"]
+                if x.get("phase") == number]
+    if not outcomes:
+        say("tests: no plan outcome names the phase; no writer call")
+        return None
+    pair = route(ctx, "test-writer", {}, {})
+    first = _writer_call(ctx, WRITER_ASK, pair)
+    problems = _checked(ctx, first, outcomes)
+    if problems:
+        say(f"tests: the writer's report fails its check; sent back: {'; '.join(problems)}")
+    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"],
+             "session": {"mode": "resume", "after": first["folder"]}}
+    tried = [first, *([_writer_call(ctx, again, pair)] if problems else [])]
+    still = _checked(ctx, tried[-1], outcomes) if problems else []
+    failed = f"the report fails its check again: {'; '.join(still)}" if still else ""
+    rejected = tried[-1]["rejected"] or failed
+    written = [] if rejected else ctx.gate.added_tests(phase_record(ctx)["preexisting"])
+    kept = {"written": len(written), "rejected": rejected, "commit": _kept(ctx, pair, rejected),
+            "folder": os.path.relpath(tried[-1]["folder"], ctx.plan_dir)}
+    return _record(tried, pair, kept)
+
+
+def _writer_call(ctx, ask, pair):
+    """One writer call, charged: its result with `rejected`, naming the cost cap or the first non-test path it left
+    changed, else empty; a call that failed to run halts."""
+    res = _charged(ctx, ask, pair)
+    other = [p for p in _written(ctx) if not (is_test(p) or p == CONVENTIONS)]
+    capped = "the test-writer call reached its cost cap" if res["exit"] else ""
+    return {**res, "rejected": capped or (f"it changed a non-test file: {other[0]}" if other else "")}
+
+
+def _charged(ctx, ask, pair):
+    """The call's result, charged as ask's `what`; a call that failed to run halts."""
+    res = call(ctx, ask, pair)
+    if res["exit"] not in (0, CAPPED):
+        raise Halt("build-error", res["stderr"])
+    record_charged(ctx, ask["what"], pair, res, {})
+    return res
+
+
+def _checked(ctx, res, outcomes):
+    """The completeness problems of res's report against the phase's outcomes, the new tests' assertions and
+    test_limit; none for a rejected call."""
+    if res["rejected"]:
+        return []
+    new = ctx.gate.added_tests(phase_record(ctx)["preexisting"])
+    assertions = {t: test_assertions(ctx.top, *t.split("::", 1)) for t in new}
+    return writer_problems(res["report"], outcomes, assertions, ctx.settings.get("test_limit", 3))
+
+
+def _kept(ctx, pair, rejected):
+    """The commit of the paths the writer's call changed; None with none, and the whole call undone when rejected."""
+    if rejected:
+        say(f"tests: the writer's call is undone: {rejected}")
+        restore(ctx)
+        return None
+    paths = _written(ctx)
+    trailers = [f"Model: {pair['model']}", f"Effort: {pair['effort']}"]
+    return gated("commit tests", ctx.gate.commit_tests, paths, trailers) if paths else None
+
+
+def _record(tried, pair, kept):
+    """record.tests.writer of the tried calls with kept's written, rejected, commit and folder; a rejected call's
+    report lists count as empty."""
+    report = {} if kept["rejected"] else tried[-1]["report"]
+    return {"model": pair["model"], "effort": pair["effort"], "tokens": _total(tried, "tokens"),
+            "cost": _total(tried, "cost"), "seconds": sum(x["seconds"] for x in tried),
+            "covered": [x["outcome"] for x in report.get("covered", [])], "skipped": report.get("skipped", []),
+            "conventions": len(report.get("conventions", [])), "failing": [x["test"] for x in report.get("failing", [])],
+            **kept}
+
+
+def _written(ctx):
+    """The paths changed since the last commit, outside the plan folder, the caches and the preexisting ones."""
+    return scope(changed(ctx), {"files": []}, False, [], plan_rel(ctx))[0]
+
+
+def _total(tried, key):
+    """The sum of key over the tried calls; None when one is unknown."""
+    values = [x[key] for x in tried]
+    return sum(values) if all(isinstance(v, (int, float)) for v in values) else None
+
+
+def _run(ctx, writer, removed):
+    """The failing new tests but the removed ones, in report order, with review-tests.json written: one finding per
+    failing test, none when the writer made no call, was rejected or build.json has no test_command."""
+    accepted = writer and not writer.get("rejected")
+    reported = load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"] if accepted else []
+    tests = [t for t in reported if t["test"] not in removed]
+    command = ctx.settings.get("test_command")
+    failed = _failing(ctx, command, [t["test"] for t in tests]) if command and tests else []
+    owner = file_owners(read_stages(ctx))
+    findings = [_finding(t, owner) for t in tests if t["test"] in failed]
+    write_review(os.path.join(ctx.pdir, NAMES[("tests", 1)]),
+                 {"findings": findings, "verdict": "not-ready" if findings else "ready"})
+    return failed
+
+
+def _failing(ctx, command, ids):
+    """The ids the test command's output names when it fails on them; a failure naming none halts."""
+    say(f"tests: running {len(ids)} new tests")
+    ran = ctx.runner.run([*shlex.split(command), *ids], ctx.top)
+    output = ran.out + ran.err
+    failed = [t for t in ids if re.search(re.escape(t) + r"(?!\w)", output)] if ran.code else []
+    if ran.code and not failed:
+        end = "\n".join(output.splitlines()[-20:])
+        raise Halt("build-error", f"the test command failed, exit {ran.code}, naming no new test:\n{end}")
+    say(f"tests: {len(failed)} of {len(ids)} new tests fail")
+    return failed
+
+
+def _finding(test, owner):
+    """The review finding of a failing new test: a fix of the non-test file its first deciding part names, owned as
+    _driver_findings owns a path; a note when no part names one."""
+    matches = [DECIDES.match(part.get("decides", "")) for part in test.get("parts", [])]
+    places = [m for m in matches if m and not is_test(m[1])]
+    file, line = (places[0][1], int(places[0][2])) if places else ("", 0)
+    return {"type": "test", "severity": "blocking" if places else "should-fix", "stage": owner.get(file, "phase"),
+            "file": file, "line": line, "evidence": f"the new test {test['test']} fails on the code as it is",
+            "action": "fix" if places else "note", "fix_paths": [file] if places else [], "removes": []}

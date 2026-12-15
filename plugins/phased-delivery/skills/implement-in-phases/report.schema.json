@@ -60,6 +60,47 @@
                   "properties": {"verdict": {"enum": ["ready", "not-ready"]},
                                  "findings": {"$ref": "#/definitions/findings"},
                                  "handoff": {"$ref": "#/definitions/handoff"},
-                                 "process": {"$ref": "#/definitions/process"}}}
+                                 "process": {"$ref": "#/definitions/process"}}},
+    "test-writer": {"type": "object", "additionalProperties": false,
+                    "required": ["tests", "covered", "skipped", "failing", "conventions", "process"],
+                    "properties": {
+                      "tests": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                        "required": ["test", "outcomes", "entry", "parts"],
+                        "properties": {
+                          "test": {"type": "string"}, "outcomes": {"type": "array", "items": {"type": "string"}},
+                          "entry": {"type": "string"},
+                          "parts": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                            "required": ["asserts", "decides", "line", "reader", "change", "failed", "also_failed"],
+                            "properties": {
+                              "asserts": {"type": "array", "items": {"type": "string"}},
+                              "decides": {"type": "string"}, "line": {"type": "string"},
+                              "reader": {"type": "string"}, "change": {"type": "string"},
+                              "failed": {"type": "string"},
+                              "also_failed": {"type": "array", "items": {"type": "string"}}}}}}}},
+                      "covered": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                        "required": ["outcome", "by"],
+                        "properties": {"outcome": {"type": "string"}, "by": {"type": "string"}}}},
+                      "skipped": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                        "required": ["outcome", "why"],
+                        "properties": {"outcome": {"type": "string"}, "why": {"type": "string"}}}},
+                      "failing": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                        "required": ["test", "observed"],
+                        "properties": {"test": {"type": "string"}, "observed": {"type": "string"}}}},
+                      "conventions": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                        "required": ["id", "rule", "source", "effect", "test"],
+                        "properties": {"id": {"type": "string"}, "rule": {"type": "string"},
+                                       "source": {"type": "string"}, "effect": {"type": "string"},
+                                       "test": {"type": "string"}}}},
+                      "process": {"$ref": "#/definitions/process"}}},
+    "test-reviewer": {"type": "object", "additionalProperties": false, "required": ["tests", "process"],
+                      "properties": {
+                        "tests": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                          "required": ["test", "verdict", "failed", "cut", "reason"],
+                          "properties": {
+                            "test": {"type": "string"}, "verdict": {"enum": ["keep", "cut", "remove"]},
+                            "failed": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 4}},
+                            "cut": {"type": "array", "items": {"type": "string"}},
+                            "reason": {"type": "string"}}}},
+                        "process": {"$ref": "#/definitions/process"}}}
   }
 }

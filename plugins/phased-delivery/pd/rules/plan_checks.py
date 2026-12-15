@@ -30,7 +30,8 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
     for sid, s in stages.items():
         todo = not s["record"].get("commit") and scope in (None, s["phase"])
         earlier = {path for path, at in created if at < pos[sid]}
-        files = [problem(s["file"], sid, "files", msg) for msg in _file_msgs(s["brief"], present, earlier)]
+        files = ([problem(s["file"], sid, "files", msg) for msg in _file_msgs(s["brief"], present, earlier)]
+                 + _listed_tests(sid, s))
         per_stage += (_uses(sid, s, names) + (files if todo else [])
                       + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
     kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else _quick(plan, stages)
@@ -182,6 +183,13 @@ def _order(sid, stages, pos):
                              "shares no file; if nothing else needs it first, order it after the stage it does "
                              "depend on or in parallel"))
     return found
+
+
+def _listed_tests(sid, s):
+    # only an unbuilt stage is refused: a committed stage's brief is history (D6)
+    if not s["brief"].get("tests"):
+        return []
+    return [problem(s["file"], sid, "tests", "lists tests; builders write no tests, so `tests` must be []")]
 
 
 def _tests(sid, s, written):

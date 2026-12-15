@@ -37,11 +37,11 @@ PHASE_JSON = {"brief": {"role": "r", "why": "w", "how": "h", "before": "nothing.
               "record": {}}
 
 
-def stage(title, order, files, checks, basis, tests=()):
+def stage(title, order, files, checks, basis):
     return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
                       "files": [{**x, "lines": "under 30"} for x in files], "provides": [], "uses": [], "goal": title,
                       "context": {"builds_on": [], "code_read": [], "design": []},
-                      "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["it exists"],
+                      "behaviour": [], "external_inputs": [], "tests": [], "done_when": ["it exists"],
                       "checks": checks, "out_of_scope": [],
                       "model_basis": {**dict.fromkeys("JRCKPVS", 0), **basis}},
             "record": {}}
@@ -50,9 +50,7 @@ def stage(title, order, files, checks, basis, tests=()):
 STAGES = {
     "01.1": stage("Write a", "first", [{"path": "src/a.txt", "action": "edit", "role": "a"},
                                        {"path": "src/done.txt", "action": "create", "role": "done"}],
-                  ["test -f src/done.txt"], {"J": 1},
-                  [{"test": "src/done.txt", "kind": "outcome", "action": "writes", "proves": "a exists",
-                    "outcome": "O1"}]),
+                  ["test -f src/done.txt"], {"J": 1}),
     "01.2": stage("Write b", "after 01.1", [{"path": "src/b.txt", "action": "edit", "role": "b"}], [], {"V": 2}),
 }
 

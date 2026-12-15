@@ -33,11 +33,14 @@ GUIDE_DIR = os.path.join(PLUGIN, "skills", "implement-in-phases")
 REVISE_GUIDE = os.path.join(GUIDE_DIR, "revise-guide.md")
 GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE, "revise": REVISE_GUIDE,
           "conformance": os.path.join(GUIDE_DIR, "phase-reviewer.md"),
-          "structure": os.path.join(GUIDE_DIR, "structure-reviewer.md"),
-          "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md")}
+          "structure": os.path.join(GUIDE_DIR, "code-reviewer.md"),
+          "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md"),
+          "test-writer": os.path.join(GUIDE_DIR, "test-writer.md"),
+          "test-reviewer": os.path.join(GUIDE_DIR, "test-reviewer.md")}
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 # the kinds whose calls end with a checked structured report
-SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure"})
+SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
+                          "test-reviewer"})
 
 
 def call_folder(work: str, label: str) -> str:
@@ -121,7 +124,7 @@ def _reported(ask, result, folder):
     save_json(os.path.join(folder, "report.json"), output)
     with open(os.path.join(folder, "report.md"), "w") as f:
         f.write(report_text(ask["kind"], output))
-    return {"report": output, **({"feedback": output["process"]} if output["process"] else {})}
+    return {"report": output, **({"feedback": output["process"]} if output.get("process") else {})}
 
 
 def _tries(ctx, job, present):
@@ -260,10 +263,17 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
 
 
 def _report_why(report):
-    """A gate record's why from a checked report: a review's verdict and blocking count, else its reason or result."""
+    """A gate record's why from a checked report: a review's verdict and blocking count, a test writer's counts, a test
+    reviewer's verdict counts, else its reason or result."""
     if "verdict" in report:
         blocking = sum(f["severity"] == "blocking" for f in report["findings"])
         return f"{report['verdict']}, {blocking} blocking"
+    if "covered" in report:
+        return " ".join(f"{name} {len(report[key])}" for name, key in
+                        (("written", "tests"), ("covered", "covered"), ("skipped", "skipped"), ("failing", "failing")))
+    if "tests" in report:  # a test reviewer's report: tests but no covered, reason or result
+        verdicts = [t["verdict"] for t in report["tests"]]
+        return " ".join(f"{v} {verdicts.count(v)}" for v in ("keep", "cut", "remove"))
     return (report["reason"] or {}).get("why") or report["result"]
 
 

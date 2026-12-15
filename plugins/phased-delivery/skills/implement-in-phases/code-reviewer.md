@@ -1,6 +1,6 @@
-# Structure reviewer directions
+# Code reviewer directions
 
-Give this file, unchanged, to a new subagent that runs the structure pass of
+Give this file, unchanged, to a new subagent that runs the structure pass, as the code-reviewer, of
 a phase review, followed by the inputs below. Use the pick `select-models.py route --role pass` prints. It must not be an agent that built any
 stage of the phase.
 
@@ -8,6 +8,7 @@ Inputs the orchestrator fills in:
 
 - Phase folder: `<plan>/NN-name` (read its `phase.md`; the stage files `NN.n.json` hold each brief's `files`)
 - Diff of the phase: `<base commit>`, all its stage and fix commits at once
+- Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Round: `1`
 - Measured findings: the measurer's findings on the phase's files, each with file, line, kind, metric, value, limit and level
 - The context pack of every stage of the phase, with its Definitions, Helpers and Headroom sections

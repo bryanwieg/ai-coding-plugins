@@ -1,8 +1,11 @@
 """call_inputs gives each call the inline items and context.md run-phase.py gives it, over fixture records."""
 import json
 import re
+
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from test_run_throughs import PHASE_JSON, PLAN, PLAN_DIR, STAGES, git, stage
 
@@ -197,3 +200,26 @@ def test_handoff_caps_at_rendering():
         _, _, shown = prompt_inputs({**record, "handoffs": many}, kind, None)
         assert shown == "\n\nHandoffs from earlier sessions:\n\n" + "\n\n".join(
             ["(1 earlier handoffs dropped to keep them under 300 lines)", *texts[1:]])
+
+
+def test_writer_inputs_carry_the_send_back_lines(tmp_path):
+    c = fixture(tmp_path)
+    c.settings, c.git = {}, SimpleNamespace(changed_since=lambda base: [], tracked=list)
+    sent = "- The last report's problems: no new test is named x"
+    assert rendered(c, None, "test-writer", [sent])[0][-1].startswith(sent)
+
+
+@pytest.mark.parametrize("kind, sid", [("build", "02.1"), ("fix", "02.1"), ("revise", "02.1"), ("prepare", None),
+                                       ("conformance", None), ("structure", None), ("reuse", None),
+                                       ("test-writer", None)])
+def test_conventions_line_follows_the_file(tmp_path, kind, sid):
+    c = fixture(tmp_path)
+    c.settings, c.git = {}, SimpleNamespace(changed_since=lambda base: [], tracked=list)
+    (Path(c.pdir) / "phase.md").write_text("# Phase 02\n")
+
+    def lines():
+        return [x["text"] for x in call_inputs(c, sid, kind, [])["items"] if x["name"] == "conventions"]
+
+    assert lines() == []
+    (Path(c.top) / "CONVENTIONS.md").write_text("# Conventions\n")
+    assert lines() == [f"- Conventions: `{c.top}/CONVENTIONS.md`"]

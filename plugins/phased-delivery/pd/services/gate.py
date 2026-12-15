@@ -18,13 +18,13 @@ from pd.rules.stage_checks import problem, revision_problems
 from pd.services.load import dimensions
 from pd.services.plan_check import LAYERED, render_plan
 
-RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
+RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
                    "routed", "session")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-reuse.json", "review-r2.json",
-                "review-structure-r2.json", "review-reuse-r2.json")
+                "review-structure-r2.json", "review-reuse-r2.json", "review-tests.json")
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
                   "leftover": {"orphan", "unreferenced", "residue"},
                   "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
@@ -98,7 +98,7 @@ class Gate:
         uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         outside, tests_outside = self._outside(self.git.changed_paths(), allowed, a.fix, a.fix_tests)
-        added = self._added_tests(pj["record"]["preexisting"])
+        added = self.added_tests(pj["record"]["preexisting"])
         gated = not a.exit_code and not outside and not added
         if gated and s["brief"]["checks"] and on_checks:
             on_checks()
@@ -165,6 +165,15 @@ class Gate:
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
         render_plan(self.plan_dir)
         return sha
+
+    def commit_tests(self, paths: list[str], trailers: list[str]) -> str:
+        """Commit the test writer's paths, each a test file or CONVENTIONS.md, with a Phase trailer and the extra
+        trailers; the commit. Declined for another path or none."""
+        other = [p for p in paths if not (is_test(p) or p == "CONVENTIONS.md")]
+        if other or not paths:
+            raise Declined(f"not a test file: {other[0]}" if other else "no test files to commit")
+        phase = os.path.relpath(self.pdir, self.top)
+        return self.git.commit(paths, f"{os.path.basename(self.pdir)} tests\n\n" + "\n".join([f"Phase: {phase}", *trailers]))
 
     def spend(self) -> float:
         """The phase's premium spend."""
@@ -258,7 +267,7 @@ class Gate:
     def _save_stage(self, sid, s):
         files.save_json(os.path.join(self.pdir, f"{sid}.json"), s)
 
-    def _added_tests(self, preexisting):
+    def added_tests(self, preexisting: list[str]) -> list[str]:
         """The test functions the uncommitted change adds, as `path::name`; paths changed before the phase and
         the plan folder left out."""
         plan_rel = os.path.relpath(self.plan_dir, self.top)

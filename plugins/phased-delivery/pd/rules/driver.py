@@ -10,7 +10,7 @@ from pd.data.plan import is_outline
 from pd.data.records import stage_status
 
 # The steps an action names, in the order a phase takes them.
-KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "finish", "halt")
+KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "finish", "halt")
 
 
 class State(NamedTuple):
@@ -103,6 +103,7 @@ NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT
 
 PASSES = ("conformance", "structure", "reuse")
 PRACTICE_PASSES = ("structure", "reuse")
+TEST_STEPS = ("write", "review", "run")  # the steps of a `tests` action in the order taken
 BRIEF_TRIES = 3  # D4: tries of one brief in a run
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 SIZE_KINDS = ("limit", "growth", "split", "dense")  # measured kinds the reviser resolves before the ladder does
@@ -112,7 +113,7 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
 _STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "commit": "build",
-         "review": "review", "fix": "fix", "finish": "finish"}
+         "tests": "tests", "review": "review", "fix": "fix", "finish": "finish"}
 
 
 def next_action(state: State) -> Action:
@@ -275,12 +276,22 @@ def _count(run, key, sid):
 
 
 def _stages(state, run, **extra):
-    """Build the first stage not done in build order; with every stage done, review."""
+    """Build the first stage not done in build order; with every stage done, the tests step not done, then review."""
     order = build_order(state.stages)
     sid = next((x for x in order if stage_status(state.stages[x]) != "done"), None)
-    chosen = _build(state, sid, run) if sid else Action("review", None, {"round": 1, "passes": list(PASSES),
-                                                                        "run": run})
+    chosen = _build(state, sid, run) if sid else _tests_then_review(state, run)
     return Action(chosen.kind, chosen.stage, {**chosen.args, **extra})
+
+
+def _tests_then_review(state, run):
+    """The first step of the `tests` action not in record.tests.done; with all done, review round 1."""
+    done = state.phase["record"].get("tests", {}).get("done", [])
+    # a review after `run` would commit removes and cuts that were never run
+    skipped = () if state.settings.get("test_review", True) and "run" not in done else ("review",)
+    step = next((x for x in TEST_STEPS if x not in done and x not in skipped), None)
+    if step:
+        return Action("tests", None, {"step": step, "run": run})
+    return Action("review", None, {"round": 1, "passes": [*PASSES, "tests"], "run": run})
 
 
 def build_order(stages):
@@ -421,6 +432,10 @@ def _after_commit(state, last, run):
                                                                                    last["stage"]), "run": run})
 
 
+def _after_tests(state, _last, run):
+    return _stages(state, run)
+
+
 def _after_review(_state, last, run):
     return Action("fix", None, {"round": last["round"], "found": last["found"], "run": run})
 
@@ -455,4 +470,4 @@ def _after_finish(_state, last, run):
 
 _AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
-          "finish": _after_finish}
+          "tests": _after_tests, "finish": _after_finish}

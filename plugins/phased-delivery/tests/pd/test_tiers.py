@@ -96,8 +96,7 @@ def test_needs_count_changed_modules(tmp_path):
     (tmp_path / "repo" / "src").mkdir(parents=True)
     for path in ["src/one.py", *cited]:
         (tmp_path / "repo" / path).write_text("value = 1\nother = 2\n")
-    proves = {"test": "src/one.py", "kind": "outcome", "action": "writes", "proves": "one exists", "outcome": "O1"}
-    one = stage("Edit one", "first", "src/one.py", [proves], "python3 src/one.py")
+    one = stage("Edit one", "first", "src/one.py", check="python3 src/one.py")
     one["brief"]["files"][0]["action"] = "edit"
     one["brief"]["context"]["code_read"] = [{"where": f"{p}:1-2", "shows": "value", "fact": "f"} for p in cited]
     repo = make_repo(tmp_path, {**STAGES, "01.1": one})

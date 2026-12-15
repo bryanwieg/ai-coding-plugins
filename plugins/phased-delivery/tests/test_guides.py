@@ -60,7 +60,7 @@ def test_coding_direction_only_for_builders():
     assert [r for r in ["no closing lines", "no choices for the user"] if r not in report] == []
     assert "Reuse:" not in report
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
-                                                           "structure-reviewer.md", "reuse-reviewer.md")] + \
+                                                           "code-reviewer.md", "reuse-reviewer.md")] + \
              [skills / "plan-in-phases" / f"{n}.md" for n in PLANNING]
     coding = ["within the measured limits", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
@@ -87,7 +87,7 @@ def test_no_undefined_judgment_words():
 
 def test_practice_reviewer_guides():
     guides = ROOT / "skills" / "implement-in-phases"
-    kinds = {"structure-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"],
+    kinds = {"code-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"],
              "reuse-reviewer.md": ["orphan", "unreferenced", "residue", "duplicate", "forbidden", "candidate",
                                    "existing"]}
     shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
@@ -99,7 +99,7 @@ def test_practice_reviewer_guides():
         assert [k for k in names if f"| `{k}` |" not in text] == []
         assert [p for p in shared if p not in text] == []
         assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
-    structure = " ".join((guides / "structure-reviewer.md").read_text().split())
+    structure = " ".join((guides / "code-reviewer.md").read_text().split())
     assert "in the same file first, then in the same directory" in structure
     assert "The driver runs round 2 itself, without a model" in structure
     assert "review-structure-r2" not in structure
@@ -185,7 +185,7 @@ def test_guides_ask_for_process_line():
                for n in ("stage-builder.md", "revise-guide.md"))
     assert "`reason.paths`" in texts["stage-builder.md"] and "outside <path>" not in texts["stage-builder.md"]
     reviewer = texts["phase-reviewer.md"]
-    structure = " ".join((guides / "structure-reviewer.md").read_text().split())
+    structure = " ".join((guides / "code-reviewer.md").read_text().split())
     for text in (reviewer, structure):
         assert all(f"- `{field}`" in text for field in ("findings", "verdict", "handoff", "process")), text
         assert "`process`: one sentence" in text and "or null for none" in text
@@ -238,7 +238,7 @@ def test_out_of_reach_is_routed():
             "change only needs files outside its stage's files keeps `fix` or `remove`, with those paths in "
             "`fix_paths`: the driver moves it to the stage that owns them all, or sends it to the reviser.")
     texts = {n: " ".join((guides / n).read_text().split())
-             for n in ("structure-reviewer.md", "reuse-reviewer.md", "phase-reviewer.md")}
+             for n in ("code-reviewer.md", "reuse-reviewer.md", "phase-reviewer.md")}
     assert [n for n, t in texts.items() if rule not in t] == []
 
 
@@ -254,7 +254,7 @@ def test_measure_rules_in_guides():
     from pd import measure
     skills = ROOT / "skills" / "implement-in-phases"
     builder = " ".join((skills / "stage-builder.md").read_text().split())
-    reviewer = " ".join((skills / "structure-reviewer.md").read_text().split())
+    reviewer = " ".join((skills / "code-reviewer.md").read_text().split())
     rows = dict(re.findall(r"\| ([A-Z][^|]+?) \| (\d+) \|", builder))
     assert sorted(int(v) for v in rows.values()) == sorted(measure.LIMITS.values())
     rules = measure.DENSE_RULES + measure.SPLIT_RULES
@@ -298,7 +298,7 @@ def unwritten(*terms):
 def test_guides_describe_linters():
     skills = ROOT / "skills"
     wanted = {"plan-in-phases/SKILL.md": ["`linters`", "`files`", "`command`", "`level`"],
-              "implement-in-phases/structure-reviewer.md": ["| `lint` |"]}
+              "implement-in-phases/code-reviewer.md": ["| `lint` |"]}
     texts = {name: " ".join((skills / name).read_text().split()) for name in wanted}
     missing = [(name, t) for name, terms in wanted.items() for t in terms if t not in texts[name]]
     if missing:
@@ -317,21 +317,21 @@ def test_guides_describe_session_steps():
 
 # each planning layer has its own depth of research: signatures, units, then lines
 RESEARCH = "Research for this layer"
-PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
-OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
+PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Conventions", "Size", "Problems", "Findings"]
+OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Conventions", "Size", "Problems", "Findings"]
 PLANNING_TERMS = [
     ("layer-plan", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"], PLAN_INPUTS,
      ["jumping to code", "interfaces first", "pattern", "stops at the signature"]),
     ("layer-outline", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
      ["jumping to code", "splitting one behaviour", "padding uses", "to the unit"]),
     ("layer-brief", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"],
-     ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Items", "Plan-check problems"],
+     ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Conventions", "Items", "Plan-check problems"],
      ["ignoring the needs lines", "padding uses", "item_answers", "to the line"]),
     ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
-     ["Layer", "Plan folder", "Spec", "Design", "Self-hosted", "Problems"],
+     ["Layer", "Plan folder", "Spec", "Design", "Conventions", "Self-hosted", "Problems"],
      ["whole module in one stage", "pattern", "Self-hosted format changes"]),
     ("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
-     ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems"], ["padding uses", "split candidate"]),
+     ["Layer", "Phase", "Plan folder", "Spec", "Design", "Conventions", "Problems"], ["padding uses", "split candidate"]),
 ]
 
 

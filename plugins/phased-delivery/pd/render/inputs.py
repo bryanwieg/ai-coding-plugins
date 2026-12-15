@@ -14,6 +14,19 @@ def bullets(items, fmt) -> list[str]:
     return [f"- {fmt(x)}" for x in items] or ["none"]
 
 
+def nested(title: str, items, fmt) -> list[str]:
+    """`- title:` with the bullets of items under it, indented, or `none`."""
+    return [f"- {title}:", *(f"  {line}" for line in bullets(items, fmt))]
+
+
+def outcome_line(x: dict) -> str:
+    return f"{x['id']} {x['title']}: {x['observable']} Check: {x['how_to_check']}"
+
+
+def importer_line(hit: tuple[str, list[str]]) -> str:
+    return f"`{hit[0]}` imports " + ", ".join(f"`{p}`" for p in hit[1])
+
+
 def decision_line(x: dict) -> str:
     return f"{x['id']}: {x['text']} Reason: {x['reason']}"
 

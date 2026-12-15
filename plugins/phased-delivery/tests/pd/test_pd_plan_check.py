@@ -61,10 +61,9 @@ FILES = {
     P1 + "01.2.json": stage("wire it in", "after 01.1", "under 30",
                             [{"path": "app/views.py", "action": "edit", "role": "login calls check_rate"},
                              {"path": "tests/test_limit.py", "action": "create", "role": "the outcome test"}],
-                            [], ["check_rate", "login"],
-                            [{"test": "tests/test_limit.py::test_sixth", "kind": "outcome", "action": "writes",
-                              "proves": "p", "outcome": "O1"}]),
+                            [], ["check_rate", "login"]),
 }
+SIXTH = {"test": "tests/test_limit.py::test_sixth", "kind": "outcome", "action": "writes", "proves": "p", "outcome": "O1"}
 STALE = {"where": "app/views.py:1", "shows": "def logout", "fact": "f"}
 
 
@@ -225,6 +224,12 @@ def suite_check(f):
     brief(f, "01.2")["checks"] = ["python -m pytest -q tests/test_limit.py", "python -m pytest -q"]
 
 
+def sixth_listed(f):
+    """01.2 committed with its outcome test: only an unbuilt stage is refused for listing tests."""
+    brief(f, "01.2")["tests"].append(dict(SIXTH))
+    f[P1 + "01.2.json"]["record"] = {"commit": "abc1234"}
+
+
 def set_(sid, **fields):
     return lambda f: brief(f, sid).update(fields)
 
@@ -276,7 +281,7 @@ ERRORS = [
         kinds("interfaces", "internals")(f), foreign_decision(f), f[P1 + "phase.json"]["brief"]["notes"].append("Follows D2.")), (), {"standalone"}, False),
     ("stage id outside its phase", lambda f: f.update({P1 + "02.1.json": f[P1 + "01.2.json"]}), (), {"id"}, True),
     ("use without provider", lambda f: brief(f, "01.1")["provides"].clear(), (), {"ref"}, True),
-    ("outcome test without outcome", lambda f: brief(f, "01.2")["tests"][0].pop("outcome"), (),
+    ("outcome test without outcome", lambda f: (sixth_listed(f), brief(f, "01.2")["tests"][0].pop("outcome")), (),
      {"tests"}, True),
     # a stage failing its schema is dropped, so 01.2 names a stage and a contract that are gone
     ("brief field unknown", set_("01.1", newer_field=1), (), DROPPED, True),
@@ -292,9 +297,9 @@ ERRORS = [
             "more", "after 01.2", "under 30", [{"path": "app/views.py", "action": "edit", "role": "r"}], [],
             ["login"])})), (), {"phase", "kind", "depends"}, False),
     ("suite as a stage check", suite_check, (), {"checks"}, False),
-    ("written test unrun", set_("01.2", checks=["python -m pytest -q tests/test_limit.py::test_other"]),
+    ("written test unrun", lambda f: (sixth_listed(f), set_("01.2", checks=["python -m pytest -q tests/test_limit.py::test_other"])(f)),
      (), {"tests"}, False),
-    ("written test's file unrun", set_("01.2", checks=["python -m pytest -q tests/test_other.py"]),
+    ("written test's file unrun", lambda f: (sixth_listed(f), set_("01.2", checks=["python -m pytest -q tests/test_other.py"])(f)),
      (), {"tests"}, False),
     ("unlisted fixture", lambda f: brief(f, "01.2").update(goal="compare with tests/fixtures/old.json."),
      (), {"fixture"}, False),
@@ -320,7 +325,7 @@ def test_errors(tmp_path, change, flags, expected, blocked):
 # --- passes: (id, change, flags); each checks with no error ---------------------------------------------------------
 PASSES = [
     ("example", lambda _: None, ()),
-    ("no stage lists a test", lambda f: (brief(f, "01.1")["tests"].clear(), brief(f, "01.2")["tests"].clear()), ()),
+    ("a built stage lists a test", sixth_listed, ()),
     ("outline without phase.json", lambda f: f.pop(P1 + "phase.json"), ("--outline",)),
     ("valid citation", append("01.2", "context", "code_read", cite("app/views.py:1-2", "def login")), ()),
     ("unknown record field", lambda f: f[P1 + "01.1.json"]["record"].update(attempts=[NEWER_ATTEMPT]), ()),
@@ -427,9 +432,9 @@ def test_shape_type_outside_existing(tmp_path):
 def test_written_tests_run_by_checks(tmp_path):
     for covered in ("python -m pytest -q tests/test_limit.py::test_sixth", "python -m pytest -q tests/test_limit.py",
                     "python -m pytest -q tests/test_limit.py -k limit", "python3 scripts/check.py"):
-        rows = run(tmp_path, changed(set_("01.2", checks=[covered])))[1]
+        rows = run(tmp_path, changed(sixth_listed, set_("01.2", checks=[covered])))[1]
         assert not [x for x in rows if "run by none" in x["msg"]], covered
-    rows = run(tmp_path, changed(set_("01.2", checks=["python -m pytest -q tests/test_limit.py::test_other"])))[1]
+    rows = run(tmp_path, changed(sixth_listed, set_("01.2", checks=["python -m pytest -q tests/test_limit.py::test_other"])))[1]
     assert [x["msg"] for x in rows if "run by none" in x["msg"]] == [
         "tests/test_limit.py::test_sixth (writes) is run by none of the checks"]
 
@@ -468,13 +473,13 @@ def test_renders_plan_and_phase(tmp_path):
     decoy = tmp_path / "plan" / ".plan" / "plan.json"
     decoy.parent.mkdir(parents=True)
     decoy.write_text("not json")
-    code, rows, summary = run(tmp_path)
+    code, rows, summary = run(tmp_path, changed(sixth_listed))
     assert code == 0, rows
     assert sorted(summary["rendered"]) == [P1 + "phase.md", "plan.md"]
     assert "[01 rate limit](01-rate-limit/phase.md)" in (tmp_path / "plan" / "plan.md").read_text()
     md = phase_md(tmp_path)
     for line in ("# Phase 01: rate limit", "## 01.1 limiter", "## 01.2 wire it in",
-                 "| 01.2 | g | coding:0,comprehension:0,context:0,thinking:1 | after 01.1 | planned |",
+                 "| 01.2 | g | coding:0,comprehension:0,context:0,thinking:1 | after 01.1 | done |",
                  "writes `tests/test_limit.py::test_sixth` (outcome): the sixth failed login answers 429",
                  "- D1: Counts live in memory. Reason: single process",
                  "- `app/ratelimit.py` (create, 30-150): holds check_rate",
@@ -780,3 +785,10 @@ def test_quick_limits():
     assert [(x["file"], x["where"], x["kind"]) for x in found] == [
         ("plan.json", "phases", "phase"), ("01-a/phase.json", "01", "stages")]
     assert _quick({"phases": [phases[0], phases[2]]}, {k: v for k, v in stages.items() if k != "01.4"}) == []
+
+
+def test_unbuilt_stage_listing_a_test_is_refused(tmp_path):
+    listed = changed(lambda f: brief(f, "01.2")["tests"].append(dict(SIXTH)))
+    code, rows, _ = run(tmp_path, listed)
+    assert code == 1
+    assert [(x["where"], x["kind"]) for x in rows if x["level"] == "error"] == [("01.2", "tests")]

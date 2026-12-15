@@ -21,6 +21,7 @@ from test_pd_plan_check import (
     kinds,
     main,
     phased,
+    sixth_listed,
     run,
 )
 
@@ -66,7 +67,7 @@ def stage_json(root, sid):
 # --- the packet -----------------------------------------------------------------------------------------------------
 
 def test_packet_carries_plan_text(tmp_path):
-    files = changed(phased({"01": [], "02": ["01"]}, {"02.1": docs("02.1")}))
+    files = changed(phased({"01": [], "02": ["01"]}, {"02.1": docs("02.1")}), sixth_listed)
     files["plan.json"]["decisions"].append({"id": "D2", "text": "Docs come last.", "reason": "they describe code",
                                             "phases": ["02"]})
     files[P1 + "phase.json"] = {**PHASE, "brief": {**PHASE["brief"], "notes": ["Keep counts per address."],
@@ -92,7 +93,7 @@ def test_packet_carries_plan_text(tmp_path):
 
 def test_outcomes_sharing_a_test(tmp_path):
     # one parametrized test proving two outcomes: each line keeps its own outcome's text
-    files = changed()
+    files = changed(sixth_listed)
     files["plan.json"]["outcomes"].append({**files["plan.json"]["outcomes"][0], "id": "O2", "observable": "o2"})
     tests = brief(files, "01.2")["tests"]
     tests.append({**tests[0], "proves": "q", "outcome": "O2"})
