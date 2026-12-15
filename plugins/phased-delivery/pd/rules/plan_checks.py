@@ -30,9 +30,10 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
     for sid, s in stages.items():
         todo = not s["record"].get("commit") and scope in (None, s["phase"])
         earlier = {path for path, at in created if at < pos[sid]}
-        files = [problem(s["file"], sid, "files", msg) for msg in _file_msgs(s["brief"], present, earlier)]
+        files = ([problem(s["file"], sid, "files", msg) for msg in _file_msgs(s["brief"], present, earlier)]
+                 + _listed_tests(sid, s))
         per_stage += (_uses(sid, s, names) + (files if todo else [])
-                      + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written, todo))
+                      + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
     kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else _quick(plan, stages)
     return (_numbering(plan) + _decisions(plan) + _registry(plan, names) + _existing_paths(plan, present, stages)
             + _plan_shapes(plan) + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
@@ -184,10 +185,15 @@ def _order(sid, stages, pos):
     return found
 
 
-def _tests(sid, s, written, todo):
-    # a committed stage's brief is history, so only an unbuilt one is refused for listing tests (D6)
-    found = [problem(s["file"], sid, "tests", "lists tests; builders write no tests, so `tests` must be []")
-             ] if todo and s["brief"].get("tests") else []
+def _listed_tests(sid, s):
+    # only an unbuilt stage is refused: a committed stage's brief is history (D6)
+    if not s["brief"].get("tests"):
+        return []
+    return [problem(s["file"], sid, "tests", "lists tests; builders write no tests, so `tests` must be []")]
+
+
+def _tests(sid, s, written):
+    found = []
     for t in s["brief"].get("tests", []):
         if t["kind"] == "outcome" and t["action"] == "writes" and "outcome" not in t:
             found.append(problem(s["file"], sid, "tests", f"outcome test {t['test']} needs the id of its outcome "
