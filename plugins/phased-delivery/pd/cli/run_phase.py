@@ -30,6 +30,7 @@ from pd.services.run_context import context, say
 
 PROG = "python3 -m pd.cli.run_phase"
 BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list, "suite": str}
+OPTIONAL_KEYS = {"review_pair": (str, "a string"), "test_command": (str, "a string"), "test_review": (bool, "a boolean")}
 SNAPSHOT = "PHASED_DELIVERY_SNAPSHOT"
 
 
@@ -65,16 +66,15 @@ def _read_build(path):
             raise ValueError(f"{path}: missing key {key}")
         if not isinstance(build[key], kind) or (kind is list and not all(isinstance(x, str) for x in build[key])):
             raise ValueError(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
-    if not isinstance(build.get("review_pair", ""), str):
-        raise ValueError(f"{path}: review_pair must be a string")
+    for key, (kind, name) in OPTIONAL_KEYS.items():
+        if key in build and not isinstance(build[key], kind):
+            raise ValueError(f"{path}: {key} must be {name}")
     pins = build.get("stage_pairs", {})
     if not isinstance(pins, dict) or not all(isinstance(v, str) for v in pins.values()):
         raise ValueError(f"{path}: stage_pairs must be an object of strings")
     limit = build.get("test_limit", 3)
     if type(limit) is not int or limit < 1:
         raise ValueError(f"{path}: test_limit must be an integer above 0")
-    if not isinstance(build.get("test_command", ""), str):
-        raise ValueError(f"{path}: test_command must be a string")
     return build
 
 

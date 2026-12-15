@@ -204,4 +204,22 @@ def _existing_tests(ctx, base):
     return [(t, found) for t, found in hits if found]
 
 
-_KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer}
+def _test_reviewer(ctx, sid, extra):
+    """The test reviewer's items: the phase's outcomes and brief lines, the phase and test patch files in the run's
+    work folder, the writer's report, the new tests and the existing tests. Mock: fixed values, writing no file."""
+    del sid, extra
+    work = ctx.work
+    return _items(
+        ("outcomes", "plan.json outcomes", ["- Outcomes of the phase: none"]),
+        ("brief", "phase.json brief", ["- Role: none", "- Why: none", "- After: none"]),
+        ("phase patch", "git diff of non-test files since start_commit",
+         [f"- Phase diff: `{os.path.join(work, 'test-review-phase.patch')}`"]),
+        ("test patch", "git diff of the writer's test commit",
+         [f"- Test diff: `{os.path.join(work, 'test-review-tests.patch')}`"]),
+        ("writer report", "record.tests.writer folder", ["- Writer report: none"]),
+        ("new tests", "the writer report's tests", ["- New tests: none"]),
+        ("existing tests", "tracked test files importing changed code", ["- Existing tests: none"])), []
+
+
+_KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
+          "test-reviewer": _test_reviewer}

@@ -142,8 +142,18 @@ def test_writer(rows: list[dict], needs: dict | None, request: dict, fast: bool)
         return pick, "test-writer: sonnet medium not offered, the pass pick"
 
 
+def test_reviewer(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    """The offered row opus medium, else the review pick."""
+    try:
+        return pinned_row(rows, "opus medium", "test-reviewer"), "test-reviewer: the offered row opus medium"
+    except ValueError:
+        pick, _ = review(rows, needs, request, fast)
+        return pick, "test-reviewer: opus medium not offered, the review pick"
+
+
 ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "revise": revise,
-              "plan": plan, "outline": outline, "test-writer": test_writer}
+              "plan": plan, "outline": outline, "test-writer": test_writer,
+              "test-reviewer": test_reviewer}
 
 
 def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:

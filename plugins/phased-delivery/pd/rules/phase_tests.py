@@ -19,6 +19,20 @@ def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, lis
     return over + unlisted + missing
 
 
+def reviewer_verdicts(report: dict, tests: list[str]) -> dict[str, dict]:
+    """{file::name: its report entry} per new test in tests; a test the report leaves out is keep, an entry naming
+    no new test is dropped. Mock: gives no verdict."""
+    del report, tests
+    return {}
+
+
+def drop_test(path: str, text: str, name: str) -> str:
+    """text without the Python or Go test function name as added_tests names it; ValueError when text defines no
+    such test. Mock: gives text unchanged."""
+    del path, name
+    return text
+
+
 def _asserted(test):
     """The stripped assertion lines the parts of one reported test list."""
     lines = set()

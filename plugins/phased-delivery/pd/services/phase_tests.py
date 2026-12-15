@@ -26,12 +26,20 @@ def test_step(ctx, action) -> dict:
     step = action.args["step"]
     tests = phase_record(ctx).get("tests", {"done": [], "writer": None, "reviewer": None})
     writer = _write(ctx) if step == "write" else tests["writer"]
+    reviewer = _review(ctx, tests) if step == "review" else tests["reviewer"]
     result = {"failed": _run(ctx, writer)} if step == "run" else {}
     path = os.path.join(ctx.pdir, "phase.json")
     phase = load_json(path)  # read after the write step, whose calls add runs
-    record = {**phase["record"], "tests": {**tests, "done": [*tests["done"], step], "writer": writer}}
+    record = {**phase["record"], "tests": {**tests, "done": [*tests["done"], step], "writer": writer,
+                                                "reviewer": reviewer}}
     save_json(path, {**phase, "record": record})
     return result
+
+
+def _review(ctx, tests):
+    """record.tests.reviewer after the test-reviewer call and its removes and cuts. Mock: makes no call."""
+    del ctx
+    return tests["reviewer"]
 
 
 def _write(ctx):

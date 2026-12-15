@@ -202,6 +202,8 @@ def test_call_schema():
                               "tests": [{"test": "t.py::test_a", "outcomes": ["o"], "entry": "e", "parts": [part]}],
                               "failing": [], "conventions": [{"id": "C1", "rule": "r", "source": "s", "effect": "e",
                                                               "test": "t.py::test_a"}]}
+    samples["test-reviewer"] = {"process": None, "tests": [{"test": "t.py::test_a", "verdict": "cut", "failed": [2],
+                                                            "cut": ["assert x"], "reason": "r"}]}
     for kind in plan.REPORT_KINDS:
         found = plan.call_schema(kind)
         assert "definitions" in found and not {"anyOf", "oneOf", "allOf"} & found.keys(), kind

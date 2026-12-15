@@ -25,12 +25,12 @@
           "required": ["stage", "n", "fix", "tool", "model", "effort", "exit", "tokens", "cost", "cap",
                        "tool_calls", "premium", "result", "why", "commit"],
           "properties": {
-            "stage": {"enum": ["review", "prepare", "revise", "test-writer"]}, "n": {"type": "integer", "minimum": 0},
+            "stage": {"enum": ["review", "prepare", "revise", "test-writer", "test-reviewer"]}, "n": {"type": "integer", "minimum": 0},
             "fix": {"type": "boolean"}, "tool": {"type": "string"}, "model": {"type": "string"},
             "effort": {"type": "string"}, "exit": {"type": "integer"},
             "tokens": {"type": ["number", "null"]}, "cost": {"type": ["number", "null"]},
             "cap": {"type": ["number", "null"]}, "tool_calls": {"type": ["number", "null"]},
-            "premium": {"type": "boolean"}, "result": {"enum": ["review", "prepare", "revise", "test-writer"]},
+            "premium": {"type": "boolean"}, "result": {"enum": ["review", "prepare", "revise", "test-writer", "test-reviewer"]},
             "why": {"type": "string"}, "commit": {"type": "string"},
             "started": {"type": "string"}, "seconds": {"type": "integer", "minimum": 0},
             "beyond_pack": {"type": "integer", "minimum": 0}, "test_runs": {"type": "integer", "minimum": 0},
@@ -96,6 +96,8 @@
                 "verdicts": {"type": "object", "additionalProperties": false,
                   "required": ["keep", "cut", "remove"],
                   "properties": {"keep": {"type": "integer", "minimum": 0}, "cut": {"type": "integer", "minimum": 0},
-                                 "remove": {"type": "integer", "minimum": 0}}}}}}}}}
+                                 "remove": {"type": "integer", "minimum": 0}}},
+                "removed": {"type": "array", "items": {"type": "string"}},
+                "rejected": {"type": "string"}}}}}}}
   }
 }

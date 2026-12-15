@@ -35,10 +35,12 @@ GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE,
           "conformance": os.path.join(GUIDE_DIR, "phase-reviewer.md"),
           "structure": os.path.join(GUIDE_DIR, "structure-reviewer.md"),
           "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md"),
-          "test-writer": os.path.join(GUIDE_DIR, "test-writer.md")}
+          "test-writer": os.path.join(GUIDE_DIR, "test-writer.md"),
+          "test-reviewer": os.path.join(GUIDE_DIR, "test-reviewer.md")}
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 # the kinds whose calls end with a checked structured report
-SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer"})
+SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
+                          "test-reviewer"})
 
 
 def call_folder(work: str, label: str) -> str:

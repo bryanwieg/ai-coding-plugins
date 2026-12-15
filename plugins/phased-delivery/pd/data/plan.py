@@ -18,7 +18,8 @@ OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
 # each planning layer's answers part, beside its draft part in one schema for every step of a session (D1)
 ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
-REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer")  # the driver calls with a report
+# the driver calls with a report
+REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer")
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
