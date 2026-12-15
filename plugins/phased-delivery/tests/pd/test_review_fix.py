@@ -72,7 +72,7 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
                                                                   "commit": "c0", "started": "t"}}))
         out = edit(top, phase)
         log.calls.append((ask, pair["model"], folder))
-        if label.startswith("review"):
+        if ask["what"] == "review":
             return {"exit": 0, "report": out, "edited": False, "stderr": "", "folder": str(folder), "result": result,
                     **(more[0] if more else {})}
         report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label],
@@ -114,7 +114,7 @@ def measured_finding(kind, level, file, line, edited=True):
 
 
 def test_review_pair_pins_the_conformance_review(tmp_path, monkeypatch):
-    script = [("review", "done", reports()), ("review-structure", "done", reports())]
+    script = [("review", "done", reports()), ("code-reviewer", "done", reports())]
     ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
     ctx.settings = {**ctx.settings, "review_pair": "opus medium"}
     asked = []
@@ -124,14 +124,14 @@ def test_review_pair_pins_the_conformance_review(tmp_path, monkeypatch):
     review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure", "reuse"]}))
     # the conformance review takes the pinned row; the structure pass keeps its own pick
     assert asked[0] == ("review", "opus medium") and all(pin is None for _, pin in asked[1:])
-    assert [c[0]["label"] for c in log.calls] == ["review", "review-structure"]
+    assert [c[0]["label"] for c in log.calls] == ["review", "code-reviewer"]
 
 
 def test_review_and_fix(tmp_path, monkeypatch):
     dup = {"type": "reuse", "kind": "duplicate", "level": "high"}
     script = [("review", "done", reports(finding("01.1", "a.py", 1), finding("01.3", "c.py", 2, **dup))),
-              ("review-structure", "done", reports(finding("01.2", "b.py", 5, type="structure", kind="pattern",
-                                                           level="medium"))),
+              ("code-reviewer", "done", reports(finding("01.2", "b.py", 5, type="structure", kind="pattern",
+                                                        level="medium"))),
               ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n")),
               ("fix-01.3", "failed", nothing), ("fix-01.3", "failed", nothing), ("fix-01.3", "accepted", nothing),
               ("revise", "revised", nothing)]
@@ -226,8 +226,8 @@ def test_cut_short_review_leaves_no_file(tmp_path, monkeypatch):
         return reports(finding("01.2", "b.py", 5, type="structure", kind="pattern", level="low", size=None))(top, phase)
 
     capped = {"exit": 8, "report": None}
-    script = [("review-structure", "capped", nothing, capped), ("review-structure", "done", absent),
-              ("review-structure", "failed", nothing, {"exit": 1, "report": None, "stderr": "boom"})]
+    script = [("code-reviewer", "capped", nothing, capped), ("code-reviewer", "done", absent),
+              ("code-reviewer", "failed", nothing, {"exit": 1, "report": None, "stderr": "boom"})]
     ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, script)
     ctx.routing.route = lambda role, needs, asked: {"model": role, "effort": "high", "premium": role == "pass"}
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [], "not_measured": []})
@@ -280,13 +280,13 @@ def test_plan_gap_dropped(tmp_path, monkeypatch):
 def test_practice_passes_without_model(tmp_path, monkeypatch):
     ruling = finding("01.2", "b.py", 1, type="structure", kind="limit", level="high", action="mismeasured")
     ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, [
-        ("review-structure", "done", reports(ruling))])
+        ("code-reviewer", "done", reports(ruling))])
     measured = [measured_finding("limit", "high", "b.py", 1), measured_finding("candidate", "low", "b.py", 3, False)]
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": measured, "not_measured": []})
     for rnd in (1, 2):
         review_fix.carry(ctx, Action("review", None, {"round": rnd, "passes": ["structure", "reuse"]}))
     # only round 1's structure pass calls a model; the others' files have the driver's findings alone
-    assert [a["label"] for a, _model, _folder in log.calls] == ["review-structure"]
+    assert [a["label"] for a, _model, _folder in log.calls] == ["code-reviewer"]
     for name in ("review-reuse.json", "review-reuse-r2.json"):
         doc = json.loads((phase / name).read_text())
         assert doc["verdict"] == "ready"
@@ -299,7 +299,7 @@ def test_practice_passes_without_model(tmp_path, monkeypatch):
 def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
     needs_b = {"needs": "b.py", "paths": ["b.py"], "why": "b.py holds it"}
     script = [("review", "done", reports(finding("01.1", "a.py", 1))),
-              ("review-structure", "done", reports()),
+              ("code-reviewer", "done", reports()),
               ("fix-01.1", "failed", nothing, {"reason": needs_b}),
               ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs_b}),
               ("fix-01.2", "accepted", nothing)]
@@ -316,7 +316,7 @@ def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
 def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
     needs_c = {"needs": "c.py", "paths": ["c.py"], "why": "c.py holds it"}
     script = [("review", "done", reports(finding("01.1", "a.py", 1, fix_paths=["b.py"]))),
-              ("review-structure", "done", reports()),
+              ("code-reviewer", "done", reports()),
               ("fix-01.2", "accepted", nothing, {"result": "stopped", "reason": needs_c}),
               ("revise", "revised", nothing)]
     ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
@@ -345,7 +345,7 @@ def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
     """O5: 01.1's fix takes m0 high, its build's pair, and forks the build's session from the build attempt's
     session.folder, recorded as a fork; 01.3's build took m9, so its fix has no session in its call or attempt."""
     script = [("review", "done", reports(finding("01.1", "a.py", 1), finding("01.3", "c.py", 2))),
-              ("review-structure", "done", reports()), ("fix-01.1", "accepted", nothing),
+              ("code-reviewer", "done", reports()), ("fix-01.1", "accepted", nothing),
               ("fix-01.3", "accepted", nothing)]
     ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
     ctx.models.config = os.path.join(ctx.work, "claude-config")
@@ -376,7 +376,7 @@ def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
 
 def test_second_fix_forks_the_build_not_the_failed_fix(tmp_path, monkeypatch):
     """01.1's fix fails on its build's pair and is tried again on that pair: both fixes fork the build's folder."""
-    script = [("review", "done", reports(finding("01.1", "a.py", 1))), ("review-structure", "done", reports()),
+    script = [("review", "done", reports(finding("01.1", "a.py", 1))), ("code-reviewer", "done", reports()),
               ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n"))]
     ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
     monkeypatch.setattr(review_fix, "stage_pair", lambda *a: {"model": "m0", "effort": "high", "premium": False})

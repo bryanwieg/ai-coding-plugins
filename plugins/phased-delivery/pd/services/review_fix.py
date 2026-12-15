@@ -28,6 +28,7 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
          ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json",
          ("tests", 1): "review-tests.json"}
+LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name (D5)
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the reuse pass gets every other kind
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
@@ -87,7 +88,7 @@ def _pass(ctx, stages, kind, rnd, standard=False):
                      else _practice(ctx, stages, (kind, rnd)))
     pair = route(ctx, "review", {}, {}) if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
-    ask = _ask(name[:-5], kind, None, lines, "review")
+    ask = {**_ask(LABELS.get(kind, name[:-5]), kind, None, lines, "review"), "file": name}
     res = _review_call(ctx, ask, pair)
     invalid = "" if res["exit"] else report_problems(path)
     if invalid:
@@ -111,7 +112,7 @@ def _review_call(ctx, ask, pair):
     res = call(ctx, ask, pair)
     keep_handoff(ctx, res)
     if not res["exit"]:
-        write_review(os.path.join(ctx.pdir, ask["label"] + ".json"), res["report"])  # a pass's label names its file
+        write_review(os.path.join(ctx.pdir, ask["file"]), res["report"])
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     record_charged(ctx, "review", pair, res, {})

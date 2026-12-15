@@ -498,11 +498,11 @@ def test_review_from_structured_output(tmp_path):
     assert read(repo, "review-structure.json") == {"findings": [{k: v for k, v in noted.items() if k != "size"}],
                                                    "verdict": "ready"}
     work = tmp_path / "work"
-    for label, kind in (("review", "conformance"), ("review-structure", "structure")):
+    for label, kind in (("review", "conformance"), ("code-reviewer", "structure")):
         folder = [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name))
                   if p.is_dir() and p.name.split("-", 1)[1] == label][-1]
         assert validate(json.loads((folder / "report.json").read_text()), call_schema(kind)) == [], label
-    first, second = call_inputs(work, "review-structure")
+    first, second = call_inputs(work, "code-reviewer")
     assert "- The last report's problems:" not in first and "- The last report's problems:" in second, second
     twice = make_repo(tmp_path / "twice")
     result = drive(twice, [*HAPPY[:3], review_report("ready", broken), review_report("ready", broken)])
@@ -537,7 +537,7 @@ def test_fix_paths_outside_revised(tmp_path):
     drive(repo, steps)
     labels = call_labels(tmp_path / "work")
     assert "revise" in labels and "fix-01.1" not in labels, labels
-    assert labels[labels.index("review-structure") + 1] == "revise", labels
+    assert labels[labels.index("code-reviewer") + 1] == "revise", labels
     [problem] = call_inputs(tmp_path / "work", "revise")
     assert "- Problem:" in problem and "src/three.txt" in problem, problem
     assert read(repo, "phase.json")["record"]["review_restarts"] == 1
@@ -597,7 +597,7 @@ HANDED = [REVISED_NOTHING,
                                  "line": 1, "evidence": "e", "action": "fix"}]), *PRACTICE,
           {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}]
 INPUTS_KINDS = {"prepare": "prepare", "revise": "revise", "build-01.1": "build", "build-01.2": "build",
-                "fix-01.1": "fix", "review": "conformance", "review-structure": "structure"}
+                "fix-01.1": "fix", "review": "conformance", "code-reviewer": "structure"}
 
 
 def inputs_record(folder):

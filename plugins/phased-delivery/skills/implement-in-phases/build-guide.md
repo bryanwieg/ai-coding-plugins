@@ -480,13 +480,13 @@ function), and one pass of its own:
   also made with `--function-context`, and the earlier calls' handoffs; it
   gives its report as structured output, from which the driver writes
   `review.json`;
-- structure: [structure-reviewer.md](structure-reviewer.md), with the
+- structure, the code-reviewer: [code-reviewer.md](code-reviewer.md), with the
   whole context pack and no handoffs, reporting the same way for
   `review-structure.json`;
 - leftovers and reuse: no call; the driver writes `review-reuse.json` with
   only its own measured findings, a `candidate` among them noted.
 
-The structure pass runs on the `pass` pick (`route --role pass`)
+The code-reviewer runs on the `pass` pick (`route --role pass`)
 and gets the `Measured input`: the phase's files measured
 from `start_commit`, as a bullet per finding of the pass's kinds, or
 `none`, and the files not measured. The reviewer adds the findings the
