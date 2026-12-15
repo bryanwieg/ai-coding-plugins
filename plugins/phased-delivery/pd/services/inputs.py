@@ -5,10 +5,11 @@ import itertools
 import os
 
 from pd.data.files import load_json
-from pd.data.plan import read_plan
+from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
 from pd.rules.driver import PASSES
-from pd.services.run_context import phase_record, read_stages
+from pd.services.run_context import phase_number, phase_record, read_stages
+from pd.services.sources import imported
 
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
@@ -86,9 +87,7 @@ def _review(ctx, kind, extra):
     """The conformance review gets the phase's phase.md and the handoffs, and no Helpers or Headroom; the structure
     and reuse passes no handoffs: each gets what its guide uses."""
     rec = phase_record(ctx)
-    head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]),
-                  ("diff", "phase.json start_commit",
-                   [f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"]))
+    head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), _diff(rec))
     instructions = ("instructions", "project instructions", [ctx.instructions])
     if kind != "conformance":
         return [*head, *_items(instructions, (kind, "driver", extra),
@@ -100,6 +99,10 @@ def _review(ctx, kind, extra):
                            ("phase.md", "phase.md", ["- The phase's phase.md:", "", phase_md]),
                            ("phase pack", "pack of the phase's stages", [_phase_pack(ctx, ("helpers", "headroom"))]))
             ], []
+
+
+def _diff(rec):
+    return "diff", "phase.json start_commit", [f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"]
 
 
 def _split(ctx, sid):
@@ -168,15 +171,37 @@ def _run_folders(ctx, phase_dir):
 
 def conventions_line(top: str) -> list[str]:
     """The Conventions input line naming top's CONVENTIONS.md when that file exists, else none."""
-    del top
-    return []
+    path = os.path.join(top, "CONVENTIONS.md")
+    return [f"- Conventions: `{path}`"] if os.path.exists(path) else []
 
 
 def _test_writer(ctx, sid, extra):
-    """The test writer's items and context sections: the phase's outcomes, the test command, test_limit and the
-    existing tests of the phase's changed code."""
-    del ctx, sid, extra
-    return [], []
+    """The test writer's items: the phase's outcomes, brief lines and diff, the test command, test_limit, the
+    existing tests of the phase's changed code and the Conventions line; no context sections."""
+    del sid, extra
+    pj = load_json(os.path.join(ctx.pdir, "phase.json"))
+    brief, number = pj["brief"], phase_number(ctx)
+    outcomes = [x for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"] if x.get("phase") == number]
+    command = ctx.settings.get("test_command")
+    return _items(
+        ("outcomes", "plan.json outcomes", render.nested("Outcomes of the phase", outcomes, render.outcome_line)),
+        ("brief", "phase.json brief", [f"- Role: {brief['role']}", f"- Why: {brief['why']}",
+                                       f"- After: {brief['after']}", f"- Test budget: {brief['test_budget']}"]),
+        _diff(pj["record"]),
+        ("test command", "build.json test_command",
+         [f"- Test command: `{command}`" if command else "- Test command: none; no new test is run"]),
+        ("test limit", "build.json test_limit", [f"- Test limit: {ctx.settings.get('test_limit', 3)}"]),
+        ("existing tests", "tracked test files importing changed code",
+         render.nested("Existing tests", _existing_tests(ctx, pj["record"]["start_commit"]), render.importer_line)),
+        ("conventions", "CONVENTIONS.md", conventions_line(ctx.top))), []
+
+
+def _existing_tests(ctx, base):
+    """(test file, the changed non-test files it imports) of each tracked Python or Go test file importing one."""
+    changed = {p for p in ctx.git.changed_since(base) if not is_test(p)}
+    tests = sorted(t for t in ctx.git.tracked() if is_test(t) and t.endswith((".py", ".go")))
+    hits = [(t, sorted(changed & set(imported(ctx.top, t)))) for t in tests]
+    return [(t, found) for t, found in hits if found]
 
 
 _KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer}
