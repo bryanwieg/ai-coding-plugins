@@ -9,7 +9,7 @@ import pytest
 
 from pd.effects.commands import Watch
 from pd.effects.fakes import FakeClock, FakeProc, FakeRunner, Spawn
-from pd.effects.models import Models
+from pd.effects.models import NAVIGATION, Models
 from pd.effects.system import Completed
 
 PAIR = {"model": "claude-sonnet-5-5", "effort": "high", "cap_usd": 3.0}
@@ -62,7 +62,9 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     cmd, cwd, env, stdin = next(c for c in runner.calls if c[0][:2] == ["claude", "-p"])
     assert cwd == str(tmp_path)
     assert [f for f in FLAGS if not has(cmd, f)] == []
-    assert has(cmd, ["--append-system-prompt-file", str(tmp_path / "guide.md")])
+    directions = "# Directions\n" + Path(NAVIGATION).read_text()
+    assert has(cmd, ["--append-system-prompt-file", str(folder / "system.md")])
+    assert (folder / "system.md").read_text() == directions and "LSP tool" in directions
     assert {"--settings", "--permission-mode"} <= set(cmd)
     assert env["CLAUDE_CODE_SHELL_PREFIX"].endswith("shell-log.sh")
     assert env["CLAUDE_CODE_ENTRYPOINT"] == "phased-delivery"  # replaces an inherited "cli"
@@ -70,7 +72,7 @@ def test_call_flags_and_files(tmp_path, monkeypatch):
     inputs = (folder / "inputs.md").read_text()
     assert stdin == inputs and "- Stage: 02.1\n- Check: pytest\n" in inputs
     assert str(folder / "context.md") in inputs and (folder / "context.md").read_text() == "# Context\n"
-    assert (folder / "prompt.md").read_text() == "# Directions\n" + inputs
+    assert (folder / "prompt.md").read_text() == directions + inputs
     assert {"stream.jsonl", "stderr.txt", "live.log", "progress.log", "report.md", "commands"} <= {
         p.name for p in folder.iterdir()}
     assert (folder / "stream.jsonl").read_text() == INIT + RESULT

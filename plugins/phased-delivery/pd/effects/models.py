@@ -18,6 +18,9 @@ UNKNOWN = "unknown"
 OWN = "phased-delivery@ai-coding-plugins"
 SHELL_LOG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                          "scripts", "shell-log.sh")
+# appended to every call's guide: each call has the LSP tool, whichever guide it runs
+NAVIGATION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          "skills", "implement-in-phases", "navigation.md")
 STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
@@ -65,7 +68,7 @@ class Models:
 
     def call(self, guide: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
              limits: dict) -> CallResult:
-        """Run one call with the directions file guide and the input lines, at pair's model, effort and cap_usd;
+        """Run one call with the directions file guide, navigation.md after it, and the input lines, at pair's model, effort and cap_usd;
         pair's json_schema, when given, is the output's --json-schema and its tools the call's tools.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
 
@@ -78,15 +81,18 @@ class Models:
             self.say(f"pd.effects.models: {pair['session'].get('after')}/session.json is missing, malformed or holds "
                      "no session id in UUID form; the call is refused")
             return CallResult(1, *(UNKNOWN,) * 6, "")
-        with open(guide) as g:
-            write(os.path.join(folder, "prompt.md"), g.read() + given)  # the whole call, for reading
+        with open(guide) as g, open(NAVIGATION) as n:
+            directions = g.read() + n.read()
+        system = os.path.abspath(os.path.join(folder, "system.md"))
+        write(system, directions)
+        write(os.path.join(folder, "prompt.md"), directions + given)  # the whole call, for reading
         settings, think = self._fixed_flags()
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
                "--max-budget-usd", step.budget, "--settings", settings, *schema,
                "--tools", ",".join(pair.get("tools", BUILD_TOOLS)), "--strict-mcp-config", "--disable-slash-commands",
                *think,
-               "--append-system-prompt-file", os.path.abspath(guide), "--exclude-dynamic-system-prompt-sections",
+               "--append-system-prompt-file", system, "--exclude-dynamic-system-prompt-sections",
                "--permission-mode", os.environ.get("CLAUDE_BUILD_PERMISSIONS") or "acceptEdits",
                *step.flags, "--output-format", "stream-json", "--verbose",
                "--include-partial-messages", "--forward-subagent-text"]
