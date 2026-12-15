@@ -14,9 +14,11 @@ Inputs the orchestrator fills in:
 - Diff of the phase: `<command or base commit, for example git diff <base>>`
 - Edits that were present before the phase and are not part of it: `<list or "none">`
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
+- Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Stages with no check commands, which only this review checks: `<stage ids or "none">`
 - Stage kinds in this phase: `<levels, such as interfaces, internals, or "none">`
 - Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (build.json's suite, which the driver ran once on the built phase)
+- Tests the phase changed or removed: one nested bullet per existing test, `file::name (changed)` or `file::name (removed)`, or `none`
 - The phase's `phase.md`: the phase and every stage brief, as rendered for this review; do not read it again
 - The context pack of every stage of the phase, each excerpt once, with the changes since the phase began, without Helpers and Headroom, and the handoffs of earlier calls
 
@@ -28,8 +30,8 @@ your own assumptions about the codebase: open the files.
 
 Report only the finding types listed under "What counts as a finding", each
 with evidence; anything else is not a finding, however true. Do not report
-wording or style. The structure pass reviews the code's structure, and
-code nothing calls and duplicated logic are covered by the structure pass
+wording or style. The code-reviewer pass reviews the code's structure, and
+code nothing calls and duplicated logic are covered by the code-reviewer pass
 and the driver's measured reuse findings; do not report those here, not
 even duplication the measurer cannot see, and do not report again a kind
 the measurer reports.
@@ -73,7 +75,7 @@ again after the fixes and halts while it still fails.
   does); an existing test the phase changed still checks what it checked,
   for the new behaviour, and was not weakened or deleted to pass.
 - **Assumptions:** the phase's assumptions still hold in the built code.
-- **Rules:** project rules and limits are kept.
+- **Rules:** project rules and limits are kept, and the diff breaks no entry of the file named by `- Conventions:`.
 - **Unasked-for code:** options and wrappers no brief asks for.
 
 ## Focus per stage kind
@@ -98,10 +100,10 @@ types below are the same for every kind.
 | `internal-check` | a validation or error check on data this code produced or received through a settled contract | a check at an external input a brief lists |
 | `bug` | the code does something a brief's goal, contract or behaviour rule says it must not, or breaks a caller or another stage's contract; shown by a run or a cited line | behaviour the brief leaves to the builder |
 | `not-done` | a "Done when" item or the phase's "After" does not hold | an item you could only check by reading and have no reason to doubt |
-| `test` | an existing test the phase changed fails, is flaky, or was weakened or deleted where the brief's behaviour change does not explain it | a missing test: builders write none; a test you would structure differently |
+| `test` | an existing test the phase changed fails, is flaky, or was weakened or deleted where the brief's behaviour change does not explain it; a test listed under `Tests the phase changed or removed` that the brief's behaviour and its failed check do not explain | a missing test: builders write none; a test you would structure differently |
 | `assumption` | a phase assumption is false in the built code; say in `evidence` which later phase or earlier architecture it affects | |
-| `rule` | a project rule or limit is broken | |
-| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the structure pass and the driver's measured reuse findings cover those |
+| `rule` | a project rule or limit is broken; the diff breaks an entry of the file named by `- Conventions:` | |
+| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the code-reviewer pass and the driver's measured reuse findings cover those |
 
 ## Report
 

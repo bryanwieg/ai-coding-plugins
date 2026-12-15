@@ -9,6 +9,7 @@ Inputs:
 - Phase folder: `<plan>/NN-name`
 - Problem: `<the failed stage and what failed, the review finding, or "none" before the phase is built>`
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
+- Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - For a failed stage, its stage packet; then a context pack under its own
   `Context pack:` heading: the failed stage's, or every stage of the phase's
   before the phase is built

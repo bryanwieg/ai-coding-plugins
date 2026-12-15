@@ -8,6 +8,7 @@ Inputs the orchestrator fills in:
 
 - Phase folder: `<plan>/NN-name` (read its `phase.md`; the stage files `NN.n.json` hold each brief's `files` and `provides`)
 - Diff of the phase: `<base commit>`, all its stage and fix commits at once
+- Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Round: `1` or `2`
 - Measured findings: the measurer's findings on the phase's files, each with file, line, kind, metric, value, limit and level, `candidate` findings included
 - Reuse lines: each builder's `Reuse: <new function>: searched <terms>; considered <function | none found>` lines, one per new function
@@ -37,7 +38,7 @@ repository for an `existing` function instead.
 You review what the phase left behind and what it wrote again that already
 exists. Read the diff and the code; open the files. Report only the finding
 types `leftover` and `reuse` with the kinds in the table below. Anything
-else is not a finding of this pass: the conformance and structure passes
+else is not a finding of this pass: the conformance and code-reviewer passes
 cover the rest.
 
 Every turn re-reads the whole conversation, so each costs as much as
