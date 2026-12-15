@@ -105,6 +105,9 @@ offers:
 - `top` (the premium reviser and the review of a phase with a demanding stage)
   takes the highest-rated premium row while the premium budget has room, else
   the review pick.
+- `test-writer` (the phase's test writer) takes the row sonnet medium and
+  `test-reviewer` (its reviewer) the row opus medium, each the pass or review
+  pick when the tool does not offer that row.
 - `plan` (the plan layer's call) routes as a build at needs 2, 2, 2, 0, and
   `outline` (a phase's outline call) as a build at that phase's needs; the
   table's `plan_pair` and `outline_pair` in `build.json` pin their rows. Their
@@ -286,7 +289,11 @@ of each stage, spec and design quotes, code
 citations, found by their shows words with line numbers as hints, no code
 in briefs). Builders write no tests: a stage's `tests` list is `[]`, no
 check asks for a test per outcome, and the stage gate fails a build or fix
-whose change adds a test function (`adds tests: file::name`). It also warns, never failing a run: `script-tests` for a
+whose change adds a test function (`adds tests: file::name`). A non-empty
+`tests` list in a stage file not yet committed is a plan-check error of kind
+`tests` at the stage's id (message: builders write no tests, so `tests`
+must be `[]`); a committed stage's list is history and passes. The phase's
+tests come from the test step after the stages (see The phase driver). It also warns, never failing a run: `script-tests` for a
 tracked test file that names a file the stage edits but is in neither the
 stage's files nor its checks, and `spec-numbers` for a number in the spec
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
@@ -448,14 +455,19 @@ plan's `build.json` has four required keys, `instructions`,
 `subject_suffix`, `trailers` and `suite`, the command that runs the
 project's whole test suite from the repository root (`''` for none), and
 the optional practice settings `helpers`, `limits`, `linters` and `premium_reviser`
-(see Measuring practice) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
+(see Measuring practice), the optional test step settings `test_command`
+(a string: the command to which the driver adds the new tests' `file::name`
+ids; unset runs no new test), `test_limit` (an integer above 0, default 3: the
+most tests the writer may add) and `test_review` (a boolean, default true;
+`false` turns the test-reviewer pass off), `review_pair` (a string, a pinned row for the review) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the ladder
 (a premium pin applies only while the premium cap has room, else the ladder
 starts at the top standard tier).
 The driver runs it once per phase, before the review, which sees its result
 (a run that passed on the same commit is reused, so a review restarted after
 a halt does not run it again), and again after the review's fixes when a fix
-was committed or its last run failed. For a pytest suite with pytest-xdist,
+was committed or its last run failed. The suite is not the new tests' run
+below. For a pytest suite with pytest-xdist,
 add `-n auto` to run it in parallel. The review's findings for a stage are fixed in one call per stage.
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
 does not halt the phase. A
@@ -513,10 +525,47 @@ also kept in `phase.json`'s `record.halts` list, oldest first, with its
 `step`, `stage`, `reason`, `detail`, `raised` and `cleared` times (`cleared`
 is null while the halt is open), so the history survives deleting `runs/`.
 
-The review is three passes on the phase's diff, all its stage and fix
+Between the last stage's commit and review round 1 the driver runs the test
+step, whose records are in the phase's `record.tests`. One `test-writer` call
+(`test-writer.md`, sonnet medium, with a dollar cap) writes at most
+`test_limit` tests for the plan's outcomes that name this phase; its inputs
+list those outcomes, the phase's role, why, after and test budget (no stage
+`behaviour` text), the phase diff command, `test_command`, `test_limit` and the
+tracked test files that import a file the phase changed. Its report is sent
+back once, with each problem named, when it has more tests than `test_limit`,
+a new test's assertion that no part lists, or a phase outcome in none of
+`tests`, `covered` and `skipped`; a second failing report rejects the call. A
+writer call that leaves a non-test file other than `CONVENTIONS.md` changed is
+undone and recorded as rejected. The tests are committed alone: every path of
+that commit is a test file or `CONVENTIONS.md`. Unless build.json sets
+`test_review` to false, one read-only `test-reviewer` call (`test-reviewer.md`,
+opus medium) then reviews the test diff and gives each new test a verdict,
+`keep`, `cut` or `remove`; a call that changes any file is undone and rejected.
+The driver deletes the `remove` tests, the `cut` ones go to the writer's
+resumed session, the result is committed as test files only and the reviewer
+is not called again. Last the driver runs `test_command` once from the
+repository root with the new tests' `file::name` ids added (nothing runs when
+`test_command` is unset). Each failure becomes a `test` finding with action
+`fix` in `review-tests.json`, which the round-1 fix ladder takes to a stage
+fix; the test file is not changed to make it pass.
+
+When the repository root holds `CONVENTIONS.md`, the inputs of the planner,
+builder, fixer, reviser, prepare, conformance, structure, reuse and
+test-writer calls carry ``- Conventions: `<top>/CONVENTIONS.md` ``; without
+the file no call's inputs hold the line, and the test-reviewer call and the
+items-step calls never get it. The conformance review's inputs also list,
+under `- Tests the phase changed or removed:`, each existing test the phase
+diff changes or removes as `file::name (changed)` or `file::name (removed)`,
+or `none`; a change the brief's behaviour and failed check leave unexplained
+is a `test` finding.
+
+The review is four passes on the phase's diff, all its stage and fix
 commits, two of them model calls: conformance (`phase-reviewer.md`, on the
 review route, written by the driver as `review.json`) and structure
-(`structure-reviewer.md`, written as `review-structure.json`). Each reviewer
+(`code-reviewer.md`, shown as `code-reviewer` in its calls, written as
+`review-structure.json`; its internal key stays `structure`). Two more passes
+make no call: tests (`review-tests.json`, round 1 only, the driver's findings
+from the failing new tests) and leftovers and reuse. Each reviewer
 returns its findings and verdict as structured output; a report breaking the
 practice finding rules is asked for once more, with a `- The last report's
 problems:` line naming the rule, and a second such report halts
@@ -525,7 +574,7 @@ problems:` line naming the rule, and a second such report halts
 adds the findings the measurer cannot see, or marks a measured one
 `mismeasured`, and both reviewers look for a better alternative: one that
 lowers a measured value, raises none past its limit and keeps behaviour. The
-third pass, leftovers and reuse (`review-reuse.json`), makes no call: the
+leftovers and reuse pass (`review-reuse.json`) makes no call: the
 file holds only the driver's measured findings. The driver rules on the
 measured findings itself
 by a decision table and records them with `by: driver`: a high or medium
@@ -722,7 +771,11 @@ The sheet covers time, tokens by role (a `fix fork` row apart from `fix`),
 failures, halts (from `record.halts`),
 revisions, a Planning calls section that counts each layer's calls by step (draft, items,
 retry) and has an `Item verdicts:` line (answers
-counted by kind, verdict, model and effort, shared with the planning report), review findings, the calls' process feedback, the planning and
+counted by kind, verdict, model and effort, shared with the planning report), review findings, a Tests section after them (one line per phase whose
+`record.tests` has a writer or test-reviewer call, with model, effort, tokens,
+cost, seconds, tests written, verdict counts, skipped outcomes, proposed
+conventions and the keep rate such as `keep rate 2/3`, then a `- Plan:` line
+with the keep rate, or `None.`), the calls' process feedback, the planning and
 build sessions found in the Claude transcripts (`--transcripts`, default
 `~/.claude/projects`) and the stage-stats tables. A session counts when its
 transcript names the plan directory; other work in the same session inside
