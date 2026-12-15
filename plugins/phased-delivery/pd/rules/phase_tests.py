@@ -1,7 +1,13 @@
-"""The checks of the test writer's report against the phase's outcomes and the tests it wrote.
+"""The checks of the test writer's report against the phase's outcomes and the tests it wrote, the test reviewer's
+verdicts and the removal of a test it removes.
 
 Pure: no file, process or clock access.
 """
+
+import ast
+import itertools
+
+from pd.rules.gate import TEST_DEF
 
 
 def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], limit: int) -> list[str]:
@@ -20,17 +26,38 @@ def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, lis
 
 
 def reviewer_verdicts(report: dict, tests: list[str]) -> dict[str, dict]:
-    """{file::name: its report entry} per new test in tests; a test the report leaves out is keep, an entry naming
-    no new test is dropped. Mock: gives no verdict."""
-    del report, tests
-    return {}
+    """{file::name: its report entry} per new test in tests, in their order; a test the report leaves out is keep,
+    an entry naming no new test is dropped."""
+    entries = {entry["test"]: entry for entry in report.get("tests", [])}
+    return {t: entries.get(t) or {"test": t, "verdict": "keep", "failed": [], "cut": [], "reason": ""} for t in tests}
 
 
 def drop_test(path: str, text: str, name: str) -> str:
-    """text without the Python or Go test function name as added_tests names it; ValueError when text defines no
-    such test. Mock: gives text unchanged."""
-    del path, name
-    return text
+    """text without the Python or Go test function name as added_tests names it, with the blank lines before it;
+    ValueError when text defines no such test."""
+    starts = [text.count("\n", 0, m.start()) for m in TEST_DEF.finditer(text) if name in m.groups()]
+    if not starts:
+        raise ValueError(f"{path} defines no test {name}")
+    lines = text.splitlines(keepends=True)
+    first, last = _python_span(path, text, starts[0]) if path.endswith(".py") else _go_span(lines, starts[0])
+    blanks = len(list(itertools.takewhile(lambda line: not line.strip(), reversed(lines[:first]))))
+    return "".join(lines[:first - blanks] + lines[last + 1:])
+
+
+def _python_span(path, text, start):
+    """The first and last line index of the function defined at line index start, its decorators included."""
+    found = [n for n in ast.walk(ast.parse(text, path))
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.lineno - 1 == start]
+    if not found:
+        raise ValueError(f"{path} defines no test function at line {start + 1}")
+    return min([start] + [d.lineno - 1 for d in found[0].decorator_list]), found[0].end_lineno - 1
+
+
+def _go_span(lines, start):
+    """The func line index start and the index of its closing brace line."""
+    # shortcut: assumes gofmt layout (closing brace alone at column 0), upgrade to a Go parser if tests are not gofmt'd
+    one_line = lines[start].rstrip().endswith("}")
+    return start, start if one_line else next(i for i in range(start, len(lines)) if lines[i].startswith("}"))
 
 
 def _asserted(test):
