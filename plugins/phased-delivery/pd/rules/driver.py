@@ -103,7 +103,7 @@ NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT
 
 PASSES = ("conformance", "structure", "reuse")
 PRACTICE_PASSES = ("structure", "reuse")
-TEST_STEPS = ("write", "run")  # the steps of a `tests` action in the order taken
+TEST_STEPS = ("write", "review", "run")  # the steps of a `tests` action in the order taken
 BRIEF_TRIES = 3  # D4: tries of one brief in a run
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 SIZE_KINDS = ("limit", "growth", "split", "dense")  # measured kinds the reviser resolves before the ladder does
@@ -286,7 +286,8 @@ def _stages(state, run, **extra):
 def _tests_then_review(state, run):
     """The first step of the `tests` action not in record.tests.done; with all done, review round 1."""
     done = state.phase["record"].get("tests", {}).get("done", [])
-    step = next((x for x in TEST_STEPS if x not in done), None)
+    skipped = () if state.settings.get("test_review", True) else ("review",)  # build.json test_review false
+    step = next((x for x in TEST_STEPS if x not in done and x not in skipped), None)
     if step:
         return Action("tests", None, {"step": step, "run": run})
     return Action("review", None, {"round": 1, "passes": [*PASSES, "tests"], "run": run})
