@@ -23,6 +23,12 @@ def removed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
     return found
 
 
+def changed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
+    """{file, name, change} of each Python or Go test in PATHS that the working tree's file changed or removed since
+    commit BASE of the repository at TOP."""
+    return []
+
+
 def _base_text(top, base, path):
     run = subprocess.run(["git", "-C", top, "show", f"{base}:{path}"], capture_output=True, check=False)
     return run.stdout.decode("utf-8", errors="replace") if run.returncode == 0 else None

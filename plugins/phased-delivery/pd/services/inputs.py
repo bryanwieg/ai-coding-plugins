@@ -176,6 +176,13 @@ def conventions_line(top: str) -> list[str]:
     return [f"- Conventions: `{path}`"] if os.path.exists(path) else []
 
 
+def changed_tests_lines(ctx, base):
+    """The conformance input line of the existing tests the phase changed or removed since base, nested, or none."""
+    paths = [p for p in ctx.git.changed_since(base) if is_test(p)]
+    found = ctx.gate.measurer.changed_tests(ctx.top, base, paths)
+    return render.nested("Tests the phase changed or removed", found, lambda t: f"{t['file']}::{t['name']} ({t['change']})")
+
+
 def _test_writer(ctx, sid, extra):
     """The test writer's items: the phase's outcomes, brief lines and diff, the test command, test_limit, the
     existing tests of the phase's changed code and the Conventions line; no context sections."""

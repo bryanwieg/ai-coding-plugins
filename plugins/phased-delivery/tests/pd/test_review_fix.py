@@ -52,11 +52,13 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     log = SimpleNamespace(calls=[], rejected=[], tried=[], finished=[])
     ctx.gate = SimpleNamespace(
         measurer=SimpleNamespace(plan_existing=lambda d: [], stage_scope=lambda b, e: {"allow": [], "contract_paths": [], "provided": []},
-                                 measure=lambda *a: NO_MEASURE, removed_tests=lambda top, base, paths: []),
+                                 measure=lambda *a: NO_MEASURE, removed_tests=lambda top, base, paths: [],
+                                 changed_tests=lambda top, base, paths: []),
         can_try=lambda sid, model, effort: (log.tried.append(model) or model != "m2", ""),
         reject=lambda sid, why: log.rejected.append(sid),
         commit=lambda sid, suffix, trailers: git(top, "commit", "-q", "--allow-empty", "-am", sid) or "abc123",
         finish=lambda stopped, trailers: log.finished.append((stopped, trailers)))
+    monkeypatch.setattr(ctx.git, "changed_since", lambda base: [])
     ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0,
                                   route=lambda role, needs, asked: {"model": role, "effort": "high", "premium": False})
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []))

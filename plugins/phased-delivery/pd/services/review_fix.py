@@ -18,7 +18,7 @@ from pd.rules.load import needs
 from pd.rules.routing import is_top
 from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_charged, route, stage_pair
 from pd.services.gate import PRACTICE_KINDS, Declined
-from pd.services.inputs import call_inputs
+from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.load import dimensions
 from pd.services.review_report import report_problems, write_review
 from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
@@ -132,7 +132,7 @@ def _conformance(ctx, stages):
              f"{'; '.join(f['evidence'] for f in failing)}")] if failing else []
     lines = ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
-             f"- {suite}", *told]
+             f"- {suite}", *told, *changed_tests_lines(ctx, base)]
     pinned = ctx.settings.get("review_pair")
     if pinned:
         return lines, route(ctx, "review", {}, {"pinned": pinned})

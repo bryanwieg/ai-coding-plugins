@@ -25,6 +25,7 @@ from pd.data.plan import STAGE_FILE, is_test
 from pd.data.settings import load_settings
 
 from . import go_counts, lint, python_items, text
+from .named_tests import changed_tests as changed_tests
 from .named_tests import removed_tests as removed_tests
 from .named_tests import test_assertions as test_assertions
 
