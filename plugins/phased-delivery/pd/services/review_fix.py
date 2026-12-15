@@ -127,8 +127,8 @@ def _conformance(ctx, stages):
     loads = [needs(dimensions(s["brief"], ctx.git, base)) for s in stages.values()]
     tested = os.path.join(ctx.pdir, NAMES[("tests", 1)])
     failing = read_review(tested)["findings"] if os.path.isfile(tested) else []
-    told = [f"- Failing new tests, already findings of the tests pass; do not report them: "
-            f"{'; '.join(f['evidence'] for f in failing)}"] if failing else []
+    told = [("- Failing new tests, already findings of the tests pass; do not report them: "
+             f"{'; '.join(f['evidence'] for f in failing)}")] if failing else []
     lines = ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
              f"- {suite}", *told]
