@@ -26,7 +26,10 @@ def hook_context(tmp_path):
 def test_no_codex_check(tmp_path):
     cache = tmp_path / "codex-availability.json"
     cache.write_text(json.dumps({"date": datetime.date.today().isoformat(), "on": False, "cause": "not signed in"}))
-    assert "Codex" not in hook_context(tmp_path)
+    context = hook_context(tmp_path)
+    assert "Codex" not in context
+    # a countable trigger and the first action, not a judgment of how big the work is
+    assert "more than one file" in context and "plan-mode.py sketch" in context and "multi-step" not in context
 
 
 def test_lists_phase_folders(tmp_path):

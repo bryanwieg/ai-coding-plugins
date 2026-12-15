@@ -28,7 +28,8 @@ in Codex.
 The agent picks the skills on its own from their descriptions, and the
 plugin's hooks encourage it further:
 
-- **SessionStart** tells the agent when to use each skill, and lists
+- **SessionStart** tells the agent to run plan-in-phases' estimate before the
+  first edit of a change that touches more than one file, and lists
   unfinished phase files in the repository (found by the "Implement with the
   implement-in-phases skill" line every phase file carries).
 - **UserPromptSubmit** adds a one-line reminder when a prompt asks to plan,
@@ -664,11 +665,11 @@ line must save it. In `~/.claude/settings.json`, set `statusLine` to
 quotes escaped):
 
 ```sh
-d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; t="$d/claude-usage.json.$$"; find "$d" -maxdepth 1 -name 'claude-usage.json.*' -mmin +1 -delete 2>/dev/null; cat > "$t"; bash "$d/ponytail-statusline.sh" < "$t"; if grep -q '"rate_limits"' "$t"; then mv "$t" "$d/claude-usage.json"; else rm -f "$t"; fi
+d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; t="$d/claude-usage.json.$$"; find "$d" -maxdepth 1 -name 'claude-usage.json.*' -mmin +1 -delete 2>/dev/null; cat > "$t"; if grep -q '"rate_limits"' "$t"; then mv "$t" "$d/claude-usage.json"; else rm -f "$t"; fi
 ```
 
-`bash "$d/ponytail-statusline.sh" < "$t"` stands for your own status line
-command, which then reads `< "$t"`; drop it if you have none. ai-coding
+To keep a status line of your own, run its command reading `< "$t"` right
+after `cat > "$t";`. ai-coding
 sandbox images with `AI_CODEX` support set this up themselves. The usage
 data needs a Claude Pro, Max or Ultra plan; without it, routing stays
 narrow-only. Set `CODEX_BUILD_SANDBOX=danger-full-access` only when Claude

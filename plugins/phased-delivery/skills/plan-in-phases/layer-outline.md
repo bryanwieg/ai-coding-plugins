@@ -41,6 +41,45 @@ answer as under "Needs and answers"; the driver adds each to that stage's
 may also return `phase` and `stages`, which then replace the draft. A draft
 with no unanswered candidate gets no items step and is gated as it stands.
 
+## Research for this layer
+
+Research before you split the phase into stages. This layer reads one phase
+to the unit: each function, class or block the phase changes, whole, and the
+code it relies on.
+
+1. Open every path in the phase's `files`, list its symbols, and read whole
+   each unit the phase changes.
+2. For each of those units, find its references and read its call sites
+   outside the phase's files: at most 10 per unit, one from each calling
+   file before a second from any. What you find there is the stage's
+   `relies_on` and the `semantics` it touches.
+3. For `pattern`, look for code that does the same kind of work with the same
+   called names: in the same file, then the same directory, then the
+   repository. Write `null` only after all three.
+
+A stage's kind sets what its load facts need read:
+
+| Kind | Read |
+| --- | --- |
+| `skeleton` | the entry point that will reach the new files, and how an existing file of the same role is wired in (its imports and where it is registered) |
+| `interfaces` | each caller of each contract: what it passes and what it does with the result |
+| `internals` | the whole body the stage replaces or extends, and what each caller expects of it: return values, errors and order |
+| `integration` | every reference to the path, option or format the stage retires, and the code that selects between old and new |
+| `docs` | each documentation file beside the built code it describes |
+
+What each field takes from the research:
+
+- `assumptions`: `verified` only with a `path:line` you read in this session;
+  anything else is `open`, with how and when it is checked.
+- `load`: each `where` is a range you read, not a line a search returned.
+- An `answers` entry of `keep`: its `reason` names a contract or file you
+  opened.
+
+The draft step does the research. The items step and a retry continue the
+same session: use what you already read, and open only what the items or the
+Problems lines name. On Findings, open what each finding cites first. On a
+quick run no reviewer reads the outline after you.
+
 ## What to settle
 
 Settle the phase brief first, then each stage in build order.

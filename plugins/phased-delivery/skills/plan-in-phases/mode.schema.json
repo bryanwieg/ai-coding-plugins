@@ -16,7 +16,7 @@
       "required": ["title", "kind", "files", "lines", "changes"],
       "properties": {
         "title": {"type": "string"},
-        "kind": {"enum": ["new", "internal", "interface", "architecture", "data"]},
+        "kind": {"enum": ["new", "internal", "removal", "interface", "architecture", "data"]},
         "files": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["path", "action"],
           "properties": {"path": {"type": "string"}, "action": {"enum": ["create", "edit", "delete"]}}}},
