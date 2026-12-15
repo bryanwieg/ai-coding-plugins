@@ -117,6 +117,9 @@ def practice(structure=()):
 
 REVIEW, PRACTICE = review_step(), practice()
 HAPPY = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+# the test-writer's step for a phase a plan outcome names: it writes no test and skips the outcome
+WRITER = {"structured": {"tests": [], "covered": [], "skipped": [{"outcome": "O1", "why": "w"}], "failing": [],
+                         "conventions": [], "process": None}}
 
 # a call claude refused for usage: its rate-limit event is rejected (the reset already passed, so no wait)
 REFUSED = {"events": [{"type": "rate_limit_event", "written_at": "2026-12-02T23:26:37Z", "rate_limit_info": {
@@ -706,9 +709,10 @@ def test_prepare_writes_outline_briefs(tmp_path):
     draft = {k: v for k, v in full.items() if k != "item_answers"}  # no items: no items step, item_answers []
     retry = {"structured": {"brief": {k: v for k, v in draft.items() if k not in ("files", "kind")}},
              "run": [f"cp '{stage_file}' '{between}'"]}
-    result = drive(repo, [{"structured": {"brief": {**draft, "title": "Renamed"}}}, retry, *HAPPY])
+    result = drive(repo, [{"structured": {"brief": {**draft, "title": "Renamed"}}}, retry, *HAPPY[:3], WRITER,
+                          *HAPPY[3:]])
     built(result)
-    assert calls(repo) == len(HAPPY) + 2
+    assert calls(repo) == len(HAPPY) + 3  # and the test-writer call
     assert json.loads(between.read_text())["brief"] == outline
     [first] = call_inputs(tmp_path / "work", "brief-01.1")
     [second] = call_inputs(tmp_path / "work", "brief-01.1-retry")
