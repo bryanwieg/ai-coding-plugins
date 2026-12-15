@@ -55,6 +55,10 @@ None.
 
 None.
 
+## Tests
+
+None.
+
 ## Process feedback
 
 None.
@@ -127,6 +131,10 @@ Attempts by result: error 1
 - 01 prepare (gpt-9-sol high): unchanged
 
 ## Review findings
+
+None.
+
+## Tests
 
 None.
 
@@ -223,6 +231,10 @@ Attempts by result: accepted 2, error 1
 - 01 prepare (gpt-9-sol high): unchanged
 
 ## Review findings
+
+None.
+
+## Tests
 
 None.
 
@@ -370,8 +382,8 @@ def test_matches_assess_run(tmp_path):
 
 
 def sections_of(sheet):
-    """The eight record sections of a captured sheet, as record_sections returns them: lines, none for "None."."""
-    bodies = [part.split("\n\n", 1)[1].rstrip("\n") for part in sheet.split("\n## ")[1:9]]
+    """The nine record sections of a captured sheet, as record_sections returns them: lines, none for "None."."""
+    bodies = [part.split("\n\n", 1)[1].rstrip("\n") for part in sheet.split("\n## ")[1:10]]
     return [[] if body == "None." else body.split("\n") for body in bodies]
 
 
