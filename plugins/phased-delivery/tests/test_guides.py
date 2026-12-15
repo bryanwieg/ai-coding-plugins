@@ -317,21 +317,21 @@ def test_guides_describe_session_steps():
 
 # each planning layer has its own depth of research: signatures, units, then lines
 RESEARCH = "Research for this layer"
-PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
-OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
+PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Conventions", "Size", "Problems", "Findings"]
+OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Conventions", "Size", "Problems", "Findings"]
 PLANNING_TERMS = [
     ("layer-plan", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"], PLAN_INPUTS,
      ["jumping to code", "interfaces first", "pattern", "stops at the signature"]),
     ("layer-outline", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
      ["jumping to code", "splitting one behaviour", "padding uses", "to the unit"]),
     ("layer-brief", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"],
-     ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Items", "Plan-check problems"],
+     ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Conventions", "Items", "Plan-check problems"],
      ["ignoring the needs lines", "padding uses", "item_answers", "to the line"]),
     ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
-     ["Layer", "Plan folder", "Spec", "Design", "Self-hosted", "Problems"],
+     ["Layer", "Plan folder", "Spec", "Design", "Conventions", "Self-hosted", "Problems"],
      ["whole module in one stage", "pattern", "Self-hosted format changes"]),
     ("outline-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
-     ["Layer", "Phase", "Plan folder", "Spec", "Design", "Problems"], ["padding uses", "split candidate"]),
+     ["Layer", "Phase", "Plan folder", "Spec", "Design", "Conventions", "Problems"], ["padding uses", "split candidate"]),
 ]
 
 

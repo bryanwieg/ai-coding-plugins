@@ -57,6 +57,8 @@ The driver fills in these lines, in this order, each present when it applies:
 - Plan folder: the plan folder's path
 - Spec: the specification's path
 - Design: the design document's path
+- Conventions: the path of the repository's CONVENTIONS.md, present only when
+  that file exists
 - Problems: the previous try's problems, on a retry; fix them, editing no
   file, and answer in the schema
 

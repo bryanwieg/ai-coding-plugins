@@ -13,6 +13,8 @@ The driver fills in these lines, in this order, each present when it applies:
 - Stage: the stage's id, NN.n
 - Plan folder: the plan folder's path
 - Stage file: the stage's outline file, which the brief replaces
+- Conventions: the path of the repository's CONVENTIONS.md, present only when
+  that file exists
 - Items: the stage's items to answer, one JSON bullet per item (`id`, `kind`,
   `evidence`, `rule`, `file`)
 - Plan-check problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item

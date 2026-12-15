@@ -23,6 +23,8 @@ The driver fills in these lines, in this order, each present when it applies:
 - Plan folder: the plan folder's path
 - Spec: the specification's path
 - Design: the design document's path
+- Conventions: the path of the repository's CONVENTIONS.md, present only when
+  that file exists
 - Size: on a quick run, the quick limits: the work phase has at most 3
   stages, in any order; plan-check refuses more
 - Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
