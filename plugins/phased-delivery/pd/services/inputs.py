@@ -54,7 +54,7 @@ def _build(ctx, sid, extra):
     high = [f for f in attempts[-1].get("measured", []) if f["level"] == "high"] if attempts else []
     earlier = [render.earlier_line(rec["commit"])] if rec.get("commit") else []
     return _stage_call(ctx, sid, _items(
-        ("instructions", "project instructions", [ctx.instructions]),
+        ("instructions", "project instructions", [ctx.instructions]), ("conventions", "CONVENTIONS.md", conventions_line(ctx.top)),
         ("links", "driver", ["- Anything else the brief links to: none"]),
         ("earlier commit", f"{sid}.json record commit", earlier),
         ("previous try", f"{sid}.json record attempts", render.previous_lines(high, tried)),
@@ -63,7 +63,7 @@ def _build(ctx, sid, extra):
 
 def _fix(ctx, sid, extra):
     return _stage_call(ctx, sid, _items(("instructions", "project instructions", [ctx.instructions]),
-                                        ("findings", "phase review", extra)))
+                                        ("conventions", "CONVENTIONS.md", conventions_line(ctx.top)), ("findings", "phase review", extra)))
 
 
 def _stage_call(ctx, sid, items):
@@ -76,7 +76,8 @@ def _stage_call(ctx, sid, items):
 def _revise(ctx, sid, extra):
     guides = render.guides_line(os.path.join(PLUGIN, "skills", "plan-in-phases"), PLUGIN, ctx.top)
     head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), ("problem", "driver loop", extra),
-                  ("instructions", "project instructions", [ctx.instructions]), ("guides", "plugin", [guides]))
+                  ("instructions", "project instructions", [ctx.instructions]), ("conventions", "CONVENTIONS.md", conventions_line(ctx.top)),
+                  ("guides", "plugin", [guides]))
     if sid is None:
         return [*head, *_items(("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, None)]))], []
     inline, sections = _split(ctx, sid)
@@ -90,13 +91,14 @@ def _review(ctx, kind, extra):
     rec = phase_record(ctx)
     head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), _diff(rec))
     instructions = ("instructions", "project instructions", [ctx.instructions])
+    conventions = ("conventions", "CONVENTIONS.md", conventions_line(ctx.top))
     if kind != "conformance":
-        return [*head, *_items(instructions, (kind, "driver", extra),
+        return [*head, *_items(instructions, conventions, (kind, "driver", extra),
                                ("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, ())]))], []
     with open(os.path.join(ctx.pdir, "phase.md")) as f:
         phase_md = f.read()
     return [*head, *_items(("preexisting", "phase.json preexisting", [render.preexisting_line(rec["preexisting"])]),
-                           instructions, (kind, "driver", extra),
+                           instructions, conventions, (kind, "driver", extra),
                            ("phase.md", "phase.md", ["- The phase's phase.md:", "", phase_md]),
                            ("phase pack", "pack of the phase's stages", [_phase_pack(ctx, ("helpers", "headroom"))]))
             ], []

@@ -13,6 +13,7 @@ from pd.rules.plan_driver import PlanState, mark_unlisted, next_plan_action, unl
 from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
 from pd.services.calls import route
+from pd.services.inputs import conventions_line
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.planner_call import EMPTY_PLANNING, LAYER_ROLES, planner_call
@@ -215,7 +216,8 @@ def _inputs(ctx, a):
     """The call's input lines: its layer and phase, the plan folder and documents, and what it must address."""
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             f"- Plan folder: `{ctx.plan_dir}`", *docs, *_self_hosted(ctx, a["layer"]), *_quick(ctx, a["layer"])]
+             f"- Plan folder: `{ctx.plan_dir}`", *docs, *conventions_line(ctx.top),
+             *_self_hosted(ctx, a["layer"]), *_quick(ctx, a["layer"])]
     for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
