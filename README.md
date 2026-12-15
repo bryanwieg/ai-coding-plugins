@@ -545,9 +545,11 @@ The driver deletes the `remove` tests, the `cut` ones go to the writer's
 resumed session, the result is committed as test files only and the reviewer
 is not called again. Last the driver runs `test_command` once from the
 repository root with the new tests' `file::name` ids added (nothing runs when
-`test_command` is unset). Each failure becomes a `test` finding with action
-`fix` in `review-tests.json`, which the round-1 fix ladder takes to a stage
-fix; the test file is not changed to make it pass.
+`test_command` is unset). Each failure becomes a `test` finding in
+`review-tests.json`: a blocking `fix` of the non-test file its first deciding
+part names, owned by that file's stage, which the round-1 fix ladder takes to
+a stage fix, or a `note` when no part names a non-test file. The test file is
+not changed to make it pass.
 
 When the repository root holds `CONVENTIONS.md`, the inputs of the planner,
 builder, fixer, reviser, prepare, conformance, structure, reuse and
