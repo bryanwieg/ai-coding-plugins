@@ -3,7 +3,11 @@
 Before planning, estimate how much planning the change needs. This is an
 estimate with fixed limits, not the start of a plan: you do no searching of
 your own, open at most 5 files, and stop as soon as the script says the mode
-is certain. Most one-file changes stop at the sketch, before any file is read. `scripts/plan-mode.py` does the
+is certain. Most one-file changes stop at the sketch, before any file is read.
+These limits hold over any direction to read before you state something:
+what the estimate has not read it does not state as fact, it marks. A size
+you cannot tell is `unsure`, and a part you cannot place goes in
+`unresolved`. `scripts/plan-mode.py` does the
 searches, checks the form and picks the mode; follow it. Examples use an
 unrelated web app to show form, not content.
 

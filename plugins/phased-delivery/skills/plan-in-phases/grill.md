@@ -8,7 +8,9 @@ on what the user means, not on what the documents happen to say.
   other decisions depend on first.
 - Ask one question at a time. Give your recommended answer and why, with the
   options when there are real alternatives.
-- If reading the code can answer a question, read the code instead of
+- Research here follows the questions: before each question, and before
+  you raise a concern, read the code it turns on, and give the `path:line`
+  with it. If reading the code can answer a question, read the code instead of
   asking. Ask only what the code cannot settle: intent, priorities, scope,
   trade-offs, and behavior the documents leave open.
 - Push on the weak spots: vague requirements, unstated edge cases and

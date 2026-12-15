@@ -43,6 +43,47 @@ may also return `plan`, which then replaces the draft. The driver adds an
 `affected` file to its phase's `files` as `edit`, `under 30`. A draft with no
 readers gets no items step and is gated as it stands.
 
+## Research for this layer
+
+Research before you write a phase; do not draft a field and check it
+afterwards. This layer reads wide and stops at the signature: every interface
+the change touches and who uses it, and no function body.
+
+1. Read the spec and the design in full.
+2. For each component, command, file or name they mention, find where it is
+   defined (workspace symbol search, or text search for a string, key or
+   option) and list the symbols of that file.
+3. For each interface the change alters or relies on, open its definition,
+   read its signature and docstring, and find its references. The files that
+   use it are the candidates for a phase's `files` and for `existing`.
+4. Read a body only when a requirement depends on what it does (an order, a
+   format it writes, an error it raises), and then read that function whole.
+
+What each field takes from the research:
+
+- `existing`: write an entry with its definition open. `shape` is copied from
+  the signature and `path:line` is that line.
+- `files`: list a path to edit or delete only after you opened it, and take
+  `lines` from the part of it the change rewrites.
+- `provides`: before writing a new contract's `shape`, search for an existing
+  interface of the same kind and read it; its entry in `existing` shows you
+  did.
+- `decisions`: when a decision rests on how the code works now, its `reason`
+  names the `path:line`.
+- `reader_answers`, in the items step: open each listed test file at its
+  import and at one test that uses it before you answer, and name that line
+  in `reason`.
+
+A field that depends on code you have not opened is not written from the
+spec's description of that code: open it, or, when the code cannot settle it,
+return `questions`. Every later layer builds on this one, so a guess here
+costs a revise of each.
+
+The draft step does the research. The items step and a retry continue the
+same session: use what you already read, and open only what the items or the
+Problems lines name. On Findings, open what each finding cites first. On a
+quick run no reviewer reads the plan after you.
+
 ## What to settle
 
 Settle each field in the order below, from the spec and the code you read.

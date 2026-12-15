@@ -315,16 +315,18 @@ def test_guides_describe_session_steps():
         raise TermsMissing(missing)
 
 
+# each planning layer has its own depth of research: signatures, units, then lines
+RESEARCH = "Research for this layer"
 PLAN_INPUTS = ["Layer", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
 OUTLINE_INPUTS = ["Layer", "Phase", "Plan folder", "Spec", "Design", "Size", "Problems", "Findings"]
 PLANNING_TERMS = [
-    ("layer-plan", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], PLAN_INPUTS,
-     ["jumping to code", "interfaces first", "pattern"]),
-    ("layer-outline", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
-     ["jumping to code", "splitting one behaviour", "padding uses"]),
-    ("layer-brief", ["Your layer", "Inputs", "What to settle", "Known failures", "Output"],
+    ("layer-plan", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"], PLAN_INPUTS,
+     ["jumping to code", "interfaces first", "pattern", "stops at the signature"]),
+    ("layer-outline", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"], OUTLINE_INPUTS,
+     ["jumping to code", "splitting one behaviour", "padding uses", "to the unit"]),
+    ("layer-brief", ["Your layer", "Inputs", RESEARCH, "What to settle", "Known failures", "Output"],
      ["Layer", "Phase", "Stage", "Plan folder", "Stage file", "Items", "Plan-check problems"],
-     ["ignoring the needs lines", "padding uses", "item_answers"]),
+     ["ignoring the needs lines", "padding uses", "item_answers", "to the line"]),
     ("architecture-reviewer", ["Scope", "Inputs", "Finding types", "Output"],
      ["Layer", "Plan folder", "Spec", "Design", "Self-hosted", "Problems"],
      ["whole module in one stage", "pattern", "Self-hosted format changes"]),

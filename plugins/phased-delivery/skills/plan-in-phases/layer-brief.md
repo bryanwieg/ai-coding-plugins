@@ -30,6 +30,37 @@ also return `brief`, which then replaces the draft; an item that brief adds
 beyond the list is left unanswered and fails the gate. A draft with no items
 gets no items step and is gated with `item_answers` `[]`.
 
+## Research for this layer
+
+Research before you write the brief. This layer reads one stage to the line,
+as the code is now. Stages have been built since the outline was written, so
+nothing the outline says about the code counts as read here.
+
+1. Open every path in the stage's `files` and read whole each unit the stage
+   changes.
+2. Open each `load` citation and the definition of each contract in `uses`.
+   Where the code no longer says what the outline recorded, correct `load`.
+3. Read again what the stage's kind needs, as the table in the outline
+   directions lists it. For each unit the stage changes, find its references
+   and read the call sites in files its `relies_on` does not already cite,
+   at most 10 per unit.
+4. For `checks`, open the test file and find each test by name before you
+   name it in a command.
+
+What each field takes from the research:
+
+- `code_read`: only ranges you read in this session, the ones the outline
+  already cites included.
+- `behaviour`: a `given` or `then` about what the code does today comes from
+  a line you read.
+- An item answered `kept`: its `reason` names the line that keeps the fact
+  true.
+
+The builder works from the brief alone, so it holds no fact about code you
+have not opened: open it, or return `questions`. The draft step does the
+research; the items step and a retry continue the same session and open only
+what the items or the Plan-check problems name.
+
 ## What to settle
 
 The stage file holds the outline's brief. Read the code its `files`, `uses`
