@@ -122,7 +122,7 @@ def _reported(ask, result, folder):
     save_json(os.path.join(folder, "report.json"), output)
     with open(os.path.join(folder, "report.md"), "w") as f:
         f.write(report_text(ask["kind"], output))
-    return {"report": output, **({"feedback": output["process"]} if output["process"] else {})}
+    return {"report": output, **({"feedback": output["process"]} if output.get("process") else {})}
 
 
 def _tries(ctx, job, present):
@@ -261,10 +261,14 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
 
 
 def _report_why(report):
-    """A gate record's why from a checked report: a review's verdict and blocking count, else its reason or result."""
+    """A gate record's why from a checked report: a review's verdict and blocking count, a test writer's counts, else
+    its reason or result."""
     if "verdict" in report:
         blocking = sum(f["severity"] == "blocking" for f in report["findings"])
         return f"{report['verdict']}, {blocking} blocking"
+    if "covered" in report:
+        return " ".join(f"{name} {len(report[key])}" for name, key in
+                        (("written", "tests"), ("covered", "covered"), ("skipped", "skipped"), ("failing", "failing")))
     return (report["reason"] or {}).get("why") or report["result"]
 
 

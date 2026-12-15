@@ -98,7 +98,7 @@ class Gate:
         uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         outside, tests_outside = self._outside(self.git.changed_paths(), allowed, a.fix, a.fix_tests)
-        added = self._added_tests(pj["record"]["preexisting"])
+        added = self.added_tests(pj["record"]["preexisting"])
         gated = not a.exit_code and not outside and not added
         if gated and s["brief"]["checks"] and on_checks:
             on_checks()
@@ -169,8 +169,11 @@ class Gate:
     def commit_tests(self, paths: list[str], trailers: list[str]) -> str:
         """Commit the test writer's paths, each a test file or CONVENTIONS.md, with a Phase trailer and the extra
         trailers; the commit. Declined for another path or none."""
-        del paths, trailers
-        raise Declined("commit_tests is not built yet")
+        other = [p for p in paths if not (is_test(p) or p == "CONVENTIONS.md")]
+        if other or not paths:
+            raise Declined(f"not a test file: {other[0]}" if other else "no test files to commit")
+        phase = os.path.relpath(self.pdir, self.top)
+        return self.git.commit(paths, f"{os.path.basename(self.pdir)} tests\n\n" + "\n".join([f"Phase: {phase}", *trailers]))
 
     def spend(self) -> float:
         """The phase's premium spend."""
@@ -264,7 +267,7 @@ class Gate:
     def _save_stage(self, sid, s):
         files.save_json(os.path.join(self.pdir, f"{sid}.json"), s)
 
-    def _added_tests(self, preexisting):
+    def added_tests(self, preexisting: list[str]) -> list[str]:
         """The test functions the uncommitted change adds, as `path::name`; paths changed before the phase and
         the plan folder left out."""
         plan_rel = os.path.relpath(self.plan_dir, self.top)
