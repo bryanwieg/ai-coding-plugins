@@ -26,7 +26,8 @@ from pd.services.run_context import (Halt, changed, gated, phase_record, plan_ch
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
-         ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json"}
+         ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json",
+         ("tests", 1): "review-tests.json"}
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the reuse pass gets every other kind
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
@@ -58,7 +59,7 @@ def _review(ctx, rnd, passes):
     reviewed = {p: _checked(ctx, (p, rnd), old) for p in names}
     # round 2 has no reviewer: round 1's rulings drop its driver findings
     rulings = {p: _checked(ctx, (p, 1), old) if rnd == 2 and p != "conformance" else fs for p, fs in reviewed.items()}
-    fresh = {p: [] if p == "conformance" else _driver_findings(ctx, p, rulings[p]) for p in names
+    fresh = {p: [] if p in ("conformance", "tests") else _driver_findings(ctx, p, rulings[p]) for p in names
              if not _recorded(old, p, rnd)}
     # a shelved pass's removed-test notes come back after its other findings
     loaded = {p: fs + fresh[p] + _carried(ctx, names[p], fs) if p in fresh else fs for p, fs in reviewed.items()}
@@ -76,10 +77,10 @@ def _review(ctx, rnd, passes):
 def _pass(ctx, stages, kind, rnd, standard=False):
     """One review pass, whose report the driver writes as its review file; a premium one stopped at its cap reruns once on the standard
     review pick. The reuse pass and a practice round 2 call no model: the file has no findings, _review adds the
-    driver's."""
+    driver's; the tests pass calls none either, its file written by the tests action's run step."""
     name = NAMES[(kind, rnd)]
     path = os.path.join(ctx.pdir, name)
-    if kind == "reuse" or (kind != "conformance" and rnd == 2):
+    if kind in ("reuse", "tests") or (kind != "conformance" and rnd == 2):
         save_json(path, {"findings": [], "verdict": "ready"})
         return None
     lines, routed = (_conformance(ctx, stages) if kind == "conformance"
@@ -124,9 +125,13 @@ def _conformance(ctx, stages):
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
     base = phase_record(ctx)["start_commit"]
     loads = [needs(dimensions(s["brief"], ctx.git, base)) for s in stages.values()]
+    tested = os.path.join(ctx.pdir, NAMES[("tests", 1)])
+    failing = read_review(tested)["findings"] if os.path.isfile(tested) else []
+    told = [f"- Failing new tests, already findings of the tests pass; do not report them: "
+            f"{'; '.join(f['evidence'] for f in failing)}"] if failing else []
     lines = ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
-             f"- {suite}"]
+             f"- {suite}", *told]
     pinned = ctx.settings.get("review_pair")
     if pinned:
         return lines, route(ctx, "review", {}, {"pinned": pinned})
@@ -171,7 +176,7 @@ def _checked(ctx, key, old):
     if invalid:
         raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]
-    if (kind == "conformance" or not _recorded(old, kind, rnd)) and not all(_test_note(f) for f in findings if "by" in f):
+    if (kind in ("conformance", "tests") or not _recorded(old, kind, rnd)) and not all(_test_note(f) for f in findings if "by" in f):
         raise Halt("review-invalid", f"{name} has `by` entries: only the driver writes `by`")
     return findings
 
@@ -200,17 +205,12 @@ def _driver_findings(ctx, kind, reviewed):
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
     provides = itertools.chain.from_iterable(s["brief"]["provides"] for s in stages.values())
     provided = {p["name"] for p in provides}
-    # several stages may edit the path: the last of them in build order built it as it is now
-    later = list(reversed(build_order(stages)))
     kept = [m for m in _measure(ctx, stages, kind)[0] if (m["file"], m["line"], m["kind"]) not in wrong
             and not (m["kind"] == "unreferenced" and m["name"] in provided)]
     types = {}
     for t, ks in PRACTICE_KINDS.items():
         types.update(dict.fromkeys(ks, t))
-    owner = {}
-    for sid in later:
-        for f in stages[sid]["brief"]["files"]:
-            owner.setdefault(f["path"], sid)
+    owner = file_owners(stages)
     made = [{"type": types[m["kind"]], "severity": "blocking" if m["level"] == "high" else "should-fix",
              "stage": owner.get(m["file"], "phase"),
              "file": m["file"], "line": m["line"], "action": _table_action(m), "kind": m["kind"], "level": m["level"],
@@ -218,6 +218,15 @@ def _driver_findings(ctx, kind, reviewed):
              "fix_paths": [m["file"]], "removes": [m["name"]] if m["kind"] == "unreferenced" else [], "by": "driver"}
             for m in kept]
     return sorted(made, key=lambda f: (f["file"], f["line"], f["kind"]))
+
+
+def file_owners(stages: dict) -> dict:
+    """{path: the stage owning it}: several stages may edit a path, and the last of them in build order built it as it
+    is now."""
+    owner = {}
+    for sid in build_order(stages):
+        owner.update({f["path"]: sid for f in stages[sid]["brief"]["files"]})
+    return owner
 
 
 def _table_action(m):

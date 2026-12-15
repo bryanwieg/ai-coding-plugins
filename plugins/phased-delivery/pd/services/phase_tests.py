@@ -1,6 +1,8 @@
 """The `tests` action of the driver: the writer's call, its commit and the run of the new tests, one step at a time."""
 
 import os
+import re
+import shlex
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
@@ -8,10 +10,14 @@ from pd.measure import test_assertions
 from pd.rules.gate import scope
 from pd.rules.phase_tests import writer_problems
 from pd.services.calls import call, record_charged, route
-from pd.services.run_context import Halt, changed, gated, phase_number, phase_record, plan_rel, restore, say
+from pd.services.review_fix import NAMES, file_owners
+from pd.services.review_report import write_review
+from pd.services.run_context import (Halt, changed, gated, phase_number, phase_record, plan_rel, read_stages,
+                                     restore, say)
 
 CONVENTIONS = "CONVENTIONS.md"
 CAPPED = 8  # the exit of a call stopped at its cost cap
+DECIDES = re.compile(r"`?(?:\./)?([\w./-]+):(\d+)")  # a part's `decides`: file:line, then the line's text
 
 
 def test_step(ctx, action) -> dict:
@@ -20,11 +26,12 @@ def test_step(ctx, action) -> dict:
     step = action.args["step"]
     tests = phase_record(ctx).get("tests", {"done": [], "writer": None, "reviewer": None})
     writer = _write(ctx) if step == "write" else tests["writer"]
+    result = {"failed": _run(ctx, writer)} if step == "run" else {}
     path = os.path.join(ctx.pdir, "phase.json")
     phase = load_json(path)  # read after the write step, whose calls add runs
     record = {**phase["record"], "tests": {**tests, "done": [*tests["done"], step], "writer": writer}}
     save_json(path, {**phase, "record": record})
-    return {}
+    return result
 
 
 def _write(ctx):
@@ -108,3 +115,41 @@ def _total(tried, key):
     """The sum of key over the tried calls; None when one is unknown."""
     values = [x[key] for x in tried]
     return sum(values) if all(isinstance(v, (int, float)) for v in values) else None
+
+
+def _run(ctx, writer):
+    """The failing new tests in report order, with review-tests.json written: one finding per failing test, none when
+    the writer made no call, was rejected or build.json has no test_command."""
+    accepted = writer and not writer.get("rejected")
+    tests = load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"] if accepted else []
+    command = ctx.settings.get("test_command")
+    failed = _failing(ctx, command, [t["test"] for t in tests]) if command and tests else []
+    owner = file_owners(read_stages(ctx))
+    findings = [_finding(t, owner) for t in tests if t["test"] in failed]
+    write_review(os.path.join(ctx.pdir, NAMES[("tests", 1)]),
+                 {"findings": findings, "verdict": "not-ready" if findings else "ready"})
+    return failed
+
+
+def _failing(ctx, command, ids):
+    """The ids the test command's output names when it fails on them; a failure naming none halts."""
+    say(f"tests: running {len(ids)} new tests")
+    ran = ctx.runner.run([*shlex.split(command), *ids], ctx.top)
+    output = ran.out + ran.err
+    failed = [t for t in ids if re.search(re.escape(t) + r"(?!\w)", output)] if ran.code else []
+    if ran.code and not failed:
+        end = "\n".join(output.splitlines()[-20:])
+        raise Halt("build-error", f"the test command failed, exit {ran.code}, naming no new test:\n{end}")
+    say(f"tests: {len(failed)} of {len(ids)} new tests fail")
+    return failed
+
+
+def _finding(test, owner):
+    """The review finding of a failing new test: a fix of the non-test file its first deciding part names, owned as
+    _driver_findings owns a path; a note when no part names one."""
+    matches = [DECIDES.match(part.get("decides", "")) for part in test.get("parts", [])]
+    places = [m for m in matches if m and not is_test(m[1])]
+    file, line = (places[0][1], int(places[0][2])) if places else ("", 0)
+    return {"type": "test", "severity": "blocking" if places else "should-fix", "stage": owner.get(file, "phase"),
+            "file": file, "line": line, "evidence": f"the new test {test['test']} fails on the code as it is",
+            "action": "fix" if places else "note", "fix_paths": [file] if places else [], "removes": []}
