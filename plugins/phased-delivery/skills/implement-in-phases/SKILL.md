@@ -16,7 +16,9 @@ rules apply unchanged.
 
 `scripts/run-phase.py` (the driver, in this plugin, two directories above
 this skill's directory) builds a phase: it prepares the phase, routes,
-dispatches, gates and commits every stage, runs the review and its fixes
+dispatches, gates and commits every stage, after the last one makes one
+`test-writer` call that writes the phase's tests ([test-writer.md](test-writer.md)),
+runs the review and its fixes
 and finishes the phase (a stage that plan-in-phases left as an outline gets its
 brief written at prepare, in a draft step and then an items step), each
 model call a headless `claude`. A brief that fails its gate is retried by

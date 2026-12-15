@@ -23,7 +23,11 @@ from the repository root, or `""` for none. `build.json` may also hold
 stage, where that stage's builds and fixes start the ladder instead of the
 needs' tier (a premium pin applies only while the premium cap has room, else
 the ladder starts at the top standard tier); a `stage_pairs` that is not an object of strings is a
-`build.json` error. A missing or invalid
+`build.json` error. `build.json` may also hold `test_limit`, an integer above 0
+(default 3): the most tests the phase's test step may write; and `test_command`,
+a string: a command run from the repository root, to which the driver adds the
+new tests' `file::name` ids (such as `python -m pytest -q -p no:cacheprovider`);
+unset, no new test is run. A missing or invalid
 `build.json` exits 2 naming the file and the key, before any step.
 
 Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
@@ -285,7 +289,7 @@ The driver, `scripts/run-phase.py`, is the one that routes: before every
 stage build, fix, revision, structure pass and review it runs
 
 ```
-python3 scripts/select-models.py route <plan>/models-available.json --role build|fix|pass|review|top|prepare|revise [--needs coding:N,comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
+python3 scripts/select-models.py route <plan>/models-available.json --role build|fix|pass|review|top|prepare|revise|test-writer [--needs coding:N,comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
 ```
 
 `--needs` is the stage's four needs (see "Needs" in
@@ -322,6 +326,7 @@ What each role picks:
 | `review` | the phase review | The top standard tier. |
 | `top` | the premium reviser, and the phase review when a stage has coding, comprehension and context needs all 2, or coding 2 with thinking 2 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one tier lower, at least tier 1. |
+| `test-writer` | the phase's test step | The offered row sonnet medium, else the `pass` pick; no needs. Its record is `record.tests.writer` of `phase.json`. |
 | `revise` | a stage's revise after failed builds | The lowest standard tier rated comprehension 2 and context 2, whatever built the stage (opus medium on the shipped table). |
 
 Other rules of `route`:
@@ -435,6 +440,20 @@ call with exit 10.
 
 To watch a call as it runs, `tail -f` the call folder's `live.log` (the folder named in "Model calls"); `progress.log` has
 one line per event.
+
+## Test step
+
+After the last stage commit and before review round 1, the driver makes one
+capped `test-writer` call ([test-writer.md](test-writer.md)) that writes at
+most `test_limit` tests from the phase's outcomes and diff. Its report is
+checked and sent back once to the resumed session; a call that changes a
+non-test file other than `CONVENTIONS.md` is undone and rejected, and the
+phase goes on with no new tests. The tests are committed alone. `test_command`
+then runs once on the new tests' ids, and each failing one becomes a `test` /
+`fix` finding in `review-tests.json`, the `tests` pass of round 1, which the
+driver writes without a model call and the fix ladder takes. The writer is null
+and no call is made when no outcome names the phase. The steps done are kept in
+`record.tests.done` of `phase.json`.
 
 ## Review and fix
 
