@@ -58,7 +58,7 @@ def _write(ctx):
     rejected = tried[-1]["rejected"] or failed
     written = [] if rejected else ctx.gate.added_tests(phase_record(ctx)["preexisting"])
     kept = {"written": len(written), "rejected": rejected, "commit": _kept(ctx, pair, rejected),
-            "folder": os.path.relpath(first["folder"], ctx.plan_dir)}
+            "folder": os.path.relpath(tried[-1]["folder"], ctx.plan_dir)}
     return _record(tried, pair, kept)
 
 
