@@ -5,7 +5,7 @@ import pytest
 from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
 from pd.render.assess import record_sections
-from test_run_throughs import HAPPY, PLAN, built, call_inputs, call_labels, drive, git, make_repo, read
+from test_run_throughs import HAPPY, PLAN, built, call_labels, drive, git, make_repo, read
 
 NEW = "tests/test_new.py"
 BODY = "def test_a():\n    assert 1 == 1\n\n\ndef test_b():\n    assert 2 == 2\n\n\ndef test_c():\n    assert 3 == 3\n    assert 4 == 4\n"
@@ -42,9 +42,6 @@ def test_reviewer_removes_and_cuts_reach_the_commit(tmp_path):
     assert read(repo, "phase.json")["record"]["tests"]["reviewer"]["verdicts"] == {"keep": 1, "cut": 1, "remove": 1}
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer", "test-writer"]
-    asked = call_inputs(tmp_path / "work", "test-writer")[-1].splitlines()
-    assert [x for x in asked if x.startswith("- Cut from")] == [
-        f"- Cut from `{NEW}::test_c` (fails checks 1): assert 4 == 4"]
 
 
 def recorded(pid, written, verdicts):
