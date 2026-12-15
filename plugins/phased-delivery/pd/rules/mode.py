@@ -4,7 +4,8 @@ from itertools import chain
 
 from pd.rules.plan import stage_lines
 
-WEIGHT = {"new": 0.5, "internal": 1, "interface": 2, "architecture": 3, "data": 3}
+# a removal is reference fixes that fail loudly when one is missed, so it weighs as internal and has no reach
+WEIGHT = {"new": 0.5, "internal": 1, "removal": 1, "interface": 2, "architecture": 3, "data": 3}
 SIZE = {"under 30": 1, "30-150": 2, "over 150": 5}
 UNSURE = "unsure"  # sketch only: a line count the request does not show
 REACHES = {"interface", "architecture", "data"}
@@ -26,13 +27,18 @@ def _part_reach(p):
     return reach(p["reach_files"]) if p["kind"] in REACHES else 1
 
 
+def _weight(p):
+    """The kind's weight; 0 for a part that edits documentation files only, which describe names and use none."""
+    return 0 if p.get("docs_only") else WEIGHT[p["kind"]]
+
+
 def _rewrites_data(p):
     return p["kind"] == "data" and bool(p.get("existing_data"))
 
 
 def score(parts: list[dict], open_questions: list, unresolved: list) -> tuple[str, float, list[dict], list[str]]:
     """The mode, the total, one row per part and the reasons a floor raised the mode."""
-    rows = [{"title": p["title"], "weight": WEIGHT[p["kind"]], "size": SIZE[p["lines"]], "reach": _part_reach(p)}
+    rows = [{"title": p["title"], "weight": _weight(p), "size": SIZE[p["lines"]], "reach": _part_reach(p)}
             for p in parts]
     scored = [{**r, "score": r["weight"] * r["size"] * r["reach"]} for r in rows]
     reasons = [f"{p['title']}: changes data already written -> full" for p in parts if _rewrites_data(p)]
@@ -52,7 +58,7 @@ def mode_of(total: float) -> str:
 
 def _span(p):
     """A sketch part's lowest and highest score."""
-    w = WEIGHT[p["kind"]]
+    w = _weight(p)
     s_lo, s_hi = (1, 5) if p["lines"] == UNSURE else (SIZE[p["lines"]],) * 2
     r_hi = _part_reach(p)
     r_lo = r_hi if p["files"] else 1  # without its paths, its own files may be among the users found

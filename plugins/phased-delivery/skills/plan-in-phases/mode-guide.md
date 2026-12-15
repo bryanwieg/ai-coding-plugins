@@ -51,14 +51,16 @@ them. Reach counts the files outside the
 part that contain the part's `changes` names; the script finds them.
 Documentation files (README, CHANGELOG, CONTRIBUTING, HISTORY and NEWS
 files, and anything under a `docs` or `doc` folder) describe names rather
-than use them, so they never count. Direct
+than use them, so they never count, and a part that edits only such files
+scores 0. A removal has reach 1: what still names the removed thing is
+fixed with it. Direct
 up to 4, quick up to 15, full above. A data part that changes existing
 data is always full; anything unresolved makes it at least quick.
 
 | kind | weight | | lines | size | | files in reach | reach |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | new | 0.5 | | under 30 | 1 | | none | 1 |
-| internal | 1 | | 30-150 | 2 | | 1–3 | 1.5 |
+| internal, removal | 1 | | 30-150 | 2 | | 1–3 | 1.5 |
 | interface | 2 | | over 150 | 5 | | 4–9 | 2 |
 | architecture, data | 3 | | | | | 10 or more | 3 |
 
@@ -89,15 +91,20 @@ heading is not a name others use unless something links to it.
   - `interface`: something others see changes: a signature, route,
     config key, file or wire format, CLI option, event, or a page others
     link to.
+  - `removal`: something is deleted and nothing replaces it: a dependency,
+    component, command, option or file, together with the references to
+    it. Code written to undo what it left behind (a migration, a hook that
+    deletes stored entries) is its own part.
   - `architecture`: responsibilities move between components, or a layer,
-    component, service or dependency is added or removed, or data takes a
-    different path.
+    component, service or dependency is added, or data takes a different
+    path.
   - `data`: stored data or its format changes, or a migration runs.
 - `files`: the paths the part creates, edits or deletes, as far as the
   located and opened files show. The script checks edited and deleted
   paths exist and created ones do not.
-- `lines`: your guess of lines added plus removed in the part's non-test
-  files, as a bucket: `under 30`, `30-150` or `over 150`.
+- `lines`: your guess of the lines the part adds or rewrites in its
+  non-test files, as a bucket: `under 30`, `30-150` or `over 150`. Lines
+  that are only deleted or moved do not count.
 - `changes`: for interface, architecture and data parts, the names others
   see that this part adds, changes or changes the meaning of:
   the whole identifier, key, option or route as written in the code
@@ -110,7 +117,7 @@ heading is not a name others use unless something links to it.
   when users must handle the addition: a format they parse, options they
   pass, a response they read. A new step or behavior inside a command,
   skill or function that its callers use the same way as before is an
-  `internal` part. Empty for new and internal parts.
+  `internal` part. Empty for new, internal and removal parts.
 - `existing_data`: data parts only: true when data written before this
   change must still be read or converted.
 

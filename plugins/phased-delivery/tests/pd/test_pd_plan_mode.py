@@ -80,6 +80,8 @@ ESTIMATES = [
     ("unresolved makes it quick", "score", {**form(), "unresolved": ["where sessions live"]},
      {"mode": "quick", "total": 3}),
     ("existing data is full", "score", form(kind="data", existing_data=True), {"mode": "full"}),
+    # check_rate has a user outside the part, which a removal fixes with it: weight 1, reach 1
+    ("removal has no reach", "score", form(kind="removal", changes=[], lines="30-150"), {"mode": "direct", "total": 2}),
     ("sketch decides direct", "sketch", sketch(kind="internal", changes=[], files=[]),
      {"mode": "direct", "low": 1, "high": 1}),
     # check_rate is in 3 files, its own among them: reach 1 to 1.5, 2x2 -> 4 to 6
@@ -118,6 +120,14 @@ def test_reach_skips_doc_files(repo):
     (repo / "skills" / "x").mkdir(parents=True)
     (repo / "skills" / "x" / "SKILL.md").write_text("rate_window\n")
     assert call(repo, "score", form(changes=["rate_window"]))[2]["parts"][0]["reach_files"] == ["skills/x/SKILL.md"]
+
+
+def test_docs_only_part_scores_nothing(repo):
+    (repo / "README.md").write_text("how to log in\n")
+    readme, code_file = {"path": "README.md", "action": "edit"}, {"path": "app/views.py", "action": "edit"}
+    for files, total in (([readme], 0), ([readme, code_file], 5)):
+        s = call(repo, "score", form(kind="internal", changes=[], lines="over 150", files=files))[2]
+        assert (s["mode"], s["total"]) == ("direct" if total == 0 else "quick", total)
 
 
 def part(**changes):

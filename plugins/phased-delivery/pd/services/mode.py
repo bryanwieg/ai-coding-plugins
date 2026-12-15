@@ -93,7 +93,8 @@ def _users(corpus, part):
 
 
 def _reached(part, users):
-    return {**part, "reach": sorted(users), "reach_files": len(users)}
+    docs_only = bool(part["files"]) and all(is_doc(f["path"]) for f in part["files"])
+    return {**part, "reach": sorted(users), "reach_files": len(users), "docs_only": docs_only}
 
 
 # ---- the two calls
