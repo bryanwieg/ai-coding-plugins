@@ -26,7 +26,15 @@ def removed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
 def changed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
     """{file, name, change} of each Python or Go test in PATHS that the working tree's file changed or removed since
     commit BASE of the repository at TOP."""
-    return []
+    found = []
+    for path in paths:
+        was = _bodies(path, _base_text(top, base, path))
+        now = _bodies(path, _tree_text(top, path))
+        if was is None or now is None:
+            continue
+        found += [{"file": path, "name": name, "change": "removed" if name not in now else "changed"}
+                  for name, body in was.items() if name not in now or now[name] != body]
+    return found
 
 
 def _base_text(top, base, path):
@@ -52,14 +60,30 @@ def _tests(path, text):
     return _python_tests(text) if path.endswith(".py") else _go_tests(path, text)
 
 
+def _bodies(path, text):
+    """Each test name a source defines mapped to its body, in definition order; None as for _tests."""
+    if _tests(path, text) is None:
+        return None
+    if path.endswith(".py"):
+        return {qual: ast.dump(node) for qual, node in _python_test_nodes(ast.parse(text))}
+    if text == "":
+        return {}
+    found, _ = go_counts.counts({path: text})
+    return {name: found[path]["functions"][name]["body"] for name in _go_tests(path, text)}
+
+
+def _python_test_nodes(tree):
+    return [(qual, node) for qual, node in python_items.defs(tree.body, "")
+            if isinstance(node, FUNCTIONS) and node.name.startswith("test_")
+            and all(part.startswith("Test") for part in qual.split(".")[:-1])]
+
+
 def _python_tests(text):
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
         return None
-    return [qual for qual, node in python_items.defs(tree.body, "")
-            if isinstance(node, FUNCTIONS) and node.name.startswith("test_")
-            and all(part.startswith("Test") for part in qual.split(".")[:-1])]
+    return [qual for qual, _ in _python_test_nodes(tree)]
 
 
 def _go_tests(path, text):
