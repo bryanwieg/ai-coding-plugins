@@ -263,14 +263,17 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
 
 
 def _report_why(report):
-    """A gate record's why from a checked report: a review's verdict and blocking count, a test writer's counts, else
-    its reason or result."""
+    """A gate record's why from a checked report: a review's verdict and blocking count, a test writer's counts, a test
+    reviewer's verdict counts, else its reason or result."""
     if "verdict" in report:
         blocking = sum(f["severity"] == "blocking" for f in report["findings"])
         return f"{report['verdict']}, {blocking} blocking"
     if "covered" in report:
         return " ".join(f"{name} {len(report[key])}" for name, key in
                         (("written", "tests"), ("covered", "covered"), ("skipped", "skipped"), ("failing", "failing")))
+    if "tests" in report:  # a test reviewer's report: tests but no covered, reason or result
+        verdicts = [t["verdict"] for t in report["tests"]]
+        return " ".join(f"{v} {verdicts.count(v)}" for v in ("keep", "cut", "remove"))
     return (report["reason"] or {}).get("why") or report["result"]
 
 

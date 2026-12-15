@@ -1,4 +1,5 @@
-"""The `tests` action of the driver: the writer's call, its commit and the run of the new tests, one step at a time."""
+"""The `tests` action of the driver: the writer's call, its commit, the test reviewer's call with its removes and
+cuts, and the run of the new tests, one step at a time."""
 
 import os
 import re
@@ -8,7 +9,7 @@ from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
 from pd.measure import test_assertions
 from pd.rules.gate import scope
-from pd.rules.phase_tests import writer_problems
+from pd.rules.phase_tests import drop_test, reviewer_verdicts, writer_problems
 from pd.services.calls import call, record_charged, route
 from pd.services.review_fix import NAMES, file_owners
 from pd.services.review_report import write_review
@@ -18,6 +19,13 @@ from pd.services.run_context import (Halt, changed, gated, phase_number, phase_r
 CONVENTIONS = "CONVENTIONS.md"
 CAPPED = 8  # the exit of a call stopped at its cost cap
 DECIDES = re.compile(r"`?(?:\./)?([\w./-]+):(\d+)")  # a part's `decides`: file:line, then the line's text
+READ_TOOLS = ("Read", "Grep", "Glob", "LSP")  # planner_call's PLANNING_TOOLS; importing it would make an import cycle
+VERDICTS = ("keep", "cut", "remove")
+WRITER_ASK = {"label": "test-writer", "kind": "test-writer", "sid": None, "extra": [], "keep_briefs": False,
+              "what": "test-writer", "flags": {}, "session": {"mode": "new"}}
+# test-writer.md says nothing of cuts, so the request is stated whole
+CUT_REQUEST = ("- Cut request: the test reviewer cut parts of the tests you wrote. Remove each part listed below from "
+               "its test and keep the rest; change no other test; report the tests as they now stand.")
 
 
 def test_step(ctx, action) -> dict:
@@ -27,7 +35,7 @@ def test_step(ctx, action) -> dict:
     tests = phase_record(ctx).get("tests", {"done": [], "writer": None, "reviewer": None})
     writer = _write(ctx) if step == "write" else tests["writer"]
     reviewer = _review(ctx, tests) if step == "review" else tests["reviewer"]
-    result = {"failed": _run(ctx, writer)} if step == "run" else {}
+    result = {"failed": _run(ctx, writer, (reviewer or {}).get("removed", []))} if step == "run" else {}
     path = os.path.join(ctx.pdir, "phase.json")
     phase = load_json(path)  # read after the write step, whose calls add runs
     record = {**phase["record"], "tests": {**tests, "done": [*tests["done"], step], "writer": writer,
@@ -37,9 +45,69 @@ def test_step(ctx, action) -> dict:
 
 
 def _review(ctx, tests):
-    """record.tests.reviewer after the test-reviewer call and its removes and cuts. Mock: makes no call."""
-    del ctx
-    return tests["reviewer"]
+    """record.tests.reviewer: None when the writer made no call, was rejected or wrote no test; else the test-reviewer
+    call's verdicts, its removes deleted and its cuts sent to the writer's session, committed once."""
+    writer = tests["writer"]
+    if not writer or writer.get("rejected") or not writer["written"]:
+        say("tests: no new tests to review; no test-reviewer call")
+        return None
+    pair = {**route(ctx, "test-reviewer", {}, {}), "tools": READ_TOOLS}
+    ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
+    res = _reviewer_call(ctx, ask, pair)
+    new = [t["test"] for t in load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"]]
+    verdicts = {} if res["rejected"] else reviewer_verdicts(res["report"], new)
+    removed = [t for t, entry in verdicts.items() if entry["verdict"] == "remove"]
+    cuts = [entry for entry in verdicts.values() if entry["verdict"] == "cut"]
+    _remove(ctx, removed)
+    cut = _cut(ctx, writer["folder"], cuts) if cuts else ""
+    if cut:  # the cut call's undo brought the removed tests back
+        _remove(ctx, removed)
+    _kept(ctx, pair, "")
+    counts = {v: sum(entry["verdict"] == v for entry in verdicts.values()) for v in VERDICTS}
+    say(f"tests: reviewed: {', '.join(f'{v} {n}' for v, n in counts.items())}")
+    return {"model": pair["model"], "effort": pair["effort"], "tokens": _total([res], "tokens"),
+            "cost": _total([res], "cost"), "seconds": res["seconds"], "verdicts": counts, "removed": removed,
+            "rejected": res["rejected"] or cut}
+
+
+def _reviewer_call(ctx, ask, pair):
+    """The test-reviewer call, charged, with `rejected` naming the cost cap or the first path it changed, every such
+    path restored at once; a call that failed to run halts."""
+    res = _charged(ctx, ask, pair)
+    paths = _written(ctx)
+    if paths:
+        restore(ctx, paths)
+    capped = "the test-reviewer call reached its cost cap" if res["exit"] else ""
+    rejected = capped or (f"it changed a path: {paths[0]}" if paths else "")
+    if rejected:
+        say(f"tests: the test-reviewer call is rejected: {rejected}")
+    return {**res, "rejected": rejected}
+
+
+def _remove(ctx, removed):
+    """Delete each removed test, file::name, from its file."""
+    for test in removed:
+        path, name = test.split("::", 1)
+        full = os.path.join(ctx.top, path)
+        with open(full) as f:
+            text = f.read()
+        kept = gated(f"remove test {test}", drop_test, path, text, name)
+        with open(full, "w") as f:
+            f.write(kept)
+
+
+def _cut(ctx, folder, cuts):
+    """The rejection of the writer's call resumed after folder and asked to cut the cuts' parts, empty when accepted;
+    a rejected call is undone."""
+    lines = [f"- Cut from `{x['test']}` (fails checks {', '.join(map(str, x['failed']))}): {'; '.join(x['cut'])}"
+             for x in cuts]
+    ask = {**WRITER_ASK, "extra": [CUT_REQUEST, *lines],
+           "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
+    rejected = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))["rejected"]
+    if rejected:
+        say(f"tests: the cut call is undone: {rejected}")
+        restore(ctx)
+    return rejected
 
 
 def _write(ctx):
@@ -52,13 +120,11 @@ def _write(ctx):
         say("tests: no plan outcome names the phase; no writer call")
         return None
     pair = route(ctx, "test-writer", {}, {})
-    ask = {"label": "test-writer", "kind": "test-writer", "sid": None, "extra": [], "keep_briefs": False,
-           "what": "test-writer", "flags": {}, "session": {"mode": "new"}}
-    first = _writer_call(ctx, ask, pair)
+    first = _writer_call(ctx, WRITER_ASK, pair)
     problems = _checked(ctx, first, outcomes)
     if problems:
         say(f"tests: the writer's report fails its check; sent back: {'; '.join(problems)}")
-    again = {**ask, "extra": [f"- The last report's problems: {'; '.join(problems)}"],
+    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"],
              "session": {"mode": "resume", "after": first["folder"]}}
     tried = [first, *([_writer_call(ctx, again, pair)] if problems else [])]
     still = _checked(ctx, tried[-1], outcomes) if problems else []
@@ -73,13 +139,19 @@ def _write(ctx):
 def _writer_call(ctx, ask, pair):
     """One writer call, charged: its result with `rejected`, naming the cost cap or the first non-test path it left
     changed, else empty; a call that failed to run halts."""
-    res = call(ctx, ask, pair)
-    if res["exit"] not in (0, CAPPED):
-        raise Halt("build-error", res["stderr"])
-    record_charged(ctx, "test-writer", pair, res, {})
+    res = _charged(ctx, ask, pair)
     other = [p for p in _written(ctx) if not (is_test(p) or p == CONVENTIONS)]
     capped = "the test-writer call reached its cost cap" if res["exit"] else ""
     return {**res, "rejected": capped or (f"it changed a non-test file: {other[0]}" if other else "")}
+
+
+def _charged(ctx, ask, pair):
+    """The call's result, charged as ask's `what`; a call that failed to run halts."""
+    res = call(ctx, ask, pair)
+    if res["exit"] not in (0, CAPPED):
+        raise Halt("build-error", res["stderr"])
+    record_charged(ctx, ask["what"], pair, res, {})
+    return res
 
 
 def _checked(ctx, res, outcomes):
@@ -125,11 +197,12 @@ def _total(tried, key):
     return sum(values) if all(isinstance(v, (int, float)) for v in values) else None
 
 
-def _run(ctx, writer):
-    """The failing new tests in report order, with review-tests.json written: one finding per failing test, none when
-    the writer made no call, was rejected or build.json has no test_command."""
+def _run(ctx, writer, removed):
+    """The failing new tests but the removed ones, in report order, with review-tests.json written: one finding per
+    failing test, none when the writer made no call, was rejected or build.json has no test_command."""
     accepted = writer and not writer.get("rejected")
-    tests = load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"] if accepted else []
+    reported = load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"] if accepted else []
+    tests = [t for t in reported if t["test"] not in removed]
     command = ctx.settings.get("test_command")
     failed = _failing(ctx, command, [t["test"] for t in tests]) if command and tests else []
     owner = file_owners(read_stages(ctx))
