@@ -18,6 +18,7 @@ from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, pre
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs
 from pd.services.load import dimensions
+from pd.services.phase_tests import test_step
 from pd.services.plan_check import draft_items, listed_items
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
@@ -353,4 +354,5 @@ def _save_halt(ctx, halt):
     ctx.planning.render_plan(ctx.plan_dir)
 
 
-STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit}
+STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,
+         "tests": test_step}

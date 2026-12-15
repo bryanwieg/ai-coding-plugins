@@ -18,13 +18,13 @@ from pd.rules.stage_checks import problem, revision_problems
 from pd.services.load import dimensions
 from pd.services.plan_check import LAYERED, render_plan
 
-RUNS = ("review", "prepare", "revise")  # logged in phase.json for spend only
+RUNS = ("review", "prepare", "revise", "test-writer")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
                    "routed", "session")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-reuse.json", "review-r2.json",
-                "review-structure-r2.json", "review-reuse-r2.json")
+                "review-structure-r2.json", "review-reuse-r2.json", "review-tests.json")
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
                   "leftover": {"orphan", "unreferenced", "residue"},
                   "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
@@ -165,6 +165,12 @@ class Gate:
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
         render_plan(self.plan_dir)
         return sha
+
+    def commit_tests(self, paths: list[str], trailers: list[str]) -> str:
+        """Commit the test writer's paths, each a test file or CONVENTIONS.md, with a Phase trailer and the extra
+        trailers; the commit. Declined for another path or none."""
+        del paths, trailers
+        raise Declined("commit_tests is not built yet")
 
     def spend(self) -> float:
         """The phase's premium spend."""

@@ -133,8 +133,17 @@ def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
     return row_at(rows, tier, fast), f"revise: the lowest standard tier rated comprehension 2 and context 2, tier {tier}"
 
 
+def test_writer(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    """The offered row sonnet medium, else the pass pick."""
+    try:
+        return pinned_row(rows, "sonnet medium", "test-writer"), "test-writer: the offered row sonnet medium"
+    except ValueError:
+        pick, _ = passed(rows, needs, request, fast)
+        return pick, "test-writer: sonnet medium not offered, the pass pick"
+
+
 ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "revise": revise,
-              "plan": plan, "outline": outline}
+              "plan": plan, "outline": outline, "test-writer": test_writer}
 
 
 def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:

@@ -26,6 +26,7 @@ from pd.data.settings import load_settings
 
 from . import go_counts, lint, python_items, text
 from .named_tests import removed_tests as removed_tests
+from .named_tests import test_assertions as test_assertions
 
 LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "returns": 4, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params", "returns")

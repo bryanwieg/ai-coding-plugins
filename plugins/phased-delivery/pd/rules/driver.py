@@ -10,7 +10,7 @@ from pd.data.plan import is_outline
 from pd.data.records import stage_status
 
 # The steps an action names, in the order a phase takes them.
-KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "finish", "halt")
+KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "finish", "halt")
 
 
 class State(NamedTuple):

@@ -166,4 +166,17 @@ def _run_folders(ctx, phase_dir):
     return [os.path.join(runs, w) for w in os.listdir(runs)] if os.path.isdir(runs) else []
 
 
-_KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise}
+def conventions_line(top: str) -> list[str]:
+    """The Conventions input line naming top's CONVENTIONS.md when that file exists, else none."""
+    del top
+    return []
+
+
+def _test_writer(ctx, sid, extra):
+    """The test writer's items and context sections: the phase's outcomes, the test command, test_limit and the
+    existing tests of the phase's changed code."""
+    del ctx, sid, extra
+    return [], []
+
+
+_KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer}
