@@ -5,7 +5,7 @@ import pytest
 from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
 from pd.render.assess import record_sections
-from test_run_throughs import HAPPY, PLAN, built, call_labels, drive, git, make_repo, read
+from test_run_throughs import HAPPY, PLAN, built, call_labels, drive, make_repo, read
 
 NEW = "tests/test_new.py"
 BODY = "def test_a():\n    assert 1 == 1\n\n\ndef test_b():\n    assert 2 == 2\n\n\ndef test_c():\n    assert 3 == 3\n    assert 4 == 4\n"
