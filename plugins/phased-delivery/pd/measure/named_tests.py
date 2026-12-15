@@ -14,13 +14,7 @@ GO_FAILS = re.compile(r"\.(?:Errorf?|Fatalf?|Fail|FailNow)\(")
 def removed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
     """{file, name} of each Python or Go test in PATHS at commit BASE of the repository at TOP that the working tree's
     file no longer defines."""
-    found = []
-    for path in paths:
-        was = _tests(path, _base_text(top, base, path))
-        now = _tests(path, _tree_text(top, path))
-        if was is not None and now is not None:
-            found += [{"file": path, "name": name} for name in was if name not in now]
-    return found
+    return [{"file": t["file"], "name": t["name"]} for t in changed_tests(top, base, paths) if t["change"] == "removed"]
 
 
 def changed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
