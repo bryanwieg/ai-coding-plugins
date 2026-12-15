@@ -2,11 +2,13 @@
 
 import ast
 import os
+import re
 import subprocess
 
 from . import go_counts, python_items
 
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+GO_FAILS = re.compile(r"\.(?:Errorf?|Fatalf?|Fail|FailNow)\(")
 
 
 def removed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
@@ -65,5 +67,41 @@ def _go_tests(path, text):
 
 def test_assertions(top: str, path: str, name: str) -> list[str]:
     """The first source line of each assertion in test NAME of the working tree's PATH under TOP."""
-    del top, path, name
-    return []
+    text = _tree_text(top, path)
+    if not text or not path.endswith((".py", ".go")):
+        return []
+    found = _python_assertions(text, name) if path.endswith(".py") else _go_assertions(path, text, name)
+    lines = text.splitlines()
+    return [lines[i - 1].strip() for i in found]
+
+
+def _python_assertions(text, name):
+    """The line numbers of the assertions of Python test NAME, in source order."""
+    if name not in (_python_tests(text) or []):
+        return []
+    test = dict(python_items.defs(ast.parse(text).body, ""))[name]
+    return sorted({node.lineno for node in ast.walk(test) if _is_assertion(node)})
+
+
+def _is_assertion(node):
+    if isinstance(node, (ast.With, ast.AsyncWith)):
+        return any(_is_raises(item.context_expr) for item in node.items)
+    return isinstance(node, ast.Assert) or (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                                            and node.func.attr.startswith("assert"))
+
+
+def _is_raises(expr):
+    return (isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute) and expr.func.attr == "raises"
+            and isinstance(expr.func.value, ast.Name) and expr.func.value.id == "pytest")
+
+
+def _go_assertions(path, text, name):
+    """The line numbers within Go test NAME that call a failing method of its testing value, in source order."""
+    if not name.startswith("Test") or "." in name:
+        return []
+    found, _ = go_counts.counts({path: text})
+    test = found.get(path, {}).get("functions", {}).get(name)
+    if test is None:
+        return []
+    lines = text.splitlines()
+    return [i for i in range(test["line"], test["end"] + 1) if GO_FAILS.search(lines[i - 1])]
