@@ -11,12 +11,15 @@ from pd.rules.gate import TEST_DEF
 
 
 def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], limit: int) -> list[str]:
-    """One line per test over limit, per assertion of a test (assertions: {file::name: [line]}) no part lists, and
-    per outcome in none of the tests, covered and skipped lists of the writer's report."""
+    """One line per test over limit, per reported test that is no new test, per assertion of a test (assertions:
+    {file::name: [line]}) no part lists, and per outcome in none of the tests, covered and skipped lists of the
+    writer's report."""
     tests = report.get("tests", [])
     listed = {t["test"]: _asserted(t) for t in tests}
     over = [f"more tests than the limit of {limit}: {t['test']}" for t in tests[limit:]]
-    unlisted = []
+    # a wrong id makes every assertion of the real test look unlisted, so name the ids the driver expects
+    unlisted = [f"no new test is named {t}; name each test as one of: {', '.join(assertions) or 'none'}"
+                for t in listed if t not in assertions]
     for key, lines in assertions.items():
         unlisted += [f"assertion not accounted for: {key} {line.strip()}" for line in lines
                      if line.strip() not in listed.get(key, set())]
