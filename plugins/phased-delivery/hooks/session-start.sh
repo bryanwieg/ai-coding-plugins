@@ -27,7 +27,7 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 context="The phased-delivery plugin is enabled.
-- Before a multi-step change (a feature, migration, rewrite, or work touching several files, a shared contract or the architecture), start the plan-in-phases skill. Its first step is a capped estimate (at most 5 files read) that picks direct work, a quick plan or a full plan; small changes go straight back to direct work.
+- Before the first edit of a change that touches more than one file, a shared contract or the architecture, start the plan-in-phases skill and run its estimate (plan-mode.py sketch: one short form and one command, at most 5 files read). Follow the mode it prints: direct work, a quick plan or a full plan. Only a one-file change that changes no contract skips the estimate.
 - Use the implement-in-phases skill to build any phased plan. Never build phase files without it."
 
 if [ -n "$unfinished" ]; then

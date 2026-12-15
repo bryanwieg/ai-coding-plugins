@@ -28,7 +28,8 @@ in Codex.
 The agent picks the skills on its own from their descriptions, and the
 plugin's hooks encourage it further:
 
-- **SessionStart** tells the agent when to use each skill, and lists
+- **SessionStart** tells the agent to run plan-in-phases' estimate before the
+  first edit of a change that touches more than one file, and lists
   unfinished phase files in the repository (found by the "Implement with the
   implement-in-phases skill" line every phase file carries).
 - **UserPromptSubmit** adds a one-line reminder when a prompt asks to plan,
