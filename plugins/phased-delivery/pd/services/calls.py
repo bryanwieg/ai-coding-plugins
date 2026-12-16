@@ -34,7 +34,6 @@ REVISE_GUIDE = os.path.join(GUIDE_DIR, "revise-guide.md")
 GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE, "revise": REVISE_GUIDE,
           "conformance": os.path.join(GUIDE_DIR, "phase-reviewer.md"),
           "structure": os.path.join(GUIDE_DIR, "code-reviewer.md"),
-          "reuse": os.path.join(GUIDE_DIR, "reuse-reviewer.md"),
           "test-writer": os.path.join(GUIDE_DIR, "test-writer.md"),
           "test-reviewer": os.path.join(GUIDE_DIR, "test-reviewer.md")}
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")

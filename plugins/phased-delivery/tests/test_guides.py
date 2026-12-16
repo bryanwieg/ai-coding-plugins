@@ -60,7 +60,7 @@ def test_coding_direction_only_for_builders():
     assert [r for r in ["no closing lines", "no choices for the user"] if r not in report] == []
     assert "Reuse:" not in report
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
-                                                           "code-reviewer.md", "reuse-reviewer.md")] + \
+                                                           "code-reviewer.md")] + \
              [skills / "plan-in-phases" / f"{n}.md" for n in PLANNING]
     coding = ["within the measured limits", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
@@ -87,24 +87,19 @@ def test_no_undefined_judgment_words():
 
 def test_practice_reviewer_guides():
     guides = ROOT / "skills" / "implement-in-phases"
-    kinds = {"code-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"],
-             "reuse-reviewer.md": ["orphan", "unreferenced", "residue", "duplicate", "forbidden", "existing"]}
-    shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
-              "`mismeasured`", "the line that shows the count", "the value the alternative reaches"]
-    for name, names in kinds.items():
-        raw = (guides / name).read_text()
-        text = " ".join(raw.split())
-        assert [k for k in names if f"| `{k}` |" not in text] == []
-        assert [p for p in shared if p not in text] == []
-        assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
-    structure = " ".join((guides / "code-reviewer.md").read_text().split())
-    assert "| level low on code the phase added | `note` |" in structure
+    names = ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"]
+    stated = ["better alternative", "lowers at least one measured value, raises none past its limit",
+              "| level low on code the phase added | `note` |", "`mismeasured`", "the line that shows the count",
+              "the value the alternative reaches"]
+    raw = (guides / "code-reviewer.md").read_text()
+    structure = " ".join(raw.split())
+    assert [k for k in names if f"| `{k}` |" not in structure] == []
+    assert [p for p in stated if p not in structure] == []
+    assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
     assert "in the same file first, then in the same directory" in structure
     assert "The driver runs round 2 itself, without a model" in structure
     assert "review-structure-r2" not in structure
-    # the reuse reviewer runs in an audit only: its guide names no phase input and no measured `candidate`
-    reuse = " ".join((guides / "reuse-reviewer.md").read_text().split())
-    assert "Audit hotspot" in reuse and "Phase folder" not in reuse and "candidate" not in reuse
+    assert not (guides / "reuse-reviewer.md").exists()  # no reuse reviewer: the builder's directions carry reuse
 
 
 def test_reviser_practice_rules():

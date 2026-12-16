@@ -584,7 +584,7 @@ problems:` line naming the rule, and a second such report halts
 `review-invalid`. The structure pass runs on the pair routed with
 `--role pass` and gets the phase's files measured from its start commit. It
 adds the findings the measurer cannot see, or marks a measured one
-`mismeasured`, and both reviewers look for a better alternative: one that
+`mismeasured`, and looks for a better alternative: one that
 lowers a measured value, raises none past its limit and keeps behaviour. The
 driver rules on the structure pass's measured findings itself
 by a decision table and records them with `by: driver`: a high or medium
@@ -812,7 +812,7 @@ which measures every listed non-test `.py` and `.go` file, plus each file a
 registry `linters` glob matches, as new code (every line counts as new) with
 the repository's registry, ranks hotspots (a function, or a file for
 file-level findings) by their findings weighted low 1, medium 3, high 9,
-and with `--review` has the structure and reuse reviewers suggest refactors
+and with `--review` has the structure reviewer suggest refactors
 for the top 10 (`--hotspots N`), each on a temporary copy of the files. The
 report has `## Hotspots`, `## Findings` by file, `## Not measured` and
 `## Helper candidates`, which lists each module (a `.py` file or Go package

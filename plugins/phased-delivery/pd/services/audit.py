@@ -1,8 +1,7 @@
 """The repository audit: every listed non-test file measured as new, its hotspots ranked and, with a pair,
-reviewed by the structure and reuse passes."""
+reviewed by the structure pass."""
 
 import itertools
-import json
 import os
 import shutil
 import tempfile
@@ -15,12 +14,12 @@ from pd.measure import git, measure
 from pd.measure.helper_candidates import helper_candidates
 from pd.measure.lint import linted_by
 from pd.render.audit import finding_line
-from pd.services.calls import GUIDES, SCHEMA_KINDS, call_limits
+from pd.services.calls import GUIDES, call_limits
 
 WEIGHTS = {"low": 1, "medium": 3, "high": 9}
 # Every first import of a third-party package would be an outside_import: nothing is added in an audit.
 DROPPED_METRICS = {"outside_import"}
-PASSES = ("structure", "reuse")
+KIND = "structure"  # the one reviewer pass of an audit
 
 
 def audit(top: str, settings: dict, hotspots: int, pair: dict | None) -> dict:
@@ -58,7 +57,7 @@ def _ranked(findings: list[dict]) -> list[dict]:
 
 
 def _review(top: str, spots: list[dict], pair: dict) -> list[list[str]]:
-    """Per hotspot, the lines of its structure and reuse passes, run in one temporary copy of top's listed files."""
+    """Per hotspot, the lines of its structure pass, run in one temporary copy of top's listed files."""
     with tempfile.TemporaryDirectory(prefix="audit-") as tmp:
         copy = os.path.join(tmp, "repo")
         _copied(top, copy)
@@ -66,17 +65,11 @@ def _review(top: str, spots: list[dict], pair: dict) -> list[list[str]]:
         models = Models(Runner(clock), clock, copy)
         reviews = []
         for i, spot in enumerate(spots, 1):
-            lines = []
-            for kind in PASSES:
-                out = os.path.join(tmp, "calls", f"{i:02d}-{kind}")
-                os.makedirs(out)
-                # Inside the copy, where the call may write; the copy is removed with the temporary folder.
-                review = os.path.join(copy, ".audit-reviews", f"{os.path.basename(out)}.json")
-                path = None if kind in SCHEMA_KINDS else review
-                result = models.call(GUIDES[kind], _pass_inputs(spot, path), None, _pass_pair(kind, pair), out,
-                                     call_limits())
-                lines += _pass_lines(kind, result, path)
-            reviews.append(lines)
+            out = os.path.join(tmp, "calls", f"{i:02d}-{KIND}")
+            os.makedirs(out)
+            result = models.call(GUIDES[KIND], _pass_inputs(spot), None, {**pair, "json_schema": call_schema(KIND)},
+                                 out, call_limits())
+            reviews.append(_pass_lines(result))
         return reviews
 
 
@@ -87,41 +80,24 @@ def _copied(top: str, copy: str) -> None:
         shutil.copy2(os.path.join(top, p), os.path.join(copy, p))
 
 
-def _pass_pair(kind: str, pair: dict) -> dict:
-    """The pair of kind's pass: the structure pass answers in structured output, the reuse pass in its file."""
-    return {**pair, "json_schema": call_schema(kind)} if kind in SCHEMA_KINDS else pair
-
-
-def _pass_inputs(spot: dict, path: str | None) -> list[str]:
-    """The input lines of a reviewer pass on spot, writing its review file at path when one is given."""
+def _pass_inputs(spot: dict) -> list[str]:
+    """The input lines of the reviewer pass on spot."""
     return [f"- Audit hotspot: `{spot['file']}:{spot['line']}` {spot['name']}", "- Round: 1",
-            "- Measured findings:", *("  " + finding_line(x) for x in spot["findings"]),
-            *([f"- Review file to write: `{path}`"] if path else [])]
+            "- Measured findings:", *("  " + finding_line(x) for x in spot["findings"])]
 
 
-def _pass_lines(kind: str, result, path: str | None) -> list[str]:
-    """The report lines of a pass's result, its findings from structured output or, given a path, its review file."""
+def _pass_lines(result) -> list[str]:
+    """The report lines of the pass's result, its findings from its structured output."""
     if result.exit:
-        return [f"- {kind}: not reviewed (exit {result.exit})"]
-    if path is None:
-        return _structured_lines(kind, result.structured)
-    try:
-        with open(path) as f:
-            found = json.load(f)["findings"]
-        return [_suggestion(kind, x) for x in found]
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        return [f"- {kind}: not reviewed (no valid review file: {type(e).__name__} {e})"]
-
-
-def _structured_lines(kind, report):
-    problems = validate(report, call_schema(kind))
+        return [f"- {KIND}: not reviewed (exit {result.exit})"]
+    problems = validate(result.structured, call_schema(KIND))
     if not problems:
-        return [_suggestion(kind, x) for x in report["findings"]]
+        return [_suggestion(x) for x in result.structured["findings"]]
     where, problem = problems[0]
-    return [f"- {kind}: not reviewed (no valid structured report: {where + ': ' if where else ''}{problem})"]
+    return [f"- {KIND}: not reviewed (no valid structured report: {where + ': ' if where else ''}{problem})"]
 
 
-def _suggestion(kind, x):
+def _suggestion(x):
     # a structured finding gives a null level or kind when it has none
     words = [w for w in (x.get("level"), x.get("kind")) if w]
-    return f"- {kind} suggestion: {' '.join([*words, 'line', str(x['line'])])}: {x['evidence']}"
+    return f"- {KIND} suggestion: {' '.join([*words, 'line', str(x['line'])])}: {x['evidence']}"

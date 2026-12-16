@@ -10,12 +10,12 @@ file is measured as new, so no finding compares with a base. --no-lint starts
 no command of the registry's linters and leaves out the files only a linters
 glob would add. A score sums 1 per low, 3 per medium
 and 9 per high finding. --out also writes the report to PATH, which must be
-outside DIR. --review runs the structure and reuse reviewer guides headless,
+outside DIR. --review runs the structure reviewer guide headless,
 on the pass role's pick of the models table (--table, default the plugin's
 models.json) for the --available models, on each of the top N hotspots, in a
 temporary copy of DIR's listed files, and adds their findings under each
-hotspot as refactor suggestions; a pass that exits non-zero or writes no
-valid review file is noted as not reviewed. Settings come from DIR's
+hotspot as refactor suggestions; a pass that exits non-zero or gives no
+valid structured report is noted as not reviewed. Settings come from DIR's
 .phased-delivery/helpers.json. Never writes in DIR. Exit 2 on an invalid
 settings file, an --out inside DIR, a DIR not in a git repository or
 --review without --available.
