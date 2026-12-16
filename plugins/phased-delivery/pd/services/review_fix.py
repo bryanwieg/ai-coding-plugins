@@ -25,11 +25,10 @@ from pd.services.run_context import (Halt, changed, gated, phase_record, plan_ch
                                      review_suite, say, suite_after_fixes)
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
-         ("reuse", 1): "review-reuse.json", ("conformance", 2): "review-r2.json",
-         ("structure", 2): "review-structure-r2.json", ("reuse", 2): "review-reuse-r2.json",
+         ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
          ("tests", 1): "review-tests.json"}
 LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name (D5)
-STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the reuse pass gets every other kind
+STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 _FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": []}  # a fix's first try: no step up, no try before it
@@ -60,7 +59,7 @@ def _review(ctx, rnd, passes):
     reviewed = {p: _checked(ctx, (p, rnd), old) for p in names}
     # round 2 has no reviewer: round 1's rulings drop its driver findings
     rulings = {p: _checked(ctx, (p, 1), old) if rnd == 2 and p != "conformance" else fs for p, fs in reviewed.items()}
-    fresh = {p: [] if p in ("conformance", "tests") else _driver_findings(ctx, p, rulings[p]) for p in names
+    fresh = {p: [] if p in ("conformance", "tests") else _driver_findings(ctx, rulings[p]) for p in names
              if not _recorded(old, p, rnd)}
     # a shelved pass's removed-test notes come back after its other findings
     loaded = {p: fs + fresh[p] + _carried(ctx, names[p], fs) if p in fresh else fs for p, fs in reviewed.items()}
@@ -77,15 +76,15 @@ def _review(ctx, rnd, passes):
 
 def _pass(ctx, stages, kind, rnd, standard=False):
     """One review pass, whose report the driver writes as its review file; a premium one stopped at its cap reruns once on the standard
-    review pick. The reuse pass and a practice round 2 call no model: the file has no findings, _review adds the
+    review pick. A practice round 2 calls no model: the file has no findings, _review adds the
     driver's; the tests pass calls none either, its file written by the tests action's run step."""
     name = NAMES[(kind, rnd)]
     path = os.path.join(ctx.pdir, name)
-    if kind in ("reuse", "tests") or (kind != "conformance" and rnd == 2):
+    if kind == "tests" or (kind != "conformance" and rnd == 2):
         save_json(path, {"findings": [], "verdict": "ready"})
         return None
     lines, routed = (_conformance(ctx, stages) if kind == "conformance"
-                     else _practice(ctx, stages, (kind, rnd)))
+                     else _practice(ctx, stages, rnd))
     pair = route(ctx, "review", {}, {}) if standard else routed
     # the conformance file's label stays "review", by which handoffs find a phase's review
     ask = {**_ask(LABELS.get(kind, name[:-5]), kind, None, lines, "review"), "file": name}
@@ -139,18 +138,18 @@ def _conformance(ctx, stages):
     return lines, route(ctx, "top" if is_top(loads) else "review", {}, {})
 
 
-def _practice(ctx, stages, key):
-    """(lines, pair) of a practice pass, key its (kind, round), on the pass pair."""
-    kind, rnd = key
-    mine, unmeasured = _measure(ctx, stages, kind)
+def _practice(ctx, stages, rnd):
+    """(lines, pair) of the structure pass's round rnd, on the pass pair."""
+    mine, unmeasured = _measure(ctx, stages)
     listed = [finding_line(f) for f in mine]
     lines = [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
              "- Not measured: " + (", ".join(unmeasured) or "none")]
     return lines, route(ctx, "pass", {}, {})
 
 
-def _measure(ctx, stages, kind):
-    """(findings of practice pass kind, paths not measured): the phase's brief files measured from its start."""
+def _measure(ctx, stages):
+    """(findings of the structure pass's kinds, paths not measured): the phase's brief files measured from its
+    start."""
     rec, inside = phase_record(ctx), plan_rel(ctx) + "/"
     briefs = [s["brief"] for s in stages.values()]
     files = itertools.chain.from_iterable(b["files"] for b in briefs)
@@ -163,8 +162,7 @@ def _measure(ctx, stages, kind):
              "contract_paths": sorted(set(itertools.chain.from_iterable(s["contract_paths"] for s in scopes))),
              "provided": sorted(set(itertools.chain.from_iterable(s["provided"] for s in scopes)))}
     result = measurer.measure(ctx.top, rec["start_commit"], paths, load_settings(ctx.top, ctx.plan_dir), scope)
-    return ([f for f in result["findings"] if (f["kind"] in STRUCTURE_MEASURED) == (kind == "structure")],
-            result["not_measured"])
+    return [f for f in result["findings"] if f["kind"] in STRUCTURE_MEASURED], result["not_measured"]
 
 
 def _checked(ctx, key, old):
@@ -199,15 +197,12 @@ def _carried(ctx, name, fs):
     return [f for f in notes.values() if f not in fs]
 
 
-def _driver_findings(ctx, kind, reviewed):
-    """The pass's measured findings as review findings by the decision table, ordered by file, line and kind; a
-    reviewed mismeasured or plan-gap entry drops one, a brief's provides drops an unreferenced one."""
+def _driver_findings(ctx, reviewed):
+    """The structure pass's measured findings as review findings by the decision table, ordered by file, line and
+    kind; a reviewed mismeasured or plan-gap entry drops one."""
     stages = read_stages(ctx)
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
-    provides = itertools.chain.from_iterable(s["brief"]["provides"] for s in stages.values())
-    provided = {p["name"] for p in provides}
-    kept = [m for m in _measure(ctx, stages, kind)[0] if (m["file"], m["line"], m["kind"]) not in wrong
-            and not (m["kind"] == "unreferenced" and m["name"] in provided)]
+    kept = [m for m in _measure(ctx, stages)[0] if (m["file"], m["line"], m["kind"]) not in wrong]
     types = {}
     for t, ks in PRACTICE_KINDS.items():
         types.update(dict.fromkeys(ks, t))
@@ -216,7 +211,7 @@ def _driver_findings(ctx, kind, reviewed):
              "stage": owner.get(m["file"], "phase"),
              "file": m["file"], "line": m["line"], "action": table_action(m), "kind": m["kind"], "level": m["level"],
              "evidence": f"{m['level']} {m['kind']} {m['name']} {m['metric']} {m['value']}/{m['limit']}: {m['detail']}",
-             "fix_paths": [m["file"]], "removes": [m["name"]] if m["kind"] == "unreferenced" else [], "by": "driver"}
+             "fix_paths": [m["file"]], "removes": [], "by": "driver"}
             for m in kept]
     return sorted(made, key=lambda f: (f["file"], f["line"], f["kind"]))
 
@@ -232,8 +227,6 @@ def file_owners(stages: dict) -> dict:
 
 def table_action(m):
     """The decision table's action: high, medium, growth and low on edited code are fixed."""
-    if m["kind"] == "unreferenced":
-        return "remove"
     return "note" if m["level"] == "low" and m["kind"] != "growth" and not m["edited"] else "fix"
 
 
@@ -246,8 +239,8 @@ def _fix(ctx, args):
         status = {review.entry_key(x): x["status"] for x in phase_record(ctx).get("findings", [])}
         still = {k: f for k, f in args["found"].items() if status.get(k) == "open"}
         stages = read_stages(ctx)
-        shown = ({(m["file"], m["kind"]) for m in itertools.chain.from_iterable(
-            _measure(ctx, stages, p)[0] for p in ("structure", "reuse"))} if review.measured(still) else None)
+        shown = ({(m["file"], m["kind"]) for m in _measure(ctx, stages)[0]}
+                 if review.measured(still) else None)
         steps = review.fix_plan(still, stages, None if shown is None else review.still_measured(still, shown),
                                 planned_names(ctx.plan_dir), plan_rel(ctx))
         if steps and steps[0].action == "plan-gap":

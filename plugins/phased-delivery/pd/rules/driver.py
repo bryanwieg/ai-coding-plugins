@@ -101,8 +101,8 @@ dependency: A stage the detail names builds on, or is ordered after, a stage tha
 """
 NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))}
 
-PASSES = ("conformance", "structure", "reuse")
-PRACTICE_PASSES = ("structure", "reuse")
+PASSES = ("conformance", "structure")
+PRACTICE_PASSES = ("structure",)
 TEST_STEPS = ("write", "review", "run")  # the steps of a `tests` action in the order taken
 BRIEF_TRIES = 3  # D4: tries of one brief in a run
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked

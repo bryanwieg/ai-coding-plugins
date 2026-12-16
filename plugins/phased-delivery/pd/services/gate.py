@@ -23,11 +23,11 @@ OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tok
                    "routed", "session")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
-REVIEW_FILES = ("review.json", "review-structure.json", "review-reuse.json", "review-r2.json",
-                "review-structure-r2.json", "review-reuse-r2.json", "review-tests.json")
+REVIEW_FILES = ("review.json", "review-structure.json", "review-r2.json", "review-structure-r2.json",
+                "review-tests.json")
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
                   "leftover": {"orphan", "unreferenced", "residue"},
-                  "reuse": {"duplicate", "forbidden", "candidate", "existing"}}
+                  "reuse": {"duplicate", "forbidden", "existing"}}
 
 
 class Refused(ValueError):

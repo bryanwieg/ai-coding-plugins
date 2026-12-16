@@ -34,7 +34,7 @@ user, and nothing is fixed.
 You review the structure of the code the phase changed. Read the diff and
 the code; open the files. Report only the finding type `structure` with the
 kinds in the table below. Anything else is not a finding of this pass: the
-conformance and reuse passes cover the rest.
+conformance pass covers the rest.
 
 Every turn re-reads the whole conversation, so each costs as much as
 everything above it. Put commands that do not need each other's output in
@@ -89,8 +89,6 @@ The table, for your reference:
 | level medium, or any `growth` | `fix` |
 | level low on code the phase added | `note` |
 | level low on code the phase edited | `fix` |
-| `unreferenced` | remove, unless a brief's provides names it |
-| `candidate` | `note` |
 
 When a measured finding is wrong, because the measurer counted something
 the code does not hold, write it once with action `mismeasured`, the same

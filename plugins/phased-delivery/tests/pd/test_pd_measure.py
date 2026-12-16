@@ -99,8 +99,7 @@ GO_TABLE = ("package t\n\nvar level = func(x int) int {\n" + "".join(f"\tif x ==
             + "\treturn x\n}\n")
 STATEMENTS = ("limit", "growth")
 DUP = ("duplicate",)
-CAND = ("candidate",)
-ALL = ("limit", "growth", "orphan", "unreferenced", "residue", "forbidden", "duplicate", "candidate", "boundary",
+ALL = ("limit", "growth", "orphan", "unreferenced", "residue", "forbidden", "duplicate", "boundary",
        "dense")
 
 
@@ -194,23 +193,11 @@ CASES = [
      False, DUP, [f("duplicate", "web/b.php:1", "", "duplicate_lines", 9, "low", "same as web/a.php:1")]),
     # generated data repeats its keys: a JSON table copied twice is no duplicate finding
     ("data tables", {"data/a.json": f"[\n{ROWS}]\n"}, {"data/b.json": f"[\n{ROWS}]\n"}, {}, False, DUP, []),
-    ("candidate", {"src/conf.py": "def read_config(path):\n    return open(path).read()\n"},
-     {"src/load.py": "def load_config(path):\n    return path.strip()\n"}, {}, False, CAND,
-     [f("candidate", "src/load.py:1", "load_config", "candidate", 1, "low", "src/conf.py:read_config")]),
-    # a last word three files share is a convention: a new `main` or `*_of` beside them names no candidate
-    ("convention", {f"src/s{i}.py": f"def main(argv):\n    return {i}\n\n\ndef key_of(row):\n    return row[{i}]\n"
-                    for i in range(3)},
-     {"src/new.py": "def main(argv):\n    return 9\n\n\ndef name_of(row):\n    return row.name\n"}, {}, False, CAND, []),
-    ("old code compared", OLD_CODE, REWRITE, {}, False, ("duplicate", "candidate"),
-     [f("candidate", "src/b.py:16", "load_config", "candidate", 1, "low", "src/old.py:read_config"),
-      f("duplicate", "src/b.py:2", "", "duplicate_lines", 12, "medium", "same as src/old.py:2")]),
-    # a function moved to another file, edited on the way, is not a candidate for its own old place
-    ("moved", {"src/old.py": "def read_config(path):\n    return open(path).read()\n"},
-     {"src/old.py": "VERSION = 1\n", "src/new.py": "def read_config(path):\n    return open(path).read().strip()\n"},
-     {}, False, ("candidate",), []),
-    # build.json's reference globs: old code kept beside its rewrite is no duplicate or candidate source
+    ("old code compared", OLD_CODE, REWRITE, {}, False, DUP,
+     [f("duplicate", "src/b.py:2", "", "duplicate_lines", 12, "medium", "same as src/old.py:2")]),
+    # build.json's reference globs: old code kept beside its rewrite is no duplicate source
     ("old code in reference", {**OLD_CODE, "docs/plan/build.json": json.dumps({"reference": ["src/old.py"]})},
-     REWRITE, {}, False, ("duplicate", "candidate"), []),
+     REWRITE, {}, False, DUP, []),
     ("not provided", {}, RATES, {}, False, ("unreferenced",),
      [f("unreferenced", "src/rates.py:1", "set_rates", "references", 0, "low")]),
     # a function the stage provides is for a later stage

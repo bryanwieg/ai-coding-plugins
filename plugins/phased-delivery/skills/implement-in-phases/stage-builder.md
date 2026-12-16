@@ -191,7 +191,7 @@ Write the code so none applies:
 - `pattern`: before doing a task (reading a record, ordering stage ids,
   routing a call), find the code that already does it and do it the same
   way, with the same function.
-- `existing`, `candidate`, `duplicate`: before writing a function, search
+- `existing`, `duplicate`: before writing a function, search
   the repository, not only Definitions, for one that does its task, and
   call it. Never copy 6 or more lines from elsewhere. When the function
   you need is private to a file outside the brief's files, or calling it

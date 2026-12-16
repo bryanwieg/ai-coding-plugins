@@ -108,7 +108,7 @@ def review_step(findings=(), verdict="ready"):
 
 
 def practice(structure=()):
-    """The structure pass's step, with those findings; the reuse pass calls no model."""
+    """The structure pass's step, with those findings."""
     return [review_report("ready", *structure)]
 
 
@@ -327,7 +327,7 @@ def review_restart(tmp_path):
     [problem] = call_inputs(tmp_path / "work", "revise")
     assert ("- Problem: practice: stage 01.1\n  - the fixer of 01.1 stopped: cannot\n  - high limit src/one.txt:1: e\n"
             "Causes to check: ") in problem, problem
-    assert all((repo / PHASE / n).exists() for n in ("review.json", "review-reuse.json", "review-structure-1.json"))
+    assert all((repo / PHASE / n).exists() for n in ("review.json", "review-structure-1.json"))
     record = read(repo, "phase.json")["record"]
     assert record["review_restarts"] == 1
     assert {"index": 0, "status": "noted", "pass": "structure", "round": 1} in record["findings"]
