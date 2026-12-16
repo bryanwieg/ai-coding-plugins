@@ -196,8 +196,7 @@ def test_call_schema():
                            "reason": {"needs": "n", "paths": ["b.py"], "why": "w"}},
                "conformance": review}
     samples |= {"fix": samples["build"], "revise": samples["prepare"], "structure": review}
-    part = {"asserts": ["assert x"], "decides": "a.py:1", "line": "l", "reader": "r", "change": "c", "failed": "f",
-            "also_failed": []}
+    part = {"asserts": ["assert x"], "decides": "a.py:1", "line": "l", "reader": "r", "change": "c", "failed": "f"}
     samples["test-writer"] = {"process": None, "covered": [{"outcome": "o", "by": "t.py::test_a"}], "skipped": [],
                               "tests": [{"test": "t.py::test_a", "outcomes": ["o"], "entry": "e", "parts": [part]}],
                               "failing": [], "conventions": [{"id": "C1", "rule": "r", "source": "s", "effect": "e",

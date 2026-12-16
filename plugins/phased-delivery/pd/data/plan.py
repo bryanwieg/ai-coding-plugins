@@ -147,7 +147,8 @@ def layer_schema(layer: str) -> dict:
     if layer in ("architecture", "outline-review"):
         return {**root, "required": ["findings"], "properties": {"findings": {"$ref": "#/definitions/findings"}}}
     # the API refuses a top-level anyOf, so "the answer or questions" is checked by planner_call's verdict
-    return {**root, "properties": {**_answers()[layer], "questions": {"$ref": "#/definitions/questions"}}}
+    request = {"files_request": {"$ref": "#/definitions/files_request"}} if layer == "outline" else {}
+    return {**root, "properties": {**_answers()[layer], **request, "questions": {"$ref": "#/definitions/questions"}}}
 
 
 def call_schema(kind: str) -> dict:

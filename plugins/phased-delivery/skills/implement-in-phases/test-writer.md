@@ -196,7 +196,7 @@ more tests than the limit, or when an outcome is missing.
 - `tests`: one entry per test: `test` (file::name, the file's path from the repository root), `outcomes`
   (the numbers it covers), `entry` (the entry point it runs), `parts`: one entry per part: `asserts` (a list: the first line of each assertion in the
   part, exactly as written in the test), `decides` (file:line), `line` (that line's text), `reader`, `change`
-  (the mistake planted: old and new text), `failed` (the assertion that failed), `also_failed` (always `[]`).
+  (the mistake planted: old and new text), `failed` (the assertion that failed).
 - `covered`: `outcome`, `by` (the existing test).
 - `skipped`: `outcome`, `why` (`no value: <item>`, `later phase`, `loud`, `below the limit: rank <b or c>`,
   or `no deciding code`).

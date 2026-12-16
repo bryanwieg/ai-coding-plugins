@@ -14,7 +14,7 @@ CUT = "def test_a():\n    assert 1 == 1\n\n\ndef test_c():\n    assert 3 == 3\n"
 
 def written(name, *lines):
     part = {"asserts": list(lines), "decides": "src/one.txt:1", "line": "x", "reader": "r", "change": "c",
-            "failed": lines[0], "also_failed": []}
+            "failed": lines[0]}
     return {"test": f"{NEW}::{name}", "outcomes": ["O1"], "entry": "e", "parts": [part]}
 
 
