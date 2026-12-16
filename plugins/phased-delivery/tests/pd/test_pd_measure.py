@@ -387,3 +387,15 @@ def test_gate_checks_print_and_fail(tmp_path):
             "limit": 25, "level": "high"}.items() <= next(x for x in findings if x["metric"] == "statements").items()
     write(tmp_path, {"src/report.py": function("build_report", 5)})
     assert gate("checks", phase, "01.1")[0] == 0
+
+
+@pytest.mark.parametrize("imported, user, lines", [
+    pytest.param("from .m import f as f", "import x\n\nx.measurer.f()\n", [], id="re-export used elsewhere"),
+    pytest.param("from .m import f", "import x\n\nx.measurer.f()\n", [2], id="plain import used elsewhere"),
+])
+def test_only_an_explicit_reexport_counts_other_files_references(tmp_path, imported, user, lines):
+    committed(tmp_path, {"pkg/__init__.py": "X = 1\n", "pkg/m.py": "def f():\n    return 1\n"})
+    write(tmp_path, {"pkg/__init__.py": f"X = 1\n{imported}\n", "user.py": user})
+    result = measure.measure(str(tmp_path), "HEAD", ["pkg/__init__.py"], load_settings(str(tmp_path), None),
+                             {"allow": [], "contract_paths": []})
+    assert [x["line"] for x in result["findings"] if x["kind"] == "unreferenced"] == lines

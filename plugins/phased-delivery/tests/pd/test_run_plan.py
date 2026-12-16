@@ -479,3 +479,15 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     assert "spec.md quotes the old label." in calls[4] and "spec.md quotes the old label." in calls[6]
     notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"].get("notes", [])
     assert not any("spec.md" in n for n in notes), notes
+
+
+def test_outline_files_request_goes_to_a_plan_revise(repo):
+    asked = {"structured": {"files_request": [{"path": "x.py", "why": "The page imports it."}]}}
+    revised = json.loads(json.dumps(PLANNED["plan.json"]))
+    revised["phases"][0]["files"].append({"path": "x.py", "action": "create", "lines": "under 30"})
+    steps = [LEVEL1, asked, LEVEL1,  # the first revise leaves the path unlisted: gated
+             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), outline("02-p/")]
+    plan(repo, steps, "--size", "quick")
+    assert [(x["layer"], x["phase"], x["result"]) for x in planning(repo)["runs"]] == [
+        ("plan", None, "accepted"), ("outline", "01", "files"), ("plan", None, "failed"),
+        ("plan", None, "accepted"), ("outline", "01", "accepted"), ("outline", "02", "accepted")]

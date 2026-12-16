@@ -214,7 +214,7 @@ def _driver_findings(ctx, kind, reviewed):
     owner = file_owners(stages)
     made = [{"type": types[m["kind"]], "severity": "blocking" if m["level"] == "high" else "should-fix",
              "stage": owner.get(m["file"], "phase"),
-             "file": m["file"], "line": m["line"], "action": _table_action(m), "kind": m["kind"], "level": m["level"],
+             "file": m["file"], "line": m["line"], "action": table_action(m), "kind": m["kind"], "level": m["level"],
              "evidence": f"{m['level']} {m['kind']} {m['name']} {m['metric']} {m['value']}/{m['limit']}: {m['detail']}",
              "fix_paths": [m["file"]], "removes": [m["name"]] if m["kind"] == "unreferenced" else [], "by": "driver"}
             for m in kept]
@@ -230,7 +230,7 @@ def file_owners(stages: dict) -> dict:
     return owner
 
 
-def _table_action(m):
+def table_action(m):
     """The decision table's action: high, medium, growth and low on edited code are fixed."""
     if m["kind"] == "unreferenced":
         return "remove"

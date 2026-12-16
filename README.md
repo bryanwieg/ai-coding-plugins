@@ -299,7 +299,7 @@ stage's files nor its checks, and `spec-numbers` for a number in the spec
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
-in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes.
+in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. An outline that needs a file its phase does not list returns a file request (`files_request`), not a question: a plan revise, gated on a phase listing each requested path, is followed by that phase's outline call again, with no halt and no `questions.json`. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate.
 A work phase not yet built whose two or more stages with internals do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
 stage other than that scaffold stage estimated under 80 non-test lines that shares a file or contract with
@@ -377,9 +377,10 @@ locals, unreachable or commented-out code, one-call forwarders, aliases,
 comments about the change, old names), `forbidden`, `candidate` (a new
 function that may repeat one in its directory) or `lint` (a line a `linters`
 command reports, on a changed line only, at the entry's level with the
-command's first word as metric). Imports and module-level
-`_` names count references only in their own file, and a test never keeps
-code alive. A new private function with one caller that hands back more than
+command's first word as metric). An explicit re-export
+(`x as x`) counts references in every non-test file of its language; any other
+import, and a module-level `_` name, counts them only in its own file. A test
+never keeps code alive. A new private function with one caller that hands back more than
 2 values is a medium `split` finding (`private_returns`). A module body and a
 class body outside its methods are each measured for `statements`, `nesting`
 and `branches` as a function is, counting logic only (imports, definitions,
@@ -423,9 +424,12 @@ registry requires `tests/test_guides.py` for the skills guides.
 
 `linters` (both files' lists are joined; build.json's entry replaces the
 registry's with the same `files`; `level` defaults to `medium`) runs each
-entry once from the repository root, as an argv list with no shell and all its
-matching changed files appended, and cuts a run off after 120 s. Its `lint`
-findings fail the gate by the `fail_level` rule below like any other.
+entry once from the repository root, as an argv list with no shell and the
+files to lint appended, and cuts a run off after 120 s. At the stage gate these
+are its matching changed non-test files that are not `.py` or `.go`, and its
+`lint` findings fail the gate by the `fail_level` rule below like any other. The
+test step also runs the entries on the test writer's files (see The phase
+driver).
 
 `fail_level` (default `high`) sets the lowest measured level that fails the
 stage gate: with `medium`, each medium finding counts as high.
@@ -456,8 +460,8 @@ plan's `build.json` has four required keys, `instructions`,
 project's whole test suite from the repository root (`''` for none), and
 the optional practice settings `helpers`, `limits`, `linters` and `premium_reviser`
 (see Measuring practice), the optional test step settings `test_command`
-(a string: the command to which the driver adds the new tests' `file::name`
-ids; unset runs no new test), `test_limit` (an integer above 0, default 3: the
+(a string: a command run through `sh -c`, with the new tests' `file::name`
+ids appended, each shell-quoted; unset runs no new test), `test_limit` (an integer above 0, default 3: the
 most tests the writer may add) and `test_review` (a boolean, default true;
 `false` turns the test-reviewer pass off), `review_pair` (a string, a pinned row for the review) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the ladder
@@ -541,11 +545,18 @@ that commit is a test file or `CONVENTIONS.md`. Unless build.json sets
 `test_review` to false, one read-only `test-reviewer` call (`test-reviewer.md`,
 opus medium) then reviews the test diff and gives each new test a verdict,
 `keep`, `cut` or `remove`; a call that changes any file is undone and rejected.
-The driver deletes the `remove` tests, the `cut` ones go to the writer's
-resumed session, the result is committed as test files only and the reviewer
-is not called again. Last the driver runs `test_command` once from the
-repository root with the new tests' `file::name` ids added (nothing runs when
-`test_command` is unset). Each failure becomes a `test` finding in
+The driver deletes the `remove` tests. Each `linters` entry (see Measuring
+practice) whose `files` glob matches a test file the writer created or changed,
+`.py` and `.go` included, runs on those files; with no matching entry nothing
+is linted. The `cut` verdicts and the report lines on added lines go to the
+writer's one resumed call, together or either alone, also when `test_review` is
+false. The result is committed as test files only and the reviewer is not
+called again. Last the driver runs `test_command` once through `sh -c` from the
+repository root, with each new test's `file::name` id appended and
+shell-quoted, so shell syntax in it works (no new test runs when
+`test_command` is unset). It also lints again: each line still reported is a
+`structure` finding of kind `lint` in `review-tests.json`, at the entry's
+level. Each test failure becomes a `test` finding in
 `review-tests.json`: a blocking `fix` of the non-test file its first deciding
 part names, owned by that file's stage, which the round-1 fix ladder takes to
 a stage fix, or a `note` when no part names a non-test file. The test file is

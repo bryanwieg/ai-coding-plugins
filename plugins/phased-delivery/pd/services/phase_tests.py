@@ -7,11 +7,13 @@ import shlex
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
+from pd.data.settings import load_settings
 from pd.measure import test_assertions
+from pd.measure.lint import lint_findings
 from pd.rules.gate import scope
 from pd.rules.phase_tests import drop_test, reviewer_verdicts, writer_problems
 from pd.services.calls import call, record_charged, route
-from pd.services.review_fix import NAMES, file_owners
+from pd.services.review_fix import NAMES, file_owners, table_action
 from pd.services.review_report import write_review
 from pd.services.run_context import (Halt, changed, gated, phase_number, phase_record, plan_rel, read_stages,
                                      restore, say)
@@ -26,6 +28,8 @@ WRITER_ASK = {"label": "test-writer", "kind": "test-writer", "sid": None, "extra
 # test-writer.md says nothing of cuts, so the request is stated whole
 CUT_REQUEST = ("- Cut request: the test reviewer cut parts of the tests you wrote. Remove each part listed below from "
                "its test and keep the rest; change no other test; report the tests as they now stand.")
+LINT_REQUEST = ("- Lint request: a linter reports each line below, on lines you added to the tests. Fix each without "
+                "changing what its test checks; report the tests as they now stand.")
 
 
 def test_step(ctx, action) -> dict:
@@ -45,11 +49,15 @@ def test_step(ctx, action) -> dict:
 
 
 def _review(ctx, tests):
-    """record.tests.reviewer: None when the writer made no call, was rejected or wrote no test; else the test-reviewer
-    call's verdicts, its removes deleted and its cuts sent to the writer's session, committed once."""
+    """record.tests.reviewer: None when the writer made no call, was rejected or wrote no test, or build.json sets
+    test_review false; else the test-reviewer call's verdicts. Either way the writer's tests are amended once."""
     writer = tests["writer"]
     if not writer or writer.get("rejected") or not writer["written"]:
         say("tests: no new tests to review; no test-reviewer call")
+        return None
+    if not ctx.settings.get("test_review", True):
+        say("tests: test_review is false; no test-reviewer call")
+        _amend(ctx, writer, ([], []), route(ctx, "test-writer", {}, {}))
         return None
     pair = {**route(ctx, "test-reviewer", {}, {}), "tools": READ_TOOLS}
     ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
@@ -58,11 +66,7 @@ def _review(ctx, tests):
     verdicts = {} if res["rejected"] else reviewer_verdicts(res["report"], new)
     removed = [t for t, entry in verdicts.items() if entry["verdict"] == "remove"]
     cuts = [entry for entry in verdicts.values() if entry["verdict"] == "cut"]
-    _remove(ctx, removed)
-    cut = _cut(ctx, writer["folder"], cuts) if cuts else ""
-    if cut:  # the cut call's undo brought the removed tests back
-        _remove(ctx, removed)
-    _kept(ctx, pair, "")
+    cut = _amend(ctx, writer, (removed, cuts), pair)
     counts = {v: sum(entry["verdict"] == v for entry in verdicts.values()) for v in VERDICTS}
     say(f"tests: reviewed: {', '.join(f'{v} {n}' for v, n in counts.items())}")
     return {"model": pair["model"], "effort": pair["effort"], "tokens": _total([res], "tokens"),
@@ -96,18 +100,51 @@ def _remove(ctx, removed):
             f.write(kept)
 
 
-def _cut(ctx, folder, cuts):
-    """The rejection of the writer's call resumed after folder and asked to cut the cuts' parts, empty when accepted;
-    a rejected call is undone."""
+def _amend(ctx, writer, verdicts, pair):
+    """The rejection of the writer's resumed call, empty when accepted or not made: verdicts' removed tests deleted,
+    its cuts and the lint lines on the lines the writer added sent to the writer's session in one call, the removes
+    applied again when that call was undone, then committed once with pair's trailers."""
+    removed, cuts = verdicts
+    _remove(ctx, removed)
     lines = [f"- Cut from `{x['test']}` (fails checks {', '.join(map(str, x['failed']))}): {'; '.join(x['cut'])}"
              for x in cuts]
-    ask = {**WRITER_ASK, "extra": [CUT_REQUEST, *lines],
-           "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
+    lint = [f"- {_report_line(x)}" for x in _lint(ctx, writer)]
+    extra = [*([CUT_REQUEST, *lines] if cuts else []), *([LINT_REQUEST, *lint] if lint else [])]
+    cut = _cut(ctx, writer["folder"], extra) if extra else ""
+    if cut:  # the resumed call's undo brought the removed tests back
+        _remove(ctx, removed)
+    _kept(ctx, pair, "")
+    return cut
+
+
+def _cut(ctx, folder, extra):
+    """The rejection of the writer's call resumed after folder with the request lines extra, empty when accepted;
+    a rejected call is undone."""
+    ask = {**WRITER_ASK, "extra": extra, "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
     rejected = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))["rejected"]
     if rejected:
-        say(f"tests: the cut call is undone: {rejected}")
+        say(f"tests: the writer's resumed call is undone: {rejected}")
         restore(ctx)
     return rejected
+
+
+def _lint(ctx, writer):
+    """The lint findings of the linters (load_settings) on the lines added to the test files since the parent of the
+    writer's commit, run from the repository root; none when the writer made no commit or no linter is set."""
+    commit = writer and writer["commit"]
+    linters = load_settings(ctx.top, ctx.plan_dir)["linters"]
+    if not (commit and linters):
+        return []
+    parent = f"{commit}^"
+    paths = [p for p in ctx.git.changed_since(parent) if is_test(p) and os.path.isfile(os.path.join(ctx.top, p))]
+    result = lint_findings(ctx.top, paths, linters, lambda p: ctx.git.show(parent, p))
+    for reason in result["reasons"]:
+        say(f"tests: not linted: {reason}")
+    return result["findings"]
+
+
+def _report_line(lint):
+    return f"{lint['file']}:{lint['line']}: {lint['detail']}"
 
 
 def _write(ctx):
@@ -199,14 +236,16 @@ def _total(tried, key):
 
 def _run(ctx, writer, removed):
     """The failing new tests but the removed ones, in report order, with review-tests.json written: one finding per
-    failing test, none when the writer made no call, was rejected or build.json has no test_command."""
+    failing test, none when the writer made no call, was rejected or build.json has no test_command, then one per
+    line a linter still reports on the lines the writer's tests added."""
     accepted = writer and not writer.get("rejected")
     reported = load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"] if accepted else []
     tests = [t for t in reported if t["test"] not in removed]
     command = ctx.settings.get("test_command")
     failed = _failing(ctx, command, [t["test"] for t in tests]) if command and tests else []
     owner = file_owners(read_stages(ctx))
-    findings = [_finding(t, owner) for t in tests if t["test"] in failed]
+    linted = [_lint_finding(x, owner) for x in _lint(ctx, writer)]
+    findings = [*[_finding(t, owner) for t in tests if t["test"] in failed], *linted]
     write_review(os.path.join(ctx.pdir, NAMES[("tests", 1)]),
                  {"findings": findings, "verdict": "not-ready" if findings else "ready"})
     return failed
@@ -215,7 +254,7 @@ def _run(ctx, writer, removed):
 def _failing(ctx, command, ids):
     """The ids the test command's output names when it fails on them; a failure naming none halts."""
     say(f"tests: running {len(ids)} new tests")
-    ran = ctx.runner.run([*shlex.split(command), *ids], ctx.top)
+    ran = ctx.runner.run(["sh", "-c", " ".join([command, *map(shlex.quote, ids)])], ctx.top)
     output = ran.out + ran.err
     failed = [t for t in ids if re.search(re.escape(t) + r"(?!\w)", output)] if ran.code else []
     if ran.code and not failed:
@@ -234,3 +273,13 @@ def _finding(test, owner):
     return {"type": "test", "severity": "blocking" if places else "should-fix", "stage": owner.get(file, "phase"),
             "file": file, "line": line, "evidence": f"the new test {test['test']} fails on the code as it is",
             "action": "fix" if places else "note", "fix_paths": [file] if places else [], "removes": []}
+
+
+def _lint_finding(lint, owner):
+    """The review finding of a line a linter still reports: a structure/lint finding as _driver_findings makes a
+    measured one, its action from the same decision table."""
+    level = lint["level"]
+    return {"type": "structure", "kind": "lint", "level": level,
+            "severity": "blocking" if level == "high" else "should-fix", "stage": owner.get(lint["file"], "phase"),
+            "file": lint["file"], "line": lint["line"], "evidence": _report_line(lint),
+            "action": table_action(lint), "fix_paths": [lint["file"]], "removes": []}

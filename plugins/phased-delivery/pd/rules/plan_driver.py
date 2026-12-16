@@ -144,14 +144,15 @@ def _files(ph):
 
 
 def _plan_findings(r):
-    """The findings an accepted outline review run r marked plan."""
-    if r["layer"] != "outline-review" or r["result"] != "accepted":
+    """The findings an accepted outline review run r marked plan, or an outline run r's files request."""
+    if (r["layer"], r["result"]) not in (("outline-review", "accepted"), ("outline", "files")):
         return []
     return [f for f in r.get("findings") or [] if f["when"] == "plan"]
 
 
 def _unreplanned(planning):
-    """The plan findings of each accepted outline review with no accepted plan revise after it."""
+    """The plan findings of each accepted outline review or outline files request with no accepted plan revise after
+    it."""
     runs = planning.get("runs", [])
     return list(chain.from_iterable(map(_plan_findings, runs[_last(runs, "plan", None, True) + 1:])))
 
@@ -204,6 +205,8 @@ def _forward(state, run, extra):
 def _after_call(state, last, run):
     if last["result"] == "accepted":
         return _forward(state, run, {})
+    if last["result"] == "files":
+        return _after_files(last, run)
     layer, phase, gated = last["layer"], last["phase"], last.get("problems")
     problems = gated or [_try_problem(last)]
     if last.get("review"):  # D6: one revise after a review, retried with its gate problems up to TRIES
@@ -216,6 +219,18 @@ def _after_call(state, last, run):
     if layer == "outline" and gated:  # a depends problem is fixed in plan.json, which the outline call cannot edit
         return _retry(state, run, _first_home(state, problems), last)
     return _retry(state, run, (layer, phase, problems), last)
+
+
+def _after_files(last, run):
+    """An outline's files request: a plan revise gated on listing its paths, counted among the outline's tries; the
+    phase's outline follows once it is accepted."""
+    key = _key("outline", last["phase"])
+    tries = run["tries"].get(key, 0) + 1
+    paths = ", ".join(sorted(set(chain.from_iterable(f["files"] for f in last["findings"]))))
+    if tries >= TRIES:
+        return _halt(FAILED["outline"], f"{key} asked for unlisted files {tries} times: {paths}", "outline",
+                     last["phase"])
+    return _revise(None, last["findings"], {**run, "tries": {**run["tries"], key: tries}}, {})
 
 
 def _after_review(state, last, run):

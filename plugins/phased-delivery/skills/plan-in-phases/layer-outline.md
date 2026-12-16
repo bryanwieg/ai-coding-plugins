@@ -28,7 +28,7 @@ The driver fills in these lines, in this order, each present when it applies:
 - Size: on a quick run, the quick limits: the work phase has at most 3
   stages, in any order; plan-check refuses more
 - Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
-- Findings: the architecture review's `build` findings for this phase, on every outline call, the outline review's `now` findings on a revise, and the outline review findings marked `plan` whose `files` a plan revise moved into this phase: give each such path to the stage that edits it, each followed by one JSON bullet per item
+- Findings: the architecture review's `build` findings for this phase, on every outline call, the outline review's `now` findings on a revise, and the outline review findings marked `plan` and this outline's own file requests (type `files-request`) whose `files` a plan revise moved into this phase: give each such path to the stage that edits it, each followed by one JSON bullet per item
 
 The outline call answers in two steps of one session. The draft, from the
 lines above, returns `phase` and `stages`. When the routing candidates that
@@ -213,3 +213,10 @@ One JSON object matching the call's schema: `phase`, the phase brief, and
 `answers`, from the items step; or `questions`, each
 with its options, a recommendation and why. The driver writes the files; edit
 no file.
+
+When the phase needs a file its `files` in plan.json do not list, return
+`files_request` instead of `phase` and `stages`: each `{"path", "why"}`, the
+path and why the phase must change it. Never ask a question for it: the
+driver lists the paths by a plan revise, then calls this outline again with
+the requests among its Findings. Ask `questions` only for what the spec and
+the design leave open.

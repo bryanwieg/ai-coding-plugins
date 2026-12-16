@@ -149,15 +149,17 @@ def _bytes(path):
 
 
 def _verdict(result, layer, step):
-    """error, questions or accepted: an accepted output holds every field of the part its step must fill, the
-    answers part for an items step, the draft part for any other (D1)."""
+    """error, questions, files or accepted: files for an outline's files_request; an accepted output holds every
+    field of the part its step must fill, the answers part for an items step, the draft part for any other (D1)."""
     out = result.structured
     if result.exit != 0 or not isinstance(out, dict):
         return "error"
     if "questions" in out:
         return "questions"
+    if "files_request" in out:
+        return "files"
     answers = {ANSWERS.get(layer)}
-    fields = set(layer_schema(layer)["properties"]) - {"questions"}
+    fields = set(layer_schema(layer)["properties"]) - {"questions", "files_request"}
     part = fields & answers if step == "items" else fields - answers
     return "accepted" if part <= set(out) else "error"
 

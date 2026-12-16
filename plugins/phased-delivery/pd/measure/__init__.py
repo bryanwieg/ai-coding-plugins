@@ -130,12 +130,13 @@ def python_counts(text):
 
 def bindings(tree):
     """{qualname: {name, line, local, exempt}} of the source's imports and its module's and classes' classes and
-    functions; local when only references in this file count, exempt when no unreferenced finding names it."""
+    functions; local when only references in this file count, as for every import but an explicit re-export (`x as x`),
+    exempt when no unreferenced finding names it."""
     imported = itertools.chain.from_iterable(
-        ((a.asname or a.name.split(".")[0], n) for a in n.names if a.name != "*")
+        ((a.asname or a.name.split(".")[0], a.asname == a.name, n) for a in n.names if a.name != "*")
         for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)))
-    imports = {name: {"name": name, "line": n.lineno, "local": True,
-                      "exempt": getattr(n, "module", None) == "__future__"} for name, n in imported}
+    imports = {name: {"name": name, "line": n.lineno, "local": not exported,
+                      "exempt": getattr(n, "module", None) == "__future__"} for name, exported, n in imported}
     return {**imports, **{q: {"name": n.name, "line": n.lineno, "local": "." not in q and n.name.startswith("_"),
                               "exempt": bool(n.decorator_list) or n.name == "main"
                               or (n.name.startswith("__") and n.name.endswith("__"))}
