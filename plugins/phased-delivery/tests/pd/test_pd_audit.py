@@ -1,5 +1,5 @@
-"""O4: python3 -m pd.cli.audit prints the report audit.py printed, reviews included, and exits as it did; the old
-reports are captured."""
+"""python3 -m pd.cli.audit's report on a small repository, reviews included, the linters it runs on
+matching files, and the helper candidates' threshold and exclusions."""
 import json
 import os
 from pathlib import Path

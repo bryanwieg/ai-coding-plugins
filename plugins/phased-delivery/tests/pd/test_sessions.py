@@ -2,17 +2,11 @@
 
 import json
 import os
-from datetime import UTC, datetime
-from types import SimpleNamespace
 
 import pytest
 
 from pd.effects import sessions
-from pd.effects.fakes import FakeClock
 from pd.effects.sessions import close_config, open_config, sweep_configs
-from pd.rules.driver import Action
-from pd.services import run_phase, run_plan
-from test_run_phase_service import make_ctx, stage
 
 TOKEN = {"claudeAiOauth": {"accessToken": "old"}}
 
@@ -65,41 +59,3 @@ def test_sweep_closes_unlocked_folders(tmp_path, monkeypatch):
     assert json.loads((home / ".credentials.json").read_text()) == TOKEN
     close_config(live)
     assert sweep_configs(str(tmp_path / "missing")) == []
-
-
-def plan_ctx(tmp_path):
-    plan_dir = tmp_path / "plan"
-    work = plan_dir / "runs" / "plan" / "now"
-    work.mkdir(parents=True)
-    return SimpleNamespace(plan_dir=str(plan_dir), top=str(tmp_path), work=str(work), args=SimpleNamespace(size=None),
-                           settings={}, clock=FakeClock(datetime(2026, 12, 9, tzinfo=UTC).timestamp()),
-                           models=SimpleNamespace(config=None))
-
-
-def phase_ctx(tmp_path, monkeypatch):
-    ctx, _, _, _ = make_ctx(tmp_path, monkeypatch, [], stage("Two", "after 01.1", "src/two.txt", "true"), [])
-    ctx.work = str(tmp_path / "work")  # a --work folder outside runs/
-    (tmp_path / "work").mkdir()
-    return ctx
-
-
-def drive(tmp_path, monkeypatch, kind, end):
-    """The ctx of the driver kind ("plan" or "phase") and the user folder, with a crashed run's unlocked
-    claude-config under runs/; the driver's first step checks the folders, then ends as end says: "halt" or "raise"."""
-    ctx = plan_ctx(tmp_path) if kind == "plan" else phase_ctx(tmp_path, monkeypatch)
-    home = user(tmp_path, monkeypatch)
-    crashed = open_config(os.path.join(ctx.plan_dir, "runs", "crashed"))
-    sessions._held.pop(crashed).close()  # a crashed run's lock went with its process
-    halt = {"step": "plan" if kind == "plan" else "prepare", "reason": "r", "detail": "d", "next": "n",
-            "layer": "plan", "phase": None, "stage": None}
-
-    def step(_state):
-        assert not os.path.lexists(crashed)  # closed before the first step
-        assert ctx.models.config == os.path.join(ctx.work, "claude-config") and os.path.isdir(ctx.models.config)
-        if end == "raise":
-            raise RuntimeError("step failed")
-        return Action("halt", None if kind == "plan" else "01.1", halt)
-
-    monkeypatch.setattr(run_plan if kind == "plan" else run_phase,
-                        "next_plan_action" if kind == "plan" else "next_action", step)
-    return ctx, home

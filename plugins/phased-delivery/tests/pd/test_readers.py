@@ -1,4 +1,4 @@
-"""plan_readers: tracked test files importing a phase's non-test files, listed as reader items with stable ids."""
+"""plan_readers: tracked test files importing a phase's non-test files, found through nested packages."""
 
 from pd.services.readers import plan_readers
 

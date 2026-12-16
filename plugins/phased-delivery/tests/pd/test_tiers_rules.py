@@ -7,18 +7,17 @@ import pytest
 from pd.rules import tiers
 
 ROWS = json.loads((Path(__file__).resolve().parents[2] / "models.json").read_text())["candidates"]
-DAY = 86400
 
 
 def needs(coding, comprehension, context, thinking):
     return {"coding": coding, "comprehension": comprehension, "context": context, "thinking": thinking}
 
 
-def asked(up=0, down=0, cap=0.0):
-    return {"up": up, "down": down, "premium_cap_usd": cap}
+def asked(up=0, down=0):
+    return {"up": up, "down": down, "premium_cap_usd": 0.0}
 
 
-LOW, MID, HIGH, TOP = needs(1, 1, 0, 1), needs(2, 1, 0, 1), needs(2, 2, 0, 1), needs(2, 2, 2, 3)
+LOW = needs(1, 1, 0, 1)
 CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
     (ROWS, "build", LOW, asked(up=1), False, ("opus", "medium")),
     (ROWS, "build", LOW, asked(down=1), False, ("haiku", "high")),

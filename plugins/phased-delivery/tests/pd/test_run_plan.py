@@ -14,7 +14,7 @@ from test_layered_plan import LOAD, OUTLINE_KEYS, layered
 from test_pd_plan_check import P1, SPEC, changed
 from test_run_throughs import BUILD, fake_env, git
 
-from pd.cli import plan_check, run_plan, select_models
+from pd.cli import run_plan, select_models
 
 PLUGIN = Path(__file__).resolve().parents[2]
 TABLE = PLUGIN / "models.json"
@@ -35,7 +35,6 @@ def outline(phase_dir):
 
 
 LEVEL1 = {"structured": {"plan": PLANNED["plan.json"], "reader_answers": []}}
-FULL = [LEVEL1, REVIEW, outline(P1), REVIEW, outline("02-p/"), REVIEW]
 QUICK = [LEVEL1, outline(P1), outline("02-p/")]
 
 
@@ -66,12 +65,11 @@ def repo(base, tmp_path):
     return Path(shutil.copytree(base, tmp_path / "repo", symlinks=True))
 
 
-def plan(repo, steps, *extra, spec=True):
-    """pd.cli.run_plan on repo's plan folder with the fake claude taking steps, in this process; spec False leaves
-    out --spec."""
+def plan(repo, steps, *extra):
+    """pd.cli.run_plan on repo's plan folder with the fake claude taking steps, in this process."""
     env = {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}
-    given = ("--spec", repo / "spec.md") if spec else ()
-    args = [str(x) for x in (repo / "plan", *given, "--repo", repo, "--table", TABLE, "--work", repo.parent / "work",
+    args = [str(x) for x in (repo / "plan", "--spec", repo / "spec.md", "--repo", repo, "--table", TABLE,
+                             "--work", repo.parent / "work",
                              *extra)]
     out, err = io.StringIO(), io.StringIO()
     with (mock.patch.dict(os.environ, env), contextlib.chdir(repo), contextlib.redirect_stdout(out),
@@ -93,14 +91,6 @@ def planning(repo):
     return json.loads((repo / "plan" / "planning.json").read_text())
 
 
-def checked(repo):
-    """Each phase of plan.json with plan-check --phase's exit status."""
-    phases = json.loads((repo / "plan" / "plan.json").read_text())["phases"]
-    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-        return {p["phase"]: plan_check.main([str(repo / "plan"), "--repo", str(repo), "--spec", str(repo / "spec.md"),
-                                             "--phase", p["phase"]]) for p in phases}
-
-
 HELPER = {"kind": "function", "name": "unused_helper", "shape": "unused_helper() -> None", "used_by": []}
 
 
@@ -114,7 +104,7 @@ def helper_draft():
 
 
 def test_plan_listed_internal_contract_dropped(repo):
-    """O3: a contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
+    """A contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
     check and recorded under planning.json's dropped; the outline retry step left for phase 01 is not needed."""
     planned = PLANNED["plan.json"]
     phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], HELPER]},

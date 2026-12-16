@@ -1,5 +1,4 @@
-"""planner_call against the fake claude in a temporary repository: the read-only planning call, its structured
-output, its fixed prompt prefix and the undo of what it changed."""
+"""planner_call against the fake claude in a temporary repository: the session a stalled draft's rerun takes."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,12 +37,12 @@ def ctx(tmp_path, monkeypatch):
                            routing=Routing(plan, plan, str(TABLE), False, str(tmp_path / "work")))
 
 
-def run(ctx, monkeypatch, steps, asks, pair=PAIR):
+def run(ctx, monkeypatch, steps, asks):
     """planner_call of each ask at pair with the fake claude taking steps: the results and each call's arguments."""
     for k, v in fake_env(Path(ctx.top), steps).items():
         monkeypatch.setenv(k, v)
     monkeypatch.chdir(ctx.top)
-    found = [planner_call(ctx, ask, pair) for ask in asks]
+    found = [planner_call(ctx, ask, PAIR) for ask in asks]
     calls = Path(ctx.top).parent / "steps.json.calls"
     return found, [json.loads(x) for x in calls.read_text().splitlines()]
 

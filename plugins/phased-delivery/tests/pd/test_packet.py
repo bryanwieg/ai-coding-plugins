@@ -3,11 +3,9 @@ test_pd_plan_check committed to a temporary repository."""
 
 import copy
 import json
-from unittest import mock
 
 import pytest
 from test_pd_plan_check import (
-    FILES,
     P1,
     PHASE,
     brief,
@@ -21,14 +19,13 @@ from test_pd_plan_check import (
     run,
 )
 
-from pd.services import pack as pack_service
 from pd.services.pack import pack
 from pd.services.packet import packet
 
 LIMIT = "LIMIT = 5\n\n\ndef check_rate(addr):\n    return counts[addr] < LIMIT\n"
 
 
-def planned(root, files=FILES, texts=None, valid=True):
+def planned(root, files, texts=None, valid=True):
     """texts {path: text} and the plan, checked clean when valid, committed under root: (git prefix, base commit).
     --packet, --pack and --relocate read a plan without checking it, so a test of them may write an invalid one."""
     for path, text in (texts or {}).items():
@@ -45,14 +42,9 @@ def packet_of(root, sid):
     return text
 
 
-def cites(*items):
-    return lambda f: brief(f, "01.2")["context"]["code_read"].extend(items)
-
-
-def packed(root, base, sids=("01.2",), cap=None, **options):
-    """pack's text, under cap when given in place of PACK_CAP."""
-    with mock.patch.object(pack_service, "PACK_CAP", cap or pack_service.PACK_CAP):
-        return pack(str(root / "plan"), list(sids), str(root), base, **options)
+def packed(root, base, sids=("01.2",), **options):
+    """pack's text."""
+    return pack(str(root / "plan"), list(sids), str(root), base, **options)
 
 
 def stage_json(root, sid):

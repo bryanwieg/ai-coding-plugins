@@ -23,14 +23,14 @@ def start(string, commands, **env):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
-def run(string, commands, stdin="", **env):
+def run(string, commands, **env):
     proc = start(string, commands, **env)
-    out, err = proc.communicate(stdin, timeout=20)
+    out, err = proc.communicate("", timeout=20)
     return proc.returncode, out, err
 
 
-def wait_for(check, seconds=10):
-    deadline = time.monotonic() + seconds
+def wait_for(check):
+    deadline = time.monotonic() + 10
     while not check():
         assert time.monotonic() < deadline, "timed out"
         time.sleep(0.05)

@@ -1,11 +1,7 @@
-"""O4: the real Runner and Git, and usage readings waited on the fake clock."""
+"""The real Git's restore in temporary repositories."""
 
-import datetime
 
 from pd.effects.system import Git, Runner
-
-START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.UTC).timestamp()
-RESETS = START + 3600
 
 
 def new_repo(path):

@@ -32,11 +32,11 @@ def run(tmp_path, stub_status=0, *args, **env):
     )
 
 
-def write_log(tmp_path, primary_used=10, weekly_used=10, primary_reset=3600, weekly_reset=86400):
+def write_log(tmp_path):
     now = time.time()
     limits = {
-        "primary": {"used_percent": primary_used, "window_minutes": 300, "resets_at": now + primary_reset},
-        "secondary": {"used_percent": weekly_used, "window_minutes": 10080, "resets_at": now + weekly_reset},
+        "primary": {"used_percent": 10, "window_minutes": 300, "resets_at": now + 3600},
+        "secondary": {"used_percent": 10, "window_minutes": 10080, "resets_at": now + 86400},
     }
     log = tmp_path / "sessions/2026/11/20/s.jsonl"
     log.parent.mkdir(parents=True)

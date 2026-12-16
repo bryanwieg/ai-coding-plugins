@@ -1,5 +1,5 @@
-"""pd's load (pd.rules.load and pd.services.load) against the values scripts/load.py gave, on the fixture plan's
-brief and two more, at a base on a temporary repository."""
+"""pd's load (pd.rules.load and pd.services.load) on the fixture plan's brief and two more, at a base on a temporary
+repository, against fixed values."""
 import json
 import os
 from pathlib import Path
@@ -51,8 +51,8 @@ def repository(root, briefs):
                           check=True).stdout.strip()
 
 
-# scripts/load.py's dimensions, then its needs at no prompt estimate and at 35000 tokens and their arguments, for each
-# of briefs() on repository(), captured while that script held its body
+# the dimensions, then the needs at no prompt estimate and at 35000 tokens and their arguments, for each of briefs()
+# on repository(): the values the script pd.services.load replaced gave, which the test adjusts where pd differs
 OLD = [
     ({"reasoning": 1, "span": 1, "modules": 1, "context_lines": 4, "thinking": 1, "change_lines": 15},
      [{"coding": 1, "comprehension": 0, "context": 0, "thinking": 1}, {"coding": 1, "comprehension": 0, "context": 1, "thinking": 1}],

@@ -1,5 +1,5 @@
 """The measurer: pd.measure.measure_stage, as the gate calls it, on a change to a small committed repository, its cases
-in a table; and one run of the gate's checks command in this process."""
+in a table; the parser's counting rules; and the fail_level setting's check."""
 
 import json
 import os
@@ -30,15 +30,10 @@ def chain(name, local, n, start=0):
     return f"def {name}(rows):\n    {local}0 = rows.first({start})\n{steps}    return {local}{n - 2}\n"
 
 
-def branchy(name, n):
-    return f"def {name}(x):\n" + "".join(f"    if x == {i}:\n        x = x.step{i}()\n" for i in range(n))
-
-
 MIX = "def mix(a, b, c, d, e, f, g, h):\n    return a + b + c + d + e + f + g + h\n"
 ALLOW = {"where": "src/m.py:mix", "metric": "params", "value": 8, "why": "w", "cites": {"where": "src/m.py:1", "shows": "s"}}
 LOGGED = {HELPERS: json.dumps({"helpers": [LOG]}), "src/log.py": "def log(x):\n    return x\n",
           "src/app.py": "from log import log\n\n\ndef main():\n    return log(1)\n", "tools/run.sh": "set -e\n"}
-ROWS = "".join(f'  {{"model": "m{i}", "effort": "high", "level": {i}}},\n' for i in range(12))
 STORE = {"lib/store.py": "def _secret():\n    return 1\n\n\ndef load():\n    return _secret()\n",
          "lib/contract.py": "def api():\n    return 1\n", "lib/helper.py": "def fmt(x):\n    return str(x)\n"}
 APP = ("import json\nimport store\nfrom contract import api\nfrom helper import fmt\nfrom store import _secret\n\n\n"
@@ -50,7 +45,6 @@ RETURNS = {"src/r.py": "def five(a):\n    return a, a, a, a, a\n\n\ndef four(a):
 GO_RETURNS = ("package r\n\nfunc Five() (int, int, int, int, int, error) {\n\treturn 1, 2, 3, 4, 5, nil\n}\n\n"
               "func three() (int, int, int, error) {\n\treturn 1, 2, 3, nil\n}\n\n"
               "func Use() int {\n\ta, _, _, _ := three()\n\treturn a\n}\n")
-SCRIPT = "".join(f"print({i})\n" for i in range(26))
 STATEMENTS = ("limit", "growth")
 DUP = ("duplicate",)
 ALL = ("limit", "growth", "orphan", "unreferenced", "residue", "forbidden", "duplicate", "boundary",
