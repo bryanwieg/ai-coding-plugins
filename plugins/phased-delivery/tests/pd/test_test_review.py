@@ -5,7 +5,7 @@ import pytest
 from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
 from pd.render.assess import record_sections
-from test_run_throughs import HAPPY, PLAN, built, call_labels, drive, make_repo, read
+from test_run_throughs import BUILD, HAPPY, PLAN, built, call_inputs, call_labels, drive, make_repo, read
 
 NEW = "tests/test_new.py"
 BODY = "def test_a():\n    assert 1 == 1\n\n\ndef test_b():\n    assert 2 == 2\n\n\ndef test_c():\n    assert 3 == 3\n    assert 4 == 4\n"
@@ -42,6 +42,20 @@ def test_reviewer_removes_and_cuts_reach_the_commit(tmp_path):
     assert read(repo, "phase.json")["record"]["tests"]["reviewer"]["verdicts"] == {"keep": 1, "cut": 1, "remove": 1}
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer", "test-writer"]
+
+
+def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path):
+    plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
+    report = 'for f; do echo "$f:2: E1 bad"; done; exit 1'
+    linters = [{"files": "tests/*.py", "command": ["sh", "-c", report, "lint"]}]
+    repo = make_repo(tmp_path, plan=plan, more={"build.json": {**BUILD, "linters": linters}})
+    writer = writer_step("def test_a():\n    assert 1 == 1\n", written("test_a", "assert 1 == 1"))
+    reviewed = {"structured": {"tests": [verdict("test_a", "keep")], "process": None}}
+    drive(repo, [*HAPPY[:3], writer, reviewed, {**writer, "files": {}}, *HAPPY[3:]])
+    sent = call_inputs(tmp_path / "work", "test-writer")[1].splitlines()
+    assert [x for x in sent if x.startswith("- tests/")] == ["- tests/test_new.py:2: E1 bad"]
+    found = read(repo, "review-tests.json")["findings"]
+    assert [(x["kind"], x["file"], x["line"]) for x in found] == [("lint", "tests/test_new.py", 2)]
 
 
 def recorded(pid, written, verdicts):
