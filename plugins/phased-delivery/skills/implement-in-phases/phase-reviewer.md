@@ -31,10 +31,9 @@ your own assumptions about the codebase: open the files.
 Report only the finding types listed under "What counts as a finding", each
 with evidence; anything else is not a finding, however true. Do not report
 wording or style. The code-reviewer pass reviews the code's structure, and
-code nothing calls and duplicated logic are covered by the code-reviewer pass
-and the driver's measured reuse findings; do not report those here, not
-even duplication the measurer cannot see, and do not report again a kind
-the measurer reports.
+the stage gate measures code nothing calls and duplicated lines; do not
+report those here, not even duplication the measurer cannot see, and do not
+report again a kind the measurer reports.
 
 Every turn re-reads the whole conversation, so each costs as much as
 everything above it. Put commands that do not need each other's output in
@@ -103,7 +102,7 @@ types below are the same for every kind.
 | `test` | an existing test the phase changed fails, is flaky, or was weakened or deleted where the brief's behaviour change does not explain it; a test listed under `Tests the phase changed or removed` that the brief's behaviour and its failed check do not explain | a missing test: builders write none; a test you would structure differently |
 | `assumption` | a phase assumption is false in the built code; say in `evidence` which later phase or earlier architecture it affects | |
 | `rule` | a project rule or limit is broken; the diff breaks an entry of the file named by `- Conventions:` | |
-| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the code-reviewer pass and the driver's measured reuse findings cover those |
+| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the code-reviewer pass and the stage gate's measurer cover those |
 
 ## Report
 

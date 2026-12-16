@@ -234,7 +234,7 @@ when the offered models changed. The model-selector plan replaced both:
   repository, so a reviewer can check them; `pd.rules.load` turns them into needs
   per dimension, and an old-form brief is converted when read.
 - **Calls route by role.** `build` (builds and fixes, by the stage's
-  needs), `pass` (the structure and reuse passes and the audit), `review`
+  needs), `pass` (the structure pass and the audit), `review`
   (prepare, revise and phase reviews) and `top` (the premium reviser and
   the review of a phase whose stage meets route_call.is_top).
 - **A local fix routes as a build** with the finding's change lines, not

@@ -1,6 +1,6 @@
 ---
 name: audit-practice
-description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test .py and .go file, rank the hotspots by their findings, have the structure and reuse reviewers suggest refactors for the top 10 on the `pass` role's pick, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
+description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test .py and .go file, rank the hotspots by their findings, have the structure reviewer suggest refactors for the top 10 on the `pass` role's pick, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
 ---
 
 # Audit practice
@@ -49,7 +49,7 @@ review call with the `pass` role (`select-models.py route --role pass`). Add `--
 when the user asks for a number other than 10. The measured part always
 covers every listed non-test `.py` and `.go` file, and, unless `--no-lint`
 is passed, runs the registry's `linters` on the listed files their globs
-match; the review covers the top N hotspots, one structure and one reuse call each, every call in a
+match; the review covers the top N hotspots, one structure call each, every call in a
 temporary copy of the repository's files.
 
 Exit 2 means an invalid `.phased-delivery/helpers.json`, an `--out`

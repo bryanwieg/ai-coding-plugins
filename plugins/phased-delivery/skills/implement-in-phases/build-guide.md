@@ -485,7 +485,7 @@ committed since its last run or that run failed; still failing, it halts
 Then the driver runs round 1 of the review: two headless reviewers, each
 a new call, on the phase's diff from `start_commit` (every stage and fix
 commit, `git diff --function-context`, so each change shows its whole
-function), and one pass of its own:
+function):
 
 - conformance: [phase-reviewer.md](phase-reviewer.md) at the review pair
   (build.json's `review_pair` when set),
@@ -498,9 +498,7 @@ function), and one pass of its own:
   `review.json`;
 - structure, the code-reviewer: [code-reviewer.md](code-reviewer.md), with the
   whole context pack and no handoffs, reporting the same way for
-  `review-structure.json`;
-- leftovers and reuse: no call; the driver writes `review-reuse.json` with
-  only its own measured findings, a `candidate` among them noted.
+  `review-structure.json`.
 
 The code-reviewer runs on the `pass` pick (`route --role pass`)
 and gets the `Measured input`: the phase's files measured
@@ -520,7 +518,7 @@ an invalid second one halts `review-invalid`. A review stopped at its cap
 halts `review-capped`.
 
 Round 2 runs again only the practice passes whose round-1 file has an
-entry, into `review-structure-r2.json` and `review-reuse-r2.json`, and
+entry, into `review-structure-r2.json`, and
 makes no call: the driver measures again and rules on what is left, keeping
 round 1's `mismeasured` and `plan-gap` entries. Conformance runs once. In
 round 2 only a `local` fix or remove is built: every other finding there is

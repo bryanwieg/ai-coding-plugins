@@ -374,8 +374,7 @@ with two `for`s, nested conditional expressions), `boundary`, `duplicate`,
 `orphan` (a definition whose last non-test reference the change removed),
 `unreferenced` (a new definition nothing references), `residue` (unused
 locals, unreachable or commented-out code, one-call forwarders, aliases,
-comments about the change, old names), `forbidden`, `candidate` (a new
-function that may repeat one in its directory) or `lint` (a line a `linters`
+comments about the change, old names), `forbidden` or `lint` (a line a `linters`
 command reports, on a changed line only, at the entry's level with the
 command's first word as metric). An explicit re-export
 (`x as x`) counts references in every non-test file of its language; any other
@@ -563,7 +562,7 @@ a stage fix, or a `note` when no part names a non-test file. The test file is
 not changed to make it pass.
 
 When the repository root holds `CONVENTIONS.md`, the inputs of the planner,
-builder, fixer, reviser, prepare, conformance, structure, reuse and
+builder, fixer, reviser, prepare, conformance, structure and
 test-writer calls carry ``- Conventions: `<top>/CONVENTIONS.md` ``; without
 the file no call's inputs hold the line, and the test-reviewer call and the
 items-step calls never get it. The conformance review's inputs also list,
@@ -572,31 +571,30 @@ diff changes or removes as `file::name (changed)` or `file::name (removed)`,
 or `none`; a change the brief's behaviour and failed check leave unexplained
 is a `test` finding.
 
-The review is four passes on the phase's diff, all its stage and fix
+The review is three passes on the phase's diff, all its stage and fix
 commits, two of them model calls: conformance (`phase-reviewer.md`, on the
 review route, written by the driver as `review.json`) and structure
 (`code-reviewer.md`, shown as `code-reviewer` in its calls, written as
-`review-structure.json`; its internal key stays `structure`). Two more passes
-make no call: tests (`review-tests.json`, round 1 only, the driver's findings
-from the failing new tests) and leftovers and reuse. Each reviewer
+`review-structure.json`; its internal key stays `structure`). The third
+makes no call: tests (`review-tests.json`, round 1 only, the driver's findings
+from the failing new tests). Each reviewer
 returns its findings and verdict as structured output; a report breaking the
 practice finding rules is asked for once more, with a `- The last report's
 problems:` line naming the rule, and a second such report halts
 `review-invalid`. The structure pass runs on the pair routed with
 `--role pass` and gets the phase's files measured from its start commit. It
 adds the findings the measurer cannot see, or marks a measured one
-`mismeasured`, and both reviewers look for a better alternative: one that
+`mismeasured`, and looks for a better alternative: one that
 lowers a measured value, raises none past its limit and keeps behaviour. The
-leftovers and reuse pass (`review-reuse.json`) makes no call: the
-file holds only the driver's measured findings. The driver rules on the
-measured findings itself
+driver rules on the structure pass's measured findings itself
 by a decision table and records them with `by: driver`: a high or medium
 finding, any growth and a low finding on edited code (code that existed at
-the base) are fixed; a low finding on added code is noted; an `unreferenced`
-finding is removed, unless a brief's `provides` names it, and is then kept;
-a `candidate` is noted.
-Conformance runs once; a practice pass with any round-1 entry runs a second
-round (`review-structure-r2.json`, `review-reuse-r2.json`) that makes no
+the base) are fixed; a low finding on added code is noted. The other
+measured kinds (`duplicate`, `orphan`, `unreferenced`, `residue`,
+`forbidden`) are measured at the stage gate only, where a high one fails
+the stage: no review pass takes them.
+Conformance runs once; the structure pass with any round-1 entry runs a second
+round (`review-structure-r2.json`) that makes no
 call: the driver measures again and rules on what is left by round 1's
 rulings, building only a `local` fix and noting the rest. Findings are kept in
 `record.findings`, keyed by pass, round and index.
@@ -814,7 +812,7 @@ which measures every listed non-test `.py` and `.go` file, plus each file a
 registry `linters` glob matches, as new code (every line counts as new) with
 the repository's registry, ranks hotspots (a function, or a file for
 file-level findings) by their findings weighted low 1, medium 3, high 9,
-and with `--review` has the structure and reuse reviewers suggest refactors
+and with `--review` has the structure reviewer suggest refactors
 for the top 10 (`--hotspots N`), each on a temporary copy of the files. The
 report has `## Hotspots`, `## Findings` by file, `## Not measured` and
 `## Helper candidates`, which lists each module (a `.py` file or Go package

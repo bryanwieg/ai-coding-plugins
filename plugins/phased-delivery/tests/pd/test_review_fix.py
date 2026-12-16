@@ -123,30 +123,27 @@ def test_review_pair_pins_the_conformance_review(tmp_path, monkeypatch):
     ctx.routing.route = lambda role, needs, request: asked.append((role, request.get("pinned"))) or {
         "model": role, "effort": "high", "premium": False}
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [], "not_measured": []})
-    review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure", "reuse"]}))
+    review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))
     # the conformance review takes the pinned row; the structure pass keeps its own pick
     assert asked[0] == ("review", "opus medium") and all(pin is None for _, pin in asked[1:])
     assert [c[0]["label"] for c in log.calls] == ["review", "code-reviewer"]
 
 
 def test_review_and_fix(tmp_path, monkeypatch):
+    # the structure finding's fix needs a file no stage owns, so it goes to the reviser
     dup = {"type": "reuse", "kind": "duplicate", "level": "high"}
     script = [("review", "done", reports(finding("01.1", "a.py", 1), finding("01.3", "c.py", 2, **dup))),
               ("code-reviewer", "done", reports(finding("01.2", "b.py", 5, type="structure", kind="pattern",
-                                                        level="medium"))),
+                                                        level="medium", fix_paths=["z.py"]))),
               ("fix-01.1", "failed", edits("x = 2\n")), ("fix-01.1", "accepted", edits("x = 3\n")),
               ("fix-01.3", "failed", nothing), ("fix-01.3", "failed", nothing), ("fix-01.3", "accepted", nothing),
               ("revise", "revised", nothing)]
     ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
-    # the reuse pass calls no model: its finding is the driver's measured one
-    copied = measured_finding("duplicate", "high", "b.py", 5)
-    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [copied], "not_measured": []})
-    reviewed = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
-                                                                                    "reuse"]}))
+    reviewed = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))
     found = reviewed["found"]
-    assert sorted(found) == [("conformance", 1, 0), ("conformance", 1, 1), ("reuse", 1, 0), ("structure", 1, 0)]
+    assert sorted(found) == [("conformance", 1, 0), ("conformance", 1, 1), ("structure", 1, 0)]
     record = json.loads((phase / "phase.json").read_text())["record"]
-    assert [x["status"] for x in record["findings"]] == ["open"] * 4
+    assert [x["status"] for x in record["findings"]] == ["open"] * 3
 
     done = review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
     assert done == {"restart": "01.2"}
@@ -158,11 +155,10 @@ def test_review_and_fix(tmp_path, monkeypatch):
     assert "+x = 2" in patch.read_text() and failed_patch_line(str(patch)) in log.calls[3][0]["extra"]
     assert (top / "a.py").read_text() == "x = 3\n" and git(top, "log", "-1", "--format=%s") == "01.3"
     assert log.tried == ["m2", "m3"] and log.rejected == []
-    # the conflicting findings go to the reviser as one problem; their passes are shelved for the restart
+    # the finding goes to the reviser as a problem; its pass is shelved for the restart
     problem = log.calls[-1][0]["extra"][0]
-    assert "practice: stage 01.2" in problem and "open: fix `structure` in 01.2 at b.py:5" in problem
-    assert "open: fix `reuse` in 01.2 at b.py:5" in problem
-    assert (phase / "review-structure-1.json").exists() and not (phase / "review-reuse.json").exists()
+    assert "practice: stage 01.2" in problem and "open: fix `structure` in 01.2 at b.py:5: e; fix_paths: z.py" in problem
+    assert (phase / "review-structure-1.json").exists() and not (phase / "review-structure.json").exists()
     record = json.loads((phase / "phase.json").read_text())["record"]
     assert record["review_restarts"] == 1
     assert [(x["pass"], x["index"], x["status"]) for x in record["findings"]] == [
@@ -180,10 +176,10 @@ def test_review_and_fix(tmp_path, monkeypatch):
         doc = json.loads((phase / f"{sid}.json").read_text())
         doc["brief"] = {**doc["brief"], "order": order, "files": [{"path": "b.py"}]}
         (phase / f"{sid}.json").write_text(json.dumps(doc))
-    measured = {"kind": "duplicate", "level": "high", "file": "b.py", "line": 1, "name": "f", "metric": "lines",
+    measured = {"kind": "limit", "level": "high", "file": "b.py", "line": 1, "name": "f", "metric": "lines",
                 "value": 9, "limit": 6, "detail": "d", "edited": True}
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [measured], "not_measured": []})
-    assert [f["stage"] for f in review_fix._driver_findings(ctx, "reuse", [])] == ["01.2"]
+    assert [f["stage"] for f in review_fix._driver_findings(ctx, [])] == ["01.2"]
     # stages are read back in numeric order, not by file name
     numbered = tmp_path / "numbered"
     numbered.mkdir()
@@ -214,7 +210,7 @@ def test_driver_test_note_kept_across_review_and_shelve(tmp_path, monkeypatch):
     (phase / "review-structure.json").unlink()
     # a rebuild shelves every pass, twice: the restarted file holds the note once, after its other findings, noted
     for found, index in (([other], 1), ([], 0)):
-        review_fix.shelve(ctx, ["conformance", "structure", "reuse"])
+        review_fix.shelve(ctx, ["conformance", "structure"])
         review("review.json", *found)
         assert conformance() == [*found, note]
         entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
@@ -276,23 +272,21 @@ def test_plan_gap_dropped(tmp_path, monkeypatch):
                  "value": 30, "limit": 25, "detail": "d", "edited": True} for line in (1, 5)]
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": measured, "not_measured": []})
     refiled = finding("01.2", "b.py", 5, type="structure", kind="limit", level="high", action="plan-gap")
-    assert [(f["file"], f["line"]) for f in review_fix._driver_findings(ctx, "structure", [refiled])] == [("b.py", 1)]
+    assert [(f["file"], f["line"]) for f in review_fix._driver_findings(ctx, [refiled])] == [("b.py", 1)]
 
 
-def test_practice_passes_without_model(tmp_path, monkeypatch):
+def test_structure_round_two_without_model(tmp_path, monkeypatch):
     ruling = finding("01.2", "b.py", 1, type="structure", kind="limit", level="high", action="mismeasured")
     ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, [
         ("code-reviewer", "done", reports(ruling))])
-    measured = [measured_finding("limit", "high", "b.py", 1), measured_finding("candidate", "low", "b.py", 3, False)]
+    # a kind outside the structure pass's is measured and never becomes a review finding
+    measured = [measured_finding("limit", "high", "b.py", 1), measured_finding("duplicate", "high", "b.py", 3)]
     monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": measured, "not_measured": []})
     for rnd in (1, 2):
-        review_fix.carry(ctx, Action("review", None, {"round": rnd, "passes": ["structure", "reuse"]}))
-    # only round 1's structure pass calls a model; the others' files have the driver's findings alone
+        review_fix.carry(ctx, Action("review", None, {"round": rnd, "passes": ["structure"]}))
+    # only round 1 calls a model
     assert [a["label"] for a, _model, _folder in log.calls] == ["code-reviewer"]
-    for name in ("review-reuse.json", "review-reuse-r2.json"):
-        doc = json.loads((phase / name).read_text())
-        assert doc["verdict"] == "ready"
-        assert [(f["kind"], f["action"], f["by"]) for f in doc["findings"]] == [("candidate", "note", "driver")]
+    assert not any(p.name.startswith("review-reuse") for p in phase.iterdir())
     # round 1's mismeasured ruling drops the measured limit finding in both rounds
     assert json.loads((phase / "review-structure.json").read_text())["findings"] == [ruling]
     assert json.loads((phase / "review-structure-r2.json").read_text())["findings"] == []
@@ -306,8 +300,7 @@ def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
               ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs_b}),
               ("fix-01.2", "accepted", nothing)]
     ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
-                                                                                 "reuse"]}))["found"]
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
     review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
     # a done try's reason paths do not move it: it climbs; a stopped one's move the fix to 01.2, which owns b.py
     assert [(a["label"], model) for a, model, _ in log.calls[2:]] == [
@@ -322,8 +315,7 @@ def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
               ("fix-01.2", "accepted", nothing, {"result": "stopped", "reason": needs_c}),
               ("revise", "revised", nothing)]
     ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
-                                                                                 "reuse"]}))["found"]
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
     review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
     assert [a["label"] for a, _model, _folder in log.calls[2:]] == ["fix-01.2", "revise"]
 
@@ -364,8 +356,7 @@ def test_fix_fork_from_the_build_on_its_pair(tmp_path, monkeypatch):
     monkeypatch.setattr(review_fix, "call", call)
     monkeypatch.setattr(review_fix, "record_charged", lambda _c, what, pair, res, flags: charged.append(res) or {
         "result": res["result"], "measured": [], "outside": []})
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
-                                                                                "reuse"]}))["found"]
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
     review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
     fixes = {a["label"]: a for a, _, _ in log.calls if a["label"].startswith("fix-")}
     assert fixes["fix-01.1"].get("session") == {"mode": "fork", "after": build["folder"]}
@@ -385,8 +376,7 @@ def test_second_fix_forks_the_build_not_the_failed_fix(tmp_path, monkeypatch):
     ctx.models.config = os.path.join(ctx.work, "claude-config")
     build = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
     git(top, "commit", "-q", "-am", "built")
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure",
-                                                                                "reuse"]}))["found"]
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
     review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
     fixes = [(a.get("session"), folder) for a, _, folder in log.calls if a["label"] == "fix-01.1"]
     assert [s for s, _ in fixes] == [{"mode": "fork", "after": build["folder"]}] * 2

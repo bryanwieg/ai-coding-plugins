@@ -54,13 +54,13 @@ def test_coding_direction_only_for_builders():
             if r not in builder] == []
     assert [r for r in rules if r not in section] == []
     measured = builder.split("## Write it the way the phase review measures it", 1)[1].split("## ", 1)[0]
-    kinds = ["split", "dense", "boundary", "pattern", "existing", "candidate", "duplicate", "residue"]
+    kinds = ["split", "dense", "boundary", "pattern", "existing", "duplicate", "residue"]
     assert [k for k in kinds if f"`{k}`" not in measured] == []
     report = builder.split("## Report", 1)[1].split("## ", 1)[0]
     assert [r for r in ["no closing lines", "no choices for the user"] if r not in report] == []
     assert "Reuse:" not in report
     others = [skills / "implement-in-phases" / n for n in ("phase-reviewer.md", "revise-guide.md",
-                                                           "code-reviewer.md", "reuse-reviewer.md")] + \
+                                                           "code-reviewer.md")] + \
              [skills / "plan-in-phases" / f"{n}.md" for n in PLANNING]
     coding = ["within the measured limits", "shortcut:", "standard library", "abstraction",
               "comment only", "minimum readable code", "immutable", "error handling"]
@@ -87,25 +87,19 @@ def test_no_undefined_judgment_words():
 
 def test_practice_reviewer_guides():
     guides = ROOT / "skills" / "implement-in-phases"
-    kinds = {"code-reviewer.md": ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"],
-             "reuse-reviewer.md": ["orphan", "unreferenced", "residue", "duplicate", "forbidden", "candidate",
-                                   "existing"]}
-    shared = ["better alternative", "lowers at least one measured value, raises none past its limit",
+    names = ["limit", "growth", "split", "dense", "boundary", "pattern", "lint"]
+    stated = ["better alternative", "lowers at least one measured value, raises none past its limit",
               "| level low on code the phase added | `note` |", "`mismeasured`", "the line that shows the count",
               "the value the alternative reaches"]
-    for name, names in kinds.items():
-        raw = (guides / name).read_text()
-        text = " ".join(raw.split())
-        assert [k for k in names if f"| `{k}` |" not in text] == []
-        assert [p for p in shared if p not in text] == []
-        assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
-    structure = " ".join((guides / "code-reviewer.md").read_text().split())
+    raw = (guides / "code-reviewer.md").read_text()
+    structure = " ".join(raw.split())
+    assert [k for k in names if f"| `{k}` |" not in structure] == []
+    assert [p for p in stated if p not in structure] == []
+    assert BANNED.findall(re.sub(r"`[^`]*`", "", raw)) == []
     assert "in the same file first, then in the same directory" in structure
     assert "The driver runs round 2 itself, without a model" in structure
     assert "review-structure-r2" not in structure
-    reuse = " ".join((guides / "reuse-reviewer.md").read_text().split())
-    assert "Check each builder's Reuse line against the pack's Definitions" in reuse
-    assert "Report only findings with `size` `local`" in reuse
+    assert not (guides / "reuse-reviewer.md").exists()  # no reuse reviewer: the builder's directions carry reuse
 
 
 def test_reviser_practice_rules():
@@ -238,7 +232,7 @@ def test_out_of_reach_is_routed():
             "change only needs files outside its stage's files keeps `fix` or `remove`, with those paths in "
             "`fix_paths`: the driver moves it to the stage that owns them all, or sends it to the reviser.")
     texts = {n: " ".join((guides / n).read_text().split())
-             for n in ("code-reviewer.md", "reuse-reviewer.md", "phase-reviewer.md")}
+             for n in ("code-reviewer.md", "phase-reviewer.md")}
     assert [n for n, t in texts.items() if rule not in t] == []
 
 

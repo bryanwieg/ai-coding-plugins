@@ -5,7 +5,7 @@ exempt?: [glob]}], limits: {statements|nesting|branches|params|file_lines: int >
 premium_reviser?: bool, reference?: [glob], check_rules?: [{files: glob, tests: path}],
 linters?: [{files: glob, command: [str], level?: low|medium|high}]}. build.json's
 helpers override the registry's by name and key, its limits by key; reference globs of both files apply:
-files the measurer never compares a change against (duplicates and candidates), such as the old code a
+files the measurer never compares a change against (duplicates), such as the old code a
 rewrite keeps beside it. Both files' check_rules apply: a stage editing a path matching files (fnmatch,
 `*` crosses `/`) needs a check naming tests. Both files' linters apply, build.json's entry replacing the
 registry's with the same files; level defaults to medium.

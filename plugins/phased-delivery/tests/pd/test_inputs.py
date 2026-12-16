@@ -152,7 +152,7 @@ def test_inputs_match(tmp_path):
                                            "# Phase 02: docs\n"]
     assert "Helpers:" in whole and "Headroom:" in whole and "Helpers:" not in items[-1] and "Headroom:" not in items[-1]
     assert "after the review" in whole and items[-1].endswith(whole[whole.index("Changes since"):])
-    items, none = rendered(c, None, "reuse", ["- y"])
+    items, none = rendered(c, None, "structure", ["- y"])
     assert items[:-1] == [*review, c.instructions, "- y", ""] and whole.startswith(items[-1])
     assert "Headroom:" in items[-1] and "after the review" not in items[-1]
 
@@ -210,7 +210,7 @@ def test_writer_inputs_carry_the_send_back_lines(tmp_path):
 
 
 @pytest.mark.parametrize("kind, sid", [("build", "02.1"), ("fix", "02.1"), ("revise", "02.1"), ("prepare", None),
-                                       ("conformance", None), ("structure", None), ("reuse", None),
+                                       ("conformance", None), ("structure", None),
                                        ("test-writer", None)])
 def test_conventions_line_follows_the_file(tmp_path, kind, sid):
     c = fixture(tmp_path)

@@ -26,9 +26,8 @@ REVIEW = {"findings": [{"type": "structure", "kind": "split", "level": None, "se
                         "evidence": "statements 60; moving steps 30-59 out reaches 30"}], "verdict": "ready",
           "handoff": [], "process": None}
 MANY = {"src/many.py": "".join(f"def f{i:02d}(x):\n    return x * {i}\n\n\n" for i in range(12))}
-# a suggestion, a failed pass, no structured report and an empty review file, for the top two hotspots
-STEPS = [{"structured": REVIEW}, {"exit": 1}, {},
-         {"files": {".audit-reviews/02-reuse.json": json.dumps({"findings": [], "verdict": "ready"})}}]
+# a suggestion, a failed pass and no structured report, for the top three hotspots
+STEPS = [{"structured": REVIEW}, {"exit": 1}, {}]
 
 
 def git(repo, *args):
@@ -68,8 +67,10 @@ FINDINGS = ("\n## Findings\n\n### src/many.py\n\n"
             + "\n### src/report.py\n\n- high limit line 4 build_report: statements 60/25\n\n## Not measured\n\nnone\n"
             "\n## Helper candidates\n\nnone\n")
 REVIEWED = ("   - structure suggestion: split line 4: statements 60; moving steps 30-59 out reaches 30\n"
-            "   - reuse: not reviewed (exit 1)\n2. `src/many.py:1` f00 score 1\n"
+            "2. `src/many.py:1` f00 score 1\n"
             "   - low unreferenced line 1 f00: references 0/1\n"
+            "   - structure: not reviewed (exit 1)\n3. `src/many.py:5` f01 score 1\n"
+            "   - low unreferenced line 5 f01: references 0/1\n"
             "   - structure: not reviewed (no valid structured report: must be object, got NoneType)\n")
 
 
@@ -201,7 +202,7 @@ def test_matches_audit(tmp_path, monkeypatch):
     cases = [((), (0, HEAD + LISTED + FINDINGS)), (("--hotspots", "1"), (0, HEAD + FINDINGS)),
              (("--out", str(tmp_path / "report.md")), (0, HEAD + LISTED + FINDINGS)),
              (("--out", str(repo / "report.md")), (2, "")), (("--review",), (2, "")),
-             (("--hotspots", "2", *review), (0, HEAD + REVIEWED + FINDINGS))]
+             (("--hotspots", "3", *review), (0, HEAD + REVIEWED + FINDINGS))]
     for args, expected in cases:
         reset()
         assert pd_audit("--repo", str(repo), *args) == expected, args

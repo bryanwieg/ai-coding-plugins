@@ -24,8 +24,8 @@ def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
     - build: after the reasons of the retry, which the stage's record gives (failed_patch_line among them);
     - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
     - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
-    - conformance, structure and reuse: after the instructions line, up to the pack: the pass's own lines.
-    The structure and reuse passes get no handoffs; the others every handoff item, which prompt_inputs caps."""
+    - conformance and structure: after the instructions line, up to the pack: the pass's own lines.
+    The structure pass gets no handoffs; the others every handoff item, which prompt_inputs caps."""
     items, sections = _review(ctx, kind, extra) if kind in PASSES else _KINDS[kind](ctx, sid, extra)
     found = [] if kind in PASSES and kind != "conformance" else handoffs(ctx)
     shown = "\n\n".join(map(render.handoff_text, found)) or "none"
@@ -91,7 +91,7 @@ def _revise(ctx, sid, extra):
 
 def _review(ctx, kind, extra):
     """The conformance review gets the phase's phase.md and the handoffs, and no Helpers or Headroom; the structure
-    and reuse passes no handoffs: each gets what its guide uses."""
+    pass no handoffs: each gets what its guide uses."""
     rec = phase_record(ctx)
     head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), _diff(rec))
     instructions = ("instructions", "project instructions", [ctx.instructions])
