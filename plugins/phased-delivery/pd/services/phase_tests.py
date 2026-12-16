@@ -13,7 +13,7 @@ from pd.measure.lint import lint_findings
 from pd.rules.gate import scope
 from pd.rules.phase_tests import drop_test, reviewer_verdicts, writer_problems
 from pd.services.calls import call, record_charged, route
-from pd.services.review_fix import NAMES, file_owners
+from pd.services.review_fix import NAMES, file_owners, table_action
 from pd.services.review_report import write_review
 from pd.services.run_context import (Halt, changed, gated, phase_number, phase_record, plan_rel, read_stages,
                                      restore, say)
@@ -277,10 +277,9 @@ def _finding(test, owner):
 
 def _lint_finding(lint, owner):
     """The review finding of a line a linter still reports: a structure/lint finding as _driver_findings makes a
-    measured one, a note when its level is low and its file is new."""
+    measured one, its action from the same decision table."""
     level = lint["level"]
     return {"type": "structure", "kind": "lint", "level": level,
             "severity": "blocking" if level == "high" else "should-fix", "stage": owner.get(lint["file"], "phase"),
             "file": lint["file"], "line": lint["line"], "evidence": _report_line(lint),
-            "action": "note" if level == "low" and not lint["edited"] else "fix", "fix_paths": [lint["file"]],
-            "removes": []}
+            "action": table_action(lint), "fix_paths": [lint["file"]], "removes": []}
