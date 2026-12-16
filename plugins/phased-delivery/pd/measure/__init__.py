@@ -32,7 +32,7 @@ from .named_tests import test_assertions as test_assertions
 LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "returns": 4, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params", "returns")
 BODY_METRICS = ("statements", "nesting", "branches")  # a module or class body is measured for these alone
-# the rules of new code beside the limits; the builder's and the structure reviewer's guides name each (test_guides)
+# the rules of new code beside the limits; the builder's and the structure reviewer's guides name each
 DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
 SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_returns")
 SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
