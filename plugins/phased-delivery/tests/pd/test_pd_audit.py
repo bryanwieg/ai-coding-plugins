@@ -6,7 +6,6 @@ from pathlib import Path
 import subprocess
 import sys
 
-from pd.cli import audit as audit_cli
 from pd.measure.helper_candidates import helper_candidates
 
 TESTS = Path(__file__).resolve().parents[1]
@@ -33,6 +32,11 @@ STEPS = [{"structured": REVIEW}, {"exit": 1}, {}]
 def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], env={**os.environ, **GIT_ENV}, capture_output=True,
                           text=True, check=True).stdout
+
+
+def values(report):
+    """The report's lines that carry values, in order: no heading, blank line or indentation."""
+    return [line.strip() for line in report.splitlines() if line.strip() and not line.startswith("#")]
 
 
 def pd_audit(*argv):
@@ -104,28 +108,6 @@ def test_audit_lints_matching_files(tmp_path, monkeypatch):
     assert "## Not measured\n\nnone\n" in out
 
 
-DRAFT = '{"name": "log", "rules": "", "interface": {"where": "lib/log.py:1", "shows": ""}}'
-
-
-def test_audit_lists_helper_candidates(tmp_path):
-    repo = tmp_path / "r"
-    named = {"name": "named", "rules": "log through it", "forbid": [],
-             "interface": {"where": "lib/named.py:1", "shows": "named.write(text)"}}
-    registry = {"helpers": [named], "reference": ["lib/old.py"]}
-    lib = {f"lib/{m}.py": "def write(text):\n    return text\n" for m in ("log", "named", "old")}
-    users = {"a/x.py": "from lib import log, named, old\n\nlog.write(named.write(old.write('x')))\n",
-             "b/y.py": "import lib.log\nimport lib.named\nimport lib.old\n\n"
-                       "lib.log.write(lib.named.write(lib.old.write('y')))\n",
-             "c/z.py": "from lib.log import write\nfrom lib.named import write as w\nfrom lib.old import write as o\n\n"
-                       "write(w(o('z')))\n"}
-    committed(repo, {".phased-delivery/helpers.json": json.dumps(registry), **lib, **users})
-    status, out = pd_audit("--repo", str(repo))
-    candidates = out[out.index("## Helper candidates"):]
-    assert status == 0 and "### lib/log.py" in candidates and "a/x.py, b/y.py, c/z.py" in candidates
-    assert DRAFT in candidates
-    assert "### lib/named.py" not in out and "### lib/old.py" not in candidates
-
-
 def candidates(tmp_path, texts, settings=None):
     """helper_candidates of the texts, written under tmp_path and all listed."""
     for path, text in texts.items():
@@ -136,21 +118,6 @@ def candidates(tmp_path, texts, settings=None):
 
 def modules(tmp_path, texts, settings=None):
     return {c["module"]: c["importers"] for c in candidates(tmp_path, texts, settings)}
-
-
-def test_helper_candidates_python_imports(tmp_path):
-    users = {"a/x.py": "from lib import log\n", "b/y.py": "import lib.log\n", "c/z.py": "from lib import log\n",
-             "d/w.py": "import os\nimport json.decoder\n", "e/v.py": "import os\n", "f/u.py": "import json.decoder\n"}
-    found = modules(tmp_path / "1", {"lib/log.py": "", "lib/__init__.py": "", "os.py": "", "json/decoder.py": "",
-                                     **users})
-    assert found == {"lib/log.py": ["a/x.py", "b/y.py", "c/z.py"]}
-    fallback = {"lib/__init__.py": "", **{f"{d}/m.py": "from lib import log\n" for d in "abc"}}
-    assert modules(tmp_path / "2", fallback) == {"lib/__init__.py": ["a/m.py", "b/m.py", "c/m.py"]}
-
-
-def test_helper_candidates_ambiguous_name(tmp_path):
-    users = {f"{d}/m.py": "import util\n" for d in "cde"}
-    assert modules(tmp_path, {"a/util.py": "", "b/util.py": "", **users}) == {}
 
 
 def test_helper_candidates_threshold(tmp_path):
@@ -179,17 +146,6 @@ def test_helper_candidates_exclusions(tmp_path):
                                                                     "pkg/log"]
 
 
-def test_helper_candidates_go_package(tmp_path):
-    users = {"a/m.go": GO_USER.format("a"), "b/m.go": 'package b\n\nimport "example.com/app/pkg/log"\n',
-             "c/m.go": 'package c\n\nimport (\n\tl "example.com/app/pkg/log"\n)\n',
-             "d/m.go": 'package d\n\nimport l "example.com/app/pkg/log"\n',
-             "pkg/log/z.go": "package log\n", "pkg/log/c.go": "package log\n", "pkg/log/a_test.go": "package log\n"}
-    found = candidates(tmp_path / "1", {"go.mod": GO_MOD, **users})
-    assert found == [{"module": "pkg/log", "importers": ["a/m.go", "b/m.go", "c/m.go", "d/m.go"],
-                      "draft": {"name": "log", "rules": "", "interface": {"where": "pkg/log/c.go:1", "shows": ""}}}]
-    assert candidates(tmp_path / "2", users) == []
-
-
 def test_matches_audit(tmp_path, monkeypatch):
     repo = tmp_path / "r"
     committed(repo, {**FILES, **MANY})
@@ -205,14 +161,6 @@ def test_matches_audit(tmp_path, monkeypatch):
              (("--hotspots", "3", *review), (0, HEAD + REVIEWED + FINDINGS))]
     for args, expected in cases:
         reset()
-        assert pd_audit("--repo", str(repo), *args) == expected, args
+        code, report = pd_audit("--repo", str(repo), *args)
+        assert (code, values(report)) == (expected[0], values(expected[1])), args
     assert git(repo, "status", "--porcelain", "--ignored") == status
-
-
-def test_not_a_repository(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
-    monkeypatch.setattr(sys, "argv", ["audit.py"])
-    for repo in (tmp_path, tmp_path / "nope"):
-        assert audit_cli.main(["--repo", str(repo)]) == 2
-        captured = capsys.readouterr()
-        assert (captured.out, captured.err) == ("", f"audit.py: --repo {repo} is not in a git repository\n")

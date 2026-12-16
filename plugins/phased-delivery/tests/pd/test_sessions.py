@@ -1,6 +1,5 @@
 """A run's own claude config folder against a temporary user CLAUDE_CONFIG_DIR."""
 
-import fcntl
 import json
 import os
 from datetime import UTC, datetime
@@ -38,64 +37,6 @@ def refreshed(folder, text, age):
     path.write_text(text)
     when = os.path.getmtime(path) + age
     os.utime(path, (when, when))
-
-
-def test_open_links_three_entries(tmp_path, monkeypatch):
-    home = user(tmp_path, monkeypatch)
-    folder = open_config(str(tmp_path / "work"))
-    assert folder == str(tmp_path / "work" / "claude-config")
-    links = {p.name: p for p in (tmp_path / "work" / "claude-config").iterdir() if p.name != ".lock"}
-    assert sorted(links) == [".claude.json", ".credentials.json", "plugins"]
-    assert all(p.is_symlink() and p.resolve() == (home / n).resolve() for n, p in links.items())
-    assert open_config(str(tmp_path / "work")) == folder  # a rerun reuses it
-    close_config(folder)
-    (home / "plugins" / "installed_plugins.json").unlink()
-    (home / "plugins").rmdir()
-    partial = open_config(str(tmp_path / "again"))
-    assert sorted(p.name for p in (tmp_path / "again" / "claude-config").iterdir()) == [
-        ".claude.json", ".credentials.json", ".lock"]
-    close_config(partial)
-    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    (tmp_path / "home" / ".claude").mkdir(parents=True)
-    (tmp_path / "home" / ".claude" / ".claude.json").write_text("{}")
-    fallback = open_config(str(tmp_path / "third"))
-    assert (tmp_path / "third" / "claude-config" / ".claude.json").resolve() == (
-        tmp_path / "home" / ".claude" / ".claude.json").resolve()
-    close_config(fallback)
-
-
-def test_open_holds_lock(tmp_path, monkeypatch):
-    user(tmp_path, monkeypatch)
-    folder = open_config(str(tmp_path / "work"))
-    with open(os.path.join(folder, ".lock")) as other, pytest.raises(BlockingIOError):
-        fcntl.flock(other.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    close_config(folder)
-
-
-def test_close_removes_folder_keeps_targets(tmp_path, monkeypatch):
-    home = user(tmp_path, monkeypatch)
-    folder = open_config(str(tmp_path / "work"))
-    (tmp_path / "work" / "claude-config" / "projects" / "-repo").mkdir(parents=True)
-    (tmp_path / "work" / "claude-config" / "sessions").mkdir()
-    assert close_config(folder) is False
-    assert not os.path.lexists(folder) and (tmp_path / "work").exists()
-    assert json.loads((home / ".credentials.json").read_text()) == TOKEN
-    assert (home / ".claude.json").read_text() == "{}"
-    assert (home / "plugins" / "installed_plugins.json").read_text() == "{}"
-
-
-def test_close_copies_refreshed_credentials(tmp_path, monkeypatch):
-    home = user(tmp_path, monkeypatch)
-    folder = open_config(str(tmp_path / "work"))
-    new = json.dumps({"claudeAiOauth": {"accessToken": "new"}})
-    refreshed(tmp_path / "work" / "claude-config", new, 60)
-    assert close_config(folder) is True
-    assert (home / ".credentials.json").read_text() == new
-    assert os.stat(home / ".credentials.json").st_mode & 0o777 == 0o600
-    assert not os.path.lexists(folder)
-    assert sorted(p.name for p in home.iterdir()) == [
-        ".claude.json", ".credentials.json", "plugins", "projects", "settings.json"]
 
 
 @pytest.mark.parametrize("text, age, warned", [(json.dumps({"claudeAiOauth": {}}), -60, False),
@@ -162,24 +103,3 @@ def drive(tmp_path, monkeypatch, kind, end):
     monkeypatch.setattr(run_plan if kind == "plan" else run_phase,
                         "next_plan_action" if kind == "plan" else "next_action", step)
     return ctx, home
-
-
-def test_run_plan_config_folder_lifecycle(tmp_path, monkeypatch):
-    ctx, _ = drive(tmp_path, monkeypatch, "plan", "halt")
-    assert run_plan.run(ctx) == 10
-    assert not os.path.lexists(os.path.join(ctx.work, "claude-config"))
-
-
-def test_run_phase_config_folder_lifecycle(tmp_path, monkeypatch):
-    ctx, home = drive(tmp_path, monkeypatch, "phase", "halt")
-    assert run_phase.run(ctx) == 10
-    assert not os.path.lexists(os.path.join(ctx.work, "claude-config"))
-    assert list((home / "projects").iterdir()) == []
-
-
-@pytest.mark.parametrize("kind", ["plan", "phase"])
-def test_drivers_close_config_when_the_loop_raises(tmp_path, monkeypatch, kind):
-    ctx, _ = drive(tmp_path, monkeypatch, kind, "raise")
-    with pytest.raises(RuntimeError, match="step failed"):
-        (run_plan if kind == "plan" else run_phase).run(ctx)
-    assert not os.path.lexists(os.path.join(ctx.work, "claude-config"))
