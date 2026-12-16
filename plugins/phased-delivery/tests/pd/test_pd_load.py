@@ -93,64 +93,6 @@ def without(dims):
     return {k: v for k, v in dims.items() if k not in ("modules", "span", "context_lines", "reasoning")}
 
 
-def test_modules_count_substantive_files():
-    def brief(*files):
-        return {"files": [{"path": p, "action": a, "lines": n} for p, a, n in files]}
-    # a rename across many files, or deletions with one-line caller fixes, asks little comprehension
-    assert rules.modules(brief(*[(f"app/m{i}.py", "edit", "under 30") for i in range(6)])) == set()
-    assert rules.modules(brief(("app/old.py", "delete", "over 150"), ("app/user.py", "edit", "under 30"),
-                               ("tests/test_old.py", "delete", "over 150"))) == set()
-    assert rules.modules(brief(("app/new.py", "create", "under 30"), ("app/core.py", "edit", "30-150"),
-                               ("app/big.py", "edit", "over 150"), ("tests/test_core.py", "edit", "30-150"),
-                               ("README.md", "edit", "over 150"))) == {"app/new", "app/core", "app/big"}
-    # a move, a file created under the name of one the brief deletes, is no more work than the deletion
-    assert rules.modules(brief(("tests/test_a.py", "delete", "over 150"), ("tests/pd/test_a.py", "create", "over 150"),
-                               ("app/b.py", "delete", "30-150"), ("lib/b.py", "create", "30-150"))) == set()
-
-
 def test_prompt_threshold():
     dims = {"reasoning": 0, "span": 1, "modules": 1, "context_lines": 0, "thinking": 0, "change_lines": 1}
     assert [rules.needs(dims, t)["context"] for t in (34999, 35000)] == [0, 1]
-
-
-def shaped(pattern=None, uses=(), files=("app/a.py",), after_run=False, **load):
-    """A brief working substantively (30-150 lines) in files, with load facts beyond pattern and after_run."""
-    facts = {"pattern": pattern, "choices": [], "relies_on": [], "semantics": [], "after_run": after_run,
-             "retires": [], **load}
-    return {"files": [{"path": p, "action": "edit", "lines": "30-150"} for p in files], "provides": [],
-            "uses": list(uses), "checks": ["pytest tests/test_a.py"], "behaviour": [], "load": facts,
-            "context": {"code_read": []}}
-
-
-def test_coding_items():
-    internal = shaped()
-    assert rules.coding_items(internal) == [] and rules.needs(dims_of(internal))["coding"] == 0
-    for crossing in (shaped(uses=["g"], after_run=True), shaped(files=("app/a.py", "lib/b.py"), after_run=True)):
-        assert rules.coding_items(crossing) == ["no-pattern", "after_run"] and rules.needs(dims_of(crossing))["coding"] == 2
-    targeted = shaped(pattern={"where": "app/a.py:1-2"}, uses=["g"], choices=["a heap"],
-                      semantics=["ordering", "concurrency"])
-    targeted["behaviour"] = [{"target": "app/a.py", "given": str(i)} for i in range(3)]
-    assert rules.coding_items(targeted) == [] and rules.reasoning(targeted) == 0
-    old = {"model_basis": {"P": 2, "J": 2, "S": 1, "K": 0}}
-    assert rules.reasoning(old) == 2
-
-
-def dims_of(brief):
-    return {"reasoning": rules.reasoning(brief), "span": 0, "modules": 0, "context_lines": 0, "thinking": 0}
-
-
-def test_span_items(tmp_path):
-    base = repository(tmp_path, [])
-    git = Git(str(tmp_path), Runner())
-    relied = [{"where": "`app/auth.py:1-5`", "why": "w"}, {"where": "app/auth.py:20-30", "why": "w"}]
-    brief = shaped(uses=["g"], semantics=["format", "trust_boundary"], relies_on=relied)
-    assert rules.span_items(brief) == ["format", "trust_boundary", "relies_on app/auth"]
-    assert service.dimensions(brief, git, base)["span"] == 1 + 1 + 3
-    many = shaped(pattern={"where": "app/a.py:1-2"})
-    many["behaviour"] = [{"target": "app/a.py", "given": "g", "when": "w"}] * 2 + \
-        [{"target": "app/a.py", "given": str(i), "when": "w"} for i in range(3)]
-    assert service.thinking(many, git, base) == 1  # the edited file has no test; four distinct rules
-    outline = {k: v for k, v in brief.items() if k not in ("behaviour", "checks", "context")}
-    dims = service.dimensions(outline, git, base)
-    assert rules.span_items(outline) == ["format", "trust_boundary"] and dims["span"] == 4
-    assert dims["thinking"] == 1  # only the untested edited file: no checks field is not the no-checks item

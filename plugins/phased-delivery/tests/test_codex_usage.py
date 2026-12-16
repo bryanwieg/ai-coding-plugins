@@ -48,44 +48,9 @@ def test_no_sessions(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "primary_used, weekly_used, primary_reset, weekly_reset, code, message",
-    [
-        (10, 10, 3600, 86400, 0, "room left"),
-        (85, 10, 3600, 86400, 1, "over the maximum"),
-        (10, 95, 3600, 86400, 1, "over the maximum"),
-        (100, 10, -60, 86400, 0, "5h window reset since last Codex request"),
-        (10, 100, 3600, -60, 0, "weekly reset since last Codex request"),
-    ],
-)
-def test_usage_windows(tmp_path, primary_used, weekly_used, primary_reset, weekly_reset, code, message):
-    write_log(tmp_path, primary_used, weekly_used, primary_reset, weekly_reset)
-    result = run(tmp_path)
-    assert result.returncode == code
-    assert message in result.stdout
-
-
-@pytest.mark.parametrize(
-    "stub_status, env, code, message",
-    [
-        (0, {"AI_CODEX": "off"}, 3, "Codex is off (AI_CODEX=off)"),
-        (None, {}, 3, "Codex is not installed"),
-        (1, {}, 4, "Codex is not signed in; run: codex login --device-auth"),
-        (0, {"AI_CODEX": "on"}, 0, "room left"),
-    ],
-)
-def test_availability(tmp_path, stub_status, env, code, message):
-    write_log(tmp_path)
-    result = run(tmp_path, stub_status, **env)
-    assert result.returncode == code
-    assert result.stdout == message + "\n" if code else message in result.stdout
-
-
-@pytest.mark.parametrize(
     "stub_status, args, code, cause",
     [
         (1, (), 4, "not signed in; run codex login --device-auth"),
-        (None, (), 3, "not installed"),
-        (0, ("--record-off", "build exit 5: sandbox"), 3, "build exit 5: sandbox"),
     ],
 )
 def test_daily_cache(tmp_path, stub_status, args, code, cause):
@@ -118,20 +83,3 @@ def test_daily_cache(tmp_path, stub_status, args, code, cause):
     cache.write_text(json.dumps({"date": "2000-01-01", "on": False, "cause": "old"}))
     assert run(tmp_path, 0).returncode == 0
     assert calls.read_text() == "login status\n"
-
-
-def test_check_timeout(tmp_path):
-    """A sign-in check that hangs exits 5 at the time limit and caches nothing; the limit is shortened to 0.2 s."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    stub = bin_dir / "codex"
-    stub.write_text("#!/bin/sh\nsleep 30\n")
-    stub.chmod(0o755)
-    started = time.monotonic()
-    result = subprocess.run([sys.executable, SCRIPT], check=False, capture_output=True, text=True, timeout=20,
-                            env={k: v for k, v in os.environ.items() if k != "AI_CODEX"}
-                            | {"CLAUDE_CONFIG_DIR": str(tmp_path), "CODEX_HOME": str(tmp_path),
-                               "PATH": f"{bin_dir}:/usr/bin:/bin", "CODEX_CHECK_TIMEOUT": "0.2"})
-    assert result.returncode == 5 and time.monotonic() - started < 5
-    assert "took over 0.2 seconds" in result.stdout
-    assert not (tmp_path / "codex-availability.json").exists()

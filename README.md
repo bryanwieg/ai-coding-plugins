@@ -418,8 +418,7 @@ entries win by name or key:
 `check_rules` (both files' lists are joined) makes plan-check report a
 `checks` error for an unbuilt stage that edits a file matching `files` (an
 fnmatch glob; `*` crosses `/`) when no check command of the stage contains
-the path `tests`; an invalid entry is a settings error. This repository's
-registry requires `tests/test_guides.py` for the skills guides.
+the path `tests`; an invalid entry is a settings error.
 
 `linters` (both files' lists are joined; build.json's entry replaces the
 registry's with the same `files`; `level` defaults to `medium`) runs each
