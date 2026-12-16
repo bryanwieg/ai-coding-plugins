@@ -96,6 +96,8 @@ def _step(ctx, a, pair):
     again = {"step": "retry", "after": a.get("after")} if a.get("retry") else {}
     res = planner_call(ctx, {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a), **again}, pair)
     found, out = _found(res), res["output"]
+    if res["result"] == "files":
+        return _requested(ctx, phase, res)
     if res["result"] != "accepted":
         return found
     if layer in REVIEWS:
@@ -109,6 +111,15 @@ def _step(ctx, a, pair):
     if layer == "plan":
         return _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res)
     return _outline_steps(ctx, {"phase": phase, "pair": pair}, res)
+
+
+def _requested(ctx, phase, res):
+    """The outcome of res, an outline's files request, as plan findings, recorded on its run: a plan revise lists them."""
+    findings = [{"type": "files-request", "when": "plan", "phase": phase, "stage": None, "files": [x["path"]],
+                 "evidence": x["why"], "recommendation": f"List {x['path']} in the files of phase {phase}."}
+                for x in res["output"]["files_request"]]
+    _amend_run(ctx, {"findings": findings})
+    return {**_found(res), "findings": findings}
 
 
 def _found(res):
