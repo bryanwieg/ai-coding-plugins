@@ -1,5 +1,6 @@
 """The test-reviewer pass of a phase run: removes deleted, cuts sent to the writer's resumed session, one commit of
-test files; and the fact sheet's Tests section."""
+test files; a lint line on a new test, sent to the writer and then recorded; the fact sheet's Tests section; and
+drop_test's edit of a test file."""
 import pytest
 
 from pd.data.plan import RecordedPhase

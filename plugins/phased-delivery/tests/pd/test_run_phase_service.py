@@ -1,4 +1,5 @@
-"""O6, O8: the driver's loop over fake models and routing, with the real gate on a temporary git repository."""
+"""The driver's loop over fake models and routing, with the real gate on a temporary git repository, and build.json's
+review_pair and stage_pairs checks."""
 
 import datetime
 import json
@@ -106,10 +107,6 @@ def writes(path, text, report="Result: done"):
         (top / path).write_text(text)
         return report
     return step
-
-
-def review(_top, _folder):
-    return "Verdict: ready"
 
 
 def test_failed_patch_kept(tmp_path, monkeypatch, capsys):

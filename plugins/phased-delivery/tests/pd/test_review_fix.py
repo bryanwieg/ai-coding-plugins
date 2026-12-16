@@ -1,4 +1,4 @@
-"""O6, O8: the review, fix and finish actions over a scripted model call, a fake gate and a temporary git repository."""
+"""The review and fix actions over a scripted model call, a fake gate and a temporary git repository."""
 
 import datetime
 import json
@@ -28,7 +28,7 @@ def finding(stage, file, line, **more):
             "action": "fix", "fix_paths": [file], "removes": [], **more}
 
 
-def make_ctx(tmp_path, monkeypatch, script, suite=""):
+def make_ctx(tmp_path, monkeypatch, script):
     """A phase of stages 01.1-01.3 owning a.py, b.py and c.py; the calls follow script, (label, result, edit)."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     top, phase = tmp_path / "repo", tmp_path / "repo" / "plan" / "01-x"
@@ -46,7 +46,7 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
     git(top, "add", "-A")
     git(top, "commit", "-q", "-m", "start")
     args = SimpleNamespace(phase_dir=str(phase), repo=str(top), table=None, allow_fable=False, work=None,
-                           build={"instructions": [], "subject_suffix": "", "trailers": ["T: 1"], "suite": suite})
+                           build={"instructions": [], "subject_suffix": "", "trailers": ["T: 1"], "suite": ""})
     ctx = context(args, Runner(), FakeClock(START), None)
     log = SimpleNamespace(calls=[], rejected=[], tried=[], finished=[])
     ctx.gate = SimpleNamespace(
@@ -97,12 +97,6 @@ def make_ctx(tmp_path, monkeypatch, script, suite=""):
 def reports(*found):
     """A review call's checked report with those findings."""
     return lambda _top, _phase: {"findings": list(found), "verdict": "not-ready", "handoff": [], "process": None}
-
-
-def edits(text):
-    def edit(top, _phase):
-        (top / "a.py").write_text(text)
-    return edit
 
 
 def nothing(_top, _phase):

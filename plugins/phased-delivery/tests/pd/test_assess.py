@@ -1,5 +1,6 @@
 """python3 -m pd.cli.assess_run prints the fact sheet's values for a plan not built, halted and built. What differs
-from run to run (times, commits, wall-clock spans) is named by plain(); headings, order and layout are not compared."""
+from run to run (times, commits, wall-clock spans) is named by plain(); headings, order and layout are not compared.
+Also the load line's sizes, read from a call's inputs.json."""
 import json
 import os
 from pathlib import Path
@@ -105,21 +106,20 @@ def plain(text):
     return re.sub(r"\b(elapsed|checks|wait) \d+m \d+s", r"\1 <span>", text)
 
 
-def at(t, ms=0):
+def at(t, ms):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + f".{ms:03d}Z"
 
 
-def said(t, text, ms=0):
-    return {"type": "user", "timestamp": at(t, ms), "message": {"role": "user", "content": text}}
+def said(t, text):
+    return {"type": "user", "timestamp": at(t, 0), "message": {"role": "user", "content": text}}
 
 
-def answer(t, request, model, tokens, effort="high", text="ok", ms=0):
+def answer(t, request, model, tokens):
     """One assistant entry of REQUEST whose usage sums to TOKENS."""
     usage = {"input_tokens": tokens - 3, "output_tokens": 1, "cache_read_input_tokens": 1,
              "cache_creation_input_tokens": 1}
-    entry = {"type": "assistant", "timestamp": at(t, ms), "requestId": request,
-             "message": {"model": model, "usage": usage, "content": [{"type": "text", "text": text}]}}
-    return {**entry, "effort": effort} if effort else entry
+    return {"type": "assistant", "timestamp": at(t, 0), "requestId": request, "effort": "high",
+            "message": {"model": model, "usage": usage, "content": [{"type": "text", "text": "ok"}]}}
 
 
 def write_jsonl(path, entries):
@@ -127,9 +127,9 @@ def write_jsonl(path, entries):
     path.write_text("".join((e if isinstance(e, str) else json.dumps(e)) + "\n" for e in entries))
 
 
-def tried(model, premium=False):
+def tried(model):
     return {"revision": 1, "n": 1, "fix": False, "model": model, "effort": "high", "result": "accepted", "why": "",
-            "tokens": 10, "cost": 1.0, "premium": premium, "commit": ""}
+            "tokens": 10, "cost": 1.0, "premium": False, "commit": ""}
 
 
 def write_plan(folder, stages):
@@ -141,17 +141,6 @@ def write_plan(folder, stages):
     for name, doc in files.items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_text(json.dumps(doc))
-
-
-def limits(week, hour, resets=1796299200):
-    windows = {"seven_day": {"utilization": week, "resetsAt": resets},
-               "five_hour": {"utilization": hour, "resetsAt": resets - 1}}
-    return {"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": windows}}
-
-
-def call(model, cost, *events):
-    return [{"type": "system", "subtype": "init", "model": model}, *events,
-            {"type": "result", "total_cost_usd": cost}]
 
 
 def pd_assess(*argv):
@@ -183,7 +172,7 @@ def test_matches_assess_run(tmp_path):
 
 
 def test_load_lines_read_inputs_json(tmp_path):
-    """O7: the load line takes the inputs' size from inputs.json; an old run folder's sizes and reads are unknown."""
+    """The load line takes the inputs' size from inputs.json; an old run folder's sizes and reads are unknown."""
     new, old = tmp_path / "new", tmp_path / "old"
     for plan in (new, old):
         write_plan(plan, {"01.1": [tried("d")]})

@@ -1,4 +1,5 @@
-"""O6, O8: one model call with its reruns, guard, record and patch, over fakes and a temporary git repository."""
+"""One model call's record check, gate errors, kept patch, report text and inputs.json, over fakes and a temporary
+git repository."""
 
 import datetime
 import json
@@ -88,16 +89,6 @@ def refused(folder):
     return 1, ""
 
 
-def stalled(code=7):
-    def step(folder):
-        (folder / "stall.md").write_text("Stopped: no progress for 300 s\n")
-        top = folder.parents[4]
-        (top / "a.txt").write_text("stalled\n")
-        (top / "new.txt").write_text("n\n")
-        return code, ""
-    return step
-
-
 def done(folder):
     return 0, REPORT, BUILT
 
@@ -166,18 +157,6 @@ def test_gated_and_patch(tmp_path, monkeypatch):
 BUILT = {"result": "done", "reason": None, "files": [{"path": "a.txt", "change": "c"}],
          "done_when": [{"item": "i", "met": True, "how": "h"}], "verified": {"ran": [], "read": [], "unverified": []},
          "deviations": [], "handoff": ["h"], "process": "the packet was long"}
-
-
-def plan_ctx(tmp_path):
-    """A ctx of phase 01's run: its plan folder holds plan.json, its phase folder 01-x."""
-    plan = tmp_path / "plan"
-    plan.mkdir(exist_ok=True)
-    (plan / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}]}))
-    return SimpleNamespace(plan_dir=str(plan), pdir=str(plan / "01-x"))
-
-
-def reported(code, structured):
-    return lambda folder: (code, "", structured)
 
 
 def test_report_text():

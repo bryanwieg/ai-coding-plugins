@@ -1,5 +1,4 @@
-"""pd's routing service (pd.services.models) against python3 -m pd.cli.select_models, route_call.py and fable_week.py,
-over a tmp plan with the fixture models.json and a tmp config folder."""
+"""pd's routing service (pd.services.models) over a tmp plan with the fixture models.json and a tmp config folder."""
 import json
 from pathlib import Path
 
@@ -12,10 +11,6 @@ TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": m, "efforts": ["low", "medium", "high", "max"]}
                         for m in ("claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "haiku")]}
-STEPS = [("build", {"coding": 2, "comprehension": 1, "context": 1, "thinking": 1},
-          {"up": 1, "prompt_tokens": 9000, "change_lines": 200}),
-         ("fix", {"coding": 0, "comprehension": 0, "context": 0, "thinking": 0}, {"down": 1}),
-         ("pass", {}, {}), ("review", {}, {}), ("top", {}, {})]
 
 
 def plan(tmp_path):

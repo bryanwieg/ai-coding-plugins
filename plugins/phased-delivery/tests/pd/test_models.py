@@ -1,4 +1,5 @@
-"""O4: Models runs claude -p with today's flags and call-folder files, and its watchdog stops a stalled call on the fake clock."""
+"""Models runs claude -p on the fake clock: its log following, default permissions and a session's budget and
+totals."""
 
 import json
 
@@ -23,14 +24,14 @@ def has(cmd, flag):
     return any(cmd[i:i + len(flag)] == flag for i in range(len(cmd)))
 
 
-def call(tmp_path, script, reference=None, pair=PAIR):
+def call(tmp_path, script, pair=PAIR):
     clock = FakeClock(1000.0)
     runner = FakeRunner(clock, script)
     guide = tmp_path / "guide.md"
     guide.write_text("# Directions\n")
     folder = tmp_path / "call"
     folder.mkdir(exist_ok=True)
-    result = Models(runner, clock, str(tmp_path)).call(str(guide), ["- Stage: 02.1", "- Check: pytest"], reference,
+    result = Models(runner, clock, str(tmp_path)).call(str(guide), ["- Stage: 02.1", "- Check: pytest"], None,
                                                        pair, str(folder), LIMITS)
     return result, runner, clock, folder
 
@@ -53,7 +54,7 @@ def test_logs_followed_once_a_tick(tmp_path):
 
 
 def test_empty_permissions_default(tmp_path, monkeypatch):
-    # claude-build.sh's ${CLAUDE_BUILD_PERMISSIONS:-acceptEdits}: a set but empty value falls back too
+    # a CLAUDE_BUILD_PERMISSIONS that is set but empty falls back to the default too
     monkeypatch.setenv("CLAUDE_BUILD_PERMISSIONS", "")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     _, runner, _, _ = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")])
@@ -79,9 +80,9 @@ def after(tmp_path, record):
     return {"after": str(earlier)}
 
 
-def resumed_result(cost, cache_read, session_id=PARENT):
+def resumed_result(cost, cache_read):
     return json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "ok",
-                       "total_cost_usd": cost, "duration_api_ms": 90000, "session_id": session_id,
+                       "total_cost_usd": cost, "duration_api_ms": 90000, "session_id": PARENT,
                        "usage": {"input_tokens": 50, "output_tokens": 30, "cache_read_input_tokens": cache_read,
                                  "cache_creation_input_tokens": 120}}) + "\n"
 

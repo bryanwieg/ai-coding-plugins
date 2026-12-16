@@ -1,5 +1,5 @@
-"""Today's gate scenarios, ported from tests/test_build_check.py: pd.cli.build_check over temporary git repositories,
-in this process except where a scenario needs python3 -m."""
+"""Gate scenarios: pd.cli.build_check, run in this process, over temporary git repositories; one scenario also runs
+scripts/plan-check.py on the plan."""
 import contextlib
 import io
 import json
@@ -121,14 +121,10 @@ def in_process(repo, args):
     return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
 
 
-def bc(repo, *args, strict=True, path=None):
-    """Run pd.cli.build_check: in this process, or with PATH as PYTHONPATH as python3 -m; with STRICT, the fixture
-    plan's records then pass their strict schemas."""
-    result = in_process(repo, args) if path is None else subprocess.run(
-        ["python3", "-m", "pd.cli.build_check", *args], cwd=repo,
-        env={**os.environ, **GIT_ENV, "PYTHONPATH": os.pathsep.join(map(str, path))}, check=False, capture_output=True,
-        text=True)
-    assert not strict or strict_problems(repo) == [], strict_problems(repo)
+def bc(repo, *args):
+    """Run pd.cli.build_check in this process; the fixture plan's records then pass their strict schemas."""
+    result = in_process(repo, args)
+    assert strict_problems(repo) == [], strict_problems(repo)
     return result
 
 
@@ -142,12 +138,12 @@ def build_a(repo):
     (repo / "src/done.txt").write_text("done\n")
 
 
-def message(repo, rev="HEAD"):
-    return git(repo, "log", "-1", "--format=%B", rev)
+def message(repo):
+    return git(repo, "log", "-1", "--format=%B", "HEAD")
 
 
-def changed(repo, rev="HEAD"):
-    return git(repo, "show", "--name-only", "--format=", rev).split()
+def changed(repo):
+    return git(repo, "show", "--name-only", "--format=", "HEAD").split()
 
 
 def counting_call(repo, tmp_path, monkeypatch, check):

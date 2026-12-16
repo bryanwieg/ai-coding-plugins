@@ -35,11 +35,11 @@ PHASE = {"brief": {"role": "r", "why": "w", "how": "h", "before": "No limit.", "
          "record": {}}
 
 
-def stage(title, order, lines, files, provides, uses, tests=()):
+def stage(title, order, lines, files, provides, uses):
     return {"brief": {"revision": 1, "title": title, "kind": "docs", "order": order,
                       "files": [{**x, "lines": lines} for x in files], "provides": provides, "uses": uses, "goal": "g",
                       "context": {"builds_on": [], "code_read": [], "design": []},
-                      "behaviour": [], "external_inputs": [], "tests": list(tests), "done_when": ["pytest passes"],
+                      "behaviour": [], "external_inputs": [], "tests": [], "done_when": ["pytest passes"],
                       "checks": ["python -m pytest -q tests/test_limit.py -k limit"], "out_of_scope": [],
                       "model_basis": {**BASIS, "C": 2} if provides else dict(BASIS)},
             "record": {}}
@@ -73,7 +73,7 @@ def changed(*changes):
     return f
 
 
-def write(root, files=FILES):
+def write(root, files):
     """The example repository (app/views.py, spec.md) and FILES under root/plan, replacing any plan there."""
     (root / "app").mkdir(parents=True, exist_ok=True)
     if not (root / "app" / "views.py").exists():
@@ -93,7 +93,7 @@ def main(argv):
     return code, out.getvalue(), err.getvalue()
 
 
-def run(root, files=FILES, *extra):
+def run(root, files, *extra):
     """Write files and check the plan: (exit, problem rows, summary)."""
     write(root, files)
     code, out, _ = main([root / "plan", "--repo", root, "--spec", root / "spec.md", *extra])
@@ -128,13 +128,10 @@ def work_phase(f):
                                 [{"path": "app/views.py", "action": "edit", "role": "r"}], [], ["login"])
 
 
-def kinds(k1, k2, quick=False):
-    """01.1 and 01.2 of kinds k1 and k2 (None drops the field), in a work phase or a quick plan."""
+def kinds(k1, k2):
+    """01.1 and 01.2 of kinds k1 and k2 (None drops the field), in a work phase."""
     def change(f):
-        if quick:
-            f["plan.json"]["size"]["verdict"] = "quick"
-        else:
-            work_phase(f)
+        work_phase(f)
         for sid, kind in (("01.1", k1), ("01.2", k2)):
             brief(f, sid).update(kind=kind) if kind else brief(f, sid).pop("kind")
     return change
@@ -199,8 +196,8 @@ def append(sid, *path):
     return change
 
 
-def cite(where, shows, fact="f"):
-    return {"where": where, "shows": shows, "fact": fact}
+def cite(where, shows):
+    return {"where": where, "shows": shows, "fact": "f"}
 
 
 # --- errors: (id, change, flags, error kinds expected, rendering blocked) -------------------------------------------

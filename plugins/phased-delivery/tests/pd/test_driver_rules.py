@@ -3,13 +3,13 @@ import pytest
 from pd.rules.driver import State, call_verdict, next_action
 
 
-def att(result, revision=1, commit=None, why="w", measured=()):
-    return {"result": result, "revision": revision, "commit": commit, "why": why, "fix": False,
+def att(result, commit=None, measured=()):
+    return {"result": result, "revision": 1, "commit": commit, "why": "w", "fix": False,
             "measured": list(measured)}
 
 
-def stage(order="first", attempts=(), commit=None, revision=1, **brief):
-    return {"brief": {"revision": revision, "order": order, "goal": "g", "files": [{"path": "src/a.py"}], **brief},
+def stage(order="first", attempts=(), commit=None, **brief):
+    return {"brief": {"revision": 1, "order": order, "goal": "g", "files": [{"path": "src/a.py"}], **brief},
             "record": {"attempts": list(attempts), **({"commit": commit} if commit else {})}}
 
 
@@ -20,9 +20,9 @@ HIGH = {"level": "high", "kind": "limit", "file": "src/a.py", "line": 3, "name":
 LISTED = "  - high limit src/a.py:3 f statements 30/25: was 20; base: was 20"
 
 
-def state(stages=TWO, last=None, suite="", assumptions=(), notes=(), **record):
-    phase = {"brief": {"assumptions": list(assumptions), "notes": list(notes)}, "record": record}
-    return State(phase, stages, last, {"suite": suite}, "2026-12-04T00:00:00Z")
+def state(stages=TWO, last=None, assumptions=(), **record):
+    phase = {"brief": {"assumptions": list(assumptions), "notes": []}, "record": record}
+    return State(phase, stages, last, {"suite": ""}, "2026-12-04T00:00:00Z")
 
 
 def did(kind, sid=None, run=None, **outcome):
@@ -30,7 +30,7 @@ def did(kind, sid=None, run=None, **outcome):
     return {"kind": kind, "stage": sid, "run": run or {}, **outcome}
 
 
-STEPS = [  # old test, state, (kind, stage, the args expected among the action's)
+STEPS = [  # case, state, (kind, stage, the args expected among the action's)
     ("resume_after_halt: an attempted phase resumes its build", state(last=did("prepare", step="start")),
      ("build", "01.2", {"fix": False, "up": 0, "down": 0, "shelve": True})),
     ("prepare_only_when_unresolved: an open assumption",
@@ -51,7 +51,7 @@ def test_step_table(given, expected):
     assert (kind, sid, {k: args.get(k) for k in expected[2]}) == expected
 
 
-VERDICTS = [  # old test, exit, stalls before, background, refused, verdict
+VERDICTS = [  # case, exit, stalls before, background, refused, verdict
     ("stalled_call_is_undone_and_run_again", 7, 0, False, None, "rerun"),
     ("second_stall_halts", 7, 1, False, None, "stalled"),
     ("background_stall_halts_at_once", 10, 0, True, None, "stalled"),
