@@ -108,7 +108,12 @@ appended, and gives each
 report line on an added or changed line as a `lint` finding of `level`
 (`low`, `medium` or `high`, default `medium`); build.json's and the
 registry's lists are joined, and a build.json entry replaces the registry's
-entry with the same `files`.
+entry with the same `files`. The build driver's test step also runs each
+matching entry on the test files its writer created or changed, `.py` and `.go`
+included (with no matching entry nothing runs): report lines on added lines go
+to the writer's one resumed call, with the test reviewer's cuts or alone, also
+when `test_review` is false, and a line still reported is a `structure` finding
+of kind `lint` in `review-tests.json`.
 
 ## Run the plan driver
 
@@ -165,7 +170,9 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   question with its options and recommendation, record each answer in the
   spec (or the design) as a decision with the user's name and the date, and
   rerun; the layer that asked is called again from the plan on disk and the
-  updated spec.
+  updated spec. An outline that needs a file its phase does not list asks no
+  question: it returns a file request, a plan revise lists the file, and that
+  phase's outline is called again, with no halt and no `questions.json`.
 - **`plan-failed`:** `plan.json` failed its gate in three tries, or its
   revise after the architecture review failed it in three tries (each retry
   is given the gate's problems, by resuming the failed session on the same
@@ -173,7 +180,8 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   detail, settle their cause with the user in the spec or the design, and
   rerun.
 - **`outline-failed`:** a phase's outline failed its gate in three tries
-  (counting the `plan.json` revises its `depends` problems sent back), or
+  (counting the `plan.json` revises its `depends` problems sent back and its
+  file requests, whose plan revise failing its gate halts `plan-failed`), or
   its revise after the outline review failed it in three tries. Read the problems, settle
   their cause with the user in the spec, the design or `plan.json`, and
   rerun.

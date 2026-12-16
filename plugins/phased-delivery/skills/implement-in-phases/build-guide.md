@@ -25,9 +25,9 @@ needs' tier (a premium pin applies only while the premium cap has room, else
 the ladder starts at the top standard tier); a `stage_pairs` that is not an object of strings is a
 `build.json` error. `build.json` may also hold `test_limit`, an integer above 0
 (default 3): the most tests the phase's test step may write; and `test_command`,
-a string: a command run from the repository root, to which the driver adds the
-new tests' `file::name` ids (such as `python -m pytest -q -p no:cacheprovider`);
-unset, no new test is run; and `test_review`, a boolean (default true): false
+a string: a command run through `sh -c` from the repository root, with the new
+tests' `file::name` ids appended, each shell-quoted (such as
+`cd app && python -m pytest -q -p no:cacheprovider`); unset, no new test is run; and `test_review`, a boolean (default true): false
 skips the test step's review call. A missing or invalid
 `build.json` exits 2 naming the file and the key, before any step.
 
@@ -456,11 +456,18 @@ phase goes on with no new tests. The tests are committed alone. Then, unless
 each new test `keep`, `cut` or `remove`; it reads the phase's diffs from two
 files in the run's work folder and has only read tools, and a call that
 changes a file is undone and rejected. The driver deletes each `remove` test
-itself, and the `cut` verdicts go to the writer's resumed session. The result
-is committed as test files only, and the reviewer is not called again: there
-is one round. `test_command` then runs once on the new tests' ids, and each
-failing one becomes a `test` / `fix` finding in `review-tests.json`, the `tests` pass of round 1, which the
-driver writes without a model call and the fix ladder takes. The writer is null
+itself. Each `linters` entry whose `files` glob matches a test file the writer
+created or changed, `.py` and `.go` included, runs on those files; with no
+matching entry nothing is linted. The `cut` verdicts and the report lines on
+added lines go to the writer's one resumed call, together or either alone,
+also when `test_review` is false. The result is committed as test files only,
+and the reviewer is not called again: there is one round. `test_command` then
+runs once through `sh -c` from the repository root, with each new test's
+`file::name` id appended and shell-quoted, so shell syntax in it works; unset,
+no new test runs. Each failing test becomes a `test` / `fix` finding, and each
+line a linter still reports a `structure` finding of kind `lint`, in
+`review-tests.json`, the `tests` pass of round 1, which the driver writes
+without a model call and the fix ladder takes. The writer is null
 and no call is made when no outcome names the phase. The steps done are kept in
 `record.tests.done` of `phase.json`.
 
