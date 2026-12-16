@@ -106,20 +106,20 @@ def _amend(ctx, writer, verdicts, pair):
     applied again when that call was undone, then committed once with pair's trailers."""
     removed, cuts = verdicts
     _remove(ctx, removed)
+    lines = [f"- Cut from `{x['test']}` (fails checks {', '.join(map(str, x['failed']))}): {'; '.join(x['cut'])}"
+             for x in cuts]
     lint = [f"- {_report_line(x)}" for x in _lint(ctx, writer)]
-    cut = _cut(ctx, writer["folder"], cuts, lint) if cuts or lint else ""
+    extra = [*([CUT_REQUEST, *lines] if cuts else []), *([LINT_REQUEST, *lint] if lint else [])]
+    cut = _cut(ctx, writer["folder"], extra) if extra else ""
     if cut:  # the resumed call's undo brought the removed tests back
         _remove(ctx, removed)
     _kept(ctx, pair, "")
     return cut
 
 
-def _cut(ctx, folder, cuts, lint):
-    """The rejection of the writer's call resumed after folder and asked to cut the cuts' parts and fix the lint
-    lines, empty when accepted; a rejected call is undone."""
-    lines = [f"- Cut from `{x['test']}` (fails checks {', '.join(map(str, x['failed']))}): {'; '.join(x['cut'])}"
-             for x in cuts]
-    extra = [*([CUT_REQUEST, *lines] if cuts else []), *([LINT_REQUEST, *lint] if lint else [])]
+def _cut(ctx, folder, extra):
+    """The rejection of the writer's call resumed after folder with the request lines extra, empty when accepted;
+    a rejected call is undone."""
     ask = {**WRITER_ASK, "extra": extra, "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
     rejected = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))["rejected"]
     if rejected:
@@ -136,7 +136,7 @@ def _lint(ctx, writer):
     if not (commit and linters):
         return []
     parent = f"{commit}^"
-    paths = [p for p in ctx.git.changed_since(parent) if is_test(p)]
+    paths = [p for p in ctx.git.changed_since(parent) if is_test(p) and os.path.isfile(os.path.join(ctx.top, p))]
     result = lint_findings(ctx.top, paths, linters, lambda p: ctx.git.show(parent, p))
     for reason in result["reasons"]:
         say(f"tests: not linted: {reason}")
