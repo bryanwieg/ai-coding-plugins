@@ -300,7 +300,8 @@ that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
 in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. An outline that needs a file its phase does not list returns a file request (`files_request`), not a question: a plan revise, gated on a phase listing each requested path, is followed by that phase's outline call again, with no halt and no `questions.json`. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate.
-A work phase not yet built whose two or more stages with internals do not open with a
+A work phase not yet built whose two or more stages with internals share work (one uses a contract another
+stage of the phase provides, or two list one file) and do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
 stage other than that scaffold stage estimated under 80 non-test lines that shares a file or contract with
 another stage of its phase is a `small-stage` warning. A work phase estimated

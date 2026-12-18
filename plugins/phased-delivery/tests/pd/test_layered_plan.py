@@ -3,6 +3,8 @@ plan of test_pd_plan_check."""
 
 import itertools
 
+from pd.rules.stage_shape import shape_problems
+
 from test_pd_plan_check import (P1, brief, changed, docs, errors, kinds, phase_md, phased,
                                  run, work)
 
@@ -99,3 +101,20 @@ def gated(f):
         f[f"{P1}{sid}.json" if sid < "02" else f"02-p/{sid}.json"]["brief"] = {k: b[k] for k in OUTLINE_KEYS}
     f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed",
                                   "models": [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet")]}
+
+
+def test_layers_asks_a_scaffold_only_of_internals_stages_that_share_work():
+    def inner(path, uses=(), provides=()):
+        files = [{"path": path, "action": "edit", "lines": "over 150"}]
+        return {"phase": "01", "record": {}, "brief": {"kind": "internals", "files": files, "checks": [],
+                                                       "uses": list(uses), "provides": [{"name": n} for n in provides]}}
+
+    def layers(*stages):
+        staged = {f"01.{i}": s for i, s in enumerate(stages, 1)}
+        plan = {"phases": [{"phase": "01", "dir": "01-one", "kind": "work"}]}
+        return [x["kind"] for x in shape_problems(plan, staged, {sid: i for i, sid in enumerate(staged)})
+                if x["kind"] == "layers"]
+    # two unrelated edits: nothing for a scaffold stage to lay down
+    assert layers(inner("a.sh"), inner("b.sh", uses=["existing"])) == []
+    assert layers(inner("a.py", provides=["f"]), inner("b.py", uses=["f"])) == ["layers"]
+    assert layers(inner("a.py"), inner("a.py")) == ["layers"]

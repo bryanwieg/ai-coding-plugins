@@ -101,9 +101,13 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   `internals` (the real logic of one area), `integration` (switches the work on
   and retires the old path) or `docs`, or adjacent levels joined by `+`
   (`skeleton+interfaces`). A work phase
-  with two or more internals stages opens with one `skeleton+interfaces` stage
-  covering the whole phase, so every contract has its signature and mock body
-  before any logic is written. Then one `internals` stage per module or area,
+  with two or more internals stages that share work opens with one
+  `skeleton+interfaces` stage covering the whole phase, so every contract has
+  its signature and mock body before any logic is written. Internals stages
+  share work when one uses a contract another stage of the phase provides, or
+  two of them list the same file. When none does, write no opening stage:
+  there is no signature for it to lay down, and plan-check's `layers` error
+  does not fire. Then one `internals` stage per module or area,
   an `integration` stage when the phase switches something on, `docs` in the
   docs phase only.
 - `order`: `first`, `after NN.n` or `parallel with NN.n`; order a stage after
@@ -187,6 +191,9 @@ Each of these has failed an outline before; check the answer against each.
   `internals` stage spanning two modules that share no contract. The opening
   `skeleton+interfaces` stage provides every contract with mock bodies, and
   each later `internals` stage replaces the mocks of one module.
+- Inventing an opening stage for internals stages that share no work: edits
+  cut into "mock bodies" and "logic" when no other stage uses what the first
+  lays down. Keep them as separate `internals` stages with no opening stage.
 - Defaulting `pattern` to `null` without searching the repository for code of
   the same kind. A `null` that plan-check's `load-pattern` warning contradicts
   raises the stage's coding need for nothing.
