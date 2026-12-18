@@ -9,7 +9,7 @@ from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
 from pd.rules.driver import PASSES
 from pd.rules.gate import scope
-from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages
+from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages, say
 from pd.services.sources import imported
 
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -26,6 +26,8 @@ def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
     - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
     - conformance and structure: after the instructions line, up to the pack: the pass's own lines.
     The structure pass gets no handoffs; the others every handoff item, which prompt_inputs caps."""
+    # the driver's own work between two calls prints nothing else, so a slow read of the repository is seen as such
+    say(f"{kind} {sid or 'phase'}: building the call's inputs")
     items, sections = _review(ctx, kind, extra) if kind in PASSES else _KINDS[kind](ctx, sid, extra)
     found = [] if kind in PASSES and kind != "conformance" else handoffs(ctx)
     shown = "\n\n".join(map(render.handoff_text, found)) or "none"
