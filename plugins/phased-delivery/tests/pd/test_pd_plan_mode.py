@@ -76,3 +76,6 @@ def test_rescore_counts_no_deleted_lines_or_names():
     assert [(p["kind"], p["lines"], p["changes"]) for p in parts] == [("removal", "under 30", []),
                                                                      ("internal", "under 30", [])]
     assert score(parts, [], [])[:2] == ("direct", 2)
+    # a contract the user uses is an interface, but `user` and `disk` are no files of its reach
+    cli = {"title": "c", "files": [edit], "provides": [{"name": "--dry", "used_by": ["user", "disk", "run.sh"]}]}
+    assert [(p["kind"], p["listed"]) for p in plan_parts(plan, [{"01.1": {"brief": cli}}])] == [("interface", {"run.sh"})]

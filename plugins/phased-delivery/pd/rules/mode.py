@@ -8,6 +8,7 @@ from pd.rules.plan import stage_lines
 WEIGHT = {"new": 0.5, "internal": 1, "removal": 1, "interface": 2, "architecture": 3, "data": 3}
 SIZE = {"under 30": 1, "30-150": 2, "over 150": 5}
 UNSURE = "unsure"  # sketch only: a line count the request does not show
+NOT_FILES = {"user", "disk"}  # used_by words for users that are no file, so they add no file to a part's reach
 REACHES = {"interface", "architecture", "data"}
 DIRECT_MAX, QUICK_MAX = 4, 15
 QUICK_PHASES, QUICK_STAGES = 1, 3  # a quick plan's work phases and stages per phase; more is full
@@ -101,7 +102,7 @@ def _stage_part(plan, sid, b):
     else:
         kind = "internal"
     return {"title": f"{sid} {b['title']}", "kind": kind, "files": b["files"],
-            "lines": stage_lines({**b, "files": kept}), "changes": names, "listed": listed - paths}
+            "lines": stage_lines({**b, "files": kept}), "changes": names, "listed": listed - paths - NOT_FILES}
 
 
 def plan_parts(plan: dict, phases: list[dict]) -> list[dict]:
