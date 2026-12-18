@@ -107,3 +107,11 @@ def test_thinking_capped_for_a_stage_of_short_files(tmp_path):
     longer = {**short, "files": [{**short["files"][0], "lines": "30-150"}]}
     secret = {**short, "load": {**load, "semantics": ["secrets"]}}
     assert [service.thinking(b, git, "HEAD") for b in (short, longer, secret)] == [2, 3, 4]
+
+
+def test_untested_skips_a_file_type_the_repository_does_not_test(tmp_path):
+    # no test names tool.sh or any .sh file: no fact about tool.sh; core.py has no test among Python tests: counted
+    base = repository(tmp_path, [{"files": [{"path": p, "action": "edit"} for p in ("bin/tool.sh", "app/core.py",
+                                                                                   "app/a.py", "q", "run")]}])
+    git = Git(str(tmp_path), Runner())
+    assert [service.untested(git, base, p) for p in ("bin/tool.sh", "app/core.py", "run")] == [False, True, True]

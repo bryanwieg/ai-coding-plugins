@@ -61,7 +61,7 @@ on a stage that crosses modules or uses a contract, and a step after the run
 30 lines or more, plus the contracts it touches, plus the `format`,
 `trust_boundary` and `relies_on` items), `context
 lines` (the lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
-untested edited module, a deletion or retired contract, a security semantic,
+untested edited module of a file type the repository tests, a deletion or retired contract, a security semantic,
 no checks, five or more behaviours) and `change lines` (the midpoints of its
 files' line bands). Size never raises the model: change lines set the build's
 token cap. Needs follow from the load: coding is its item count, at most 2;

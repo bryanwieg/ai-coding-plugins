@@ -21,12 +21,20 @@ def _read(git: Git, *args: str) -> str:
 
 
 def untested(git: Git, base: str, path: str) -> bool:
-    """No test file in the repository at BASE is the module's test or names the file."""
+    """No test file in the repository at BASE is the module's test or names the file, though the repository tests
+    files of its type: some test file has the file's suffix or holds it as text. A type no test covers is no fact
+    about this file, so it is not counted; a file without a suffix is."""
     tests = [p for p in _read(git, "ls-tree", "-r", "--name-only", base).splitlines() if is_test(p)]
-    naming = [line.split(":", 1)[1] for line in
-              _read(git, "grep", "-l", "-F", "-e", os.path.basename(path), base, "--").splitlines()]
-    return not any(is_test(p) for p in naming) and \
-        all(module_of(p) != module_of(path) for p in tests)
+    if any(is_test(p) for p in _naming(git, base, os.path.basename(path))) or \
+            any(module_of(p) == module_of(path) for p in tests):
+        return False
+    suffix = os.path.splitext(path)[1]
+    return not suffix or any(p.endswith(suffix) for p in tests) or any(is_test(p) for p in _naming(git, base, suffix))
+
+
+def _naming(git, base, text):
+    """The paths at base whose text holds text."""
+    return [line.split(":", 1)[1] for line in _read(git, "grep", "-l", "-F", "-e", text, base, "--").splitlines()]
 
 
 def thinking(brief: dict, git: Git, base: str) -> int:
