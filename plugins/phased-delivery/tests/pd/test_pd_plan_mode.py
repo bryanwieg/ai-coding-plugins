@@ -7,6 +7,7 @@ import json
 import pytest
 
 from pd.cli import plan_mode
+from pd.rules.mode import plan_parts, score
 
 
 @pytest.fixture
@@ -62,3 +63,16 @@ def test_estimates(repo, cmd, data, expected):
 
 def part(**changes):
     return lambda f: f["parts"][0].update(changes)
+
+
+def test_rescore_counts_no_deleted_lines_or_names():
+    # as the estimate: a deleted file adds no size and no changed name, and deletions alone are a removal
+    gone = {"path": "old/tool.sh", "action": "delete", "lines": "over 150"}
+    edit = {"path": "fw.sh", "action": "edit", "lines": "under 30"}
+    plan = {"existing": [{"name": "tool.sh", "path": "old/tool.sh"}]}
+    stages = {"01.1": {"brief": {"title": "a", "files": [gone], "provides": []}},
+              "01.2": {"brief": {"title": "b", "files": [gone, edit], "provides": []}}}
+    parts = plan_parts(plan, [stages])
+    assert [(p["kind"], p["lines"], p["changes"]) for p in parts] == [("removal", "under 30", []),
+                                                                     ("internal", "under 30", [])]
+    assert score(parts, [], [])[:2] == ("direct", 2)

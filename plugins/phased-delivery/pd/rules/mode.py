@@ -85,18 +85,23 @@ def bounds(form: dict, parts: list[dict]) -> dict:
 
 
 def _stage_part(plan, sid, b):
-    paths = {f["path"] for f in b["files"]}
+    # as in the estimate, deleted lines do not count and what names a deleted file is fixed with it: a deleted file
+    # adds no size and no changed name, and a stage of deletions alone is a removal
+    kept = [f for f in b["files"] if f["action"] != "delete"]
+    paths = {f["path"] for f in kept}
     outside = [c for c in b["provides"] if c["used_by"]]
     names = [c["name"] for c in outside] + [e["name"] for e in plan["existing"] if e["path"] in paths]
     listed = set().union(*(c["used_by"] for c in outside))
     if names:
         kind = "interface"
-    elif all(f["action"] == "create" for f in b["files"]):
+    elif not kept:
+        kind = "removal"
+    elif all(f["action"] == "create" for f in kept):
         kind = "new"
     else:
         kind = "internal"
     return {"title": f"{sid} {b['title']}", "kind": kind, "files": b["files"],
-            "lines": stage_lines(b), "changes": names, "listed": listed - paths}
+            "lines": stage_lines({**b, "files": kept}), "changes": names, "listed": listed - paths}
 
 
 def plan_parts(plan: dict, phases: list[dict]) -> list[dict]:
