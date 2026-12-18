@@ -173,3 +173,15 @@ def test_starts_normalizes_each_line_once(monkeypatch):
     assert citations.located("a.md", 1, 40, lines, list, "words that are gone") is None
     assert len(calls) == len(lines) + 1
     assert citations.located("a.md", 3, 3, lines[:4], list, "here and THERE")[:3] == ("a.md", 1, 4)
+
+
+def test_pack_lists_the_stages_built_earlier(tmp_path):
+    # 01.2's brief was written before 01.1 was built, so its pack names 01.1's commit and the files it changed
+    _, base = planned(tmp_path, changed(sixth_listed), {"app/limit.py": LIMIT})
+    assert "Built earlier in this phase:" not in packed(tmp_path, base)
+    path = tmp_path / "plan" / P1 / "01.1.json"
+    path.write_text(json.dumps({**stage_json(tmp_path, "01.1"), "record": {"commit": base}}))
+    line = next(x for x in packed(tmp_path, base).split("\nBuilt earlier in this phase:\n")[1].splitlines())
+    assert line.startswith(f"- 01.1 {stage_json(tmp_path, '01.1')['brief']['title']}: commit {base[:10]}, changed ")
+    assert "app/limit.py" in line
+    assert "Built earlier in this phase:" not in packed(tmp_path, base, ("01.1", "01.2"), review=())

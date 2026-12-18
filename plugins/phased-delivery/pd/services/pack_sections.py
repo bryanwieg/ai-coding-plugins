@@ -123,6 +123,22 @@ def design_sections(repo: str, docs: dict, quoted: list[dict]) -> tuple[list[tup
             [n for n, t in found.items() if t is None])
 
 
+def built_before(git: Git, stages: dict, sids: list[str]) -> list[str]:
+    """For the pack of one stage, a line per stage of its phase committed before it: the commit and the paths it
+    changed. Its brief was written before that stage was built, so what the stage did is read from its commit."""
+    if len(sids) != 1:
+        return []
+    before = itertools.takewhile(lambda k: k != sids[0], stages)
+    built = [(k, stages[k]) for k in before if k[:2] == sids[0][:2] and stages[k]["record"].get("commit")]
+    return [f"- {k} {s['brief']['title']}: commit {s['record']['commit'][:10]}, changed "
+            f"{', '.join(_commit_paths(git, s['record']['commit'])) or 'no file'}" for k, s in built]
+
+
+def _commit_paths(git, commit):
+    r = git.runner.run(["git", "-C", git.top, "show", "--name-only", "--format=", commit], git.top)
+    return [] if r.code else r.out.split()
+
+
 def plan_changes(git: Git, phases: list, briefs: list[dict]) -> list[str]:
     """For docs briefs, the paths changed since the first phase's start commit; else []; ValueError when git fails."""
     start = phases[0][1].get("record", {}).get("start_commit")

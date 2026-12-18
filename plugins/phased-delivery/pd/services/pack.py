@@ -8,7 +8,7 @@ from pd.data.plan import is_test, read_plan_files
 from pd.render.pack import fit_pack
 from pd.render.plan import bullets
 from pd.rules.citations import UNIT_MAX, WHERE
-from pd.services.pack_sections import design_sections, plan_changes, sections
+from pd.services.pack_sections import built_before, design_sections, plan_changes, sections
 from pd.services.plan_check import Git, Runner
 from pd.services.sources import relocated
 
@@ -39,7 +39,8 @@ def pack(plan_dir: str, sids: list[str], repo: str, base: str, review: tuple[str
     keys = dict.fromkeys(e[::4] for e in found.values() if e)
     shown = list(itertools.chain.from_iterable(_file_blocks(k, found) for k in keys))
     parts = {**extra, "not_found": not_found, "design": design, "changes": [f"Changes since {base}:", changes or "none"],
-             "plan_changes": plan_changes(git, phases, briefs), **dict.fromkeys(omit)}
+             "plan_changes": plan_changes(git, phases, briefs),
+             "built": [] if review is not None else built_before(git, stages, sids), **dict.fromkeys(omit)}
     return fit_pack(parts, shown, [], None if "definitions" in omit else extra["definitions"], cap)
 
 

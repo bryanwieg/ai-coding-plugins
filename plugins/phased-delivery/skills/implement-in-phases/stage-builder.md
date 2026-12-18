@@ -68,6 +68,10 @@ seen yet.
    Either way, check the code as it is now: earlier stages may have changed
    it. Do not rely on memory or on the brief's description of the code;
    check it.
+   The pack's `Built earlier in this phase:` lists each earlier stage's
+   commit and the files it changed. The packet was written before those
+   stages were built, so where it says what an earlier stage leaves (mock
+   bodies, a stub), read that stage's commit (`git show <commit>`) instead.
 3. If the code disagrees with the brief, stop and report (see below).
 
 ## Rules

@@ -177,7 +177,9 @@ parallel. For each:
    Python function or class or Markdown section when that is under 150
    lines, the module-level non-test helper functions of each Python test
    file the stage edits, the citations not found, `Design text:` (each
-   spec or design section the brief quotes, whole), the diff of its files
+   spec or design section the brief quotes, whole), `Built earlier in this
+   phase:` (the commit of each earlier stage of the phase and the paths it
+   changed), the diff of its files
    since the phase's `start_commit`, for a docs stage `Plan changes:` (the
    paths changed since the plan's first phase started) and the handoffs of
    earlier calls (see "Handoffs"). A retry after a failed try also gets
