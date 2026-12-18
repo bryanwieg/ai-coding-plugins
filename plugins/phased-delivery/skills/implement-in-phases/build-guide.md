@@ -35,7 +35,9 @@ Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run
 prints a report: every stage and its status, the review findings and their
 outcome, a `Fix test files:` section listing the test files outside their
-briefs that fixes changed (`tests_outside`), the halt, a `Prepare:` line
+briefs that fixes changed (`tests_outside`), an `Outcome tests:` line and
+`Outcomes without a test:` list from the test writer's report (each outcome it
+skipped, with its reason; tell the user each one), the halt, a `Prepare:` line
 (`run`, `skipped (nothing unresolved)` or `not run (halted)`), that Codex
 is off, a `Time:` line,
 a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The

@@ -201,7 +201,7 @@ def _test_writer(ctx, sid, extra):
         ("brief", "phase.json brief", [*_brief_lines(brief), f"- Test budget: {brief['test_budget']}"]),
         _diff(pj["record"]),
         ("test command", "build.json test_command",
-         [f"- Test command: `{command}`" if command else "- Test command: none; no new test is run"]),
+         [f"- Test command: `{command}`" if command else "- Test command: none; the driver runs no new test afterwards"]),
         ("test limit", "build.json test_limit", [f"- Test limit: {ctx.settings.get('test_limit', 3)}"]),
         ("existing tests", "tracked test files importing changed code",
          render.nested("Existing tests", _existing_tests(ctx, pj["record"]["start_commit"]), render.importer_line)),

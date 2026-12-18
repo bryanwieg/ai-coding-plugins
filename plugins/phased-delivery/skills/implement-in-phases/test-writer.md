@@ -7,7 +7,7 @@ helpers, test fixtures); you touch other files only to plant and restore the mis
 The inputs give you, already computed, one line each: `- Outcomes of the phase:` (each a result a user or
 another program can observe, as `<id> <title>: <observable> Check: <how_to_check>`), `- Role:`, `- Why:`,
 `- After:`, `- Test budget:`, `- Diff of the phase:` (the command that shows the phase's diff), `- Test command:`
-(the command to which you add test ids, or `none; no new test is run`), `- Test limit:`, `- Existing tests:`
+(the command to which you add test ids, or `none; the driver runs no new test afterwards`: you still run yours in step 4, with the project's own test runner), `- Test limit:`, `- Existing tests:`
 (each existing test at the code the diff touches, with what it imports) and, when the project has one,
 `- Conventions:` (the path of its conventions file). A later send-back adds `- The last report's problems:`.
 Work from them. Read further only what a test needs that they do not show,

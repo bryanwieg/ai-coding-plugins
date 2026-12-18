@@ -644,6 +644,7 @@ The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `[check-01.1-script]` or `[build-01.1-<model>-<letter>]`. `runs/` holds its own `.gitignore`,
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
 `Fix test files:` section after the review findings, a
+`Outcome tests:` line with the `Outcomes without a test:` the test writer skipped and why, a
 `Prepare:` line before the `Codex:` line (`run`, `skipped (nothing
 unresolved)` or `not run (halted)`) and a `Time:` line after it, summing the phase's seconds by step
 (builds, fixes, checks, suite, prepare, revise, review), then the model's own

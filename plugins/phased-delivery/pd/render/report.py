@@ -18,9 +18,21 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
             or "skipped (nothing unresolved)")
     return ["Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
             "Review findings:", *bullets(zip(rec.get("findings", []), found), lambda x: describe(x[1], x[0]["status"])),
-            "Fix test files:", *bullets(fixed, str), *halt_lines(halt), f"Prepare: {prep}",
+            "Fix test files:", *bullets(fixed, str), *outcome_lines(rec), *halt_lines(halt), f"Prepare: {prep}",
             "Codex: off (driver version 1)", time_line(rec, stages), reads_line(rec, stages),
             *([] if stats is None else ["", stats])]
+
+
+def outcome_lines(rec: dict) -> list[str]:
+    """The test writer's result: how many tests it wrote and each outcome it skipped with its reason, so an outcome
+    left without a test is seen at the end of the phase; nothing when the writer made no call."""
+    writer = rec.get("tests", {}).get("writer")
+    if not writer:
+        return []
+    if writer.get("rejected"):
+        return [f"Outcome tests: none kept ({writer['rejected']})"]
+    return [f"Outcome tests: {writer['written']} written, {len(writer['covered'])} outcome(s) covered by existing tests",
+            "Outcomes without a test:", *bullets(writer["skipped"], lambda x: f"{x['outcome']}: {x['why']}")]
 
 
 def halt_lines(halt: dict | None) -> list[str]:
