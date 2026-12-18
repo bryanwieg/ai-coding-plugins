@@ -43,12 +43,17 @@ Count each item that holds, 0 to 5:
 
 1. An edited file that is neither a test nor a doc (`.md`, `.rst`, `.txt`)
    has no test at the base: no test file has its module's name and no test
-   file names the file.
+   file names the file. A file whose type the repository does not test at
+   all does not count: no test file has its suffix or holds the suffix as
+   text (`.sh` in a repository whose tests name no shell script).
 2. The stage deletes a file, or `retires` is not empty.
 3. `semantics` holds `secrets` or `permissions`.
 4. The brief has no checks.
 5. The brief has five or more behaviour items; items that share
    `target`, `given` and `when` count once.
+
+A stage whose every file has `lines` `under 30` counts at most 2, unless
+item 3 holds: the items count facts of the brief, not the amount of work.
 
 A test file is one under a `test/` or `tests/` folder, named `test_*`,
 `*_test.*`, `*.test.*` or `conftest.py`. Example: no test names

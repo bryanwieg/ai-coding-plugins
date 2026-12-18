@@ -24,7 +24,8 @@ tool or external system). Give options and a recommendation.
 
 Before grilling or reading further, make the quick estimate in
 [mode-guide.md](mode-guide.md): sketch the change from the request and run
-`scripts/plan-mode.py sketch`, which stops when the mode is already certain;
+`scripts/plan-mode.py sketch` (`scripts/` is the plugin's, two directories
+above this skill's directory), which stops when the mode is already certain;
 otherwise list the terms, run `scripts/plan-mode.py locate`, read at most 5
 of the files it lists, write the form and run `scripts/plan-mode.py score`.
 Its limits are fixed so that it stays an estimate; do not read more to

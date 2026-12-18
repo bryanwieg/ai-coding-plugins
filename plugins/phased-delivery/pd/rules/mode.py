@@ -8,6 +8,7 @@ from pd.rules.plan import stage_lines
 WEIGHT = {"new": 0.5, "internal": 1, "removal": 1, "interface": 2, "architecture": 3, "data": 3}
 SIZE = {"under 30": 1, "30-150": 2, "over 150": 5}
 UNSURE = "unsure"  # sketch only: a line count the request does not show
+NOT_FILES = {"user", "disk"}  # used_by words for users that are no file, so they add no file to a part's reach
 REACHES = {"interface", "architecture", "data"}
 DIRECT_MAX, QUICK_MAX = 4, 15
 QUICK_PHASES, QUICK_STAGES = 1, 3  # a quick plan's work phases and stages per phase; more is full
@@ -85,18 +86,23 @@ def bounds(form: dict, parts: list[dict]) -> dict:
 
 
 def _stage_part(plan, sid, b):
-    paths = {f["path"] for f in b["files"]}
+    # as in the estimate, deleted lines do not count and what names a deleted file is fixed with it: a deleted file
+    # adds no size and no changed name, and a stage of deletions alone is a removal
+    kept = [f for f in b["files"] if f["action"] != "delete"]
+    paths = {f["path"] for f in kept}
     outside = [c for c in b["provides"] if c["used_by"]]
     names = [c["name"] for c in outside] + [e["name"] for e in plan["existing"] if e["path"] in paths]
     listed = set().union(*(c["used_by"] for c in outside))
     if names:
         kind = "interface"
-    elif all(f["action"] == "create" for f in b["files"]):
+    elif not kept:
+        kind = "removal"
+    elif all(f["action"] == "create" for f in kept):
         kind = "new"
     else:
         kind = "internal"
     return {"title": f"{sid} {b['title']}", "kind": kind, "files": b["files"],
-            "lines": stage_lines(b), "changes": names, "listed": listed - paths}
+            "lines": stage_lines({**b, "files": kept}), "changes": names, "listed": listed - paths - NOT_FILES}
 
 
 def plan_parts(plan: dict, phases: list[dict]) -> list[dict]:

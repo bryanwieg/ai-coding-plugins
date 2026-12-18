@@ -68,6 +68,10 @@ seen yet.
    Either way, check the code as it is now: earlier stages may have changed
    it. Do not rely on memory or on the brief's description of the code;
    check it.
+   The pack's `Built earlier in this phase:` lists each earlier stage's
+   commit and the files it changed. The packet was written before those
+   stages were built, so where it says what an earlier stage leaves (mock
+   bodies, a stub), read that stage's commit (`git show <commit>`) instead.
 3. If the code disagrees with the brief, stop and report (see below).
 
 ## Rules
@@ -138,6 +142,10 @@ seen yet.
   not measure higher after your edit: one line added to a file over 500 lines
   fails the gate. Offset what you add in the same file or function, or
   put the new code in another of the brief's files that has room.
+- In documentation and comments, state each fact once. Do not follow a
+  statement with a parenthesis or a clause that says the same in other
+  words ("has no carrier (no carrier configured)"); no review reports
+  wording, so nothing after you removes it.
 - In a stage of kind skeleton, interfaces or skeleton+interfaces, write
   only files, signatures, wiring and mock bodies that return the brief's
   fixed values or raise NotImplementedError; never the logic, which the later internals stages write.

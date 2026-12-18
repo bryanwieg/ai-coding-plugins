@@ -14,19 +14,31 @@ from pd.rules.stage_checks import problem
 
 GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|("[^"]+"))', re.MULTILINE)
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.MULTILINE)
+TEXT_MAX = 1_000_000  # bytes of a file a citation is looked for in; a larger one is no source or document
+BINARY_BLOCK = 8000  # bytes at a file's start in which a NUL byte marks it binary, as git decides it
 TYPE_NAME = re.compile(r"\b[A-Z]\w*")  # a capitalized name in a contract shape: maybe a repository type
 
 
 def excerpt(git: Git, base: str | None, where: str, shows: str) -> tuple[str, int, int, list[str]] | None:
     """(path, first line, last line, the file's lines) of a citation as the file is now, or None when not found."""
     m = WHERE.fullmatch(where.strip().strip("`"))
-    try:
-        with open(os.path.join(git.top, m.group(1)), errors="replace") as f:
-            lines = f.read().splitlines()
-    except OSError:
+    lines = _text_lines(os.path.join(git.top, m.group(1)))
+    if lines is None:
         return None
     lo, hi = int(m.group(2)), int(m.group(3) or m.group(2))
     return located(m.group(1), lo, hi, lines, lambda: _base_lines(git, base, m.group(1)), shows)
+
+
+def _text_lines(full):
+    """The file's lines; None when it is missing, over TEXT_MAX bytes or binary (a NUL byte in its first block)."""
+    try:
+        with open(full, "rb") as f:
+            data = f.read(TEXT_MAX + 1)
+    except OSError:
+        return None
+    if len(data) > TEXT_MAX or b"\0" in data[:BINARY_BLOCK]:
+        return None
+    return data.decode(errors="replace").splitlines()
 
 
 def _base_lines(git, base, path):
@@ -37,12 +49,12 @@ def _base_lines(git, base, path):
 
 def relocated(git: Git, base: str | None, where: str, shows: str,
               paths: list[str]) -> tuple[str, int, int, list[str], str | None] | None:
-    """excerpt's in the cited file, paths or its directory, else at base, with the base it was found at; or None."""
+    """excerpt's in the cited file, paths or the tracked files of its directory, else at base, with the base it was found at; or None."""
     m = WHERE.fullmatch(where.strip().strip("`"))
     path, lo, hi = m.group(1), m.group(2), m.group(3) or m.group(2)
     folder = os.path.dirname(path)
-    here = os.path.join(git.top, folder)
-    near = {os.path.join(folder, n) for n in os.listdir(here)} if os.path.isdir(here) else set()
+    # only tracked siblings: an untracked or ignored file beside the cited one may be an archive or build output
+    near = {p for p in git.tracked() if os.path.dirname(p) == folder}
     others = sorted(p for p in (set(paths) | near) - {path} if WHERE.fullmatch(f"{p}:1"))
     now = next(filter(None, (excerpt(git, base, f"{p}:{lo}-{hi}", shows) for p in [path] + others)), None)
     if now:

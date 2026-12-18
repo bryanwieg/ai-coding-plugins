@@ -6,8 +6,9 @@ your own, open at most 5 files, and stop as soon as the script says the mode
 is certain. Most one-file changes stop at the sketch, before any file is read.
 These limits hold over any direction to read before you state something:
 what the estimate has not read it does not state as fact, it marks. A size
-you cannot tell is `unsure`, and a part you cannot place goes in
-`unresolved`. `scripts/plan-mode.py` does the
+you cannot tell is `unsure` in the sketch, and a part you cannot place goes in
+`unresolved`. `scripts/plan-mode.py` (in the plugin's `scripts/` folder, two
+directories above this guide's) does the
 searches, checks the form and picks the mode; follow it. Examples use an
 unrelated web app to show form, not content.
 
@@ -41,6 +42,9 @@ unrelated web app to show form, not content.
    each part of the change is: what the file holds and where the change
    lands. Do not read the logic, follow calls or search further.
 4. **Form.** Write `FORM.json` (mode.schema.json `form`, fields below).
+   Give every part a `lines` bucket: `score` rejects `unsure`, which only
+   the sketch takes. For a size the opened files do not show, pick the
+   larger of the two buckets it could be.
    What you could not find in those 5 files goes in `unresolved`; do not
    read more to find it.
 5. **Score.** Run `plan-mode.py score FORM.json --repo .`. Fix any error it
@@ -160,7 +164,9 @@ The mode holds only while the estimate is true.
   run `plan-mode.py rescore <plan dir> --repo .`. It scores the plan
   itself, not your form: one part per stage from its stage file's `files`
   and the `lines` of each, the kind and reach from the contracts the stage provides and
-  `plan.json`'s `existing`, without documentation files, and full whenever
+  `plan.json`'s `existing`, without documentation files and without the
+  files the stage deletes (a stage of deletions alone is a `removal`); a
+  `used_by` of `user` or `disk` is no file of the reach. Full whenever
   the plan needs more than one work phase or more than 3 stages. The final
   docs phase is left out: its stages are not parts and it does not count
   as a phase. If it says full,

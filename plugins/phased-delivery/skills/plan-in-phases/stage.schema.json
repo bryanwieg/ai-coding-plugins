@@ -81,6 +81,11 @@
             "reason": {"type": "string", "pattern": "\\S"}, "command": {"type": "string"},
             "file": {"type": "string"}}}},
         "session_only": {"type": "boolean"},
+        "unrun_tests": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["test", "reason"],
+          "properties": {
+            "test": {"type": "string", "description": "Free text: the repository path of a tracked test file that names a file the stage edits or deletes and that the stage neither lists in files nor runs in checks."},
+            "reason": {"enum": ["names_another_file", "cannot_run_on_gate_host"]}}}},
         "allow": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["where", "metric", "value", "why", "cites"],
           "properties": {"where": {"type": "string"},

@@ -34,9 +34,11 @@ Four things are yours, each reported only as a finding type below:
 - **Look for padding uses.** A name in a stage's `uses`, or a `provides` entry, that
   no file of the stage calls or nothing outside it uses: it raises the stage's
   span and its needs for nothing.
-- **Top-down shape.** A work phase with two or more internals stages opens with
-  its `skeleton+interfaces` stage, which provides every contract a later stage
-  uses; each later `internals` stage then builds one module. Check the stage
+- **Top-down shape.** A work phase with two or more internals stages that share
+  work (one uses a contract another stage of the phase provides, or two list
+  the same file) opens with its `skeleton+interfaces` stage, which provides
+  every contract a later stage uses; each later `internals` stage then builds
+  one module. Internals stages that share no work need no opening stage. Check the stage
   kinds and order, each stage's `provides` and `uses` against the files that
   call them, and that every outcome of the phase is delivered by a stage whose
   files hold its entry point.
@@ -70,7 +72,7 @@ Report only these, each with evidence; wording and style are not findings.
 | --- | --- | --- |
 | `keep-wrong` | a `keep` answer's stage splits into parts that each drop a tier and keep their own contract and test, or its reason names a contract or file the code does not show; recommend the split | a split you would make by taste |
 | `load-fact-wrong` | a `load` fact is false at its cited lines, leaves out a `relies_on`, `semantics`, `after_run` or `retires` the code shows the stage needs, or is `pattern` `null` while the repository holds code of the same kind | an item you would add by taste |
-| `layering` | a stage builds one module's contracts and their logic together, an `internals` stage spans modules that share no contract, or the phase lacks its opening `skeleton+interfaces` stage; recommend interfaces first, then internals per module | a split or merge you would make by taste |
+| `layering` | a stage builds one module's contracts and their logic together, an `internals` stage spans modules that share no contract, or a phase whose internals stages share work lacks its opening `skeleton+interfaces` stage; recommend interfaces first, then internals per module | a split or merge you would make by taste |
 | `padding-uses` | a `uses` name no file of the stage calls, or a `provides` entry nothing outside the stage uses | a contract the stage's tests alone observe |
 | `contract-conflict` | two stages give one name or interface different shapes, or a stage's contract leaves undecided something other stages or code see | a naming detail inside one stage |
 | `contradicts-code` | a `provides` shape, `files` entry or `uses` name is false about the code, or breaks the pattern the code uses for that kind of interface; cite the line | a detail a builder will notice when opening the file |

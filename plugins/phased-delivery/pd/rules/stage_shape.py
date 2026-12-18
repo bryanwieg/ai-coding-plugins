@@ -31,17 +31,27 @@ def _finding(ph, where, kind, level, msg):
 
 
 def _layers(ph, stages):
-    # a work phase not yet built whose internals stages do not follow a scaffold stage
+    # a work phase not yet built whose internals stages share work but do not follow a scaffold stage
     if ph["kind"] == "docs" or _built(stages):
         return []
     inner = [sid for sid, s in stages.items() if "internals" in s["brief"].get("kind", "").split("+")]
     first = next(iter(stages), None)
-    if len(inner) < 2 or _scaffold(stages[first]["brief"].get("kind", "")):
+    if len(inner) < 2 or _scaffold(stages[first]["brief"].get("kind", "")) or not _linked(stages, inner):
         return []
     return [_finding(ph, first, "layers", "error",
-                     f"phase {ph['phase']} has {len(inner)} internals stages but opens with "
-                     f"{stages[first]['brief'].get('kind')}; open it with a skeleton, interfaces or "
-                     "skeleton+interfaces stage that lays down the files, signatures and mock bodies")]
+                     f"phase {ph['phase']} has {len(inner)} internals stages that share files or contracts but opens "
+                     f"with {stages[first]['brief'].get('kind')}; open it with a skeleton, interfaces or "
+                     "skeleton+interfaces stage that lays down the files, signatures and mock bodies, or merge the "
+                     "internals stages that share them into one")]
+
+
+def _linked(stages, inner):
+    """An internals stage uses a contract another stage of the phase provides, or two of them list one file: without
+    either there is no signature or file for a scaffold stage to lay down first."""
+    files = [{f["path"] for f in stages[sid]["brief"]["files"]} for sid in inner]
+    shared = any(a & b for a, b in itertools.combinations(files, 2))
+    return shared or any(set(stages[sid]["brief"]["uses"]) & {c["name"] for c in o["brief"]["provides"]}
+                         for sid in inner for k, o in stages.items() if k != sid)
 
 
 def _small_stages(ph, stages):

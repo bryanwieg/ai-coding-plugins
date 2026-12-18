@@ -13,6 +13,7 @@ from pd.effects.fakes import FakeClock
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
 from pd.render.call_report import report_text
+from pd.render.report import outcome_lines
 from pd.services import calls
 from pd.services.gate import Declined, Refused
 from pd.services.run_context import Halt, context, gated
@@ -200,3 +201,10 @@ def test_call_writes_inputs_json(tmp_path, monkeypatch):
         assert {k: written[k] for k in ("items", "handoffs", "reference")} == record
         assert written["sizes"] == {"prompt": len((folder / "inputs.md").read_text()), "reference": None,
                                     "handoffs": 0}
+
+
+def test_report_lists_outcomes_without_a_test():
+    writer = {"written": 2, "rejected": "", "covered": ["O2"], "skipped": [{"outcome": "O1", "why": "loud"}]}
+    assert outcome_lines({}) == [] and outcome_lines({"tests": {"writer": None}}) == []
+    assert outcome_lines({"tests": {"writer": writer}}) == [
+        "Outcome tests: 2 written, 1 outcome(s) covered by existing tests", "Outcomes without a test:", "- O1: loud"]

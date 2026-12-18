@@ -23,8 +23,13 @@ def norm(t: str) -> str:
 def _starts(lines, shows, width):
     # indexes of the lines on which the shows words begin within `width` lines
     s = norm(shows)
-    return [i for i in range(len(lines))
-            if s in norm(" ".join(lines[i:i + width])) and s not in norm(" ".join(lines[i + 1:i + width]))]
+    plain = list(map(norm, lines))  # each line normalized once; a line norm empties adds no space to a window
+
+    def has(lo, hi):
+        return s in " ".join(filter(None, plain[lo:hi]))
+    if not has(0, len(plain)):
+        return []  # one pass for a file without the words, as is every other file tried for a moved citation
+    return [i for i in range(len(lines)) if has(i, i + width) and not has(i + 1, i + width)]
 
 
 def located(path: str, lo: int, hi: int, lines: list[str], old: Callable[[], list[str]],

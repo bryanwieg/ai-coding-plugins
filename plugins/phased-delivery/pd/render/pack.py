@@ -4,17 +4,19 @@ OMITTED = ["omitted (over the cap)"]
 
 
 def render_pack(sections: dict, kept: list, left: list, definitions: list[str] | None) -> str:
-    """The pack text from its sections: not_found, helpers, headroom, design, changes and plan changes; helpers,
+    """The pack text from its sections: not_found, helpers, headroom, design, the stages built earlier,
+    changes and plan changes; helpers,
     headroom or definitions None are left out with their heading."""
     left_out = [f"- `{w}`" for w in left] or ["none"]
     design = [t for t, _ in sections["design"]] or ["none"]
     excerpts = [t for t, _ in kept] or ["none"]
     plan_changes = ["", "Plan changes:"] + sections["plan_changes"] if sections["plan_changes"] else []
+    built = ["", "Built earlier in this phase:"] + sections["built"] if sections.get("built") else []
     given = [(name, lines) for name, lines in (("Helpers", sections["helpers"]), ("Definitions", definitions),
                                                ("Headroom", sections["headroom"])) if lines is not None]
     return "\n".join(["Context pack:", "", "Not found:"] + sections["not_found"]
                      + [x for name, lines in given for x in ["", f"{name}:", *lines]]
-                     + ["", "Design text:"] + design + ["", "Excerpts:"] + excerpts + [""] + sections["changes"]
+                     + ["", "Design text:"] + design + ["", "Excerpts:"] + excerpts + built + [""] + sections["changes"]
                      + plan_changes + ["", "Left out (over the cap):"] + left_out) + "\n"
 
 

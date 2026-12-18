@@ -7,8 +7,9 @@ from pd.data.plan import is_test
 
 
 def script_tests(b, ctx):
-    """(kind, what, tests) for the tracked test files, named by neither the stage's files nor its checks, naming a
-    non-test file it deletes or edits by over 150 lines (an error: such tests likely break), or that it edits less."""
+    """(kind, what, tests) for the tracked test files, named by none of the stage's files, checks and unrun_tests,
+    naming a non-test file it deletes or edits by over 150 lines (an error: such tests likely break), or that it
+    edits less."""
     code = [f for f in b["files"] if f["action"] in ("edit", "delete") and not is_test(f["path"])]
     big = {os.path.basename(f["path"]) for f in code if f["action"] == "delete" or f.get("lines") == "over 150"}
     small = {os.path.basename(f["path"]) for f in code if f["action"] == "edit"} - big
@@ -18,10 +19,10 @@ def script_tests(b, ctx):
 
 
 def _naming(b, ctx, names):
-    """Tracked test files naming one of names, named by neither the brief's files nor its checks."""
+    """Tracked test files naming one of names, named by none of the brief's files, checks and unrun_tests."""
     if not names:
         return []
-    named = {f["path"] for f in b["files"]}
+    named = {f["path"] for f in b["files"]} | {x["test"] for x in b.get("unrun_tests", [])}
     checks = "\0".join(b["checks"])
     top = ctx["git"].top
     candidates = [t for t in ctx["tracked"] if is_test(t) and t not in named and t not in checks

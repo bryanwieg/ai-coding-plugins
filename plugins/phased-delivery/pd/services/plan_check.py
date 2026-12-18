@@ -346,7 +346,9 @@ def _repo_problems(sid, s, ctx):
     whole = [TEST_FILE.findall(cmd) if "pytest" in cmd and " -k " not in f"{cmd} " else [] for cmd in b["checks"]]
     scoped = [problem(file, sid, "checks-scope", f"check runs all of {', '.join(w)}; select the stage's tests with "
                                                  "::name or -k") for w in whole if w]
-    tests = [problem(file, sid, kind, f"{', '.join(missed)} mention {what}; add them to files or checks")
+    tests = [problem(file, sid, kind, f"{', '.join(missed)} mention {what}; add each to files (the stage edits or "
+                                         "deletes the test), to checks (a command naming it runs it) or to unrun_tests "
+                                         "with its reason: names_another_file or cannot_run_on_gate_host")
              for kind, what, missed in script_tests(b, ctx) if missed]
     return (cites + scoped + tests + _unrun_rules(sid, s, ctx["rules"]) + _unlisted_fixtures(sid, s, ctx)
             + over_limit_problems(sid, s, ctx["git"]))

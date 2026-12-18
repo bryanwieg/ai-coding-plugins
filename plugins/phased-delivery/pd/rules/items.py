@@ -11,7 +11,8 @@ An `item answer` is {id, verdict, reason, command, file}, all strings, reason no
 else empty; file is the affected file, else empty.
 
 The item problems are the errors `item-unanswered`, `item-repeated`, `item-unknown` (quoting the listed ids),
-`item-verdict`, `item-command` and `item-file`, each quoting the item id.
+`item-verdict`, `item-command` and `item-file`, each quoting the item id; `item-unanswered` also the item's evidence,
+so the answer can be written from the problem alone.
 """
 
 
@@ -73,7 +74,8 @@ def item_problems(file: str, where: str, items: list[dict], answers: list[dict],
     """The item problems of answers to items in file at where; scope {files, checks}, files None at the plan layer."""
     listed = {i["id"]: i for i in items}
     counts = collections.Counter(a["id"] for a in answers)
-    unanswered = [("item-unanswered", f"item {i} is not answered; answer it once") for i in listed if not counts[i]]
+    unanswered = [("item-unanswered", f"item {i} ({x['evidence']}) is not answered; answer it once")
+                  for i, x in listed.items() if not counts[i]]
     repeated = [("item-repeated", f"item {i} is answered {n} times; answer it once")
                 for i, n in counts.items() if n > 1 and i in listed]
     unknown = [("item-unknown", f"item {i} is not listed; the listed ids are {', '.join(listed) or 'none'}")

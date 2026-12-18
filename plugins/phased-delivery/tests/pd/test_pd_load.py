@@ -96,3 +96,22 @@ def without(dims):
 def test_prompt_threshold():
     dims = {"reasoning": 0, "span": 1, "modules": 1, "context_lines": 0, "thinking": 0, "change_lines": 1}
     assert [rules.needs(dims, t)["context"] for t in (34999, 35000)] == [0, 1]
+
+
+def test_thinking_capped_for_a_stage_of_short_files(tmp_path):
+    # three items hold (a delete, no checks, five behaviours); every file under 30 lines counts at most 2
+    load = {"pattern": None, "choices": [], "relies_on": [], "semantics": [], "after_run": False, "retires": []}
+    short = {"files": [{"path": "a.sh", "action": "delete", "lines": "under 30"}], "checks": [], "load": load,
+             "behaviour": [{"target": "a.sh", "given": str(i)} for i in range(5)]}
+    git = Git(str(tmp_path), Runner())
+    longer = {**short, "files": [{**short["files"][0], "lines": "30-150"}]}
+    secret = {**short, "load": {**load, "semantics": ["secrets"]}}
+    assert [service.thinking(b, git, "HEAD") for b in (short, longer, secret)] == [2, 3, 4]
+
+
+def test_untested_skips_a_file_type_the_repository_does_not_test(tmp_path):
+    # no test names tool.sh or any .sh file: no fact about tool.sh; core.py has no test among Python tests: counted
+    base = repository(tmp_path, [{"files": [{"path": p, "action": "edit"} for p in ("bin/tool.sh", "app/core.py",
+                                                                                   "app/a.py", "q", "run")]}])
+    git = Git(str(tmp_path), Runner())
+    assert [service.untested(git, base, p) for p in ("bin/tool.sh", "app/core.py", "run")] == [False, True, True]

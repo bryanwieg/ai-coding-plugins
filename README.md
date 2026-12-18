@@ -61,14 +61,15 @@ on a stage that crosses modules or uses a contract, and a step after the run
 30 lines or more, plus the contracts it touches, plus the `format`,
 `trust_boundary` and `relies_on` items), `context
 lines` (the lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
-untested edited module, a deletion or retired contract, a security semantic,
+untested edited module of a file type the repository tests, a deletion or retired contract, a security semantic,
 no checks, five or more behaviours) and `change lines` (the midpoints of its
 files' line bands). Size never raises the model: change lines set the build's
 token cap. Needs follow from the load: coding is its item count, at most 2;
 comprehension is 2 for four or more modules, otherwise 0 under a span of 4,
 1 under 7 and 2 from 7; context is 0 under 1,000 lines, 1 under 3,000 and 2
 from 3,000, and at least 1 for a prompt of 20,000 tokens or more; thinking is
-the count of `thinking` facts. A brief that holds the old seven scores in
+the count of `thinking` facts, at most 2 for a stage whose every file is
+under 30 lines and has no security semantic. A brief that holds the old seven scores in
 `model_basis` and no `load` is converted when read. The planner lists the
 models and thinking levels the running tool offers in the plan's
 `models-available.json`, and `plugins/phased-delivery/scripts/select-models.py`
@@ -294,13 +295,14 @@ whose change adds a test function (`adds tests: file::name`). A non-empty
 `tests` at the stage's id (message: builders write no tests, so `tests`
 must be `[]`); a committed stage's list is history and passes. The phase's
 tests come from the test step after the stages (see The phase driver). It also warns, never failing a run: `script-tests` for a
-tracked test file that names a file the stage edits but is in neither the
-stage's files nor its checks, and `spec-numbers` for a number in the spec
+tracked test file that names a file the stage edits but is in none of the
+stage's files, its checks and its `unrun_tests` (a test acknowledged as naming another file or as unable to run on the gate host), and `spec-numbers` for a number in the spec
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
 in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. An outline that needs a file its phase does not list returns a file request (`files_request`), not a question: a plan revise, gated on a phase listing each requested path, is followed by that phase's outline call again, with no halt and no `questions.json`. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate.
-A work phase not yet built whose two or more stages with internals do not open with a
+A work phase not yet built whose two or more stages with internals share work (one uses a contract another
+stage of the phase provides, or two list one file) and do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
 stage other than that scaffold stage estimated under 80 non-test lines that shares a file or contract with
 another stage of its phase is a `small-stage` warning. A work phase estimated
@@ -478,7 +480,7 @@ builder sees its own stage's packet, the only plan text it is given, holding
 ending with `Check times:` (each check command's last recorded seconds), and
 a context pack of the current
 lines of the code its brief cites, found by their shows words: in the cited
-file, then in its sibling files, else the lines at the phase's base headed
+file, then in its tracked sibling files (text, at most 1 MB), else the lines at the phase's base headed
 `as of <base> (changed by this phase)`. Each is widened to its enclosing
 Python function or class or Markdown section when that is under 150 lines.
 The pack also holds the module-level helper functions of the Python test
@@ -642,6 +644,7 @@ The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `[check-01.1-script]` or `[build-01.1-<model>-<letter>]`. `runs/` holds its own `.gitignore`,
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
 `Fix test files:` section after the review findings, a
+`Outcome tests:` line with the `Outcomes without a test:` the test writer skipped and why, a
 `Prepare:` line before the `Codex:` line (`run`, `skipped (nothing
 unresolved)` or `not run (halted)`) and a `Time:` line after it, summing the phase's seconds by step
 (builds, fixes, checks, suite, prepare, revise, review), then the model's own

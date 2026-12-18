@@ -35,7 +35,9 @@ Exit 0: built. Exit 10: halted, with `{step, stage, reason, detail, next}`
 in `record.halt` of the phase's `phase.json`. Exit 2: bad usage. Each run
 prints a report: every stage and its status, the review findings and their
 outcome, a `Fix test files:` section listing the test files outside their
-briefs that fixes changed (`tests_outside`), the halt, a `Prepare:` line
+briefs that fixes changed (`tests_outside`), an `Outcome tests:` line and
+`Outcomes without a test:` list from the test writer's report (each outcome it
+skipped, with its reason; tell the user each one), the halt, a `Prepare:` line
 (`run`, `skipped (nothing unresolved)` or `not run (halted)`), that Codex
 is off, a `Time:` line,
 a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The
@@ -170,12 +172,14 @@ parallel. For each:
    seconds), and the stage's context pack: the current lines of the code its
    brief cites, found by their
    shows words wherever the line numbers now point, in the cited file,
-   then in its sibling files, else as the lines at the phase's base headed
+   then in its tracked sibling files (text, at most 1 MB), else as the lines at the phase's base headed
    `as of <base> (changed by this phase)`, each widened to its enclosing
    Python function or class or Markdown section when that is under 150
    lines, the module-level non-test helper functions of each Python test
    file the stage edits, the citations not found, `Design text:` (each
-   spec or design section the brief quotes, whole), the diff of its files
+   spec or design section the brief quotes, whole), `Built earlier in this
+   phase:` (the commit of each earlier stage of the phase and the paths it
+   changed), the diff of its files
    since the phase's `start_commit`, for a docs stage `Plan changes:` (the
    paths changed since the plan's first phase started) and the handoffs of
    earlier calls (see "Handoffs"). A retry after a failed try also gets
