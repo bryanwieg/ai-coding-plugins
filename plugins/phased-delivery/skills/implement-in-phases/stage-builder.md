@@ -142,6 +142,10 @@ seen yet.
   not measure higher after your edit: one line added to a file over 500 lines
   fails the gate. Offset what you add in the same file or function, or
   put the new code in another of the brief's files that has room.
+- In documentation and comments, state each fact once. Do not follow a
+  statement with a parenthesis or a clause that says the same in other
+  words ("has no carrier (no carrier configured)"); no review reports
+  wording, so nothing after you removes it.
 - In a stage of kind skeleton, interfaces or skeleton+interfaces, write
   only files, signatures, wiring and mock bodies that return the brief's
   fixed values or raise NotImplementedError; never the logic, which the later internals stages write.
