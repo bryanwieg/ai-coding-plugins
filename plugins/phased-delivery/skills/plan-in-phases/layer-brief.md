@@ -95,6 +95,14 @@ contract or structure change; stop and ask under Output.
 - `checks`: commands that exist in the project, run from the repository root,
   selecting existing tests of the code the stage changes (`file::test` or a
   test file), never the suite, and `[]` when the project has none for it; cite where each is defined in `code_read`.
+- `unrun_tests`: only when plan-check's `script-tests-removed` or
+  `script-tests` problem names a test file that the stage neither edits nor
+  can run: one `{"test": path, "reason"}` per file, after `checks`. `reason`
+  is `names_another_file` (you read the test and its mention is of another
+  file or thing with the same name) or `cannot_run_on_gate_host` (the test
+  needs an operating system or a program this host lacks, and stays correct
+  after the stage). A test the stage's change breaks goes in `files`, never
+  here. Leave the field out otherwise.
 - `out_of_scope`: at most 5 things beside the stage's files it must not change.
 
 **Done when, by kind:**

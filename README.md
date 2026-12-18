@@ -295,8 +295,8 @@ whose change adds a test function (`adds tests: file::name`). A non-empty
 `tests` at the stage's id (message: builders write no tests, so `tests`
 must be `[]`); a committed stage's list is history and passes. The phase's
 tests come from the test step after the stages (see The phase driver). It also warns, never failing a run: `script-tests` for a
-tracked test file that names a file the stage edits but is in neither the
-stage's files nor its checks, and `spec-numbers` for a number in the spec
+tracked test file that names a file the stage edits but is in none of the
+stage's files, its checks and its `unrun_tests` (a test acknowledged as naming another file or as unable to run on the gate host), and `spec-numbers` for a number in the spec
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file

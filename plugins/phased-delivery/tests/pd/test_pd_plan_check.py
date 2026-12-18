@@ -9,11 +9,13 @@ import io
 import json
 import re
 import subprocess
+import types
 
 import pytest
 
 from pd.cli import plan_check
 from pd.services.plan_check import render_plan
+from pd.services.script_tests import script_tests
 
 SPEC = "Users must log in. Five failed logins from one address within a minute get 429."
 BASIS = {"J": 1, "R": 1, "C": 1, "K": 1, "P": 1, "V": 0, "S": 0}
@@ -353,3 +355,14 @@ def test_spec_numbers_warned(tmp_path):
     assert warned(SPEC + " At most 10 branches.") == []
     assert warned("") == []
     assert warned(table, None, "--outline") == []
+
+
+def test_script_tests_accepts_an_acknowledged_test(tmp_path):
+    # a tracked test naming a deleted file is an error until files, checks or unrun_tests names it
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_win.py").write_text("# runs tool.sh through powershell\n")
+    ctx = {"git": types.SimpleNamespace(top=str(tmp_path)), "tracked": ["tests/test_win.py"]}
+    b = {"files": [{"path": "bin/tool.sh", "action": "delete"}], "checks": []}
+    unrun = [{"test": "tests/test_win.py", "reason": "cannot_run_on_gate_host"}]
+    found = [{k: t for k, _, t in script_tests(x, ctx)} for x in (b, {**b, "unrun_tests": unrun})]
+    assert [x["script-tests-removed"] for x in found] == [["tests/test_win.py"], []]
