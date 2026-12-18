@@ -144,7 +144,9 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   must stay true), `semantics` (each of `concurrency`, `ordering`, `format`,
   `trust_boundary`, `secrets` and `permissions` the change touches),
   `after_run` (`true` when a step depends on what a run shows) and `retires`
-  (each path, option or format the stage removes). Each citation is checked against the file: a `shows` is one run of words
+  (each path, option, format, contract or behaviour the stage removes that
+  code, a command or a user depends on; never a comment, a heading or
+  wording that describes one). Each citation is checked against the file: a `shows` is one run of words
   copied exactly from the cited lines, never a paraphrase or two passages
   joined, so cite lines you read.
 

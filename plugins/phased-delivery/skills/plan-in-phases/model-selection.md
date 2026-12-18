@@ -50,6 +50,9 @@ Count each item that holds, 0 to 5:
 5. The brief has five or more behaviour items; items that share
    `target`, `given` and `when` count once.
 
+A stage whose every file has `lines` `under 30` counts at most 2, unless
+item 3 holds: the items count facts of the brief, not the amount of work.
+
 A test file is one under a `test/` or `tests/` folder, named `test_*`,
 `*_test.*`, `*.test.*` or `conftest.py`. Example: no test names
 `app/views/login.py` or a module `login` (item 1), and nothing else holds:

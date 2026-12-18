@@ -11,6 +11,8 @@ from pd.data.plan import is_test
 from pd.effects.system import Git
 from pd.rules.load import DOCS, MIDPOINTS, SECURITY, cited, module_of, modules, reasoning, span_items
 
+SHORT_THINKING = 2  # the most thinking items counted for a stage whose every file changes under 30 lines
+
 
 def _read(git: Git, *args: str) -> str:
     """Git's output for args, empty when git fails: a path missing at the base, or a grep that matches nothing."""
@@ -35,9 +37,14 @@ def thinking(brief: dict, git: Git, base: str) -> int:
     edited = [f["path"] for f in files
               if f["action"] == "edit" and not is_test(f["path"]) and not f["path"].endswith(DOCS)]
     distinct = {(b.get("target"), b.get("given"), b.get("when")) for b in brief.get("behaviour", [])}
-    return sum([any(untested(git, base, p) for p in edited),
-                any(f["action"] == "delete" for f in files) or bool(load["retires"]),
-                bool(SECURITY & set(load["semantics"])), brief.get("checks") == [], len(distinct) >= 5])
+    secure = bool(SECURITY & set(load["semantics"]))
+    count = sum([any(untested(git, base, p) for p in edited),
+                 any(f["action"] == "delete" for f in files) or bool(load["retires"]),
+                 secure, brief.get("checks") == [], len(distinct) >= 5])
+    # the items count facts of the brief, not work: a stage whose every file changes under 30 lines stays below the
+    # top thinking rating unless it touches secrets or permissions
+    short = all(f["lines"] == "under 30" for f in files)
+    return min(count, SHORT_THINKING) if short and not secure else count
 
 
 def context_lines(brief: dict, git: Git, base: str) -> int:

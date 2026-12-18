@@ -68,7 +68,8 @@ token cap. Needs follow from the load: coding is its item count, at most 2;
 comprehension is 2 for four or more modules, otherwise 0 under a span of 4,
 1 under 7 and 2 from 7; context is 0 under 1,000 lines, 1 under 3,000 and 2
 from 3,000, and at least 1 for a prompt of 20,000 tokens or more; thinking is
-the count of `thinking` facts. A brief that holds the old seven scores in
+the count of `thinking` facts, at most 2 for a stage whose every file is
+under 30 lines and has no security semantic. A brief that holds the old seven scores in
 `model_basis` and no `load` is converted when read. The planner lists the
 models and thinking levels the running tool offers in the plan's
 `models-available.json`, and `plugins/phased-delivery/scripts/select-models.py`
