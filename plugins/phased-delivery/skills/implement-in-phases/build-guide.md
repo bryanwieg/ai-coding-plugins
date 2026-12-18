@@ -170,7 +170,7 @@ parallel. For each:
    seconds), and the stage's context pack: the current lines of the code its
    brief cites, found by their
    shows words wherever the line numbers now point, in the cited file,
-   then in its sibling files, else as the lines at the phase's base headed
+   then in its tracked sibling files (text, at most 1 MB), else as the lines at the phase's base headed
    `as of <base> (changed by this phase)`, each widened to its enclosing
    Python function or class or Markdown section when that is under 150
    lines, the module-level non-test helper functions of each Python test

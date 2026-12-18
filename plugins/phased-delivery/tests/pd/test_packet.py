@@ -3,6 +3,7 @@ test_pd_plan_check committed to a temporary repository."""
 
 import copy
 import json
+import subprocess
 
 import pytest
 from test_pd_plan_check import (
@@ -19,6 +20,9 @@ from test_pd_plan_check import (
     run,
 )
 
+from pd.effects.system import Git, Runner
+from pd.rules import citations
+from pd.services import sources
 from pd.services.pack import pack
 from pd.services.packet import packet
 
@@ -127,13 +131,14 @@ def test_relocate_rewrites_moved_citations(tmp_path):
         brief(f, "01.2")["context"]["code_read"] = moved
         brief(f, "01.1")["context"]["code_read"] = [cite("app/limit.py:1", "LIMIT = 5")]
         f[P1 + "01.1.json"]["record"] = {"attempts": [{"n": 1}]}  # tried: its citations stay as they are
-    _, base = planned(tmp_path, changed(change), {"app/limit.py": LIMIT.replace("\n\n\n", "\nCOUNT = 0\n\n")},
-                      valid=False)
+    git, base = planned(tmp_path, changed(change), {"app/limit.py": LIMIT.replace("\n\n\n", "\nCOUNT = 0\n\n")},
+                        valid=False)
     before = {sid: stage_json(tmp_path, sid) for sid in ("01.1", "01.2")}
     # an earlier stage moved check_rate to a sibling file, LIMIT down and dropped COUNT
     (tmp_path / "app" / "limit.py").write_text("import os\n\n\n\n\nLIMIT = 5\n")
     (tmp_path / "app" / "rate.py").write_text("from app.limit import LIMIT\n\n\ndef check_rate(addr):\n"
                                               "    return counts[addr] < LIMIT\n")
+    subprocess.run([*git, "add", "app/rate.py"], check=True)  # the driver commits a stage; only tracked siblings count
     code, out, _ = main([tmp_path / "plan", "--repo", tmp_path, "--relocate", "01", "--base", base])
     assert (code, out.splitlines()) == (0, ["01.2: app/limit.py:4-5 -> app/rate.py:1-5",
                                             "01.2: app/limit.py:1 -> app/limit.py:3-6"])
@@ -141,3 +146,30 @@ def test_relocate_rewrites_moved_citations(tmp_path):
     expected["brief"]["context"]["code_read"][0]["where"] = "app/rate.py:1-5"
     expected["brief"]["context"]["code_read"][1]["where"] = "app/limit.py:3-6"
     assert {sid: stage_json(tmp_path, sid) for sid in ("01.1", "01.2")} == {"01.1": before["01.1"], "01.2": expected}
+
+
+def test_relocated_reads_only_tracked_text_siblings(tmp_path, monkeypatch):
+    # the cited words are gone from a.md; each sibling that holds them is one relocated must not read
+    monkeypatch.setattr(sources, "TEXT_MAX", 100)
+    words = "the moved words"
+    for name, text in (("a.md", "# A\n"), ("big.md", words + "\n" + "x" * 100), ("bin.md", words + "\n\0")):
+        (tmp_path / name).write_text(text)
+    git, _ = commit_base(tmp_path)
+    (tmp_path / "untracked.md").write_text(words + "\n")
+    repo = Git(str(tmp_path), Runner())
+    assert sources.relocated(repo, "HEAD", "a.md:1", words, []) is None
+    # a path the stage lists is read though untracked, and so is a tracked sibling
+    assert sources.relocated(repo, "HEAD", "a.md:1", words, ["untracked.md"])[0] == "untracked.md"
+    subprocess.run([*git, "add", "untracked.md"], check=True)
+    assert sources.relocated(repo, "HEAD", "a.md:1", words, [])[0] == "untracked.md"
+
+
+def test_starts_normalizes_each_line_once(monkeypatch):
+    # a file without the words costs one norm per line, whatever the width: every sibling of a moved citation is one
+    calls = []
+    norm = citations.norm
+    monkeypatch.setattr(citations, "norm", lambda t: calls.append(t) or norm(t))
+    lines = ["Some *text*", "", "`here` and", "there"] * 250
+    assert citations.located("a.md", 1, 40, lines, list, "words that are gone") is None
+    assert len(calls) == len(lines) + 1
+    assert citations.located("a.md", 3, 3, lines[:4], list, "here and THERE")[:3] == ("a.md", 1, 4)

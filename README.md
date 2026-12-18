@@ -478,7 +478,7 @@ builder sees its own stage's packet, the only plan text it is given, holding
 ending with `Check times:` (each check command's last recorded seconds), and
 a context pack of the current
 lines of the code its brief cites, found by their shows words: in the cited
-file, then in its sibling files, else the lines at the phase's base headed
+file, then in its tracked sibling files (text, at most 1 MB), else the lines at the phase's base headed
 `as of <base> (changed by this phase)`. Each is widened to its enclosing
 Python function or class or Markdown section when that is under 150 lines.
 The pack also holds the module-level helper functions of the Python test
