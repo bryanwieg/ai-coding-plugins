@@ -139,7 +139,7 @@ one brief call per stage, in build order, before the reviser's step above.
 On a stage's first try, when `driver_briefs` in `build.json` is not false
 and every file of its outline that carries load (any file but a
 documentation file or one marked `comments_only`) has `lines` `under 30`,
-the driver writes the brief itself from the outline, with no call: its
+and the stage is not of kind `tests`, the driver writes the brief itself from the outline, with no call: its
 checks, its answers to the stage's items (model `driver`, effort `none`)
 and `record.brief_by` `driver`, printing `brief NN.n: written by the
 driver`. When it cannot answer an item, or the written brief fails

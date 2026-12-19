@@ -93,7 +93,8 @@ quote a `forbid` pattern. `limits` overrides the values the gate measures
 against; `premium_reviser: false` turns off the premium reviser (the `top`
 role's revise). `driver_briefs: false` gives every outline stage a brief
 call; by default the phase driver writes the brief of a stage whose files
-that carry load all have `lines` `under 30`. `reference: [glob]` names files the measurer never compares a
+that carry load all have `lines` `under 30` and that is not of kind
+`tests`. `reference: [glob]` names files the measurer never compares a
 change against for duplicates and candidates: the old code a rewrite keeps
 beside the new until it is removed. `fail_level: "medium"` makes a medium
 measured finding fail the stage gate as a high one does; the default is
