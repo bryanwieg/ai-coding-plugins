@@ -10,8 +10,11 @@ another program can observe, as `<id> <title>: <observable> Check: <how_to_check
 (the command to which you add test ids, or `none; the driver runs no new test afterwards`: you still run yours in step 4, with the project's own test runner), `- Test limit:`, `- Existing tests:`
 (each existing test at the code the diff touches, with what it imports) and, when the project has one,
 `- Conventions:` (the path of its conventions file). A later send-back adds `- The last report's problems:`. When the phase has `tests` stages, the outcomes group ends
-with `- Outcomes the phase's tests stages cover; count them as covered: <ids>`: write no test for those
-outcomes, give them no `tests`, `covered` or `skipped` entry, and leave the test files of those stages alone.
+with `- Test files the phase's tests stages wrote, required by the plan; never change them: <files>` and
+`- Outcomes the phase's tests stages cover; count them as covered: <ids>`. Write no test for those outcomes and
+give them no `tests`, `covered` or `skipped` entry. Never edit those files, and add your tests to another file.
+Read them as existing tests: when one already asserts another outcome, report that outcome under `covered`, and
+write no test that asserts what one of them asserts.
 Work from them. Read further only what a test needs that they do not show,
 found by search (`grep -n`) and read by line range; never a whole file, and never again what the diff shows.
 

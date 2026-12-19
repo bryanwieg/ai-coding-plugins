@@ -61,8 +61,10 @@ comparison exact.
 
 ## You leave a `tests` stage's tests alone
 
-A test that a stage of kind `tests` wrote is required by the plan and judged by the phase review. Never give
-`cut` or `remove` to such a test, and never ask for its change.
+The outcomes group names them: `- Test files the phase's tests stages wrote, required by the plan; never change
+them: <files>`. A test in one of those files is required by the plan and judged by the phase review. Never give
+`cut` or `remove` to such a test, and never ask for its change. Read those files as existing tests: a writer's
+test that asserts what one of them already asserts is a duplicate, and its verdict is `remove`.
 
 ## Report
 

@@ -60,9 +60,9 @@ def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path)
     assert [(x["kind"], x["file"], x["line"]) for x in found] == [("lint", "tests/test_new.py", 2)]
 
 
-def test_tests_stage_outcomes_are_covered_and_its_tests_not_reviewed(tmp_path):
-    """An outcome a committed tests stage covers is no send-back of the writer, and the reviewer is not shown the
-    tests stage's test file."""
+def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_path):
+    """An outcome a committed tests stage covers is no send-back of the writer, and the writer and the reviewer are
+    shown the tests stage's test file as required and among the existing tests."""
     outcomes = [{**PLAN["outcomes"][0], "phase": "01"}, {**PLAN["outcomes"][0], "id": "O2", "phase": "01"}]
     phases = [{**PLAN["phases"][0], "kind": "work"},
               {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]
@@ -84,7 +84,10 @@ def test_tests_stage_outcomes_are_covered_and_its_tests_not_reviewed(tmp_path):
     built(drive(repo, [HAPPY[0], one, req, writer, reviewed, *HAPPY[3:]]))
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer"]
-    assert "tests/test_req.py" not in call_inputs(tmp_path / "work", "test-reviewer")[0]
+    for label in ("test-writer", "test-reviewer"):
+        text = call_inputs(tmp_path / "work", label)[0]
+        assert "required by the plan; never change them: `tests/test_req.py`" in text
+        assert "`tests/test_req.py` imports `src/one.py`" in text
 
 
 def recorded(pid, written, verdicts):

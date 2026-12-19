@@ -212,23 +212,24 @@ def _test_writer(ctx, sid, extra):
 
 
 def _existing_tests(ctx, base):
-    """(test file, the changed non-test files it imports) of each tracked Python or Go test file importing one, the
-    files of the phase's tests stages left out."""
+    """(test file, the changed non-test files it imports) of each tracked Python or Go test file importing one."""
     changed = {p for p in ctx.git.changed_since(base) if not is_test(p)}
-    required = set(stage_tests(read_stages(ctx))[0])
-    tests = sorted(t for t in ctx.git.tracked() if is_test(t) and t.endswith((".py", ".go")) and t not in required)
+    tests = sorted(t for t in ctx.git.tracked() if is_test(t) and t.endswith((".py", ".go")))
     hits = [(t, sorted(changed & set(imported(ctx.top, t)))) for t in tests]
     return [(t, found) for t, found in hits if found]
 
 
 def _outcomes(ctx):
-    """The outcomes group: the plan outcomes whose phase is this phase, then the ones its tests stages cover."""
+    """The outcomes group: the plan outcomes whose phase is this phase, then the test files its tests stages wrote
+    and the outcomes they cover."""
     number = phase_number(ctx)
     outcomes = [x for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"] if x.get("phase") == number]
-    covered = stage_tests(read_stages(ctx))[1]
+    files, covered = stage_tests(read_stages(ctx))
+    required = ["- Test files the phase's tests stages wrote, required by the plan; never change them: "
+                + ", ".join(f"`{f}`" for f in files)]
     line = [f"- Outcomes the phase's tests stages cover; count them as covered: {', '.join(covered)}"]
     listed = render.nested("Outcomes of the phase", outcomes, render.outcome_line)
-    return "outcomes", "plan.json outcomes", [*listed, *(line if covered else [])]
+    return "outcomes", "plan.json outcomes", [*listed, *(required if files else []), *(line if covered else [])]
 
 
 def _brief_lines(brief):
