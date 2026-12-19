@@ -26,6 +26,11 @@ def module_of(path: str) -> str:
     return re.sub(r"^test_|_test$", "", stem)
 
 
+def no_load(f: dict) -> bool:
+    """True for a brief `files` entry that carries no load: a documentation file or a comments-only change."""
+    return False
+
+
 def cited(where: str) -> tuple[str, int] | None:
     """(path, line count) of a citation such as a/b.py:10-20; None when it names no lines."""
     m = WHERE.match(_unquoted(where))

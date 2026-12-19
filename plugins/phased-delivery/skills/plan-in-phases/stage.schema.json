@@ -13,7 +13,7 @@
         "files": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
           "required": ["path", "action", "role", "lines"],
           "properties": {"path": {"type": "string"}, "action": {"enum": ["create", "edit", "delete"]}, "role": {"type": "string"},
-            "lines": {"enum": ["under 30", "30-150", "over 150"]}}}},
+            "lines": {"enum": ["under 30", "30-150", "over 150"]}, "comments_only": {"type": "boolean"}}}},
         "provides": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["kind", "name", "shape", "used_by"],
           "properties": {
@@ -95,6 +95,7 @@
               "properties": {"where": {"type": "string"}, "shows": {"type": "string"}}}}}}}},
     "record": {"type": "object", "additionalProperties": false,
       "properties": {
+        "brief_by": {"enum": ["driver"]},
         "revisions": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
         "attempts": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["revision", "n", "fix", "tool", "model", "effort", "exit", "tokens", "cost", "cap",

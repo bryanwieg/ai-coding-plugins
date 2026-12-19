@@ -116,6 +116,10 @@ def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[d
                                       f"up {request['up']}")
 
 
+def brief(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
+    return rows[0], "brief: mock rule"
+
+
 def plan(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
     del needs  # level 1 has fixed needs: the top standard tier, the premium step only at up 2
     pick, why = build(rows, PLAN_NEEDS, request, fast, "plan_pair")
@@ -151,8 +155,8 @@ def test_reviewer(rows: list[dict], needs: dict | None, request: dict, fast: boo
         return pick, "test-reviewer: opus medium not offered, the review pick"
 
 
-ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "revise": revise,
-              "plan": plan, "outline": outline, "test-writer": test_writer,
+ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "brief": brief,
+              "revise": revise, "plan": plan, "outline": outline, "test-writer": test_writer,
               "test-reviewer": test_reviewer}
 
 
