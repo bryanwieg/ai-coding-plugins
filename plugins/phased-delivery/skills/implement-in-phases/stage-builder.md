@@ -78,7 +78,8 @@ seen yet.
 
 - Change only the brief's files, and only for the brief's goal and the
   collapse scope under "Build within the measured limits".
-- Write no tests: add no test function, in a build or in a fix. The gate
+- Write no tests, except in a stage of kind `tests` (see "A stage of kind
+  `tests`"): add no test function, in a build or in a fix. The gate
   fails an attempt whose change adds one (`adds tests: file::name`). A
   phase's tests are written after its stages, not by you. You may change
   an existing test in the brief's files that the stage's change breaks:
@@ -227,6 +228,21 @@ Write the code so none applies:
 Describe the problem, give options and a recommendation. Do not work around
 it.
 
+## A stage of kind `tests`
+
+The stage's brief has kind `tests` and lists in `Tests` the tests it requires. These rules hold for it, and the
+rules above hold where they do not say otherwise.
+
+- Write exactly the tests the brief's `Tests` entries list, each as `path::name`, and no others. Each test has
+  the shape that "Step 2: write one test per chosen behaviour" in [test-writer.md](test-writer.md) requires of a
+  test; follow that step.
+- Change no file that is not a test file (a test, a test helper or a fixture). The gate fails an attempt that
+  does, with `changes non-test files: <paths>`, and does not fail the test functions you add.
+- When a listed test fails because non-test code is wrong, leave that code as it is and stop and report the
+  test, its failure and the code. Do not change the code to make the test pass, and do not weaken the test.
+- A test the brief's `unrun_tests` lists with reason `passes_after_integration` is written here and run by the
+  phase's integration stage.
+
 ## Report
 
 Your final answer is structured output, with these fields and no closing
@@ -276,7 +292,7 @@ Everything above applies, with these changes:
   and only inside the stage's files.
 - You may also change the test files outside the stage's files that your
   findings name in `file` or `fix_paths`, to repair the existing tests a
-  finding names; a fix adds no test function either. Nothing else outside the stage's files: the gate fails a fix that
+  finding names; a fix adds no test function either, except a test the brief of a `tests` stage lists. Nothing else outside the stage's files: the gate fails a fix that
   changes any other outside file, a test file too.
 - If a finding is wrong, stop and report. If its fix needs files outside
   the stage's files and those test files, stop with `result` `stopped` and

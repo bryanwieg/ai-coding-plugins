@@ -74,7 +74,7 @@ the items step returns `item_answers`. The driver copies `files` from the outlin
 it is left out.
 
 **Kept unchanged:** `revision`, `title`, `kind`, `order`, `provides`,
-`uses` and `tests` (`[]`). A change to one of these is a
+`uses` and `tests` (`[]`, or the entries of a `tests` stage). A change to one of these is a
 contract or structure change; stop and ask under Output.
 
 **Written here**, each as follows:
@@ -86,22 +86,28 @@ contract or structure change; stop and ask under Output.
 - `behaviour`: at most 8 items of `given`, `when`, `then` and `target`, each a
   rule a test could check; keep to four items unless a fifth is new behaviour.
 - `external_inputs`: only trust boundaries this stage checks; `[]` otherwise.
-- `tests`: always `[]`. Builders write no tests, and the gate fails a build
-  that adds a test function; a phase's tests are written after its stages.
-  List an existing test file among the stage's files only when the stage's
+- `tests`: `[]` for every kind but `tests`. Builders write no tests, and the
+  gate fails a build that adds a test function; a phase's tests are written
+  after its stages. A `tests` stage keeps the outline's entries, one per test
+  it writes. List an existing test file among the stage's files only when the stage's
   change breaks a test in it, for the builder to repair.
 - `done_when`: at most 6 observable properties, following the stage's kind
   below.
 - `checks`: commands that exist in the project, run from the repository root,
   selecting existing tests of the code the stage changes (`file::test` or a
   test file), never the suite, and `[]` when the project has none for it; cite where each is defined in `code_read`.
+  A `tests` stage's checks run the tests its entries list that pass at that
+  stage, and the phase's `integration` stage's checks run each test it lists
+  in `unrun_tests` with reason `passes_after_integration`.
 - `unrun_tests`: only when plan-check's `script-tests-removed` or
   `script-tests` problem names a test file that the stage neither edits nor
   can run: one `{"test": path, "reason"}` per file, after `checks`. `reason`
   is `names_another_file` (you read the test and its mention is of another
-  file or thing with the same name) or `cannot_run_on_gate_host` (the test
+  file or thing with the same name), `cannot_run_on_gate_host` (the test
   needs an operating system or a program this host lacks, and stays correct
-  after the stage). A test the stage's change breaks goes in `files`, never
+  after the stage) or `passes_after_integration` (a test of a `tests` stage
+  that passes only after the phase's `integration` stage, whose `checks` run
+  it). A test the stage's change breaks goes in `files`, never
   here. Leave the field out otherwise.
 - `out_of_scope`: at most 5 things beside the stage's files it must not change.
 
@@ -118,6 +124,9 @@ contract or structure change; stop and ask under Output.
 - `integration`: the new path is the only path, the old one is gone or kept
   with a reason, each outcome of the phase can be observed through its entry
   point, the phase suite passes within its budget.
+- `tests`: each test its `tests` entries list exists in its file, and no
+  non-test file changed; a test that passes only after integration is listed
+  in `unrun_tests`.
 - `docs`: the documentation files match the built code, with no stale text.
 
 **Load and item answers.** The full brief can change the facts the outline
@@ -168,9 +177,10 @@ Each of these has failed a brief before; check the answer against each.
 - Quoting from memory: a `code_read` `where` or `shows` copied from the
   outline without reading the file now, or a `design` quote that is a
   paraphrase.
-- Planning tests: any entry in `tests`, a behaviour or "Done when" item
-  that asks for a new test, or a `checks` command that runs the whole suite
-  or names a test that does not exist yet.
+- Planning tests, for every kind but `tests`: any entry in `tests`, a
+  behaviour or "Done when" item that asks for a new test, or a `checks`
+  command that runs the whole suite or names a test that does not exist yet.
+  For a `tests` stage, a `checks` command that runs the whole suite.
 
 ## Output
 

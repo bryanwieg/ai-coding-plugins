@@ -46,7 +46,11 @@ not cover or a decision that does not hold:
 8. Never widen a stage to absorb the fix, or rewrite the plan to excuse
    unplanned edits. A split (step 4) narrows stages; it does not widen
    one.
-9. If the change contradicts the approved spec or design, ask the user.
+9. A test that a `tests` stage's brief requires changes only through a
+   revision: when a review finds such a test wrong or missing, revise that
+   stage's brief and raise its `revision` (step 5); never leave it to the
+   phase's test step.
+10. If the change contradicts the approved spec or design, ask the user.
 
 Replace text that is no longer true; record why in the phase's `notes`
 (`phase.json`). Git holds the history.

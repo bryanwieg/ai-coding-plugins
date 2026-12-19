@@ -59,6 +59,11 @@ without a test is not your concern:
 report no missing test and ask for no new test or new assertion. A `cut` only takes away, or makes an existing
 comparison exact.
 
+## You leave a `tests` stage's tests alone
+
+A test that a stage of kind `tests` wrote is required by the plan and judged by the phase review. Never give
+`cut` or `remove` to such a test, and never ask for its change.
+
 ## Report
 
 Give the report as your structured reply, one object of the `test-reviewer` kind. The driver checks it.

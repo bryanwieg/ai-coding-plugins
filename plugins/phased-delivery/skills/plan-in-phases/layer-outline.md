@@ -98,9 +98,10 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
 - `revision`: `1`. `title`: a few words.
 - `kind`: the stage's level: `skeleton` (files, wiring, inactive until
   integration), `interfaces` (every contract as a signature with a mock body),
-  `internals` (the real logic of one area), `integration` (switches the work on
-  and retires the old path) or `docs`, or adjacent levels joined by `+`
-  (`skeleton+interfaces`). A work phase
+  `internals` (the real logic of one area), `tests` (the tests the
+  specification or design requires: see below), `integration` (switches the
+  work on and retires the old path) or `docs`, or adjacent levels joined by
+  `+` (`skeleton+interfaces`); `tests` is never joined with `+`. A work phase
   with two or more internals stages that share work opens with one
   `skeleton+interfaces` stage covering the whole phase, so every contract has
   its signature and mock body before any logic is written. Internals stages
@@ -110,6 +111,14 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   does not fire. Then one `internals` stage per module or area,
   an `integration` stage when the phase switches something on, `docs` in the
   docs phase only.
+  A `tests` stage is planned only for a test that layer-plan.md's rule for the
+  phase's `tests` stage allows. It comes after the phase's `internals` stages
+  and before its `integration` stage, so the tests exist before the stage
+  that retires what they replace; it is never in a docs phase. It lists only
+  test files, needs no `provides`, and does not count as an `internals` stage
+  for the opening stage. plan-check reports `tests-file` (a listed file that
+  is not a test file), `tests-order` (ordered after an `integration` stage of
+  its phase) and `tests-phase` (in a docs phase) at the stage.
 - `order`: `first`, `after NN.n` or `parallel with NN.n`; order a stage after
   the stage it depends on, not after the previous one by habit.
 - `files`: every path the stage changes, with `action`, `role` and `lines`
@@ -133,8 +142,11 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   with mock bodies, and a later stage keeps each signature.
 - `uses`: the names of contracts the stage relies on, each provided by an
   earlier stage or listed in plan.json's `existing`.
-- `tests`: always `[]`. Builders write no tests, and the gate fails a build
-  that adds a test function; a phase's tests are written after its stages.
+- `tests`: `[]` for every kind but `tests`. Builders write no tests, and the
+  gate fails a build that adds a test function; a phase's tests are written
+  after its stages. A `tests` stage lists one entry per test it writes:
+  `test` (`path::name`), `kind`, `action` `writes`, `proves` and, for a test
+  of an outcome, `outcome` (`O<n>`).
 - `load`: the facts each stage's needs are computed from, all six fields,
   recorded from the code you read:
   `pattern` (`{"where": "path:line-line", "shows": "..."}` for the existing

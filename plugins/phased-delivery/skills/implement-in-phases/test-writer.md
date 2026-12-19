@@ -9,7 +9,9 @@ another program can observe, as `<id> <title>: <observable> Check: <how_to_check
 `- After:`, `- Test budget:`, `- Diff of the phase:` (the command that shows the phase's diff), `- Test command:`
 (the command to which you add test ids, or `none; the driver runs no new test afterwards`: you still run yours in step 4, with the project's own test runner), `- Test limit:`, `- Existing tests:`
 (each existing test at the code the diff touches, with what it imports) and, when the project has one,
-`- Conventions:` (the path of its conventions file). A later send-back adds `- The last report's problems:`.
+`- Conventions:` (the path of its conventions file). A later send-back adds `- The last report's problems:`. When the phase has `tests` stages, the outcomes group ends
+with `- Outcomes the phase's tests stages cover; count them as covered: <ids>`: write no test for those
+outcomes, give them no `tests`, `covered` or `skipped` entry, and leave the test files of those stages alone.
 Work from them. Read further only what a test needs that they do not show,
 found by search (`grep -n`) and read by line range; never a whole file, and never again what the diff shows.
 
@@ -210,7 +212,7 @@ more tests than the limit, or when an outcome is missing.
 - `conventions`: rows you propose (`id`, `rule`, `source`, `effect`, `test`), `[]` when none.
 - `process`: one sentence naming a concern with these directions or the inputs, or null.
 
-Every outcome number appears in at least one of `tests`, `covered` or `skipped`; `tests` may be `[]`. Commit nothing.
+Every outcome number, except one the covered line above names, appears in at least one of `tests`, `covered` or `skipped`; `tests` may be `[]`. Commit nothing.
 
 # Value rules
 
