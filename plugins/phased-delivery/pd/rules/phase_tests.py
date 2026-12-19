@@ -15,7 +15,7 @@ def stage_tests(stages: dict) -> tuple[list[str], list[str]]:
     briefs = [s["brief"] for s in stages.values() if s["brief"].get("kind") == "tests"]
     written = [t for t in itertools.chain.from_iterable(b.get("tests", []) for b in briefs) if t["action"] == "writes"]
     outcomes = sorted({t["outcome"] for t in written if "outcome" in t})
-    return sorted({t["test"].split("::", 1)[0] for t in written}), outcomes
+    return sorted({t["test"].strip("`").split("::", 1)[0] for t in written}), outcomes
 
 
 def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], limit: int,
