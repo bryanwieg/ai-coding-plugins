@@ -155,8 +155,9 @@ def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
     answer alone, and the driver gates the brief it kept: no second draft and no second items step."""
     check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
     write(repo, changed(layered, outlined))
+    # driver_briefs off: 01.2 is small, and the steps run out at its brief call
     (repo / "plan" / "build.json").write_text(json.dumps(
-        {**BUILD, "check_rules": [{"files": "app/*.py", "tests": "tests/test_limit.py"}]}))
+        {**BUILD, "check_rules": [{"files": "app/*.py", "tests": "tests/test_limit.py"}], "driver_briefs": False}))
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "plan")
     draft = {k: v for k, v in PLANNED[P1 + "01.1.json"]["brief"].items() if k not in ("files", "item_answers")}

@@ -13,6 +13,7 @@ from pd.rules.phase_tests import stage_tests
 from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages, say
 from pd.services.sources import imported
 
+BY_DRIVER = "- Brief written by: the driver, from the outline"  # format contract: stage-builder.md lists the line
 PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
 
@@ -60,9 +61,11 @@ def _build(ctx, sid, extra):
     tried = [x for x in attempts if x["revision"] == brief["revision"]]
     high = [f for f in attempts[-1].get("measured", []) if f["level"] == "high"] if attempts else []
     earlier = [render.earlier_line(rec["commit"])] if rec.get("commit") else []
+    by_driver = [BY_DRIVER] if rec.get("brief_by") == "driver" else []
     return _stage_call(ctx, sid, _items(
         ("instructions", "project instructions", [ctx.instructions]), _conventions(ctx),
         ("links", "driver", ["- Anything else the brief links to: none"]),
+        ("brief by", f"{sid}.json record brief_by", by_driver),
         ("earlier commit", f"{sid}.json record commit", earlier),
         ("previous try", f"{sid}.json record attempts", render.previous_lines(high, tried)),
         ("loop", "driver loop", extra)))

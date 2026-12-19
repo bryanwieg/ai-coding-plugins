@@ -12,6 +12,10 @@ Inputs the orchestrator fills in:
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Anything else the brief links to: `<paths>`
+- Brief written by: `the driver, from the outline`; present only when the
+  driver wrote the brief from the stage's outline without a brief call. Such
+  a brief has no behaviour items and cites no code beyond the outline's, so
+  before editing read the code its files and its load facts name.
 - Stage packet: the output of `plan-check.py PLAN_DIR --packet NN.n`, pasted
   in full
 - Context pack: the stage's, after the packet under its own `Context pack:`

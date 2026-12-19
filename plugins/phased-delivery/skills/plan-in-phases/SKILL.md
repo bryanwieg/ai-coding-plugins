@@ -78,7 +78,7 @@ these: the driver does. You write the files it reads first:
   `build.json` and stop without it.
 
 `build.json` may also hold `helpers`, `limits`, `premium_reviser`,
-`reference`, `fail_level`, `stage_pairs` (`{"NN.n": "<model> <effort>"}`, a
+`driver_briefs`, `reference`, `fail_level`, `stage_pairs` (`{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the
 ladder; a premium pin applies only while the premium cap has room),
 `plan_pair` and `outline_pair` (`"<model> <effort>"`, a row of `models.md`:
@@ -91,7 +91,9 @@ forbid: [regex], interface: {where, shows}, exempt: [glob]}`; add a shared
 helper the plan creates to the registry; put in `exempt` the documents that
 quote a `forbid` pattern. `limits` overrides the values the gate measures
 against; `premium_reviser: false` turns off the premium reviser (the `top`
-role's revise). `reference: [glob]` names files the measurer never compares a
+role's revise). `driver_briefs: false` gives every outline stage a brief
+call; by default the phase driver writes the brief of a stage whose files
+that carry load all have `lines` `under 30`. `reference: [glob]` names files the measurer never compares a
 change against for duplicates and candidates: the old code a rewrite keeps
 beside the new until it is removed. `fail_level: "medium"` makes a medium
 measured finding fail the stage gate as a high one does; the default is

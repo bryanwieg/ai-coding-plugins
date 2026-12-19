@@ -19,6 +19,7 @@ def planning_report(plan_dir: str) -> list[str]:
     rejected = [x for x in runs if x["result"] == "rejected"]
     return (["Planning calls:", *(f"  - {run_line(x)}" for x in runs), f"Boundary rejections: {len(rejected)}",
              *(f"  - {_where(x)}: {', '.join(x['outside'])}" for x in rejected), item_verdicts_line(stages),
+             driver_briefs_line(stages),
              tiers_line(planning.get("planned_tiers") or {}), _halt_line(planning.get("halt"))])
 
 
@@ -66,6 +67,13 @@ def item_verdicts_line(stages: list[dict]) -> str:
     items = itertools.chain.from_iterable(s.get("record", {}).get("items", []) for s in stages)
     counts = Counter((x["kind"], *(x["answer"][k] for k in ("verdict", "model", "effort"))) for x in items if "answer" in x)
     return "Item verdicts: " + (", ".join(f"{' '.join(key)} {n}" for key, n in sorted(counts.items())) or "none")
+
+
+def driver_briefs_line(stages: list[dict]) -> str:
+    """The Driver briefs line: the stage files whose brief the driver wrote, of those holding a full brief."""
+    full = [s for s in stages if "goal" in s["brief"]]
+    driven = [s for s in full if s.get("record", {}).get("brief_by") == "driver"]
+    return f"Driver briefs: {len(driven)} of {len(full)}"
 
 
 def tiers_line(mix: dict) -> str:

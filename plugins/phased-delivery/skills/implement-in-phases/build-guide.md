@@ -136,6 +136,17 @@ driver then prepares it:
 Prepare also writes the briefs of the outline stages: a stage file that
 holds only an outline (plan-in-phases' `run-plan.py` writes no brief) gets
 one brief call per stage, in build order, before the reviser's step above.
+On a stage's first try, when `driver_briefs` in `build.json` is not false
+and every file of its outline that carries load (any file but a
+documentation file or one marked `comments_only`) has `lines` `under 30`,
+the driver writes the brief itself from the outline, with no call: its
+checks, its answers to the stage's items (model `driver`, effort `none`)
+and `record.brief_by` `driver`, printing `brief NN.n: written by the
+driver`. When it cannot answer an item, or the written brief fails
+`plan-check.py`, it puts the outline back, prints `brief NN.n: driver
+brief failed plan-check, brief call` and makes the brief call. A brief
+call is routed as role `brief` (`route --role brief`) and its feed line
+reads `brief NN.n: role brief, up N, <pair>: <why>`.
 Each call is given the stage's outline, the plan and the code as it is now,
 and its answer is gated with `plan-check.py`; a failed gate gives its
 problems to the next try, up to three tries in a run. A call that answers
@@ -331,6 +342,7 @@ What each role picks:
 | `review` | the phase review | The top standard tier. |
 | `top` | the premium reviser, and the phase review when a stage has coding, comprehension and context needs all 2, or coding 2 with thinking 2 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one tier lower, at least tier 1. |
+| `brief` | a stage's brief call | The lower of the stage's `build` pick's tier and tier 1, whatever its retry's `up`. |
 | `test-writer` | the phase's test step | The offered row sonnet medium, else the `pass` pick; no needs. Its record is `record.tests.writer` of `phase.json`. |
 | `test-reviewer` | the test step's review | The offered row opus medium, else the `review` pick; no needs, read-only tools. Its record is `record.tests.reviewer` of `phase.json`. |
 | `revise` | a stage's revise after failed builds | The lowest standard tier rated comprehension 2 and context 2, whatever built the stage (opus medium on the shipped table). |

@@ -14,6 +14,7 @@ from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
 from pd.rules.review import entry_key
+from pd.rules.small_brief import driver_brief, is_small
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
                                stage_pair)
 from pd.services.gate import Refused
@@ -31,6 +32,7 @@ from pd.services import planner_call as planner
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
 KEPT = "failed-brief.json"  # in a gated brief call's folder: the brief that failed there, for an answers-only retry
+DRIVER = {"model": "driver", "effort": "none"}  # D4: the pair a driver-written brief's item answers record
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
@@ -153,15 +155,17 @@ def _revise_pair(ctx, action):
 # ---- briefs
 
 def _brief(ctx, action):
-    """The level-3 planning call for the action's outline stage, its brief written and the phase checked:
-    {problems}, none when the brief passed, or {questions}."""
+    """The brief of the action's outline stage, written by the driver for a small stage's first try (D2), else by the
+    level-3 planning call, and the phase checked: {problems}, none when the brief passed, or {questions}."""
     sid, args = action.stage, action.args
     path = os.path.join(ctx.pdir, f"{sid}.json")
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
-    pair = args.get("pair") or route(ctx, "prepare", needs(dims), {"up": args["up"]})
-    say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
-    kept = _kept(args.get("after")) if args["tries"] else None
     items = _list_items(ctx, path, dims)
+    if not args["tries"] and _by_driver(ctx, sid, path):
+        return {"problems": []}
+    pair = args.get("pair") or route(ctx, "brief", needs(dims), {"up": args["up"]})
+    say(f"brief {sid}: role brief, up {args['up']}, {pair['name']}: {pair['why']}")
+    kept = _kept(args.get("after")) if args["tries"] else None
     items = with_cover(items, kept["checks"]) if kept else items  # the outline has no checks to cover with yet
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
              f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", items),
@@ -175,6 +179,36 @@ def _brief(ctx, action):
         return {**ended, "folder": None, "pair": pair}
     job = {**job, "folder": res["folder"]}
     return _drafted(ctx, job, res) if "brief" in res["output"] else _reanswered(ctx, job, kept, res["output"])
+
+
+def _by_driver(ctx, sid, path):
+    """D2: True when driver_briefs is on, the outline stage at path is small and the driver wrote its brief, which
+    passed plan-check of the phase; else the stage file as it was and False, for the brief call."""
+    s = load_json(path)
+    settings = load_settings(ctx.top, ctx.plan_dir)
+    if not (settings["driver_briefs"] and is_small(s["brief"])):
+        return False
+    if not _driver_written(ctx, {"ask": {"stage": sid}, "path": path, "outline": s}, settings["check_rules"]):
+        save_json(path, s)
+        say(f"brief {sid}: driver brief failed plan-check, brief call")
+        return False
+    _answer_items(path, DRIVER)
+    done = load_json(path)
+    save_json(path, {**done, "record": {**done["record"], "brief_by": "driver"}})
+    say(f"brief {sid}: written by the driver")
+    return True
+
+
+def _driver_written(ctx, job, rules):
+    """Whether driver_brief answers the listed items and those its written brief adds, and that brief, written with
+    their answers, passes plan-check of the phase."""
+    outline, command = job["outline"]["brief"], ctx.settings.get("test_command")
+    # no items to answer yet: the checks and the rest of the brief, which name the items the brief adds
+    first = driver_brief(outline, [], rules, command)
+    if first is None or _write_brief(ctx, job, first):
+        return False
+    brief = driver_brief(outline, _union(ctx, job["path"]), rules, command)
+    return brief is not None and not _write_brief(ctx, job, brief) and not _phase_errors(ctx)
 
 
 def _kept(after):
