@@ -64,7 +64,8 @@ lines` (the lines of the files it edits and cites), `thinking` (five yes-or-no f
 untested edited module of a file type the repository tests, a deletion or retired contract, a security semantic,
 no checks, five or more behaviours) and `change lines` (the midpoints of its
 files' line bands). Files that are documentation or marked `comments_only` add no load, and a
-stage whose every file is one has every need at 0. Size never raises the model: change lines set the build's
+stage whose every file is one has every load dimension at 0 (a prompt of
+20,000 tokens or more still sets context to 1). Size never raises the model: change lines set the build's
 token cap. Needs follow from the load: coding is its item count, at most 2;
 comprehension is 2 for four or more modules, otherwise 0 under a span of 4,
 1 under 7 and 2 from 7; context is 0 under 1,000 lines, 1 under 3,000 and 2
