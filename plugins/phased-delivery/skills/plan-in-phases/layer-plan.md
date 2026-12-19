@@ -152,8 +152,9 @@ Settle each field in the order below, from the spec and the code you read.
     is a `phase-contracts` problem.
   - A work phase has `files`: each `path` the phase creates, edits or deletes,
     with `action` and `lines` (`under 30`, `30-150` or `over 150`, the
-    non-test lines the phase adds to it). Every file must exist for an edit or
-    delete; a test file is listed like any other.
+    code lines the phase adds or rewrites in it, comment lines and the lines
+    of a documentation file not counted). Every file must exist for an edit
+    or delete; a test file is listed like any other.
   - A work phase plans a `tests` stage (level 2 settles its kind and order)
     only when the specification or design names tests as a deliverable of
     one of three kinds: checks moved into the test suite from elsewhere,
