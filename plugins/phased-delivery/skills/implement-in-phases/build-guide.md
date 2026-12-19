@@ -451,7 +451,11 @@ one line per event.
 
 After the last stage commit and before review round 1, the driver makes one
 capped `test-writer` call ([test-writer.md](test-writer.md)) that writes at
-most `test_limit` tests from the phase's outcomes and diff. Its report is
+most `test_limit` tests from the phase's outcomes and diff. Tests are
+optional: no phase requires one. The writer writes none when no behaviour
+passes its value rules, and the test reviewer may give every new test
+`remove`; a phase that ends with no new test is built as any other, and its
+report lists each outcome without a test with the reason. Its report is
 checked and sent back once to the resumed session; a call that changes a
 non-test file other than `CONVENTIONS.md` is undone and rejected, and the
 phase goes on with no new tests. The tests are committed alone. Then, unless

@@ -48,9 +48,14 @@ Split the test into parts: a part is the assertions that check one thing.
   is made exact, one sentence per part. Never ask for a split or a rename.
 - `remove`: no part passes all four. When you cannot settle between `remove` and another verdict: `remove`.
 
+Tests are optional: no phase requires one. You decide whether this phase keeps any: when no test has a part that
+passes all four checks, give every test `remove`, and the phase ends with no new test. That is a valid result.
+Never give `keep` or `cut` so that the phase, or one of its outcomes, has a test.
+
 ## You do not extend the tests
 
-The writer is told to write at most a few tests per phase. An outcome without a test is not your concern:
+The writer is told to write at most a few tests per phase, and none when none qualifies. An outcome or a phase
+without a test is not your concern:
 report no missing test and ask for no new test or new assertion. A `cut` only takes away, or makes an existing
 comparison exact.
 

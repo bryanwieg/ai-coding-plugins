@@ -532,7 +532,10 @@ is null while the halt is open), so the history survives deleting `runs/`.
 Between the last stage's commit and review round 1 the driver runs the test
 step, whose records are in the phase's `record.tests`. One `test-writer` call
 (`test-writer.md`, sonnet medium, with a dollar cap) writes at most
-`test_limit` tests for the plan's outcomes that name this phase; its inputs
+`test_limit` tests for the plan's outcomes that name this phase. Tests are
+optional: no phase requires one, only a test that passes the value rules is
+kept, and a phase whose writer writes none, or whose test reviewer removes
+all of them, ends with no new test and is built as any other. The writer's inputs
 list those outcomes, the phase's role, why, after and test budget (no stage
 `behaviour` text), the phase diff command, `test_command`, `test_limit` and the
 tracked test files that import a file the phase changed. Its report is sent
