@@ -63,7 +63,8 @@ on a stage that crosses modules or uses a contract, and a step after the run
 lines` (the lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
 untested edited module of a file type the repository tests, a deletion or retired contract, a security semantic,
 no checks, five or more behaviours) and `change lines` (the midpoints of its
-files' line bands). Size never raises the model: change lines set the build's
+files' line bands). Files that are documentation or marked `comments_only` add no load, and a
+stage whose every file is one has every need at 0. Size never raises the model: change lines set the build's
 token cap. Needs follow from the load: coding is its item count, at most 2;
 comprehension is 2 for four or more modules, otherwise 0 under a span of 4,
 1 under 7 and 2 from 7; context is 0 under 1,000 lines, 1 under 3,000 and 2
@@ -113,10 +114,11 @@ offers:
   `outline` (a phase's outline call) as a build at that phase's needs; the
   table's `plan_pair` and `outline_pair` in `build.json` pin their rows. Their
   calls have a 1M token cap.
-- `prepare` has two uses: the phase prepare review takes one tier below the
+- `prepare` (the phase prepare review) takes one tier below the
   build tier for the highest of each need across the phase's stages, and never
-  below tier 1, and a stage's brief call (see Planning by layers) routes on
-  that stage's own needs; `revise` takes the lowest standard tier rated comprehension 2
+  below tier 1; `brief` (a stage's brief call, see Planning by layers) routes
+  on that stage's own needs at the lower of the build's tier and tier 1;
+  `revise` takes the lowest standard tier rated comprehension 2
   and context 2, whatever built the stage.
 
 Tier 0 holds a cheap slow row (haiku high) and a faster, dearer one (sonnet
@@ -231,8 +233,10 @@ phase; `--size quick` makes no review calls, tells the plan and outline calls
 the quick limits (one work phase of at most 3 stages) and gates them. The
 driver writes the run's size into `plan.json`, so a `--size full` rerun after
 a rescore is checked, and assessed, as full. Briefs are not written by
-run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare,
-one call per stage, and checks the phase clean before building it. Each plan,
+run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare.
+A small stage gets a brief written by the driver, with no call; when plan-check
+rejects it, the stage returns to its outline and gets the brief call (the
+`driver_briefs` setting turns this off). Every other stage gets one call, and the driver checks the phase clean before building it. Each plan,
 outline and brief call takes a draft step, then an items step in the same
 session that answers the readers, routing candidates or items the draft raised;
 a draft with none skips the items step. The plan
@@ -267,7 +271,8 @@ from plan.json itself, without a model call), and `readers` with the `plan`
 hit rate `{total, affected}`. The accepted brief's
 `record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
-Planning calls section. The driver exits 0 when planned, 10 when halted (read
+Planning calls section. The report has a `Driver briefs: N of M` line, the
+stages with a full brief that the driver wrote. The driver exits 0 when planned, 10 when halted (read
 the halt in `planning.json`; a planner that asks questions writes
 `questions.json` with options and a recommendation, and the rerun starts a
 fresh call of the same layer from the files on disk) and 2 for bad usage.
@@ -478,7 +483,8 @@ the optional practice settings `helpers`, `limits`, `linters` and `premium_revis
 (a string: a command run through `sh -c`, with the new tests' `file::name`
 ids appended, each shell-quoted; unset runs no new test), `test_limit` (an integer above 0, default 3: the
 most tests the writer may add) and `test_review` (a boolean, default true;
-`false` turns the test-reviewer pass off), `review_pair` (a string, a pinned row for the review) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
+`false` turns the test-reviewer pass off), `driver_briefs` (a boolean, default
+true; `false` sends every stage to the brief call), `review_pair` (a string, a pinned row for the review) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the ladder
 (a premium pin applies only while the premium cap has room, else the ladder
 starts at the top standard tier).
@@ -491,6 +497,7 @@ add `-n auto` to run it in parallel. The review's findings for a stage are fixed
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
 does not halt the phase. A
 builder sees its own stage's packet, the only plan text it is given, holding
+a `Brief written by: the driver` input line when the driver wrote the brief,
 `Outcomes:` (every outcome for a docs stage) before the stage's brief and
 ending with `Check times:` (each check command's last recorded seconds), and
 a context pack of the current
@@ -807,7 +814,7 @@ writes observed levels (`--observed` and `--table` are gone).
 The sheet covers time, tokens by role (a `fix fork` row apart from `fix`),
 failures, halts (from `record.halts`),
 revisions, a Planning calls section that counts each layer's calls by step (draft, items,
-retry) and has an `Item verdicts:` line (answers
+retry), a `Driver briefs: N of M` line and an `Item verdicts:` line (answers
 counted by kind, verdict, model and effort, shared with the planning report), review findings, a Tests section after them (one line per phase whose
 `record.tests` has a writer or test-reviewer call, with model, effort, tokens,
 cost, seconds, tests written, verdict counts, skipped outcomes, proposed
