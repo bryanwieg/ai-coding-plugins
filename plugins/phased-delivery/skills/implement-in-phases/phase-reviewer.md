@@ -71,7 +71,8 @@ again after the fixes and halts while it still fails.
 - **Done:** each stage's "Done when" is met, and the phase's "After" holds.
   Say which you confirmed by running something and which only by reading.
 - **Tests:** the stages add no test function (the gate fails one that
-  does); an existing test the phase changed still checks what it checked,
+  does), except a stage of kind `tests`, which adds exactly the tests its brief lists, each present and not
+  weakened; an existing test the phase changed still checks what it checked,
   for the new behaviour, and was not weakened or deleted to pass.
 - **Assumptions:** the phase's assumptions still hold in the built code.
 - **Rules:** project rules and limits are kept, and the diff breaks no entry of the file named by `- Conventions:`.
@@ -89,6 +90,7 @@ types below are the same for every kind.
 | `interfaces` | contracts and signatures |
 | `internals` | logic and edge cases |
 | `integration` | wiring, and what is switched on or retired |
+| `tests` | each test its brief lists exists in its file, checks the behaviour its `proves` names and was not weakened; no non-test file changed |
 | `docs` | accuracy against the code |
 
 ## What counts as a finding
@@ -99,7 +101,7 @@ types below are the same for every kind.
 | `internal-check` | a validation or error check on data this code produced or received through a settled contract | a check at an external input a brief lists |
 | `bug` | the code does something a brief's goal, contract or behaviour rule says it must not, or breaks a caller or another stage's contract; shown by a run or a cited line | behaviour the brief leaves to the builder |
 | `not-done` | a "Done when" item or the phase's "After" does not hold | an item you could only check by reading and have no reason to doubt |
-| `test` | an existing test the phase changed fails, is flaky, or was weakened or deleted where the brief's behaviour change does not explain it; a test listed under `Tests the phase changed or removed` that the brief's behaviour and its failed check do not explain | a missing test: builders write none, and tests are optional, so a phase or an outcome with no test is no finding; a test you would structure differently |
+| `test` | an existing test the phase changed fails, is flaky, or was weakened or deleted where the brief's behaviour change does not explain it; a test that a `tests` stage's brief lists and the built code lacks, or one that was weakened or deleted; a test listed under `Tests the phase changed or removed` that the brief's behaviour and its failed check do not explain | a missing test that no stage brief lists: builders write none, and tests are optional, so a phase or an outcome with no test is no finding; a test you would structure differently |
 | `assumption` | a phase assumption is false in the built code; say in `evidence` which later phase or earlier architecture it affects | |
 | `rule` | a project rule or limit is broken; the diff breaks an entry of the file named by `- Conventions:` | |
 | `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the code-reviewer pass and the stage gate's measurer cover those |

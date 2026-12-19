@@ -63,8 +63,12 @@ def _unit_tests(sid, file, b):
     # a test the stage writes or turns on that no check runs passes the gate unseen; only pytest checks name
     # their tests, so checks through another runner or a project script are not judged
     pytest = [cmd for cmd in b["checks"] if "pytest" in cmd]
+    # a tests stage's test that passes only after integration is run by that integration stage's checks (D6)
+    after = {u["test"] for u in b.get("unrun_tests", [])
+             if b.get("kind") == "tests" and u["reason"] == "passes_after_integration"}
     unrun = [problem(file, sid, "tests", f"{t['test']} ({t['action']}) is run by none of the checks")
              for t in b["tests"] if pytest and t["action"] in RUN_ACTIONS
+             and t["test"].strip("`").partition("::")[0] not in after
              and not any(selects(cmd, t["test"].strip("`")) for cmd in pytest)]
     return why + unrun
 

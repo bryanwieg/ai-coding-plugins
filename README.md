@@ -276,9 +276,11 @@ the build scripts. The layer guides in the skill say what goes in each field,
 down to the interface level and no further. Each phase is a self-contained
 piece of the goal that declares in `depends_on` the earlier phases whose
 contracts its stages use. Inside a phase, each stage has a `kind` naming its
-level: `skeleton`, `interfaces`, `internals`, `integration`, built in that
-order (adjacent levels may merge, such as `skeleton+interfaces`); a quick
-plan's stages may come in any order. `plugins/phased-delivery/scripts/plan-check.py` (also the layer gate: `--plan-only` checks
+level: `skeleton`, `interfaces`, `internals`, `tests`, `integration`, built in that
+order (adjacent levels may merge, such as `skeleton+interfaces`, but `tests` is
+never joined with `+`); a quick plan's stages may come in any order. A plan has a
+`tests` stage only when the spec or design names tests as a deliverable; it lists
+test files only and is never in the docs phase. `plugins/phased-delivery/scripts/plan-check.py` (also the layer gate: `--plan-only` checks
 `plan.json` alone and `--outline-phase NN` one phase's outline; see Planning by
 layers) checks what needs no
 judgment (each contract listed by its provider and users, each phase's
@@ -287,12 +289,19 @@ kind order in a full plan, one final docs phase that updates the
 documentation the change made stale, files, the load
 of each stage, spec and design quotes, code
 citations, found by their shows words with line numbers as hints, no code
-in briefs). Builders write no tests: a stage's `tests` list is `[]`, no
-check asks for a test per outcome, and the stage gate fails a build or fix
-whose change adds a test function (`adds tests: file::name`). A non-empty
-`tests` list in a stage file not yet committed is a plan-check error of kind
-`tests` at the stage's id (message: builders write no tests, so `tests`
-must be `[]`); a committed stage's list is history and passes. The phase's
+in briefs). Builders write no tests, except in a `tests` stage: every other
+stage's `tests` list is `[]`, no check asks for a test per outcome, and the
+stage gate fails a build or fix of such a stage whose change adds a test
+function (`adds tests: file::name`). A non-empty `tests` list in a stage file
+not yet committed is a plan-check error of kind `tests` at the stage's id
+(message: builders write no tests, so `tests` must be `[]`), unless the stage
+is of kind `tests`, which lists its tests there; a committed stage's list is
+history and passes. A `tests` stage's attempt may add test functions to test
+files and fails the gate with `changes non-test files: <paths>` for any
+non-test path it changes. Three plan-check errors concern it, at the stage's id
+and the same in quick plans: `tests-file` (a listed file is not a test file),
+`tests-order` (it is ordered at or after an integration stage of its phase) and
+`tests-phase` (it is in the docs phase). The phase's other
 tests come from the test step after the stages (see The phase driver). It also warns, never failing a run: `script-tests` for a
 tracked test file that names a file the stage edits but is in none of the
 stage's files, its checks and its `unrun_tests` (a test acknowledged as naming another file or as unable to run on the gate host), and `spec-numbers` for a number in the spec
@@ -532,9 +541,14 @@ Between the last stage's commit and review round 1 the driver runs the test
 step, whose records are in the phase's `record.tests`. One `test-writer` call
 (`test-writer.md`, sonnet medium, with a dollar cap) writes at most
 `test_limit` tests for the plan's outcomes that name this phase. Tests are
-optional: no phase requires one, only a test that passes the value rules is
-kept, and a phase whose writer writes none, or whose test reviewer removes
-all of them, ends with no new test and is built as any other. The writer's inputs
+optional: no phase requires one of the step's own, only a test that passes the
+value rules is kept, and a phase whose writer writes none, or whose test
+reviewer removes all of them, ends with no new test and is built as any other.
+A test a `tests` stage wrote is required by the plan: the writer counts the
+outcomes those stages cover as covered and writes no test for them, the lists
+of existing tests given to the writer and the test reviewer leave out the test
+files of the `tests` stages, and the test reviewer never gives `cut` or
+`remove` to such a test. The writer's inputs
 list those outcomes, the phase's role, why, after and test budget (no stage
 `behaviour` text), the phase diff command, `test_command`, `test_limit` and the
 tracked test files that import a file the phase changed. Its report is sent
@@ -572,7 +586,8 @@ items-step calls never get it. The conformance review's inputs also list,
 under `- Tests the phase changed or removed:`, each existing test the phase
 diff changes or removes as `file::name (changed)` or `file::name (removed)`,
 or `none`; a change the brief's behaviour and failed check leave unexplained
-is a `test` finding.
+is a `test` finding. A test a `tests` stage lists that is missing or weakened
+is a finding too; only a `tests` stage's commit may add test functions.
 
 The review is three passes on the phase's diff, all its stage and fix
 commits, two of them model calls: conformance (`phase-reviewer.md`, on the

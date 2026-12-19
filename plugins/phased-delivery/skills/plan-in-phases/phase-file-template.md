@@ -130,7 +130,8 @@ Behaviour:       what other code, tests or the user can observe, as given /
                  when / then rules, edge cases included
 External inputs: trust boundaries it may check; "none" means no checks
 Tests:           empty: builders write no tests; a phase's tests are
-                 written after its stages
+                 written after its stages. In a stage of kind `tests`, the
+                 tests it writes, one entry per test
 Done when:       observable properties of the changed files
 Checks:          the commands that show it is done
 Out of scope:    code beside its files it must not change

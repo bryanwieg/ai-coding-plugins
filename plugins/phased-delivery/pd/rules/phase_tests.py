@@ -10,10 +10,19 @@ import itertools
 from pd.rules.gate import TEST_DEF
 
 
-def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], limit: int) -> list[str]:
+def stage_tests(stages: dict) -> tuple[list[str], list[str]]:
+    """(test files, outcome ids) of the tests the briefs of the stages of kind `tests` write."""
+    briefs = [s["brief"] for s in stages.values() if s["brief"].get("kind") == "tests"]
+    written = [t for t in itertools.chain.from_iterable(b.get("tests", []) for b in briefs) if t["action"] == "writes"]
+    outcomes = sorted({t["outcome"] for t in written if "outcome" in t})
+    return sorted({t["test"].strip("`").split("::", 1)[0] for t in written}), outcomes
+
+
+def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], limit: int,
+                    covered: tuple[str, ...] | list[str] = ()) -> list[str]:
     """One line per test over limit, per reported test that is no new test, per assertion of a test (assertions:
     {file::name: [line]}) no part lists, and per outcome in none of the tests, covered and skipped lists of the
-    writer's report."""
+    writer's report nor in covered, the outcomes the phase's tests stages cover."""
     tests = report.get("tests", [])
     listed = {t["test"]: _asserted(t) for t in tests}
     over = [f"more tests than the limit of {limit}: {t['test']}" for t in tests[limit:]]
@@ -23,7 +32,7 @@ def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, lis
     for key, lines in assertions.items():
         unlisted += [f"assertion not accounted for: {key} {line.strip()}" for line in lines
                      if line.strip() not in listed.get(key, set())]
-    named = _named(report)
+    named = _named(report) | set(covered)
     missing = [f"outcome in none of tests, covered or skipped: {o}" for o in outcomes if o not in named]
     return over + unlisted + missing
 

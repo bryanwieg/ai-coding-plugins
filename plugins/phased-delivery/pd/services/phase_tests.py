@@ -11,7 +11,7 @@ from pd.data.settings import load_settings
 from pd.measure import test_assertions
 from pd.measure.lint import lint_findings
 from pd.rules.gate import scope
-from pd.rules.phase_tests import drop_test, reviewer_verdicts, writer_problems
+from pd.rules.phase_tests import drop_test, reviewer_verdicts, stage_tests, writer_problems
 from pd.services.calls import call, record_charged, route
 from pd.services.review_fix import NAMES, file_owners, table_action
 from pd.services.review_report import write_review
@@ -174,12 +174,16 @@ def _write(ctx):
 
 
 def _writer_call(ctx, ask, pair):
-    """One writer call, charged: its result with `rejected`, naming the cost cap or the first non-test path it left
-    changed, else empty; a call that failed to run halts."""
+    """One writer call, charged: its result with `rejected`, naming the cost cap, the first non-test path it left
+    changed or the first test file of the phase's tests stages it left changed, else empty; a call that failed to run
+    halts."""
     res = _charged(ctx, ask, pair)
-    other = [p for p in _written(ctx) if not (is_test(p) or p == CONVENTIONS)]
+    paths = _written(ctx)
+    other = [f"it changed a non-test file: {p}" for p in paths if not (is_test(p) or p == CONVENTIONS)]
+    required = set(stage_tests(read_stages(ctx))[0])
+    other += [f"it changed a tests stage's test file: {p}" for p in paths if p in required]
     capped = "the test-writer call reached its cost cap" if res["exit"] else ""
-    return {**res, "rejected": capped or (f"it changed a non-test file: {other[0]}" if other else "")}
+    return {**res, "rejected": capped or (other[0] if other else "")}
 
 
 def _charged(ctx, ask, pair):
@@ -198,7 +202,8 @@ def _checked(ctx, res, outcomes):
         return []
     new = ctx.gate.added_tests(phase_record(ctx)["preexisting"])
     assertions = {t: test_assertions(ctx.top, *t.split("::", 1)) for t in new}
-    return writer_problems(res["report"], outcomes, assertions, ctx.settings.get("test_limit", 3))
+    covered = stage_tests(read_stages(ctx))[1]
+    return writer_problems(res["report"], outcomes, assertions, ctx.settings.get("test_limit", 3), covered)
 
 
 def _kept(ctx, pair, rejected):

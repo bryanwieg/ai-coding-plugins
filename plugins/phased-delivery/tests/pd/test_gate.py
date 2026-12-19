@@ -283,3 +283,25 @@ SCENARIOS = [record_reruns_stale_checks, failed_check_then_retry, preexisting_ed
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[s.__name__ for s in SCENARIOS])
 def test_gate_scenarios(scenario, repo, tmp_path, monkeypatch):
     scenario(repo, tmp_path, monkeypatch)
+
+
+TEST_FILE = {"path": "tests/test_a.py", "action": "create", "role": "the tests", "lines": "under 30"}
+STAGE_TESTS = [
+    ("tests stage adds a test", "tests", (), "accepted", ""),
+    ("tests stage also changes a non-test file", "tests", ("src/b.txt",), "failed",
+     "changes non-test files: src/b.txt"),
+]
+
+
+@pytest.mark.parametrize("kind, others, result, why", [r[1:] for r in STAGE_TESTS], ids=[r[0] for r in STAGE_TESTS])
+def test_attempt_adding_a_test_by_stage_kind(repo, kind, others, result, why):
+    edit_brief(repo, "01.2", kind=kind, files=[TEST_FILE, *stage_file(repo, "01.2")["brief"]["files"]])
+    git(repo, "commit", "-qam", "01.2 lists a test file")
+    bc(repo, "start", PHASE)
+    (repo / "tests").mkdir()
+    (repo / "tests/test_a.py").write_text("def test_new():\n    assert True\n")
+    for path in others:
+        (repo / path).write_text("changed\n")
+    record(repo, "01.2")
+    attempt = stage_file(repo, "01.2")["record"]["attempts"][-1]
+    assert (attempt["result"], attempt["why"]) == (result, why)

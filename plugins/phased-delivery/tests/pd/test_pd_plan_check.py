@@ -253,6 +253,43 @@ def test_passes(tmp_path, change, flags):
     assert code == 0 and not errors(rows), rows
 
 
+# --- a tests stage: (id, its order, its extra file, kind of its phase, error kinds expected) ----------------------
+def _tests_stage(order, extra, phase_kind):
+    """01.1 internals, 01.2 a tests stage listing tests/test_limit.py (and extra), 01.3 integration; 01.2's phase is
+    of kind phase_kind."""
+    def change(f):
+        work_phase(f)
+        f["plan.json"]["phases"][0]["kind"] = phase_kind
+        brief(f, "01.1").update(kind="internals")
+        three = copy.deepcopy(f[P1 + "01.2.json"])
+        three["brief"].update(kind="integration", order="after 01.1" if order == "after 01.3" else "after 01.2", files=[
+            {"path": "app/views.py", "action": "edit", "role": "login calls check_rate", "lines": "under 30"}])
+        two = f[P1 + "01.2.json"]
+        two["brief"].update(kind="tests", order=order, uses=[], files=[
+            {"path": "tests/test_limit.py", "action": "create", "role": "the outcome test", "lines": "under 30"},
+            *[{"path": x, "action": "edit", "role": "r", "lines": "under 30"} for x in extra]])
+        f[P1 + "01.3.json"] = three
+        f["02-p/02.1.json"]["brief"]["order"] = "after 01.3"
+    return change
+
+
+TESTS_STAGE = [
+    ("test files only, before integration", "after 01.1", (), "work", set()),
+    ("lists a non-test file", "after 01.1", ("app/other.py",), "work", {"tests-file"}),
+    ("ordered after integration", "after 01.3", (), "work", {"tests-order", "order"}),
+    ("in the docs phase", "after 01.1", (), "docs", {"tests-phase"}),
+]
+
+
+@pytest.mark.parametrize("order, extra, phase_kind, expected", [r[1:] for r in TESTS_STAGE],
+                         ids=[r[0] for r in TESTS_STAGE])
+def test_tests_stage_checked(tmp_path, order, extra, phase_kind, expected):
+    code, rows, _ = run(tmp_path, changed(_tests_stage(order, extra, phase_kind)))
+    found = {k for k in errors(rows) if k.startswith("tests-") or k == "order"}
+    assert found == expected, rows
+    assert code == (1 if expected else 0), rows
+
+
 # --- rendering ----------------------------------------------------------------------------------------------------
 
 

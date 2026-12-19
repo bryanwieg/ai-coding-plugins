@@ -148,6 +148,14 @@ Settle each field in the order below, from the spec and the code you read.
     with `action` and `lines` (`under 30`, `30-150` or `over 150`, the
     non-test lines the phase adds to it). Every file must exist for an edit or
     delete; a test file is listed like any other.
+  - A work phase plans a `tests` stage (level 2 settles its kind and order)
+    only when the specification or design names tests as a deliverable of
+    one of three kinds: checks moved into the test suite from elsewhere,
+    tests for code that already exists, or a test the user asked for by name.
+    The phase lists those test files in its `files`. A phase never gets a
+    `tests` stage for its own new code, and a plan never assigns tests to the
+    phase's test step: the test step stays optional and writes only what it
+    chooses.
   - The last phase, and only the last, is kind `docs`: it updates or removes
     the documentation the change made stale and lists every work phase in
     `depends_on`. `plan-check.py` rejects a plan without it. Documentation

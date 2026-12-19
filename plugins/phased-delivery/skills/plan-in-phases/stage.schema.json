@@ -8,7 +8,7 @@
       "properties": {
         "revision": {"type": "integer", "minimum": 1},
         "title": {"type": "string"},
-        "kind": {"type": "string", "pattern": "^(skeleton(\\+interfaces(\\+internals(\\+integration)?)?)?|interfaces(\\+internals(\\+integration)?)?|internals(\\+integration)?|integration|docs)$"},
+        "kind": {"type": "string", "pattern": "^(skeleton(\\+interfaces(\\+internals(\\+integration)?)?)?|interfaces(\\+internals(\\+integration)?)?|internals(\\+integration)?|tests|integration|docs)$"},
         "order": {"type": "string", "pattern": "^(first|after \\d\\d\\.\\d+|parallel with \\d\\d\\.\\d+)$"},
         "files": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
           "required": ["path", "action", "role", "lines"],
@@ -85,7 +85,7 @@
           "required": ["test", "reason"],
           "properties": {
             "test": {"type": "string", "description": "Free text: the repository path of a tracked test file that names a file the stage edits or deletes and that the stage neither lists in files nor runs in checks."},
-            "reason": {"enum": ["names_another_file", "cannot_run_on_gate_host"]}}}},
+            "reason": {"enum": ["names_another_file", "cannot_run_on_gate_host", "passes_after_integration"]}}}},
         "allow": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["where", "metric", "value", "why", "cites"],
           "properties": {"where": {"type": "string"},
