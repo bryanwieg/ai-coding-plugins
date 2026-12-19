@@ -12,6 +12,7 @@ from pd.rules.stage_shape import shape_problems
 F = "plan.json"
 SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "config": 300,
              "event": 300, "cli": 300, "format": 400, "route": 500, "other": 200}
+SHAPE_SLACK = 0.1  # a shape at most this fraction over its limit is a warning (shape-near), not an error
 WEIGHTS = {"under 30": 0.5, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
 STAGE_BUDGET = 12
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
@@ -82,14 +83,20 @@ def _decisions(plan):
     return found
 
 
-def _over_shape(c):
-    return f"{c['name']}: shape is {len(c['shape'])} chars > {SHAPE_MAX[c['kind']]} for {c['kind']}"
+def _over_shape(file, where, c):
+    """A contract's shape over its kind's limit: an error, or the warning shape-near within SHAPE_SLACK of it, since
+    the writer cannot count characters and a retry for a few costs more than they do."""
+    size, limit = len(c["shape"]), SHAPE_MAX[c["kind"]]
+    if size <= limit:
+        return []
+    kind = "shape-near" if size <= limit * (1 + SHAPE_SLACK) else "shape"
+    return [problem(file, where, kind, f"{c['name']}: shape is {size} chars > {limit} for {c['kind']}")]
 
 
 def _plan_shapes(plan):
     # the outline copies plan.json's contracts verbatim, so their shapes are limited where they are written
     over = [(ph["phase"], c) for ph in plan["phases"] for c in ph.get("provides", [])]
-    return [problem(F, num, "shape", _over_shape(c)) for num, c in over if len(c["shape"]) > SHAPE_MAX[c["kind"]]]
+    return [p for num, c in over for p in _over_shape(F, num, c)]
 
 
 def _registry(plan, names):
@@ -126,8 +133,7 @@ def _contracts(stages, contracts, pos):
                                  "as behaviour"))
         found += [problem(G, w, "order", f"{c['name']}: provided by {w}, used by {u}, which is not built after it")
                   for u in c["users"] if pos[w] >= pos[u]]
-        if len(c["shape"]) > SHAPE_MAX[c["kind"]]:
-            found.append(problem(G, w, "shape", _over_shape(c)))
+        found += _over_shape(G, w, c)
         if c["kind"] == "other":
             found.append(problem(G, w, "other", f"{c['name']}: kind other"
                                                 + ("" if c.get("other_reason") else " without other_reason")))

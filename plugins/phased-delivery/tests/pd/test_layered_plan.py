@@ -82,9 +82,13 @@ def test_plan_only_check(tmp_path):
     assert code == 1 and errors(rows) == {"schema"}, rows
     # the outline copies plan.json's contracts verbatim, so their shape limit is checked here
     plan = changed(layered)["plan.json"]
-    plan["phases"][0]["provides"][0]["shape"] = "x" * 201
+    plan["phases"][0]["provides"][0]["shape"] = "x" * 221
     code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
     assert code == 1 and errors(rows) == {"shape"} and [x["where"] for x in rows if x["kind"] == "shape"] == ["01"], rows
+    # at most a tenth over the limit warns and passes: a writer cannot count characters, and a retry costs more
+    plan["phases"][0]["provides"][0]["shape"] = "x" * 220
+    code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
+    assert code == 0 and [(x["kind"], x["level"]) for x in rows] == [("shape-near", "warning")], rows
     # an outline cannot edit `existing`, so a name both existing and provided fails here, before any outline is paid for
     plan = changed(layered)["plan.json"]
     plan["existing"].append({**plan["existing"][0], "name": plan["phases"][0]["provides"][0]["name"]})
