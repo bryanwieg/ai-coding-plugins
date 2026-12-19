@@ -18,7 +18,7 @@ UNKNOWN = "unknown"
 OWN = "phased-delivery@ai-coding-plugins"
 SHELL_LOG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                          "scripts", "shell-log.sh")
-# appended to every call's guide: each call has the LSP tool, whichever guide it runs
+# appended to every call's guide, whichever guide it runs
 NAVIGATION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                           "skills", "implement-in-phases", "navigation.md")
 STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")

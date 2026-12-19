@@ -49,7 +49,7 @@ Research before you split the phase into stages. This layer reads one phase
 to the unit: each function, class or block the phase changes, whole, and the
 code it relies on.
 
-1. Open every path in the phase's `files`, list its symbols, and read whole
+1. Open every path in the phase's `files`, list what it defines, and read whole
    each unit the phase changes.
 2. For each of those units, find its references and read its call sites
    outside the phase's files: at most 10 per unit, one from each calling

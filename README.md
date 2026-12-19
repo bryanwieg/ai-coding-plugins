@@ -197,9 +197,8 @@ refused for usage is undone and rerun after it; plan-in-phases checks the same
 before each review round. Each call also gets only the built-in tools Bash, Read, Edit, Write and LSP,
 no MCP servers, and no skills or slash commands, which saves about 20k tokens
 of setup on every turn.
-Every call's guide ends with `navigation.md`, which tells the agent to read Go
-and Python code through the LSP tool (symbols, definitions, references) and to
-keep text search for what a language server does not index.
+Every call's guide ends with `navigation.md`, which tells the agent to read the
+code around a line a search found before citing or relying on it.
 
 ### Planning mode
 
