@@ -15,7 +15,7 @@ SHAPE_MAX = {"function": 200, "class": 200, "error": 200, "test-helper": 200, "c
 WEIGHTS = {"under 30": 0.5, "30-150": 2, "over 150": 5}  # an edited file's; a created or deleted file weighs half
 STAGE_BUDGET = 12
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-LEVELS = ["skeleton", "interfaces", "internals", "integration", "docs"]
+LEVELS = ["skeleton", "interfaces", "internals", "tests", "integration", "docs"]
 
 
 def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None, suite: str) -> list[dict]:
@@ -37,7 +37,8 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
     kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else _quick(plan, stages)
     return (_numbering(plan) + _decisions(plan) + _registry(plan, names) + _existing_paths(plan, present, stages)
             + _plan_shapes(plan) + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
-            + _phase_depends(plan, stages, contracts) + kinds + _outcome_tests(plan, stages, pos))
+            + _phase_depends(plan, stages, contracts) + kinds + _tests_stages(plan, stages, pos)
+            + _outcome_tests(plan, stages, pos))
 
 
 def _quick(plan, stages):
@@ -186,8 +187,8 @@ def _order(sid, stages, pos):
 
 
 def _listed_tests(sid, s):
-    # only an unbuilt stage is refused: a committed stage's brief is history (D6)
-    if not s["brief"].get("tests"):
+    # only an unbuilt stage is refused: a committed stage's brief is history (D6); a tests stage lists its tests
+    if not s["brief"].get("tests") or s["brief"].get("kind") == "tests":
         return []
     return [problem(s["file"], sid, "tests", "lists tests; builders write no tests, so `tests` must be []")]
 
@@ -266,8 +267,28 @@ def _kinds(plan, stages, pos):
         elif later:
             found.append(problem(G, sid, "order", f"kind {kind} is built after {', '.join(later)}, of a later level; "
                                                   f"within a phase stage kinds follow the order "
-                                                  f"{', '.join(LEVELS[:4])}"))
+                                                  f"{', '.join(LEVELS[:-1])}"))
     return found + shape_problems(plan, stages, pos)
+
+
+def _tests_stages(plan, stages, pos):
+    # full and quick plans alike: the gate lets a tests stage change test files only, whatever the plan's size
+    docs = {ph["phase"] for ph in plan["phases"] if ph["kind"] == "docs"}
+    found = []
+    for sid, s in stages.items():
+        if s["brief"].get("kind") != "tests":
+            continue
+        G = s["file"]
+        found += [problem(G, sid, "tests-file", f"kind tests lists {f['path']}, which is not a test file; a tests "
+                                                "stage changes test files only")
+                  for f in s["brief"]["files"] if not is_test(f["path"])]
+        found += [problem(G, sid, "tests-order", f"kind tests is built at or after integration stage {p} of its "
+                                                 "phase; order it before every integration stage")
+                  for p, x in stages.items() if x["phase"] == s["phase"] and pos[p] <= pos[sid]
+                  and "integration" in (x["brief"].get("kind") or "").split("+")]
+        if s["phase"] in docs:
+            found.append(problem(G, sid, "tests-phase", "kind tests belongs to a work phase, not the docs phase"))
+    return found
 
 
 def _later_levels(stages, sid, pos):

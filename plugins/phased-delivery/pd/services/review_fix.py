@@ -29,7 +29,7 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
          ("tests", 1): "review-tests.json"}
 LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name (D5)
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
-STAGE_KINDS = ("skeleton", "interfaces", "internals", "integration", "docs")
+STAGE_KINDS = ("skeleton", "interfaces", "internals", "tests", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 _FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": []}  # a fix's first try: no step up, no try before it
 
