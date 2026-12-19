@@ -187,14 +187,14 @@ runs, or after `CLAUDE_BUILD_TASK_STALL` seconds (default 1800 s) while a
 background task is listed. A stopped call keeps `stall.md`, which says what
 stalled and what to check; [build-guide.md](plugins/phased-delivery/skills/implement-in-phases/build-guide.md)
 "When a call stalls" has the states and exits. Builders run with every
-installed plugin off, except language-server plugins and those named in
+installed plugin off, except those named in
 `CLAUDE_BUILD_PLUGINS` (comma- or space-separated `name@marketplace`), which
 keep their `settings.json` setting; phased-delivery itself is always off.
 Before each call the driver checks Claude's usage (`scripts/usage_gate.py`,
 from the status line's saved usage or the last call's rate-limit event): at
 95% or more of the 5-hour or weekly window it waits for the reset, and a call
 refused for usage is undone and rerun after it; plan-in-phases checks the same
-before each review round. Each call also gets only the built-in tools Bash, Read, Edit, Write and LSP,
+before each review round. Each call also gets only the built-in tools Bash, Read, Edit and Write (planning and read-only review calls get Read, Grep and Glob),
 no MCP servers, and no skills or slash commands, which saves about 20k tokens
 of setup on every turn.
 Every call's guide ends with `navigation.md`, which tells the agent to read the

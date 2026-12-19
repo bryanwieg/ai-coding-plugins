@@ -18,7 +18,7 @@ from pd.services.run_phase import load_json, save_json
 PLANNING_GUIDES = tuple(os.path.join(SKILLS, "plan-in-phases", name) for name in (
     "layer-plan.md", "layer-outline.md", "layer-brief.md", "architecture-reviewer.md", "outline-reviewer.md"))
 # D7: planning only, by its tools: the call reads the repository and the driver writes the plan JSON
-PLANNING_TOOLS = ("Read", "Grep", "Glob", "LSP")
+PLANNING_TOOLS = ("Read", "Grep", "Glob")
 LAYER_ROLES = {"plan": "plan", "outline": "outline", "brief": "prepare", "architecture": "review",
                "outline-review": "pass"}
 # the call folder's file naming its exchange's session id, the draft's, which every later step's run records

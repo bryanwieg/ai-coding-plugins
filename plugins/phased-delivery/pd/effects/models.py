@@ -24,7 +24,7 @@ NAVIGATION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pat
 STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-BUILD_TOOLS = ("Bash", "Read", "Edit", "Write", "LSP")
+BUILD_TOOLS = ("Bash", "Read", "Edit", "Write")
 SESSION_TOTALS = ("tokens", "output_tokens", "cache_read", "cost", "model_seconds")
 UUID_FORM = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
@@ -141,17 +141,8 @@ def _read(path: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _is_lsp(config: str, key: str, installs: list) -> bool:
-    name, _, marketplace = key.partition("@")
-    manifests = [_read(os.path.join(i.get("installPath", ""), ".claude-plugin", "plugin.json"))
-                 for i in installs if isinstance(i, dict)]
-    listing = _read(os.path.join(config, "plugins", "marketplaces", marketplace, ".claude-plugin", "marketplace.json"))
-    entries = [p for p in listing.get("plugins", []) if isinstance(p, dict) and p.get("name") == name]
-    return any("lspServers" in m for m in manifests + entries)
-
-
 def plugin_settings(say) -> dict:
-    """The builders' --settings: every installed plugin off but language servers and CLAUDE_BUILD_PLUGINS' own.
+    """The builders' --settings: every installed plugin off but CLAUDE_BUILD_PLUGINS' own.
 
     phased-delivery is always off; when the plugin list or settings cannot be read, only it is, with a warning.
     """
@@ -160,7 +151,7 @@ def plugin_settings(say) -> dict:
     try:
         installed = dict(_load(os.path.join(config, "plugins", "installed_plugins.json"))["plugins"])
         user = _read(os.path.join(config, "settings.json")).get("enabledPlugins") or {}
-        kept = {k for k in installed if k in listed or _is_lsp(config, k, installed[k] or [])} - {OWN}
+        kept = {k for k in installed if k in listed} - {OWN}
         plugins = {k: (user[k] if k in kept else False) for k in installed if k not in kept or k in user}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         say(f"pd.effects.models: cannot read the plugin list or settings ({error}); only phased-delivery is off")
