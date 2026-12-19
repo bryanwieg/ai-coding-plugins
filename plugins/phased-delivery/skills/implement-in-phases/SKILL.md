@@ -20,8 +20,9 @@ dispatches, gates and commits every stage, after the last one makes one
 `test-writer` call that writes the phase's tests ([test-writer.md](test-writer.md)),
 runs the review and its fixes
 and finishes the phase (a stage that plan-in-phases left as an outline gets its
-brief written at prepare, in a draft step and then an items step), each
-model call a headless `claude`. A brief that fails its gate is retried by
+brief at prepare: the driver writes a small stage's brief from the outline
+with no call, and any other stage's is written by a brief call, in a draft
+step and then an items step), each model call a headless `claude`. A brief that fails its gate is retried by
 resuming the failed session on the same tier. A fix on the build's model and
 effort forks the build's session; a fix on another model starts fresh. The session
 runs the driver and answers its halts; it does not dispatch, gate or commit

@@ -135,7 +135,8 @@ driver then prepares it:
 
 Prepare also writes the briefs of the outline stages: a stage file that
 holds only an outline (plan-in-phases' `run-plan.py` writes no brief) gets
-one brief call per stage, in build order, before the reviser's step above.
+its brief in build order, before the reviser's step above, from the driver
+or a brief call.
 On a stage's first try, when `driver_briefs` in `build.json` is not false
 and every file of its outline that carries load (any file but a
 documentation file or one marked `comments_only`) has `lines` `under 30`,
