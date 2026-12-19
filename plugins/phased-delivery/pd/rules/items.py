@@ -5,6 +5,9 @@ An `item` is {id, kind, evidence, rule, file}: kind `kept`, `check`, `candidate`
 <module>`, `after_run`, ...), else the rule matched; file the relied-on path, the matched stage file or the reader's
 path, else empty. A plan-layer reader adds `phase`.
 
+A step that lists items of a brief that has `checks` adds `covered_by` to each k item with a file: the checks commands
+that cover the file, computed by `with_cover`; the stage record's items never hold it.
+
 An `item answer` is {id, verdict, reason, command, file}, all strings, reason non-empty. Verdicts by kind: kept
 `covered_by_check` (the item has a file) or `kept`; check `in_checks`; candidate `pattern found`, `fact dropped` or
 `keep`; reader `affected` or `not_affected`. command is the `checks` command for `covered_by_check` and `in_checks`,
@@ -115,3 +118,10 @@ def _file(item, answer, files):
 def merged_answers(kept: list[dict], given: list[dict]) -> list[dict]:
     """kept's answers with each of given replacing the one of its id, those of new ids after them."""
     return list(({a["id"]: a for a in kept} | {a["id"]: a for a in given}).values())
+
+
+def with_cover(items: list[dict], checks: list[str]) -> list[dict]:
+    """items as a step lists them once the brief has checks: each k item with a file gains `covered_by`, the checks
+    commands the gate accepts for its `covered_by_check`; with none the item is answered `kept`."""
+    return [{**i, "covered_by": [c for c in checks if check_covers([c], i["file"])]}
+            if i["kind"] == "kept" and i["file"] else i for i in items]

@@ -250,6 +250,10 @@ items is followed by an items step, and the third failed try still halts. A
 brief retry may return `item_answers` alone when every problem names an item:
 the driver keeps the brief that failed (`failed-brief.json` in the gated call's
 folder) and replaces those answers in it by id, with no second draft.
+The items step, and a retry that keeps a brief, list with each load-fact item
+that names a file the `checks` commands covering that file (`covered_by`),
+computed by the driver, so the writer copies a command instead of judging
+coverage.
 Every call of a run uses the run's own `claude-config` folder, removed when the
 run ends and swept if a run crashed (a refreshed credentials file is copied
 back), so no session appears in the user's `claude --resume` list.

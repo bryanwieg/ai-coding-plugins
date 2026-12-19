@@ -11,7 +11,7 @@ from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
-from pd.rules.items import merged_answers
+from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
 from pd.rules.review import entry_key
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
@@ -160,10 +160,12 @@ def _brief(ctx, action):
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
     pair = args.get("pair") or route(ctx, "prepare", needs(dims), {"up": args["up"]})
     say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
-    lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
-             f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", _list_items(ctx, path, dims)),
-             *_bullets("- Plan-check problems:", args["problems"])]
     kept = _kept(args.get("after")) if args["tries"] else None
+    items = _list_items(ctx, path, dims)
+    items = with_cover(items, kept["checks"]) if kept else items  # the outline has no checks to cover with yet
+    lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
+             f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", items),
+             *_bullets("- Plan-check problems:", args["problems"])]
     again = {"step": "retry", "after": args.get("after"), "kept": bool(kept)} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
     job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
@@ -214,7 +216,8 @@ def _drafted(ctx, job, res):
     if problems or not items:
         return _brief_gated(ctx, job, problems or _phase_errors(ctx))
     _amend_run(ctx, {"result": "drafted"})
-    ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", items)], "step": "items",
+    listed = with_cover(items, draft.get("checks", []))
+    ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", listed)], "step": "items",
            "after": res["folder"]}
     step = planner.planner_call(ctx, ask, job["pair"])
     ended = _ended(ctx, ask, step)

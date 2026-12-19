@@ -16,7 +16,8 @@ The driver fills in these lines, in this order, each present when it applies:
 - Conventions: the path of the repository's CONVENTIONS.md, present only when
   that file exists
 - Items: the stage's items to answer, one JSON bullet per item (`id`, `kind`,
-  `evidence`, `rule`, `file`)
+  `evidence`, `rule`, `file`, and `covered_by` on a `k` item with a file once
+  the brief has `checks`)
 - Plan-check problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
 
 The brief call answers in two steps of one session. The draft, from the lines
@@ -143,9 +144,14 @@ step, answer every item it lists once, by its `id`, in `item_answers`. An answer
 non-empty `reason`. The verdict follows the item's kind (the letter of its
 `id`):
 
-- `k` (a declared load fact): `covered_by_check` when a command of your
-  `checks` already runs a test of the relied-on `file`, with that command in
-  `command`; else `kept`, with a reason that says why the fact stays.
+- `k` (a declared load fact): the items step lists, in the item's
+  `covered_by`, the commands of your `checks` that cover its `file` (the
+  driver computes them: a command covers a file when it names the file or a
+  test file of the file's module). With a command there, answer
+  `covered_by_check` with one of them, copied exactly, in `command`. With
+  `covered_by` empty or absent, answer `kept`, with a reason that says why the
+  fact stays; never judge coverage yourself. To have a fact covered, return
+  `brief` with a `checks` command that names a test file of that module.
 - `t` (a check rule that matches a stage file): `in_checks`, with the `checks`
   command that runs what the rule asks in `command`.
 - `c` (a routing candidate that holds): `pattern found` or `fact dropped`,
