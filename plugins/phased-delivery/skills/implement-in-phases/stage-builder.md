@@ -236,8 +236,9 @@ rules above hold where they do not say otherwise.
 - Write exactly the tests the brief's `Tests` entries list, each as `path::name`, and no others. Each test has
   the shape that "Step 2: write one test per chosen behaviour" in [test-writer.md](test-writer.md) requires of a
   test; follow that step.
-- Change no file that is not a test file (a test, a test helper or a fixture). The gate fails an attempt that
-  does, with `changes non-test files: <paths>`, and does not fail the test functions you add.
+- Change no file the gate does not count as a test file: a path under a `test/` or `tests/` folder, or named
+  `test_*`, `*_test.*`, `*.test.*` or `conftest.py`. The gate fails an attempt that does, with
+  `changes non-test files: <paths>`, and does not fail the test functions you add.
 - When a listed test fails because non-test code is wrong, leave that code as it is and stop and report the
   test, its failure and the code. Do not change the code to make the test pass, and do not weaken the test.
 - A test the brief's `unrun_tests` lists with reason `passes_after_integration` is written here and run by the
