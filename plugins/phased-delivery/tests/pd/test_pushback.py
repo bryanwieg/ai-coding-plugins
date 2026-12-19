@@ -2,7 +2,7 @@
 
 import pytest
 
-from pd.rules.items import item_problems
+from pd.rules.items import item_problems, merged_answers
 from pd.rules.load import NEEDS
 from pd.rules.pushback import routed
 
@@ -27,3 +27,9 @@ def test_unanswered_item_problem_quotes_the_item():
     found = item_problems("01.1.json", "01.1", [item], [], {"files": [], "checks": []})
     assert [(x["kind"], x["msg"]) for x in found] == [
         ("item-unanswered", "item k1 (raises coding: after_run) is not answered; answer it once")]
+
+
+def test_merged_answers_replace_by_id_and_keep_the_rest():
+    kept = [{"id": "k1", "verdict": "kept"}, {"id": "k3", "verdict": "covered_by_check"}, {"id": "c1", "verdict": "keep"}]
+    given = [{"id": "k3", "verdict": "kept"}]
+    assert merged_answers(kept, given) == [kept[0], given[0], kept[2]]

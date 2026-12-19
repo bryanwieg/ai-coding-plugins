@@ -60,3 +60,16 @@ def test_stalled_draft_rerun_takes_a_new_session_id(ctx, monkeypatch):
     assert stalled != rerun and found["session_id"] == rerun and found["result"] == "accepted"
     runs = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
     assert [(r["result"], r["session"]) for r in runs] == [("stalled", stalled), ("accepted", rerun)]
+
+
+@pytest.mark.parametrize("kept, structured, result", [
+    (True, {"item_answers": []}, "accepted"),   # the caller keeps the failed brief: the answers alone are enough
+    (True, {"brief": {}}, "accepted"),
+    (False, {"item_answers": []}, "error"),     # no brief kept: a retry has to return one
+    (True, {}, "error"),
+])
+def test_brief_retry_may_return_the_answers_alone_only_with_a_kept_brief(ctx, monkeypatch, kept, structured, result):
+    ask = {"layer": "brief", "phase": "01", "stage": "01.1", "inputs": ["- Layer: brief"], "step": "retry",
+           "kept": kept}
+    [found], _ = run(ctx, monkeypatch, [{"structured": structured}], [ask])
+    assert found["result"] == result

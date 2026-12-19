@@ -246,7 +246,10 @@ brief gets no brief call. Each layer gets three tries; a try that fails its
 gate, gives no usable output or changes a file outside the plan folder (undone,
 recorded as rejected with the paths) is retried by resuming the failed session
 with the problems, on the same model, effort and tier. A retry that creates new
-items is followed by an items step, and the third failed try still halts.
+items is followed by an items step, and the third failed try still halts. A
+brief retry may return `item_answers` alone when every problem names an item:
+the driver keeps the brief that failed (`failed-brief.json` in the gated call's
+folder) and replaces those answers in it by id, with no second draft.
 Every call of a run uses the run's own `claude-config` folder, removed when the
 run ends and swept if a run crashed (a refreshed credentials file is copied
 back), so no session appears in the user's `claude --resume` list.

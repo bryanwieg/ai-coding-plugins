@@ -11,6 +11,7 @@ from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
+from pd.rules.items import merged_answers
 from pd.rules.load import needs
 from pd.rules.review import entry_key
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
@@ -29,6 +30,7 @@ from pd.services.stats import work_report
 from pd.services import planner_call as planner
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
+KEPT = "failed-brief.json"  # in a gated brief call's folder: the brief that failed there, for an answers-only retry
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
@@ -161,12 +163,34 @@ def _brief(ctx, action):
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
              f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", _list_items(ctx, path, dims)),
              *_bullets("- Plan-check problems:", args["problems"])]
-    again = {"step": "retry", "after": args.get("after")} if args["tries"] else {}
+    kept = _kept(args.get("after")) if args["tries"] else None
+    again = {"step": "retry", "after": args.get("after"), "kept": bool(kept)} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
     job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
     res = planner.planner_call(ctx, ask, pair)
     ended = _ended(ctx, ask, res)
-    return {**ended, "folder": None, "pair": pair} if ended else _drafted(ctx, {**job, "folder": res["folder"]}, res)
+    if ended:
+        return {**ended, "folder": None, "pair": pair}
+    job = {**job, "folder": res["folder"]}
+    return _drafted(ctx, job, res) if "brief" in res["output"] else _reanswered(ctx, job, kept, res["output"])
+
+
+def _kept(after):
+    """The brief that failed its gate in the call folder a retry resumes, None without one."""
+    path = os.path.join(after, KEPT) if after else ""
+    return load_json(path) if os.path.exists(path) else None
+
+
+def _reanswered(ctx, job, kept, given):
+    """A retry that returned item_answers alone: the kept brief written again with those answers replacing its own
+    by id, and gated; no draft and no items step are paid for again."""
+    draft = {k: v for k, v in kept.items() if k != "item_answers"}
+    problems = _write_brief(ctx, job, {**draft, "item_answers": []})
+    if not problems:
+        _union(ctx, job["path"])
+        problems = _write_brief(ctx, job, {**draft, "item_answers": merged_answers(kept["item_answers"],
+                                                                                 given["item_answers"])})
+    return _brief_gated(ctx, job, problems or _phase_errors(ctx))
 
 
 def _ended(ctx, ask, res):
@@ -206,6 +230,9 @@ def _brief_gated(ctx, job, problems):
     """The gated step's run amended with problems: the outline put back on any, else the items answered;
     {problems, folder, pair}: the last accepted call's folder and pair, which a retry resumes."""
     if problems:
+        failed = load_json(job["path"])["brief"]
+        if "item_answers" in failed:  # a brief was written: a retry may answer its items alone
+            save_json(os.path.join(job["folder"], KEPT), failed)
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline, not a brief that failed
     else:
         _answer_items(job["path"], job["pair"])

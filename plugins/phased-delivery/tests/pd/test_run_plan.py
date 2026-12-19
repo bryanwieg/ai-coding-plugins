@@ -10,11 +10,11 @@ import subprocess
 from unittest import mock
 
 import pytest
-from test_layered_plan import LOAD, OUTLINE_KEYS, layered
-from test_pd_plan_check import P1, SPEC, changed
-from test_run_throughs import BUILD, fake_env, git
+from test_layered_plan import LOAD, OUTLINE_KEYS, layered, outlined
+from test_pd_plan_check import P1, SPEC, changed, write
+from test_run_throughs import BUILD, call_labels, fake_env, git
 
-from pd.cli import run_plan, select_models
+from pd.cli import run_phase, run_plan, select_models
 
 PLUGIN = Path(__file__).resolve().parents[2]
 TABLE = PLUGIN / "models.json"
@@ -148,3 +148,28 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     assert "spec.md quotes the old label." in calls[4] and "spec.md quotes the old label." in calls[6]
     notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"].get("notes", [])
     assert not any("spec.md" in n for n in notes), notes
+
+
+def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
+    """A brief whose item answer fails the gate is retried once in the same session; the retry returns the corrected
+    answer alone, and the driver gates the brief it kept: no second draft and no second items step."""
+    check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
+    write(repo, changed(layered, outlined))
+    (repo / "plan" / "build.json").write_text(json.dumps(
+        {**BUILD, "check_rules": [{"files": "app/*.py", "tests": "tests/test_limit.py"}]}))
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "plan")
+    draft = {k: v for k, v in PLANNED[P1 + "01.1.json"]["brief"].items() if k not in ("files", "item_answers")}
+
+    def answer(command):
+        return {"structured": {"item_answers": [{"id": "t1", "verdict": "in_checks", "reason": "r", "file": "",
+                                                 "command": command}]}}
+    steps = [{"structured": {"brief": {**draft, "load": LOAD}}}, answer(""), answer(check)]
+    args = [str(x) for x in (repo / "plan" / P1, "--repo", repo, "--table", TABLE, "--work", repo.parent / "work")]
+    with (mock.patch.dict(os.environ, {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}), contextlib.chdir(repo),
+          contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+        run_phase.main(args)  # halts at 01.2's brief, the steps used up
+    assert call_labels(repo.parent / "work")[:4] == ["brief-01.1", "brief-01.1-items", "brief-01.1-retry", "brief-01.2"]
+    assert [r["result"] for r in planning(repo)["runs"][:3]] == ["drafted", "failed", "accepted"]
+    stage = json.loads((repo / "plan" / P1 / "01.1.json").read_text())
+    assert stage["brief"]["goal"] == draft["goal"] and stage["brief"]["item_answers"][0]["command"] == check

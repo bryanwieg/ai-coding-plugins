@@ -32,6 +32,12 @@ also return `brief`, which then replaces the draft; an item that brief adds
 beyond the list is left unanswered and fails the gate. A draft with no items
 gets no items step and is gated with `item_answers` `[]`.
 
+A retry returns the whole `brief` again, and the items step follows as for a
+draft. The one exception: when every Plan-check problem names an item (its
+`kind` starts with `item-`), return `item_answers` alone, holding only the
+answers you change. The driver keeps the brief that failed and replaces those
+answers in it by `id`.
+
 ## Research for this layer
 
 Research before you write the brief. This layer reads one stage to the line,

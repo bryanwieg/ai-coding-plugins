@@ -110,3 +110,8 @@ def _file(item, answer, files):
     ok = named == item["file"] if files is None else named in files or named == "plan-gap"
     want = item["file"] if files is None else "a file in the stage's files or plan-gap"
     return [] if ok else [("item-file", f"item {item['id']}: affected file {named!r} is not {want}")]
+
+
+def merged_answers(kept: list[dict], given: list[dict]) -> list[dict]:
+    """kept's answers with each of given replacing the one of its id, those of new ids after them."""
+    return list(({a["id"]: a for a in kept} | {a["id"]: a for a in given}).values())

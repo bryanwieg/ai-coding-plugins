@@ -32,7 +32,8 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     models, clock and routing.
 
     A draft (step draft or none), or a retry with no after folder, starts a new session; an items step, or a retry
-    with an after folder, forks the session of that folder with the same pair, schema, tools and guide. session_id
+    with an after folder, forks the session of that folder with the same pair, schema, tools and guide. A retry
+    whose ask has `kept` true may answer with the answers part alone, its caller keeping the draft. session_id
     is the exchange's: its draft's, or a new session's own; own_session is the step's own, None when it ended with
     none, which a retry must not resume.
 
@@ -50,7 +51,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
                     "session": {"mode": "new"} if after is None else {"mode": "fork", "after": after}}}
     result, tried = _tries(ctx, job)
-    verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step)
+    verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step, bool(ask.get("kept")))
     session = _record(ctx, job, result, {**tried, "result": verdict})
     if session:
         write(os.path.join(folder, EXCHANGE), session)
@@ -148,9 +149,10 @@ def _bytes(path):
         return f.read()
 
 
-def _verdict(result, layer, step):
+def _verdict(result, layer, step, kept=False):
     """error, questions, files or accepted: files for an outline's files_request; an accepted output holds every
-    field of the part its step must fill, the answers part for an items step, the draft part for any other (D1)."""
+    field of the part its step must fill, the answers part for an items step, the draft part for any other (D1);
+    with kept, the answers part alone is accepted too."""
     out = result.structured
     if result.exit != 0 or not isinstance(out, dict):
         return "error"
@@ -160,8 +162,8 @@ def _verdict(result, layer, step):
         return "files"
     answers = {ANSWERS.get(layer)}
     fields = set(layer_schema(layer)["properties"]) - {"questions", "files_request"}
-    part = fields & answers if step == "items" else fields - answers
-    return "accepted" if part <= set(out) else "error"
+    parts = [fields & answers] if step == "items" else [fields - answers, *([fields & answers] if kept else [])]
+    return "accepted" if any(part <= set(out) for part in parts) else "error"
 
 
 def _record(ctx, job, result, outcome):
