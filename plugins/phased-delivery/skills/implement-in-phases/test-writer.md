@@ -46,6 +46,12 @@ a way of meeting these four checks. When a step and a check seem to differ, the 
 A phase gets a few tests of high value, not one per outcome. Writing fewer than the limit is right when fewer
 qualify; a report with more tests than the limit is rejected.
 
+Tests are optional: no phase requires one. A test exists only when its behaviour is left after item 2 below and
+its parts pass the four checks. When item 2 drops every behaviour, write no test and no test file, skip steps 2
+to 4 and give the report with `tests` as `[]` and each outcome under `covered` or `skipped`. The same holds when
+step 3 or step 4 deletes every test you wrote. A report with no test is complete and is not sent back for it;
+never write a test so that the phase has one.
+
 1. Group the outcomes into behaviours: what a user or another program gets from one entry point on one path.
    Outcomes that one mistake in the code would break together are one behaviour.
 2. Drop a behaviour, and say why in the report, when:
@@ -204,7 +210,7 @@ more tests than the limit, or when an outcome is missing.
 - `conventions`: rows you propose (`id`, `rule`, `source`, `effect`, `test`), `[]` when none.
 - `process`: one sentence naming a concern with these directions or the inputs, or null.
 
-Every outcome number appears in at least one of `tests`, `covered` or `skipped`. Commit nothing.
+Every outcome number appears in at least one of `tests`, `covered` or `skipped`; `tests` may be `[]`. Commit nothing.
 
 # Value rules
 

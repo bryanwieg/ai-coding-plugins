@@ -401,8 +401,8 @@ The driver runs every stage, fix, review and revise call as a headless
 - `--model`, `--effort` and `--max-budget-usd` are route's `model`,
   `effort` and `cap_usd`.
 - The fixed guide, stage-builder.md (or phase-reviewer.md and the other
-  guides), followed by navigation.md (how to read Go and Python code with
-  the LSP tool), goes in with `--append-system-prompt-file`, where the prompt
+  guides), followed by navigation.md (read the code around a line a search
+  found before citing it), goes in with `--append-system-prompt-file`, where the prompt
   cache keeps it across calls; `--exclude-dynamic-system-prompt-sections` is
   always passed so that prefix stays the same. The call's inputs are sent as
   the prompt.
@@ -451,7 +451,11 @@ one line per event.
 
 After the last stage commit and before review round 1, the driver makes one
 capped `test-writer` call ([test-writer.md](test-writer.md)) that writes at
-most `test_limit` tests from the phase's outcomes and diff. Its report is
+most `test_limit` tests from the phase's outcomes and diff. Tests are
+optional: no phase requires one. The writer writes none when no behaviour
+passes its value rules, and the test reviewer may give every new test
+`remove`; a phase that ends with no new test is built as any other, and its
+report lists each outcome without a test with the reason. Its report is
 checked and sent back once to the resumed session; a call that changes a
 non-test file other than `CONVENTIONS.md` is undone and rejected, and the
 phase goes on with no new tests. The tests are committed alone. Then, unless

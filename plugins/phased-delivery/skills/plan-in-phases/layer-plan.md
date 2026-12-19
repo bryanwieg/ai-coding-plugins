@@ -53,8 +53,7 @@ the change touches and who uses it, and no function body.
 
 1. Read the spec and the design in full.
 2. For each component, command, file or name they mention, find where it is
-   defined (workspace symbol search, or text search for a string, key or
-   option) and list the symbols of that file.
+   defined by search and list what that file defines.
 3. For each interface the change alters or relies on, open its definition,
    read its signature and docstring, and find its references. The files that
    use it are the candidates for a phase's `files` and for `existing`.
