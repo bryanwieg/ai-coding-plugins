@@ -61,12 +61,16 @@ def _fact_file(key, got):
     return got["relied"][key[len(RELIES):]] if key.startswith(RELIES) else ""
 
 
+def matched_rules(brief: dict, rules: list[dict]) -> list[tuple[dict, str]]:
+    """(rule, path) for each check rule and created or edited stage file its files pattern matches, rule then file."""
+    paths = [f["path"] for f in brief["files"] if f["action"] != "delete"]
+    return [(r, p) for r, p in itertools.product(rules, paths) if fnmatch.fnmatch(p, r["files"])]
+
+
 def _check_entries(brief, rules):
     """One entry per check rule and created or edited stage file it matches, as plan-check's checks problem."""
-    paths = [f["path"] for f in brief["files"] if f["action"] != "delete"]
-    matched = [(r, p) for r, p in itertools.product(rules, paths) if fnmatch.fnmatch(p, r["files"])]
     return [{"evidence": f"{p} matches check rule {r['files']}; a check must run {r['tests']}", "rule": r["files"],
-             "file": p} for r, p in matched]
+             "file": p} for r, p in matched_rules(brief, rules)]
 
 
 def _numbered(kind, entries):

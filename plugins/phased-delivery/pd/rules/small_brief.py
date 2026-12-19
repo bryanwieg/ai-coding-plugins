@@ -1,7 +1,6 @@
 """The brief the driver writes itself for a small outline stage, without a brief call."""
 
-import fnmatch
-
+from pd.rules.items import matched_rules
 from pd.rules.load import check_covers, no_load
 from pd.rules.stage_checks import GOAL_MAX
 
@@ -32,15 +31,10 @@ def _checks(outline, rules, test_command):
     """The test command followed by the tests of each check rule a created or edited file matches, once each; [] when
     no rule matches, so the whole suite never runs as a stage check; None when one matches and no test command is
     set."""
-    paths = [f["path"] for f in outline["files"] if f["action"] != "delete"]
-    tests = list(dict.fromkeys(r["tests"] for r in rules if _matches(r, paths)))
+    tests = list(dict.fromkeys(r["tests"] for r, _ in matched_rules(outline, rules)))
     if not tests:
         return []
     return [" ".join([test_command, *tests])] if test_command else None
-
-
-def _matches(rule, paths):
-    return any(fnmatch.fnmatch(p, rule["files"]) for p in paths)
 
 
 def _answer(item, checks):
