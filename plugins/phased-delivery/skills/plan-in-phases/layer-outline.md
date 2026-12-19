@@ -129,7 +129,12 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   the stage it depends on, not after the previous one by habit.
 - `files`: every path the stage changes, with `action`, `role` and `lines`
   (`under 30`, `30-150` or `over 150`) as the phase's `files` in plan.json
-  give them. Stages that run in parallel share no file. A stage weighs 0.5, 2 or 5
+  give them: the code lines the stage adds or rewrites in the file, comment
+  lines and the lines of a documentation file not counted. Set
+  `comments_only` `true` on a file in which the stage changes only comments,
+  and leave it out otherwise; such a file and a documentation file carry no
+  load (see "Load-free files" in [model-selection.md](model-selection.md)).
+  Stages that run in parallel share no file. A stage weighs 0.5, 2 or 5
   per edited file by its `lines` (half that for a created or deleted file) and
   may not pass 12; an internals stage adds up to about 100-300 changed lines.
 - `provides`: each contract the stage builds that another stage, existing code

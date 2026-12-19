@@ -468,7 +468,8 @@ def _stage_tiers(rows, found):
 
 def _tiered(rows, s):
     pick, _ = choose(rows, "build", needs(s["dims"]), STILL, False)
-    return {**s, "tier": pick, **routed(rows, s["brief"], s["dims"], pick["tier"])}
+    brief_pick, _ = choose(rows, "brief", needs(s["dims"]), STILL, False)
+    return {**s, "tier": pick, "brief_tier": brief_pick, **routed(rows, s["brief"], s["dims"], pick["tier"])}
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:

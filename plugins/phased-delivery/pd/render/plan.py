@@ -81,13 +81,15 @@ def render_stage(sid: str, s: dict, plan: dict, stages: dict, proves: dict) -> l
 
 
 def _outline_lines(sid, s, contracts):
-    """An outline stage's section: its outline, needs and tier; prepare writes the rest of its brief."""
+    """An outline stage's section: its outline, needs, tier and the brief call's pick; prepare writes the rest of its
+    brief."""
     b = s["brief"]
     tier = [f"Tier: {s['tier']['model']} {s['tier']['effort']}"] if "tier" in s else []
+    pick = f"{s['brief_tier']['model']} {s['brief_tier']['effort']}" if "brief_tier" in s else "written at prepare"
     return (["", f"## {sid} {b['title']}".rstrip(), "", f"Kind: {b.get('kind', '-')}", f"Order: {b['order']}",
              "", "Contracts:"] + contracts
             + ["", "Files:"] + bullets(b["files"], _file_line)
-            + ["", _load_line(s)] + tier + ["", "Brief: written at prepare"])
+            + ["", _load_line(s)] + tier + ["", f"Brief: {pick}"])
 
 
 def _decision_note(x):

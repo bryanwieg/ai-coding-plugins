@@ -73,11 +73,12 @@ def test_load_matches(tmp_path):
     for brief, (expected, needs, args) in zip(given, OLD, strict=True):
         dims = service.dimensions(brief, git, base)
         # pd counts only the brief's own substantive files' modules, the old script every file's and its cited
-        # files' too; pd holds no deleted file in context
-        deleted = sum(len((tmp_path / f["path"]).read_text().splitlines()) for f in brief["files"]
-                      if f["action"] == "delete")
-        assert dims["context_lines"] == expected["context_lines"] - deleted, brief["title"]
-        assert without(dims) == without(expected), brief["title"]
+        # files' too; pd holds no deleted file in context, and counts no load-free file (README.md)
+        unheld = sum(len((tmp_path / f["path"]).read_text().splitlines()) for f in brief["files"]
+                     if f["action"] == "delete" or rules.no_load(f))
+        assert dims["context_lines"] == expected["context_lines"] - unheld, brief["title"]
+        free = sum(rules.MIDPOINTS[f["lines"]] for f in brief["files"] if rules.no_load(f))
+        assert without(dims) == without({**expected, "change_lines": expected["change_lines"] - free}), brief["title"]
         # coding now counts writing difficulty alone: none of these crosses with no pattern or runs after
         assert dims["reasoning"] == 0, brief["title"]
         # span now adds the moved items: the wide brief's relies_on module no check covers

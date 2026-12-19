@@ -28,7 +28,7 @@ def module_of(path: str) -> str:
 
 def no_load(f: dict) -> bool:
     """True for a brief `files` entry that carries no load: a documentation file or a comments-only change."""
-    return False
+    return f["path"].endswith(DOCS) or f.get("comments_only", False)
 
 
 def cited(where: str) -> tuple[str, int] | None:
@@ -96,7 +96,7 @@ def modules(brief: dict) -> set[str]:
     """The modules of the brief's own substantive files, not of the files its context cites: a source file is its
     path without the extension; a test file is the source file whose stem it names, else that stem."""
     moved = {os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"}
-    paths = [f["path"] for f in brief["files"] if not f["path"].endswith(DOCS) and substantive(f, moved)]
+    paths = [f["path"] for f in brief["files"] if not no_load(f) and substantive(f, moved)]
     sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
     return {sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
 

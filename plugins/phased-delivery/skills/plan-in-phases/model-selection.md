@@ -92,8 +92,8 @@ test of `auth`: span 5, modules 1.
 
 ### Context volume: lines the builder must hold
 
-Context lines are the length at the base of each file the stage edits,
-docs included (a deleted file is not held), plus the lines of each range cited in `context`
+Context lines are the length at the base of each file the stage edits
+that carries load (a deleted file is not held), plus the lines of each range cited in `context`
 and `relies_on` in a file outside the stage's files, each range once. A
 created file adds nothing. At dispatch the driver also estimates the
 call's prompt: the characters of its guide and inputs over 4, in tokens.
@@ -110,6 +110,16 @@ stage that only moves or rewrites tests still needs the tokens to do it.
 
 Example: `app/ratelimit.py` 90, `app/views/login.py` 15 and a created
 test file of `30-150` 90: change lines 195.
+
+### Load-free files
+
+A documentation file (`.md`, `.rst`, `.txt`) and a file whose
+`comments_only` is `true` carry no load: each counts as no edited file,
+no module, no change lines and no held context lines, and does not lift
+the `under 30` cap on thinking. A stage whose every file is one of these
+has all six dimensions at 0, whatever its contracts, load facts and
+checks, so its build routes to the lowest tier offered; the prompt-size
+floor on context still applies.
 
 ## Needs
 
@@ -161,6 +171,11 @@ ladder is the standard tiers the session offers, lowest first.
   else the `review` pick.
 - **`prepare`**: the prepare review: one tier below the stage's `build`
   tier, and never below tier 1.
+- **`brief`**: the brief call of an outline stage: the lower of the
+  stage's `build` tier and tier 1, whatever the retry's `up` step; with
+  that tier not offered, the highest offered tier below it, else the
+  lowest offered tier. phase.md shows the pick on the stage's `Brief:`
+  line.
 - **`revise`**: the reviser: the lowest standard tier rated comprehension 2
   and context 2, whatever built the stage.
 

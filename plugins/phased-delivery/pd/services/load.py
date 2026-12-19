@@ -9,9 +9,10 @@ import os
 
 from pd.data.plan import is_test
 from pd.effects.system import Git
-from pd.rules.load import DOCS, MIDPOINTS, SECURITY, cited, module_of, modules, reasoning, span_items
+from pd.rules.load import MIDPOINTS, SECURITY, cited, module_of, modules, no_load, reasoning, span_items
 
 SHORT_THINKING = 2  # the most thinking items counted for a stage whose every file changes under 30 lines
+DIMENSIONS = ("reasoning", "span", "modules", "context_lines", "thinking", "change_lines")
 
 
 def _read(git: Git, *args: str) -> str:
@@ -41,9 +42,10 @@ def thinking(brief: dict, git: Git, base: str) -> int:
     load = brief.get("load")
     if load is None:
         return brief["model_basis"]["K"]
-    files = brief["files"]
-    edited = [f["path"] for f in files
-              if f["action"] == "edit" and not is_test(f["path"]) and not f["path"].endswith(DOCS)]
+    files = _loaded(brief)
+    if not files:
+        return 0
+    edited = [f["path"] for f in files if f["action"] == "edit" and not is_test(f["path"])]
     distinct = {(b.get("target"), b.get("given"), b.get("when")) for b in brief.get("behaviour", [])}
     secure = bool(SECURITY & set(load["semantics"]))
     count = sum([any(untested(git, base, p) for p in edited),
@@ -58,17 +60,25 @@ def thinking(brief: dict, git: Git, base: str) -> int:
 def context_lines(brief: dict, git: Git, base: str) -> int:
     own = {f["path"] for f in brief["files"]}
     held = sum(len(_read(git, "show", f"{base}:{f['path']}").splitlines())
-               for f in brief["files"] if f["action"] == "edit")  # a deleted file need not be held
+               for f in _loaded(brief) if f["action"] == "edit")  # a deleted file need not be held
     citations = brief.get("context", {}).get("code_read", []) + brief.get("load", {}).get("relies_on", [])
     ranges = {(c["where"], cited(c["where"])) for c in citations if cited(c["where"])}
     return held + sum(n for _, (path, n) in ranges if path not in own)
 
 
 def dimensions(brief: dict, git: Git, base: str) -> dict:
-    """reasoning, span, modules, context_lines, thinking and change_lines of the brief at base."""
+    """reasoning, span, modules, context_lines, thinking and change_lines of the brief at base; all 0 for a brief
+    whose every file is load-free, whatever its contracts, load facts and checks."""
+    if not _loaded(brief):
+        return dict.fromkeys(DIMENSIONS, 0)
     mods = modules(brief)
     contracts = {p["name"] for p in brief["provides"]} | set(brief["uses"])
     span = len(mods) + len(contracts) + len(span_items(brief))
     return {"reasoning": reasoning(brief), "span": span, "modules": len(mods),
             "context_lines": context_lines(brief, git, base), "thinking": thinking(brief, git, base),
-            "change_lines": sum(MIDPOINTS[f["lines"]] for f in brief["files"])}  # tests too: a test-only stage still works
+            "change_lines": sum(MIDPOINTS[f["lines"]] for f in _loaded(brief))}  # tests too: a test-only stage still works
+
+
+def _loaded(brief):
+    """The brief's files that carry load: neither a documentation file nor a comments-only change."""
+    return [f for f in brief["files"] if not no_load(f)]

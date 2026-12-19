@@ -117,7 +117,11 @@ def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[d
 
 
 def brief(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
-    return rows[0], "brief: mock rule"
+    del request  # a brief call takes no retry step: its stage is work a tier-1 model can build
+    tiers = ladder(rows)
+    base = build_tier(rows, needs)
+    fit = [t for t in tiers if t <= min(base, 1)] or tiers[:1]
+    return row_at(rows, fit[-1], fast), f"brief: the lower of the build pick's tier {base} and tier 1, tier {fit[-1]}"
 
 
 def plan(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
