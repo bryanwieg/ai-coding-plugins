@@ -49,6 +49,12 @@ Research before you split the phase into stages. This layer reads one phase
 to the unit: each function, class or block the phase changes, whole, and the
 code it relies on.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Send the tool calls that do not need each other's output
+in one message: every file the inputs already name, and every search whose
+term you already know. Start a new turn only for a call whose input depends on
+output you have not seen yet.
+
 1. Open every path in the phase's `files`, list what it defines, and read whole
    each unit the phase changes.
 2. For each of those units, find its references and read its call sites

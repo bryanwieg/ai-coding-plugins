@@ -51,6 +51,12 @@ Research before you write a phase; do not draft a field and check it
 afterwards. This layer reads wide and stops at the signature: every interface
 the change touches and who uses it, and no function body.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Send the tool calls that do not need each other's output
+in one message: every file the inputs already name, and every search whose
+term you already know. Start a new turn only for a call whose input depends on
+output you have not seen yet.
+
 1. Read the spec and the design in full.
 2. For each component, command, file or name they mention, find where it is
    defined by search and list what that file defines.

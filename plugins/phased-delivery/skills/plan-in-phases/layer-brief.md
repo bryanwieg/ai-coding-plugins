@@ -45,6 +45,12 @@ Research before you write the brief. This layer reads one stage to the line,
 as the code is now. Stages have been built since the outline was written, so
 nothing the outline says about the code counts as read here.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Send the tool calls that do not need each other's output
+in one message: every file the inputs already name, and every search whose
+term you already know. Start a new turn only for a call whose input depends on
+output you have not seen yet.
+
 1. Open every path in the stage's `files` and read whole each unit the stage
    changes.
 2. Open each `load` citation and the definition of each contract in `uses`.
