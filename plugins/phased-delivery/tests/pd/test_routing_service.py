@@ -49,16 +49,15 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().err == f"[driver-script] Fable off: Fable week {rules.FABLE_METER_LIMIT:g}% used\n"
 
 
-@pytest.mark.parametrize("role, needs, up, name", [
-    ("brief", "2", "0", "sonnet high"),
-    ("build", "2", "0", "opus high"),
-    ("brief", "0", "1", "haiku high"),
+@pytest.mark.parametrize("role, needs, name", [
+    ("brief", "2", "sonnet high"),
+    ("build", "2", "opus high"),
 ])
-def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, up, name):
-    """The brief role takes the lower of the build's tier and tier 1, whatever --up."""
+def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name):
+    """The brief role takes the lower of the build's tier and tier 1."""
     p = plan(tmp_path)
     kinds = ("coding", "comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", role,
-            "--needs", ",".join(f"{k}:{needs}" for k in kinds), "--up", up]
+            "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
     select_models.main(argv)
     assert json.loads(capsys.readouterr().out)["name"] == name
