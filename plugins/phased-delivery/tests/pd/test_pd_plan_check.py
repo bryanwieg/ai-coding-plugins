@@ -254,7 +254,7 @@ def test_passes(tmp_path, change, flags):
 
 
 # --- a tests stage: (id, its order, its extra file, kind of its phase, error kinds expected) ----------------------
-def tests_stage(order, extra, phase_kind):
+def _tests_stage(order, extra, phase_kind):
     """01.1 internals, 01.2 a tests stage listing tests/test_limit.py (and extra), 01.3 integration; 01.2's phase is
     of kind phase_kind."""
     def change(f):
@@ -284,7 +284,7 @@ TESTS_STAGE = [
 @pytest.mark.parametrize("order, extra, phase_kind, expected", [r[1:] for r in TESTS_STAGE],
                          ids=[r[0] for r in TESTS_STAGE])
 def test_tests_stage_checked(tmp_path, order, extra, phase_kind, expected):
-    code, rows, _ = run(tmp_path, changed(tests_stage(order, extra, phase_kind)))
+    code, rows, _ = run(tmp_path, changed(_tests_stage(order, extra, phase_kind)))
     found = {k for k in errors(rows) if k.startswith("tests-") or k == "order"}
     assert found == expected, rows
     assert code == (1 if expected else 0), rows
