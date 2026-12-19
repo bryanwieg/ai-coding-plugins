@@ -452,7 +452,12 @@ one line per event.
 After the last stage commit and before review round 1, the driver makes one
 capped `test-writer` call ([test-writer.md](test-writer.md)) that writes at
 most `test_limit` tests from the phase's outcomes and diff. Tests are
-optional: no phase requires one. The writer writes none when no behaviour
+optional: no phase requires one of the step's own. A test a `tests` stage
+wrote is required by the plan: the writer counts the outcomes those stages
+cover as covered and writes no test for them, the lists of existing tests given
+to the writer and the test reviewer leave out the `tests` stages' test files,
+and the test reviewer never gives `cut` or `remove` to such a test. The writer
+writes none when no behaviour
 passes its value rules, and the test reviewer may give every new test
 `remove`; a phase that ends with no new test is built as any other, and its
 report lists each outcome without a test with the reason. Its report is
@@ -501,7 +506,9 @@ function):
   line naming the stage kinds present in the phase (each level of a joined
   kind once, in level order), the phase's `phase.md` and, last, the context
   pack of every stage of the phase without Helpers and Headroom, its diff
-  also made with `--function-context`, and the earlier calls' handoffs; it
+  also made with `--function-context`, and the earlier calls' handoffs; a
+  test a `tests` stage lists that is missing or weakened is a finding (only a
+  `tests` stage's commit may add test functions); it
   gives its report as structured output, from which the driver writes
   `review.json`;
 - structure, the code-reviewer: [code-reviewer.md](code-reviewer.md), with the
@@ -556,7 +563,9 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   attempt's `tests_outside`, committed with it and listed in the report's
   `Fix test files:` section. An attempt, build or fix, whose change adds a
   test function fails the gate with `adds tests: file::name`: builders
-  write no tests. A first build and a reopened stage's rebuild
+  write no tests, except a stage of kind `tests`, whose attempt may add test
+  functions to test files and fails the gate with `changes non-test files:
+  <paths>` for any non-test path it changes. A first build and a reopened stage's rebuild
   are recorded with no test paths: any outside test file they change fails
   with `changed files outside the stage`. A fix that removes a Python
   `test_*` function or `Test*` class's `test_*` method, or a Go
