@@ -4,6 +4,8 @@ and paths."""
 import itertools
 import re
 
+from pd.data.plan import is_test
+
 TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+(test_\w+)|^func[ \t]+(Test\w+)", re.MULTILINE)
 
 
@@ -40,15 +42,24 @@ def _test_names(text):
     return list(dict.fromkeys(a or b for a, b in TEST_DEF.findall(text)))
 
 
+def barred(kind: str | None, changed: list[str], added: list[str]) -> str:
+    """The why of the changes a stage of kind may not make, else "": a `tests` stage's changed non-test paths, any
+    other stage's added tests (builders write none)."""
+    if kind == "tests":
+        others = [p for p in changed if not is_test(p)]
+        return f"changes non-test files: {', '.join(others)}" if others else ""
+    return f"adds tests: {', '.join(added)}" if added else ""
+
+
 def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[str],
-            added: tuple[str, ...] | list[str] = ()) -> tuple[str, str]:
+            barred: str = "") -> tuple[str, str]:
     """(result, why) of an attempt: stopped on build exit 8, error on another non-zero exit, failed on
-    outside paths, added tests (builders write none), a failed check or a high measured finding, else accepted."""
+    outside paths, barred's why when not empty, a failed check or a high measured finding, else accepted."""
     return next((result, why) for hit, result, why in (
         (exit == 8, "stopped", "budget reached"),
         (exit != 0, "error", f"build exit {exit}"),
         (bool(outside), "failed", f"changed files outside the stage: {', '.join(outside)}"),
-        (bool(added), "failed", f"adds tests: {', '.join(added)}"),
+        (bool(barred), "failed", barred),
         (any(c["exit"] for c in checks), "failed", "check failed"),
         (any(f["level"] == "high" for f in measured), "failed", "measured"),
         (True, "accepted", "")) if hit)

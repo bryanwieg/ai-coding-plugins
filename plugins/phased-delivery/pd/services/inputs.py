@@ -9,6 +9,7 @@ from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
 from pd.rules.driver import PASSES
 from pd.rules.gate import scope
+from pd.rules.phase_tests import stage_tests
 from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages, say
 from pd.services.sources import imported
 
@@ -211,18 +212,23 @@ def _test_writer(ctx, sid, extra):
 
 
 def _existing_tests(ctx, base):
-    """(test file, the changed non-test files it imports) of each tracked Python or Go test file importing one."""
+    """(test file, the changed non-test files it imports) of each tracked Python or Go test file importing one, the
+    files of the phase's tests stages left out."""
     changed = {p for p in ctx.git.changed_since(base) if not is_test(p)}
-    tests = sorted(t for t in ctx.git.tracked() if is_test(t) and t.endswith((".py", ".go")))
+    required = set(stage_tests(read_stages(ctx))[0])
+    tests = sorted(t for t in ctx.git.tracked() if is_test(t) and t.endswith((".py", ".go")) and t not in required)
     hits = [(t, sorted(changed & set(imported(ctx.top, t)))) for t in tests]
     return [(t, found) for t, found in hits if found]
 
 
 def _outcomes(ctx):
-    """The outcomes group: the plan outcomes whose phase is this phase."""
+    """The outcomes group: the plan outcomes whose phase is this phase, then the ones its tests stages cover."""
     number = phase_number(ctx)
     outcomes = [x for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"] if x.get("phase") == number]
-    return "outcomes", "plan.json outcomes", render.nested("Outcomes of the phase", outcomes, render.outcome_line)
+    covered = stage_tests(read_stages(ctx))[1]
+    line = [f"- Outcomes the phase's tests stages cover; count them as covered: {', '.join(covered)}"]
+    listed = render.nested("Outcomes of the phase", outcomes, render.outcome_line)
+    return "outcomes", "plan.json outcomes", [*listed, *(line if covered else [])]
 
 
 def _brief_lines(brief):

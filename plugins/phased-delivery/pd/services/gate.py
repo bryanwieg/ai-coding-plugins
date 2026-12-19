@@ -97,14 +97,16 @@ class Gate:
         s = pin_revision(_buildable(stages, a))
         uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
-        outside, tests_outside = self._outside(self.git.changed_paths(), allowed, a.fix, a.fix_tests)
-        added = self.added_tests(pj["record"]["preexisting"])
-        gated = not a.exit_code and not outside and not added
+        changed = self.git.changed_paths()
+        outside, tests_outside = self._outside(changed, allowed, a.fix, a.fix_tests)
+        barred = rules.barred(s["brief"].get("kind"), self._outside(changed, pj["record"]["preexisting"])[0],
+                              self.added_tests(pj["record"]["preexisting"]))
+        gated = not a.exit_code and not outside and not barred
         if gated and s["brief"]["checks"] and on_checks:
             on_checks()
         checks, check_fields = self._gate_checks(a, s["brief"]["checks"], gated)
         found = self._measured(pj, s["brief"]) if gated else {"findings": []}
-        result, why = rules.verdict(a.exit_code, checks, found["findings"], outside, added)
+        result, why = rules.verdict(a.exit_code, checks, found["findings"], outside, barred)
         # a fix's rebuild is never blamed: it would blame a later stage and loop through the reviser
         blame = self._blame(a.stage, checks) if why == "check failed" and not a.fix else {}
         saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,

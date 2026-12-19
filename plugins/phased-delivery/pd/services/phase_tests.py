@@ -11,7 +11,7 @@ from pd.data.settings import load_settings
 from pd.measure import test_assertions
 from pd.measure.lint import lint_findings
 from pd.rules.gate import scope
-from pd.rules.phase_tests import drop_test, reviewer_verdicts, writer_problems
+from pd.rules.phase_tests import drop_test, reviewer_verdicts, stage_tests, writer_problems
 from pd.services.calls import call, record_charged, route
 from pd.services.review_fix import NAMES, file_owners, table_action
 from pd.services.review_report import write_review
@@ -198,7 +198,8 @@ def _checked(ctx, res, outcomes):
         return []
     new = ctx.gate.added_tests(phase_record(ctx)["preexisting"])
     assertions = {t: test_assertions(ctx.top, *t.split("::", 1)) for t in new}
-    return writer_problems(res["report"], outcomes, assertions, ctx.settings.get("test_limit", 3))
+    covered = stage_tests(read_stages(ctx))[1]
+    return writer_problems(res["report"], outcomes, assertions, ctx.settings.get("test_limit", 3), covered)
 
 
 def _kept(ctx, pair, rejected):
