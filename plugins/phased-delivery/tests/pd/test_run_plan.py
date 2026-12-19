@@ -174,3 +174,42 @@ def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
     assert [r["result"] for r in planning(repo)["runs"][:3]] == ["drafted", "failed", "accepted"]
     stage = json.loads((repo / "plan" / P1 / "01.1.json").read_text())
     assert stage["brief"]["goal"] == draft["goal"] and stage["brief"]["item_answers"][0]["command"] == check
+
+
+def brief_run(repo, build):
+    """run_phase on phase 01 of the planned repository with build.json = BUILD plus build, the fake claude holding
+    01.1's brief answers only; returns the feed. The steps run out at 01.2's brief call, when it makes one."""
+    write(repo, changed(layered, outlined))
+    (repo / "plan" / "build.json").write_text(json.dumps({**BUILD, **build}))
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "plan")
+    check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
+    draft = {k: v for k, v in PLANNED[P1 + "01.1.json"]["brief"].items() if k not in ("files", "item_answers")}
+    answer = {"structured": {"item_answers": [{"id": "t1", "verdict": "in_checks", "reason": "r", "file": "",
+                                               "command": check}]}}
+    steps = [{"structured": {"brief": {**draft, "load": LOAD}}}, answer]
+    args = [str(x) for x in (repo / "plan" / P1, "--repo", repo, "--table", TABLE, "--work", repo.parent / "work")]
+    out = io.StringIO()
+    with (mock.patch.dict(os.environ, {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}), contextlib.chdir(repo),
+          contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)):
+        run_phase.main(args)
+    return out.getvalue()
+
+
+RULES = [{"files": "app/*.py", "tests": "tests/test_limit.py"}]
+
+
+@pytest.mark.parametrize("build, driver", [
+    ({"test_command": "pytest", "check_rules": RULES}, True),
+    ({"test_command": "pytest", "check_rules": RULES, "driver_briefs": False}, False),
+    ({"check_rules": RULES}, False),
+])
+def test_small_stage_brief_written_by_the_driver_or_the_brief_call(repo, build, driver):
+    """A small outline stage's brief is written by the driver when driver_briefs is on and its checks can be
+    written; otherwise the brief call writes it."""
+    feed = brief_run(repo, build)
+    labels = call_labels(repo.parent / "work")
+    record = json.loads((repo / "plan" / P1 / "01.2.json").read_text()).get("record", {})
+    assert ("brief-01.2" in labels) == (not driver)
+    assert record.get("brief_by") == ("driver" if driver else None)
+    assert ("brief 01.2: written by the driver" in feed) == driver

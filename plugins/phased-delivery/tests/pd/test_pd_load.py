@@ -116,3 +116,14 @@ def test_untested_skips_a_file_type_the_repository_does_not_test(tmp_path):
                                                                                    "app/a.py", "q", "run")]}])
     git = Git(str(tmp_path), Runner())
     assert [service.untested(git, base, p) for p in ("bin/tool.sh", "app/core.py", "run")] == [False, True, True]
+
+
+def test_documentation_and_comments_only_files_carry_no_load(tmp_path):
+    """A stage of a documentation file and a comments-only change has every dimension 0, whatever its contracts and
+    load facts."""
+    wide = briefs()[1]
+    base = repository(tmp_path, [wide])
+    files = [{"path": "README.md", "action": "edit", "lines": "30-150"},
+             {"path": "app/core.py", "action": "edit", "lines": "30-150", "comments_only": True}]
+    only = {**wide, "files": files, "uses": ["g"], "load": {**wide["load"], "after_run": True}}
+    assert service.dimensions(only, Git(str(tmp_path), Runner()), base) == dict.fromkeys(service.DIMENSIONS, 0)
