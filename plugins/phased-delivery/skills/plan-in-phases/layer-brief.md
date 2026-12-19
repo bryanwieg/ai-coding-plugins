@@ -173,6 +173,9 @@ nothing else.
 
 Each of these has failed a brief before; check the answer against each.
 
+- A plan.json decision id (`D<n>`) of a decision whose `phases` lists neither
+  this phase nor `all`: the phase's files do not define it, so the reader
+  cannot look it up. Say what the decision settles in words instead.
 - A failure of jumping to code: a `behaviour` item, `shape` or `done_when` that
   gives a loop, a statement order or a private helper instead of what a test
   observes; or a stage that writes logic in an `interfaces` or `skeleton`

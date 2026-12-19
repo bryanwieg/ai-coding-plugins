@@ -85,6 +85,11 @@ def test_plan_only_check(tmp_path):
     plan["phases"][0]["provides"][0]["shape"] = "x" * 201
     code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
     assert code == 1 and errors(rows) == {"shape"} and [x["where"] for x in rows if x["kind"] == "shape"] == ["01"], rows
+    # an outline cannot edit `existing`, so a name both existing and provided fails here, before any outline is paid for
+    plan = changed(layered)["plan.json"]
+    plan["existing"].append({**plan["existing"][0], "name": plan["phases"][0]["provides"][0]["name"]})
+    code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
+    assert code == 1 and errors(rows) == {"existing"}, rows
 
 
 def gated(f):

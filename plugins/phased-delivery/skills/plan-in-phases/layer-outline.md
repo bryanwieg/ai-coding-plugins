@@ -195,6 +195,9 @@ its brief was already built.
 
 Each of these has failed an outline before; check the answer against each.
 
+- A plan.json decision id (`D<n>`) of a decision whose `phases` lists neither
+  this phase nor `all`: the phase's files do not define it, so the reader
+  cannot look it up. Say what the decision settles in words instead.
 - A failure of jumping to code: a `shape`, `files` role, `provides` entry or
   `load` fact that holds a function body, an expression, a statement order or
   a private helper, or a stage that begins logic before the contracts exist.
