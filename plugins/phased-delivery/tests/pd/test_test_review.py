@@ -60,9 +60,12 @@ def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path)
     assert [(x["kind"], x["file"], x["line"]) for x in found] == [("lint", "tests/test_new.py", 2)]
 
 
-def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_path):
-    """An outcome a committed tests stage covers is no send-back of the writer, and the writer and the reviewer are
-    shown the tests stage's test file as required and among the existing tests."""
+REQUIRED = "import src.one\n\n\ndef test_req():\n    assert src.one.X == 1\n"
+
+
+def required_repo(tmp_path):
+    """(repo, the steps up to the test step) of a phase whose stage 01.2, of kind tests, writes tests/test_req.py for
+    O1, with O2 left to the test step."""
     outcomes = [{**PLAN["outcomes"][0], "phase": "01"}, {**PLAN["outcomes"][0], "id": "O2", "phase": "01"}]
     phases = [{**PLAN["phases"][0], "kind": "work"},
               {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]
@@ -75,13 +78,20 @@ def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_pa
     repo = make_repo(tmp_path, {"01.1": first, "01.2": second}, plan={**PLAN, "outcomes": outcomes, "phases": phases},
                      more={"02-docs/phase.json": PHASE_JSON, "02-docs/02.1.json": docs})
     one = {"files": {"src/one.py": "X = 1\n"}, "structured": build_report("src/one.py")}
-    req = {"files": {"tests/test_req.py": "import src.one\n\n\ndef test_req():\n    assert src.one.X == 1\n"},
+    req = {"files": {"tests/test_req.py": REQUIRED},
            "structured": build_report("tests/test_req.py")}
+    return repo, [HAPPY[0], one, req]
+
+
+def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_path):
+    """An outcome a committed tests stage covers is no send-back of the writer, and the writer and the reviewer are
+    shown the tests stage's test file as required and among the existing tests."""
+    repo, steps = required_repo(tmp_path)
     test = written("test_a", "assert 1 == 1")
     test["outcomes"] = ["O2"]
     writer = writer_step("def test_a():\n    assert 1 == 1\n", test)
     reviewed = {"structured": {"tests": [verdict("test_a", "keep")], "process": None}}
-    built(drive(repo, [HAPPY[0], one, req, writer, reviewed, *HAPPY[3:]]))
+    built(drive(repo, [*steps, writer, reviewed, *HAPPY[3:]]))
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer"]
     for label in ("test-writer", "test-reviewer"):
@@ -114,3 +124,17 @@ def test_fact_sheet_keep_rate_per_phase_and_plan():
 ])
 def test_dropped_test_leaves_valid_file(text, expect):
     assert drop_test("tests/test_x.py", text, "test_b") == expect
+
+
+def test_writer_changing_a_tests_stage_file_is_undone(tmp_path):
+    """A writer call that edits a tests stage's test file is rejected and undone: the file and no new test stay."""
+    repo, steps = required_repo(tmp_path)
+    test = written("test_a", "assert 1 == 1")
+    test["outcomes"] = ["O2"]
+    writer = writer_step("def test_a():\n    assert 1 == 1\n", test)
+    writer["files"]["tests/test_req.py"] = REQUIRED + "\n\ndef test_more():\n    assert src.one.X\n"
+    built(drive(repo, [*steps, writer, *HAPPY[3:]]))
+    assert read(repo, "phase.json")["record"]["tests"]["writer"]["rejected"] == (
+        "it changed a tests stage's test file: tests/test_req.py")
+    assert (repo / "tests/test_req.py").read_text() == REQUIRED
+    assert not (repo / NEW).exists()

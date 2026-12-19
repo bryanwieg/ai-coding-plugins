@@ -456,8 +456,8 @@ optional: no phase requires one of the step's own. A test a `tests` stage
 wrote is required by the plan: the writer counts the outcomes those stages
 cover as covered and writes no test for them, the inputs of the writer and the
 test reviewer name the `tests` stages' test files as required and list them
-among the existing tests, the writer never edits them or repeats what they
-assert, and the test reviewer never gives `cut` or `remove` to such a test. The writer
+among the existing tests, the writer never repeats what they assert, the driver
+rejects and undoes a writer call that leaves one of them changed, and the test reviewer never gives `cut` or `remove` to such a test. The writer
 writes none when no behaviour
 passes its value rules, and the test reviewer may give every new test
 `remove`; a phase that ends with no new test is built as any other, and its

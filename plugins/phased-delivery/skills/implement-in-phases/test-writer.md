@@ -12,7 +12,7 @@ another program can observe, as `<id> <title>: <observable> Check: <how_to_check
 `- Conventions:` (the path of its conventions file). A later send-back adds `- The last report's problems:`. When the phase has `tests` stages, the outcomes group ends
 with `- Test files the phase's tests stages wrote, required by the plan; never change them: <files>` and
 `- Outcomes the phase's tests stages cover; count them as covered: <ids>`. Write no test for those outcomes and
-give them no `tests`, `covered` or `skipped` entry. Never edit those files, and add your tests to another file.
+give them no `tests`, `covered` or `skipped` entry. Never edit those files, and add your tests to another file: the driver undoes a call that leaves one changed.
 Read them as existing tests: when one already asserts another outcome, report that outcome under `covered`, and
 write no test that asserts what one of them asserts.
 Work from them. Read further only what a test needs that they do not show,

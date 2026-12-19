@@ -174,12 +174,16 @@ def _write(ctx):
 
 
 def _writer_call(ctx, ask, pair):
-    """One writer call, charged: its result with `rejected`, naming the cost cap or the first non-test path it left
-    changed, else empty; a call that failed to run halts."""
+    """One writer call, charged: its result with `rejected`, naming the cost cap, the first non-test path it left
+    changed or the first test file of the phase's tests stages it left changed, else empty; a call that failed to run
+    halts."""
     res = _charged(ctx, ask, pair)
-    other = [p for p in _written(ctx) if not (is_test(p) or p == CONVENTIONS)]
+    paths = _written(ctx)
+    other = [f"it changed a non-test file: {p}" for p in paths if not (is_test(p) or p == CONVENTIONS)]
+    required = set(stage_tests(read_stages(ctx))[0])
+    other += [f"it changed a tests stage's test file: {p}" for p in paths if p in required]
     capped = "the test-writer call reached its cost cap" if res["exit"] else ""
-    return {**res, "rejected": capped or (f"it changed a non-test file: {other[0]}" if other else "")}
+    return {**res, "rejected": capped or (other[0] if other else "")}
 
 
 def _charged(ctx, ask, pair):
