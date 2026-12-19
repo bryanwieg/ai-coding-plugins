@@ -21,7 +21,7 @@ from pd.services.run_context import (Halt, changed, gated, phase_number, phase_r
 CONVENTIONS = "CONVENTIONS.md"
 CAPPED = 8  # the exit of a call stopped at its cost cap
 DECIDES = re.compile(r"`?(?:\./)?([\w./-]+):(\d+)")  # a part's `decides`: file:line, then the line's text
-READ_TOOLS = ("Read", "Grep", "Glob", "LSP")  # planner_call's PLANNING_TOOLS; importing it would make an import cycle
+READ_TOOLS = ("Read", "Grep", "Glob")  # planner_call's PLANNING_TOOLS; importing it would make an import cycle
 VERDICTS = ("keep", "cut", "remove")
 WRITER_ASK = {"label": "test-writer", "kind": "test-writer", "sid": None, "extra": [], "keep_briefs": False,
               "what": "test-writer", "flags": {}, "session": {"mode": "new"}}

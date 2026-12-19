@@ -401,8 +401,8 @@ The driver runs every stage, fix, review and revise call as a headless
 - `--model`, `--effort` and `--max-budget-usd` are route's `model`,
   `effort` and `cap_usd`.
 - The fixed guide, stage-builder.md (or phase-reviewer.md and the other
-  guides), followed by navigation.md (how to read Go and Python code with
-  the LSP tool), goes in with `--append-system-prompt-file`, where the prompt
+  guides), followed by navigation.md (read the code around a line a search
+  found before citing it), goes in with `--append-system-prompt-file`, where the prompt
   cache keeps it across calls; `--exclude-dynamic-system-prompt-sections` is
   always passed so that prefix stays the same. The call's inputs are sent as
   the prompt.
