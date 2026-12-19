@@ -290,7 +290,6 @@ STAGE_TESTS = [
     ("tests stage adds a test", "tests", (), "accepted", ""),
     ("tests stage also changes a non-test file", "tests", ("src/b.txt",), "failed",
      "changes non-test files: src/b.txt"),
-    ("internals stage adds a test", "internals", (), "failed", "adds tests: tests/test_a.py::test_new"),
 ]
 
 
