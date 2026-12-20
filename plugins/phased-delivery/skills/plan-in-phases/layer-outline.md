@@ -80,8 +80,9 @@ What each field takes from the research:
 - `assumptions`: `verified` only with a `path:line` you read in this session;
   anything else is `open`, with how and when it is checked.
 - `load`: each `where` is a range you read, not a line a search returned.
-- An `answers` entry of `keep`: its `reason` names a contract or file you
-  opened.
+- An `answers` entry of `keep`: its `reason` is exactly one of `one
+  contract`, `atomic change` or `security boundary`, and the code you opened
+  shows it.
 
 The draft step does the research. The items step and a retry continue the
 same session: use what you already read, and open only what the items or the
@@ -236,7 +237,8 @@ Each of these has failed an outline before; check the answer against each.
   `provides` that nothing outside the stage uses. Each raises the stage's span
   and its needs.
 - Ignoring the needs lines: no `answers` entry for a candidate that holds, or
-  a `keep` answer whose reason names no contract or file.
+  a `keep` answer whose reason is not exactly one of `one contract`, `atomic
+  change` or `security boundary`.
 - Dropping a load fact to lower a need: a `relies_on`, `semantics` entry,
   `after_run` or `retires` that the stage's work shows and the outline leaves
   out. The outline review reads the code against them.

@@ -71,7 +71,7 @@ Report only these, each with evidence; wording and style are not findings.
 
 | Type | Report it when | Not this |
 | --- | --- | --- |
-| `keep-wrong` | a `keep` answer's stage splits into parts that each drop a tier and keep their own contract and test, or its reason names a contract or file the code does not show; recommend the split | a split you would make by taste |
+| `keep-wrong` | a `keep` answer's stage splits into parts that each drop a tier and keep their own contract and test, or the code does not show its typed reason (`one contract`, `atomic change` or `security boundary`); recommend the split | a split you would make by taste |
 | `load-fact-wrong` | a `load` fact is false at its cited lines, leaves out a `relies_on`, `semantics`, `after_run` or `retires` the code shows the stage needs, or is `pattern` `null` while the repository holds code of the same kind | an item you would add by taste |
 | `layering` | a stage builds one module's contracts and their logic together, an `internals` stage spans modules that share no contract, or a phase whose internals stages share work lacks its opening `skeleton+interfaces` stage; recommend interfaces first, then internals per module | a split or merge you would make by taste; a small stage (every load-carrying file `under 30`) is exempt, the outline merges or combines it instead |
 | `padding-uses` | a `uses` name no file of the stage calls, or a `provides` entry nothing outside the stage uses | a contract the stage's tests alone observe |
