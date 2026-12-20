@@ -354,7 +354,9 @@ def _undo(ctx, before, present):
 
 def _unmarked(ctx):
     """Take brief_by off every stage of the phase for a model call that may rewrite briefs: {path: the brief
-    that held it}."""
+    that held it}. This happens before the call and not in _guard after it (D10): the reviser runs plan-check on the
+    phase during its call, and with the mark still on disk that check would judge a rewritten brief as the driver's
+    and disagree with the driver's check after the call."""
     marked = {}
     for sid, stage in read_stages(ctx).items():
         if "brief_by" in stage["record"]:
