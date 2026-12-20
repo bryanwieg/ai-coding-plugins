@@ -185,6 +185,54 @@ def test_files_request_the_driver_could_not_list_goes_to_a_plan_revise():
     assert after(True, 2) == ("halt", "outline", None, "outline-failed")  # the third request of one run
 
 
+def ran(layer, result, phase=None, findings=None, **more):
+    return {"layer": layer, "phase": phase, "result": result, "findings": findings, **more}
+
+
+def finding(when, text):
+    return {"type": "contract-conflict", "when": when, "phase": "01", "stage": None, "files": ["spec.md"],
+            "evidence": text, "recommendation": "r"}
+
+
+def step(runs, last=None):
+    """The next action's kind, layer, phase and its findings' evidence, from planning.json's runs and last."""
+    act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}))
+    return act.kind, act.args.get("layer"), act.args.get("phase"), [f["evidence"] for f in act.args.get("findings", [])]
+
+
+REVIEWED = [ran("plan", "accepted"), ran("architecture", "accepted", findings=[]), ran("outline", "accepted", "01")]
+
+
+@pytest.mark.parametrize("failed", ["failed", "error"])
+def test_plan_finding_is_revised_again_after_its_revise_halted(failed):
+    """A rerun after plan-failed takes the plan finding to a plan revise again, not to a plan call without it."""
+    asked = ran("outline-review", "accepted", "01", [finding("plan", "needs spec.md")])
+    assert step([*REVIEWED, asked, ran("plan", failed)]) == ("revise", "plan", None, ["needs spec.md"])
+
+
+def test_revise_answering_with_a_files_request_keeps_the_reviews_findings():
+    """The call after a listed files request is still the revise after the review, with its now findings."""
+    asked = finding("plan", "the request")
+    runs = [*REVIEWED, ran("outline-review", "accepted", "01", [finding("now", "the review")]),
+            ran("outline", "files", "01", [asked], listed=True)]
+    last = {"kind": "revise", "layer": "outline", "phase": "01", "review": True, "result": "files",
+            "findings": [asked], "listed": True, "up": 1, "run": {"tries": {}}}
+    act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}))
+    assert (act.kind, act.args["review"], act.args["up"]) == ("revise", True, 1)
+    assert [f["evidence"] for f in act.args["findings"]] == ["the review", "the request"]
+
+
+def test_revise_after_a_review_that_ends_in_error_is_tried_again():
+    def after(tried):
+        last = {"kind": "revise", "layer": "outline", "phase": "01", "review": True, "result": "error",
+                "findings": [finding("now", "the review")], "outside": [], "up": 0,
+                "run": {"tries": {"outline 01": tried}}}
+        kind, _, _, findings = step([], last)
+        return kind, findings
+    assert after(0) == ("revise", ["the review"])
+    assert after(2) == ("halt", [])
+
+
 def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
     """A brief whose item answer fails the gate is retried once in the same session; the retry returns the corrected
     answer alone, and the driver gates the brief it kept: no second draft and no second items step."""

@@ -185,12 +185,12 @@ def _forward(state, run, extra):
         return _call("plan", None, run, extra)
     if now := _unrevised(planning, "architecture", "plan", None):
         return _revise(None, now, run, extra)
+    if replan := _unreplanned(planning):  # before the plain plan call: a revise that halted keeps its findings
+        return _revise(None, replan, run, extra)
     if _result(planning, "plan", None) not in (None, "accepted"):  # a plan.json that failed its gate, as after a halt
         return _call("plan", None, run, extra)
     if full and _done(planning, "architecture", None) is None:
         return _call("architecture", None, run, extra)
-    if replan := _unreplanned(planning):
-        return _revise(None, replan, run, extra)
     for n in [ph["phase"] for ph in state.plan["phases"]]:
         moved = _moved(state, n)
         if now := _unrevised(planning, "outline-review", "outline", n):
@@ -209,9 +209,9 @@ def _after_call(state, last, run):
         return _after_files(state, last, run)
     layer, phase, gated = last["layer"], last["phase"], last.get("problems")
     problems = gated or [_try_problem(last)]
-    if last.get("review"):  # D6: one revise after a review, retried with its gate problems up to TRIES
+    if last.get("review"):  # D6: one revise after a review, retried with its problems up to TRIES
         tries = run["tries"].get(_key(layer, phase), 0) + 1
-        if not gated or tries >= TRIES:
+        if tries >= TRIES:
             return _halt(FAILED[layer], f"the revise after the review failed: {_text(problems)}", layer, phase)
         run = {**run, "tries": {**run["tries"], _key(layer, phase): tries}}
         again = {"review": True, "findings": last["findings"], "problems": problems, **_resumed(last, (layer, phase))}
@@ -223,7 +223,9 @@ def _after_call(state, last, run):
 
 def _after_files(state, last, run):
     """An outline's files request, counted among the outline's tries: the phase's outline again with the requests
-    when the driver listed their paths, else a plan revise gated on listing them, which the outline follows."""
+    when the driver listed their paths, else a plan revise gated on listing them, which the outline follows. The
+    call that follows a listed request is the one that asked: the revise after the review when its findings are
+    not revised yet, and it keeps the plan findings moved into the phase."""
     phase = last["phase"]
     key = _key("outline", phase)
     tries = run["tries"].get(key, 0) + 1
@@ -231,10 +233,13 @@ def _after_files(state, last, run):
     if tries >= TRIES:
         return _halt(FAILED["outline"], f"{key} asked for unlisted files {tries} times: {paths}", "outline", phase)
     run = {**run, "tries": {**run["tries"], key: tries}}
-    if last.get("listed"):  # a request is no failed try: the outline keeps its step
-        again = {"findings": _kept(state.planning, phase) + last["findings"], "up": last.get("up", 0)}
-        return _call("outline", phase, run, again)
-    return _revise(None, last["findings"], run, {})
+    if not last.get("listed"):
+        return _revise(None, last["findings"], run, {})
+    asked = _moved(state, phase) + last["findings"]
+    keep = {"up": last.get("up", 0)}  # a request is no failed try: the outline keeps its step
+    if now := _unrevised(state.planning, "outline-review", "outline", phase):
+        return _revise(phase, now + asked, run, keep)
+    return _call("outline", phase, run, {"findings": _kept(state.planning, phase) + asked, **keep})
 
 
 def _after_review(state, last, run):
@@ -311,8 +316,6 @@ def _first_home(state, problems):
 def _home(state, p):
     """(layer, phase) where p's fix lives, not the file p names."""
     plan = state.plan
-    if p["kind"] == "coverage":
-        return _outline_of(plan, next((x.get("phase") for x in plan["outcomes"] if x["id"] == p["where"]), None))
     if p["kind"] == "registry":  # the later stage provider; an existing entry has no outline to fix
         providers = sorted(n for n, stages in state.phases.items() if p["where"] in _provided(stages))
         return _outline_of(plan, providers[-1] if providers else None)

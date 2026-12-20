@@ -370,7 +370,7 @@ def _set_depends(ctx, phase):
 
 
 def _final_check(ctx):
-    """The full check of the plan, with outcome coverage; a clean one saves the planned picks."""
+    """The full check of the plan; a clean one saves the planned picks."""
     checked = _drop_internal(ctx, _plan_check(ctx))
     problems = _errors(checked)
     if not problems:
