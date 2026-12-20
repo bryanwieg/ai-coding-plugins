@@ -1,4 +1,4 @@
-"""Route calls by tier, and write and check models.md, from models.json.
+"""Route calls by role and pick (a model step and an effort), and write and check models.md, from models.json.
 
 Usage:
   python3 -m pd.cli.select_models AVAILABLE.json [--out models.md] [--table models.json]
@@ -33,7 +33,7 @@ from pd.services.models import (MODELS_TABLE, fingerprint, load_models, offered_
 
 PROG = "python3 -m pd.cli.select_models"
 SUBCOMMANDS = ("check", "route")
-# the picks models.md shows: (label, role, needs); its tier 0 is the cheaper row, as the fast one follows the week
+# the picks models.md shows: (label, role, needs); a step-0 pick is the cheaper row, as the fast one follows the week
 BUILD_SHOWN = [(f"build, needs {n}", "build", dict.fromkeys(NEEDS, n)) for n in range(3)]
 SHOWN = BUILD_SHOWN + [(role, role, None) for role in ("pass", "review", "top")]
 

@@ -1,4 +1,4 @@
-"""Model routing for the driver: the pair of each call by tier from models.json, the Fable cap and the weekly Fable
+"""Model routing for the driver: the pair of each call by role and pick from models.json, the Fable cap and the weekly Fable
 record.
 
 The Fable cap and record are copied from route_call.py and fable_week.py, reading the files in-process.
@@ -75,7 +75,7 @@ class Routing:
 
     def week(self, now: float) -> tuple[float | None, float | None, float | None]:
         """(the whole week's percent used, its reset time, the Fable week's percent used), the one reading both the
-        Fable gate and tier 0's fast row route on: /usage, read again once SCREEN_KEEP seconds old, which counts use
+        Fable gate and a step-0 pick's fast row route on: /usage, read again once SCREEN_KEEP seconds old, which counts use
         by any session or tool; else the newest status line or stream reading, with no Fable figure."""
         if now - self.screen[0] >= SCREEN_KEEP:
             self.screen = (now, usage.screen_reading(now))
@@ -249,7 +249,7 @@ def fingerprint(table: dict) -> str:
 
 def pair_for(rows: list[dict], role: str, needs: dict | None, asked: dict,
              week: tuple[float | None, float | None]) -> dict:
-    """The pair of the row choose picks for role, needs and asked, tier 0 fast while the week (percent used, reset
+    """The pair of the row choose picks for role, needs and asked, a step-0 pick fast while the week (percent used, reset
     time) has room."""
     used, resets_at = week
     pick, why = choose(rows, role, needs, asked, tier0_fast(used, resets_at, Clock().now()))
