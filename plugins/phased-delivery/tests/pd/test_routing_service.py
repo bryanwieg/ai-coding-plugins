@@ -61,3 +61,19 @@ def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name
             "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
     select_models.main(argv)
     assert json.loads(capsys.readouterr().out)["name"] == name
+
+
+@pytest.mark.parametrize("comprehension, context, thinking, top", [
+    (2, 0, 3, True), (0, 2, 3, True), (2, 2, 4, True), (2, 2, 2, False), (1, 1, 3, False), (0, 0, 4, False)])
+def test_top_review_needs_wide_reading_and_three_concerns(comprehension, context, thinking, top):
+    stages = [{"comprehension": comprehension, "context": context, "thinking": thinking}]
+    assert rules.is_top(stages) == top
+
+
+def test_route_refuses_a_coding_need(tmp_path, capsys):
+    p = plan(tmp_path)
+    argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
+            "--needs", "coding:0,comprehension:0,context:0,thinking:0"]
+    with pytest.raises(SystemExit) as stopped:
+        select_models.main(argv)
+    assert stopped.value.code == 2
