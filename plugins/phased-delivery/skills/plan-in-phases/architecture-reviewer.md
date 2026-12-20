@@ -56,7 +56,7 @@ The driver fills in these lines, in this order, each present when it applies:
 | `contradicts-code` | an `existing` entry, a `files` path or a contract's shape is false about the code, or breaks the pattern the code uses for that kind of interface, so a phase cannot work as planned; cite the line | a detail a builder will notice when opening the file |
 | `outcome-untestable` | an outcome's check cannot be run, or its phase's outline cannot reach the entry point it names | a check you would structure differently |
 | `order-wrong` | a phase uses a contract that a later phase provides, or a phase leaves the repository incoherent | a dependency that could run in parallel |
-| `layering` | a phase's contracts and files give one module's interface and logic as a whole module in one stage, when interfaces first, then internals per module, would split it | a split you would make by taste |
+| `layering` | a phase's contracts and files give one module's interface and logic as a whole module in one stage, when interfaces first, then internals per module, would split it | a split you would make by taste; a small stage (every load-carrying file `under 30`) is exempt, the outline merges or combines it instead of forcing it apart |
 | `over-specified` | plan.json holds code: a function body, an expression, a statement order or a private helper | precise interfaces, routes or formats |
 
 Example (an unrelated feature, login rate limiting): a valid

@@ -160,11 +160,10 @@ non-empty `reason`. The verdict follows the item's kind (the letter of its
   `brief` with a `checks` command that names a test file of that module.
 - `t` (a check rule that matches a stage file): `in_checks`, with the `checks`
   command that runs what the rule asks in `command`.
-- `c` (a routing candidate that holds): `pattern found` or `fact dropped`,
-  carried out in `load`, or `keep` with a reason naming the contract or file
-  that ties the parts. Never answer `split`: the stage structure is fixed, so
-  a candidate that wants a split is `keep` with its reason, and the problem
-  goes to a question.
+- `c` (a `top-step` candidate that holds): `keep` with one of `one contract`,
+  `atomic change` or `security boundary`, or `fact dropped` carried out in
+  `load`. Never answer `split`: the stage structure is fixed, so a stage that
+  wants a split goes to a question. No free-text keep.
 
 `command` is empty unless the verdict is `covered_by_check` or `in_checks`,
 and `file` is empty. Answer an item once: an item

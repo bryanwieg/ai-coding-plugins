@@ -247,21 +247,16 @@ prints a `needs` line per need above 0, naming the facts behind it:
 span 5 = 1 modules + 2 provides + trust_boundary + relies_on app/auth`.
 A `thinking` line names the concerns that hold in the order above; an
 untested edited file that only the repository shows is named last.
-It also finds the routing candidates that hold:
-
-- `one-fact`: dropping one declared fact alone lowers the stage's tier;
-- `band-edge`: span is 3 to 8, near a band edge;
-- `unconnected`: 2 or more modules, joined by fewer contracts than
-  modules;
-- `no-pattern-crossing`: the no-pattern reasoning item holds;
-- `internals-modules`: 2 or more modules in a stage whose kind holds
-  internals, bare or joined.
+It also finds the one routing candidate, `top-step`, which holds for a stage
+whose needs put its build at the top standard model step (comprehension or
+context 2).
 
 In a format-3 plan, on a stage above tier 0 that is not done and is in
 the checked scope (`--phase`), each candidate that holds needs an
 `answers` entry in the outline (`{"candidate", "answer", "reason"}`, the
-answer `split`, `pattern found`, `fact dropped` or `keep`, a keep with a
-reason). An unanswered one is `candidate-unanswered`: an error at the
+answer `split`, or `keep` with `reason` one of `one contract`, `atomic
+change` or `security boundary`). An unanswered one, or a keep with any other
+reason, is `candidate-unanswered`: an error at the
 outline gate (`--outline-phase`), and a warning in the full and `--phase`
 check, so an outline written by an older plugin passes the check at its
 phase start. The outline holds no entry for a fact. When
@@ -275,6 +270,15 @@ concerns `retires` (when `retires` is not empty), `ordering` and
 and `untested`, a `retires` raised by a deleted file alone and the other
 counts are printed but are not items. An entry naming a candidate that no longer holds is ignored. A
 format-2 plan gets the needs lines only.
+
+**Small stages.** A stage is small when every load-carrying file is `under
+30`; documentation and comments-only files count nothing. plan-check warns
+`small-stage` for a small stage that shares a file, a module or a provided
+contract with another stage of its phase: merge it into that stage. It warns
+`small-combine` for small stages of one phase with no overlap that fit one
+stage within 3 load-carrying files in fewer than 3 modules: combine them. A
+scaffold stage is exempt from both, and `layers` does not count a small
+stage. Both are warnings in every check.
 
 ### 1. List what the running tool offers
 

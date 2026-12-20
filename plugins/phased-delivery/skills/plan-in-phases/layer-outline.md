@@ -183,16 +183,19 @@ meaning of each. The outline has no `kept` field: the driver lists the facts
 as items when it prepares the stage, and the brief answers them. Answer the
 candidates the check prints:
 
-- `answers`: `{"candidate": "band-edge", "answer": "keep", "reason": "one
-  contract"}` for each candidate that holds. `candidate` is one of
-  `one-fact`, `band-edge`, `unconnected`, `no-pattern-crossing` and
-  `internals-modules`. `answer` is one of: `split` (the stage is split in this
-  outline, each part dropping a tier and keeping its own contract and test),
-  `pattern found` (the stage's `load.pattern` now names the code it copies),
-  `fact dropped` (the fact no longer holds and is gone from `load`), or `keep`
-  (a non-empty `reason` that names the contract or file tying the parts).
-- Change the stage when the answer is `split`, `pattern found` or `fact
-  dropped`: the answers are checked against the stage as written. An entry
+- `answers`: `{"candidate": "top-step", "answer": "keep", "reason": "one
+  contract"}` for a stage that holds the `top-step` candidate. `answer` is
+  `split` (the stage is split in this outline, each part dropping a step and
+  keeping its own contract and test), or `keep` with `reason` exactly one of
+  `one contract`, `atomic change` or `security boundary`, and no other text.
+- Small stages: a stage is small when every load-carrying file is `under 30`
+  (documentation and comments-only files count nothing). Merge a small stage
+  into the stage it shares a file, a module or a provided contract with, and
+  combine small stages with no overlap within 3 load-carrying files in fewer
+  than 3 modules. A scaffold stage is exempt, and `layers` does not count a
+  small stage.
+- Change the stage when the answer is `split`: the answers are checked
+  against the stage as written. An entry
   naming a fact or candidate that no longer holds is ignored, so a revise may
   leave it.
 
@@ -225,7 +228,7 @@ Each of these has failed an outline before; check the answer against each.
   lays down. Keep them as separate `internals` stages with no opening stage.
 - Defaulting `pattern` to `null` without searching the repository for code of
   the same kind. A `null` that plan-check's `load-pattern` warning contradicts
-  raises the `no-pattern-crossing` candidate on a crossing stage for nothing.
+  warns on a crossing stage for nothing.
 - A failure of splitting one behaviour over several stages, or one contract over
   several `provides` names, so that no one stage's test shows it, or so that
   a stage's contract is half of what its users need.

@@ -22,11 +22,12 @@ Four things are yours, each reported only as a finding type below:
 
 - **Keep answers.** For each stage with an `answers` entry of `keep`, start
   from the position that the stage is a split candidate: look for a split
-  into parts that each drop a tier and each stay at the `small-stage` size
-  of 80 non-test lines or share no file or contract with the others. Report the `keep` when you find one, with that split as the
-  recommendation; report nothing when you find none. Check that its reason
-  names a contract or file the code shows, and read each `pattern found` and
-  `fact dropped` answer against the stage as written.
+  into parts that each drop a tier and each stay small (every load-carrying
+  file `under 30`) or share no file or contract with the others. Report the
+  `keep` when you find one, with that split as the recommendation; report
+  nothing when you find none. Check that a `top-step` keep reason is one of
+  `one contract`, `atomic change` or `security boundary` and that the code
+  shows it.
 - **Load facts.** Check that no fact is left out that the code shows: a
   `relies_on` module, a `semantics` entry, `after_run` or `retires` the
   stage's work needs, and a `pattern` of `null` where the repository holds
@@ -72,7 +73,7 @@ Report only these, each with evidence; wording and style are not findings.
 | --- | --- | --- |
 | `keep-wrong` | a `keep` answer's stage splits into parts that each drop a tier and keep their own contract and test, or its reason names a contract or file the code does not show; recommend the split | a split you would make by taste |
 | `load-fact-wrong` | a `load` fact is false at its cited lines, leaves out a `relies_on`, `semantics`, `after_run` or `retires` the code shows the stage needs, or is `pattern` `null` while the repository holds code of the same kind | an item you would add by taste |
-| `layering` | a stage builds one module's contracts and their logic together, an `internals` stage spans modules that share no contract, or a phase whose internals stages share work lacks its opening `skeleton+interfaces` stage; recommend interfaces first, then internals per module | a split or merge you would make by taste |
+| `layering` | a stage builds one module's contracts and their logic together, an `internals` stage spans modules that share no contract, or a phase whose internals stages share work lacks its opening `skeleton+interfaces` stage; recommend interfaces first, then internals per module | a split or merge you would make by taste; a small stage (every load-carrying file `under 30`) is exempt, the outline merges or combines it instead |
 | `padding-uses` | a `uses` name no file of the stage calls, or a `provides` entry nothing outside the stage uses | a contract the stage's tests alone observe |
 | `contract-conflict` | two stages give one name or interface different shapes, or a stage's contract leaves undecided something other stages or code see | a naming detail inside one stage |
 | `contradicts-code` | a `provides` shape, `files` entry or `uses` name is false about the code, or breaks the pattern the code uses for that kind of interface; cite the line | a detail a builder will notice when opening the file |
@@ -82,7 +83,7 @@ Report only these, each with evidence; wording and style are not findings.
 | `over-specified` | an outline field holds code: a function body, an expression, a statement order or a private helper | precise interfaces, routes or formats |
 
 Example (an unrelated feature, login rate limiting): a valid `keep-wrong` is
-a stage `02.2` with answer `keep` for `internals-modules` and reason "one
+a stage `02.2` with answer `keep` for `top-step` and reason "one
 contract", whose two files `app/ratelimit.py` and `app/lockout.py` share no
 contract: the stage splits by file, each part keeping its own test.
 
