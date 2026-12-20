@@ -14,6 +14,7 @@ from pd.rules.load import MIDPOINTS, band, modules, needs
 from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import derived_depends
 from pd.rules.plan_driver import PlanState, mark_unlisted, next_plan_action, unlisted_problems
+from pd.rules.plan_entries import NOTE
 from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
 from pd.services.calls import route
@@ -32,7 +33,6 @@ PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_
 REVIEWS = ("architecture", "outline-review")
 CHANGE_BANDS = (500, 1500)  # D5: an outline's thinking from its planned change lines
 THINKING = (0, 1, 3)  # the need of each band: 1500 or more lines take a high-effort row
-NOTE = "Review round 1, at build: "  # D6: a build finding's line in its phase's notes
 READER_FILE = {"action": "edit", "lines": "under 30"}  # D8: how an affected reader joins its phase's files
 STORED = [f"skills/{SCHEMAS[k]}" for k in ("plan", "phase", "stage")]  # the formats the plan folder's files are in
 
