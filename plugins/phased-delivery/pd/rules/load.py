@@ -7,6 +7,7 @@ An old-form brief (seven model_basis scores, no `load`) counts its reasoning as 
 import bisect
 import os
 import re
+from collections import Counter
 
 from pd.data.plan import is_test
 
@@ -15,7 +16,10 @@ DOCS = (".md", ".rst", ".txt")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 SUBTLE = {"concurrency", "ordering", "format", "trust_boundary"}  # .ai-scratchpad/reasoning-items.py imports it
 SECURITY = {"secrets", "permissions"}
-NEEDS = ("coding", "comprehension", "context", "thinking")
+ORDERING = {"ordering", "concurrency"}
+NEEDS = ("comprehension", "context", "thinking")
+CONCERNS = ("retires", "ordering", "security", "behaviours", "untested")  # the thinking need counts those that hold
+SHARED_TARGET = 3  # behaviour items on one target that make it a concern
 PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of at least 1; 224 build tries showed
 # no drop in acceptance up to 25000 (about 17000 of setup comes on top of the estimate)
 
@@ -105,14 +109,28 @@ def band(value: int, low: int, high: int) -> int:
     return bisect.bisect_right([low, high], value)
 
 
+def brief_concerns(brief: dict) -> list[str]:
+    """The CONCERNS the brief alone shows, in CONCERNS order: untested only for a brief whose checks are [], since an
+    edited file without a test needs the repository; none for a brief with no load or no loaded file."""
+    load = brief.get("load")
+    files = [f for f in brief["files"] if not no_load(f)]
+    if load is None or not files:
+        return []
+    semantics = set(load["semantics"])
+    targets = Counter(b["target"] for b in brief.get("behaviour", []) if b.get("target"))
+    held = {"retires": bool(load["retires"]) or any(f["action"] == "delete" for f in files),
+            "ordering": bool(ORDERING & semantics), "security": bool((SECURITY | {"trust_boundary"}) & semantics),
+            "behaviours": any(n >= SHARED_TARGET for n in targets.values()), "untested": brief.get("checks") == []}
+    return [c for c in CONCERNS if held[c]]
+
+
 def needs(dims: dict, prompt_tokens: int | None = None) -> dict:
     context = band(dims["context_lines"], 1000, 3000)
     large = prompt_tokens is not None and prompt_tokens >= PROMPT_TOKENS
-    return {"coding": min(dims["reasoning"], 2),
-            "comprehension": 2 if dims["modules"] >= 4 else band(dims["span"], 4, 7),
+    return {"comprehension": max(band(dims["span"], 4, 10), int(dims["modules"] >= 3)),
             "context": max(context, 1) if large else context, "thinking": dims["thinking"]}
 
 
 def needs_arg(needs: dict) -> str:
-    """The Needs trailer text, such as coding:2,comprehension:1,context:0,thinking:0."""
+    """The Needs trailer text, such as comprehension:1,context:0,thinking:0."""
     return ",".join(f"{k}:{needs[k]}" for k in NEEDS)

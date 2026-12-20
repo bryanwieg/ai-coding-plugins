@@ -51,12 +51,12 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("role, needs, name", [
     ("brief", "2", "sonnet high"),
-    ("build", "2", "opus high"),
+    ("build", "2", "opus medium"),
 ])
 def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name):
     """The brief role takes the lower of the build's tier and tier 1."""
     p = plan(tmp_path)
-    kinds = ("coding", "comprehension", "context", "thinking")
+    kinds = ("comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", role,
             "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
     select_models.main(argv)

@@ -9,9 +9,8 @@ import os
 
 from pd.data.plan import is_test
 from pd.effects.system import Git
-from pd.rules.load import MIDPOINTS, SECURITY, cited, module_of, modules, no_load, reasoning, span_items
+from pd.rules.load import CONCERNS, MIDPOINTS, brief_concerns, cited, module_of, modules, no_load, reasoning, span_items
 
-SHORT_THINKING = 2  # the most thinking items counted for a stage whose every file changes under 30 lines
 DIMENSIONS = ("reasoning", "span", "modules", "context_lines", "thinking", "change_lines")
 
 
@@ -38,23 +37,20 @@ def _naming(git, base, text):
     return [line.split(":", 1)[1] for line in _read(git, "grep", "-l", "-F", "-e", text, base, "--").splitlines()]
 
 
+def concerns(brief: dict, git: Git, base: str) -> list[str]:
+    """The CONCERNS that hold for brief at base, in CONCERNS order: the brief's own, and untested also when an edited
+    non-test file has no test at base."""
+    held = brief_concerns(brief)
+    if brief.get("load") is None or "untested" in held:
+        return held
+    edited = [f["path"] for f in _loaded(brief) if f["action"] == "edit" and not is_test(f["path"])]
+    return [c for c in CONCERNS if c in held or (c == "untested" and any(untested(git, base, p) for p in edited))]
+
+
 def thinking(brief: dict, git: Git, base: str) -> int:
-    load = brief.get("load")
-    if load is None:
+    if brief.get("load") is None:
         return brief["model_basis"]["K"]
-    files = _loaded(brief)
-    if not files:
-        return 0
-    edited = [f["path"] for f in files if f["action"] == "edit" and not is_test(f["path"])]
-    distinct = {(b.get("target"), b.get("given"), b.get("when")) for b in brief.get("behaviour", [])}
-    secure = bool(SECURITY & set(load["semantics"]))
-    count = sum([any(untested(git, base, p) for p in edited),
-                 any(f["action"] == "delete" for f in files) or bool(load["retires"]),
-                 secure, brief.get("checks") == [], len(distinct) >= 5])
-    # the items count facts of the brief, not work: a stage whose every file changes under 30 lines stays below the
-    # top thinking rating unless it touches secrets or permissions
-    short = all(f["lines"] == "under 30" for f in files)
-    return min(count, SHORT_THINKING) if short and not secure else count
+    return len(concerns(brief, git, base))
 
 
 def context_lines(brief: dict, git: Git, base: str) -> int:

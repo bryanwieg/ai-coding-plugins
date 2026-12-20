@@ -52,17 +52,18 @@ def repository(root, briefs):
 
 
 # the dimensions, then the needs at no prompt estimate and at 35000 tokens and their arguments, for each of briefs()
-# on repository(): the values the script pd.services.load replaced gave, which the test adjusts where pd differs
+# on repository(): the values the script pd.services.load replaced gave, which the test adjusts where pd differs;
+# Gone's thinking is 2 concerns, as no checks and its untested file are the one untested concern
 OLD = [
     ({"reasoning": 1, "span": 1, "modules": 1, "context_lines": 4, "thinking": 1, "change_lines": 15},
-     [{"coding": 1, "comprehension": 0, "context": 0, "thinking": 1}, {"coding": 1, "comprehension": 0, "context": 1, "thinking": 1}],
-     ["coding:1,comprehension:0,context:0,thinking:1", "coding:1,comprehension:0,context:1,thinking:1"]),
+     [{"comprehension": 0, "context": 0, "thinking": 1}, {"comprehension": 0, "context": 1, "thinking": 1}],
+     ["comprehension:0,context:0,thinking:1", "comprehension:0,context:1,thinking:1"]),
     ({"reasoning": 2, "span": 8, "modules": 5, "context_lines": 68, "thinking": 3, "change_lines": 610},
-     [{"coding": 2, "comprehension": 2, "context": 0, "thinking": 3}, {"coding": 2, "comprehension": 2, "context": 1, "thinking": 3}],
-     ["coding:2,comprehension:2,context:0,thinking:3", "coding:2,comprehension:2,context:1,thinking:3"]),
-    ({"reasoning": 0, "span": 2, "modules": 2, "context_lines": 9, "thinking": 3, "change_lines": 215},
-     [{"coding": 0, "comprehension": 0, "context": 0, "thinking": 3}, {"coding": 0, "comprehension": 0, "context": 1, "thinking": 3}],
-     ["coding:0,comprehension:0,context:0,thinking:3", "coding:0,comprehension:0,context:1,thinking:3"]),
+     [{"comprehension": 1, "context": 0, "thinking": 3}, {"comprehension": 1, "context": 1, "thinking": 3}],
+     ["comprehension:1,context:0,thinking:3", "comprehension:1,context:1,thinking:3"]),
+    ({"reasoning": 0, "span": 2, "modules": 2, "context_lines": 9, "thinking": 2, "change_lines": 215},
+     [{"comprehension": 0, "context": 0, "thinking": 2}, {"comprehension": 0, "context": 1, "thinking": 2}],
+     ["comprehension:0,context:0,thinking:2", "comprehension:0,context:1,thinking:2"]),
 ]
 
 
@@ -100,14 +101,15 @@ def test_prompt_threshold():
 
 
 def test_thinking_capped_for_a_stage_of_short_files(tmp_path):
-    # three items hold (a delete, no checks, five behaviours); every file under 30 lines counts at most 2
+    # three concerns hold (retires by the delete, untested by no checks, five behaviours on one target), and the
+    # secret adds security; every file under 30 lines caps nothing
     load = {"pattern": None, "choices": [], "relies_on": [], "semantics": [], "after_run": False, "retires": []}
     short = {"files": [{"path": "a.sh", "action": "delete", "lines": "under 30"}], "checks": [], "load": load,
              "behaviour": [{"target": "a.sh", "given": str(i)} for i in range(5)]}
     git = Git(str(tmp_path), Runner())
     longer = {**short, "files": [{**short["files"][0], "lines": "30-150"}]}
     secret = {**short, "load": {**load, "semantics": ["secrets"]}}
-    assert [service.thinking(b, git, "HEAD") for b in (short, longer, secret)] == [2, 3, 4]
+    assert [service.thinking(b, git, "HEAD") for b in (short, longer, secret)] == [3, 3, 4]
 
 
 def test_untested_skips_a_file_type_the_repository_does_not_test(tmp_path):
