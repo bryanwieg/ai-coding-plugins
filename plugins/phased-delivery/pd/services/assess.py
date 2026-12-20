@@ -13,9 +13,10 @@ from pd.data import files
 from pd.data.plan import RecordedPhase, stage_names
 from pd.effects.models import USAGE_KEYS
 from pd.effects.system import Runner
-from pd.render.assess import calls, planning_calls, record_sections, seconds_of, sheet
+from pd.render.assess import calls, planning_calls, record_sections, sheet
 from pd.render.planning import run_line
 from pd.rules.pushback import pick_name
+from pd.rules.stamps import seconds_of
 from pd.services.assess_load import load_lines
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.review_fix import NAMES

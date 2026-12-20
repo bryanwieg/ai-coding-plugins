@@ -4,10 +4,10 @@ lines, and the layer session a re-entry continues.
 Pure: no file, process or clock access.
 """
 
-import calendar
 import hashlib
 import json
-import time
+
+from pd.rules.stamps import seconds_of
 
 NOTE = "Review round 1, at build: "  # the driver's own notes in phase.json's brief
 WITHIN = 3000  # D5: seconds a layer session stays resumable after its run ended
@@ -101,5 +101,5 @@ def layer_session(planning: dict, layer: str, phase: str | None, now: float) -> 
              and r.get("folder") and r.get("ended") and r["result"] != "stalled"]
     if not found:
         return None
-    ended = calendar.timegm(time.strptime(found[-1]["ended"], "%Y-%m-%dT%H:%M:%SZ"))
+    ended = seconds_of(found[-1]["ended"])
     return found[-1] if now - ended < WITHIN else None

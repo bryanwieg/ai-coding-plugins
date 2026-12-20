@@ -1,13 +1,12 @@
 """The assessment fact sheet's Markdown: its title and its ## sections in order, an empty section as None."""
 
-import calendar
 from collections import Counter
 import itertools
-import time
 
 from pd.data.plan import RecordedPhase
 from pd.render.planning import driver_briefs_line, item_verdicts_line, planned_line, run_line
 from pd.render.stats import TITLE
+from pd.rules.stamps import seconds_of
 
 # format contract: the assess skill names the fact sheet's sections
 SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", "Review findings", "Tests",
@@ -88,11 +87,6 @@ def _writer_line(built, runs, driven, picks):
         groups.setdefault(writers.get(sid, "unknown"), []).append(a["result"] != "accepted")
     found = ", ".join(f"{t}: {sum(g)} of {len(g)}" for t, g in sorted(groups.items()))
     return "- First-try failures by brief writer's pick: " + (found or "none")
-
-
-def seconds_of(stamp: str) -> int:
-    """Seconds since the epoch of a record's UTC stamp, such as 2026-12-05T03:03:36Z."""
-    return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
 
 
 def _role(attempt):
