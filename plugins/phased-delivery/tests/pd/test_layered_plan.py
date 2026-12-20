@@ -125,7 +125,7 @@ def gated(f):
         b = {**brief(f, sid), "load": LOAD, "answers": []}
         b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]
         f[f"{P1}{sid}.json" if sid < "02" else f"02-p/{sid}.json"]["brief"] = {k: b[k] for k in OUTLINE_KEYS}
-    f["models-available.json"] = {"tool": "claude", "subagent_model_choice": "allowed",
+    f["models-available.json"] = {"tool": "claude-code", "subagent_model_choice": "allowed",
                                   "models": [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet")]}
 
 

@@ -27,7 +27,7 @@ STAGE_BUILDER = os.path.join(PLUGIN, "skills", "implement-in-phases", "stage-bui
 DEFAULT_EFFORT = "default"
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
-MODEL_ROW_KEYS = ("model", "effort", "step", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
+MODEL_ROW_KEYS = ("tool", "model", "effort", "step", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
 SCREEN_KEEP = 300  # seconds a /usage reading is used before it is read again
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
@@ -218,10 +218,11 @@ def load_models(path: str) -> dict:
 
 def offered_rows(available_path: str, table_path: str, tool: str = "claude-code") -> list[dict]:
     """The table rows tool's entry offers, each with the tool's model name as tool_model."""
-    # shortcut: the first entry serves every tool, until 01.2 chooses the entry by exact tool
-    available = load_available(available_path)["tools"][0]
+    available = next((e for e in load_available(available_path)["tools"] if e["tool"] == tool), None)
+    if available is None:
+        raise ValueError(f"{available_path}: no entry for tool {tool}")
     rows = []
-    for row in load_models(table_path)["candidates"]:
+    for row in (r for r in load_models(table_path)["candidates"] if r["tool"] == tool):
         entry = next((e for e in available["models"] if names_row(e, row)), None)
         if entry and row["effort"] not in EFFORT_LETTERS:
             raise ValueError(f"{table_path}: row {row['model']} {row['effort']}: effort must be low, medium or high")
@@ -235,8 +236,8 @@ def offered_rows(available_path: str, table_path: str, tool: str = "claude-code"
 
 def names_row(entry: dict, row: dict) -> bool:
     """Whether the tool's entry names the row's model, by its match or else its id, at an effort it lists."""
-    name = normalize(entry.get("match") or entry["id"])
-    return (name == row["model"] or row["model"] in name.split("-")) and row["effort"] in efforts_of(entry)
+    name, model = normalize(entry.get("match") or entry["id"]), normalize(row["model"])
+    return (name == model or model in name.split("-")) and row["effort"] in efforts_of(entry)
 
 
 def week_reading(streams: list[str]) -> tuple[float | None, float | None]:

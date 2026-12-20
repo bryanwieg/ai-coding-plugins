@@ -110,7 +110,7 @@ def test_failed_build_steps_effort_before_model(tmp_path, capsys, up, name):
 def test_haiku_pick_takes_the_fast_row_only_while_the_week_has_room():
     low = {"comprehension": 0, "context": 0, "thinking": 1}
     asking = {"up": 0, "down": 0, "premium_cap_usd": 0.0}
-    rows = json.loads((PLUGIN / "models.json").read_text())["candidates"]
+    rows = [r for r in json.loads((PLUGIN / "models.json").read_text())["candidates"] if r["tool"] == "claude-code"]
     picked = {fast: tiers.choose(rows, "build", low, asking, fast)[0] for fast in (False, True)}
     assert {f: (p["model"], p["effort"]) for f, p in picked.items()} == {
         False: ("haiku", "high"), True: ("sonnet", "medium")}

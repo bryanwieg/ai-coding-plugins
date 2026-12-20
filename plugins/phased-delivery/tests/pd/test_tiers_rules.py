@@ -6,7 +6,8 @@ import pytest
 
 from pd.rules import tiers
 
-ROWS = json.loads((Path(__file__).resolve().parents[2] / "models.json").read_text())["candidates"]
+ROWS = [r for r in json.loads((Path(__file__).resolve().parents[2] / "models.json").read_text())["candidates"]
+        if r["tool"] == "claude-code"]
 
 
 def needs(comprehension, context, thinking):
