@@ -71,6 +71,9 @@ no better alternative, report nothing for it.
 | `pattern` | the phase's code does a task in a way that differs from the code that already does the same task | the count of differing call sites |
 | `lint` | a linter of the practice settings' `linters` reported a line the phase added or changed | the linter's command word, such as `shellcheck` |
 
+The inputs list the phase's decisions. Do not report a finding whose
+alternative is what a listed decision excludes.
+
 A `pattern` finding cites code that does the same task with the same
 called names: in the same file first, then in the same directory. Cite
 code from another directory only when the same file and the same
