@@ -3,22 +3,27 @@ import itertools
 import re
 
 from pd.data.plan import is_test
+from pd.rules.load import module_of, no_load
 from pd.rules.plan import brief_items, size
+from pd.rules.small_brief import is_small
 
-SMALL = 80  # estimated non-test lines under which a stage sharing work with another should merge into it
+# Small stages combine while the combined stage stays within the lowest model step's limit: at most this many
+# load-carrying files in fewer than COMBINE_MODULES modules.
+COMBINE_FILES = 3
+COMBINE_MODULES = 3
 # Each phase pays its own prepare, review, passes and suite, so a work phase under this many estimated
 # non-test lines merges into a neighbouring one.
 SMALL_PHASE = 150
 
 
 def shape_problems(plan: dict, stages: dict, pos: dict) -> list[dict]:
-    """The layers, small-stage, checks-later and small-phase problems of a full plan's stages."""
+    """The layers, small-stage, small-combine, checks-later and small-phase problems of a full plan's stages."""
     ordered = sorted(stages, key=pos.get)
     phases = [(ph, {sid: stages[sid] for sid in ordered if stages[sid]["phase"] == ph["phase"]})
               for ph in plan["phases"]]
     work = [(ph, staged) for ph, staged in phases if ph["kind"] != "docs"]
-    found = itertools.chain.from_iterable(
-        _layers(ph, staged) + _small_stages(ph, staged) + _checks_later(ph, staged, pos) for ph, staged in phases)
+    found = itertools.chain.from_iterable(_layers(ph, staged) + _small_stages(ph, staged) + _small_combine(ph, staged)
+                                          + _checks_later(ph, staged, pos) for ph, staged in phases)
     return list(found) + _small_phases(work)
 
 
@@ -34,7 +39,8 @@ def _layers(ph, stages):
     # a work phase not yet built whose internals stages share work but do not follow a scaffold stage
     if ph["kind"] == "docs" or _built(stages):
         return []
-    inner = [sid for sid, s in stages.items() if "internals" in s["brief"].get("kind", "").split("+")]
+    inner = [sid for sid, s in stages.items()
+             if "internals" in s["brief"].get("kind", "").split("+") and not is_small(s["brief"])]
     first = next(iter(stages), None)
     if len(inner) < 2 or _scaffold(stages[first]["brief"].get("kind", "")) or not _linked(stages, inner):
         return []
@@ -55,18 +61,58 @@ def _linked(stages, inner):
 
 
 def _small_stages(ph, stages):
-    # each stage not yet built, other than a scaffold stage, under SMALL non-test lines sharing work in its phase
-    built = _built(stages)
+    # each small stage not yet built, other than a scaffold stage, that overlaps another stage of its phase
     found = []
-    for sid, s in stages.items():
-        shared = sorted(k for k, o in stages.items() if k != sid and _touches(s["brief"]) & _touches(o["brief"]))
-        lines = size(s["brief"])
-        # a scaffold stage is small by design: the layers rule asks for it
-        if sid not in built and shared and lines < SMALL and not _scaffold(s["brief"].get("kind", "")):
+    for sid in _small(stages):
+        shared = _overlapping(sid, stages)
+        if shared:
             found.append(_finding(ph, sid, "small-stage", "warning",
-                                  f"stage {sid} changes about {lines} non-test lines and shares files or contracts "
-                                  f"with {', '.join(shared)}; merge it into one of them"))
+                                  f"stage {sid} is small (every load-carrying file under 30 lines) and shares a file, "
+                                  f"a module or a contract with {', '.join(shared)}; merge it into one of them"))
     return found
+
+
+def _small_combine(ph, stages):
+    # small stages overlapping no other stage, grouped in order while the group stays within the combine bound
+    groups = [[]]
+    for sid in (k for k in _small(stages) if not _overlapping(k, stages)):
+        fits = _within([stages[k]["brief"] for k in groups[-1] + [sid]])
+        groups = groups[:-1] + [groups[-1] + [sid]] if fits else groups + [[sid]]
+    return [_finding(ph, group[0], "small-combine", "warning",
+                     f"stages {', '.join(group)} are small and share no file, module or contract; combine them into "
+                     f"one stage of at most {COMBINE_FILES} load-carrying files in fewer than {COMBINE_MODULES} "
+                     "modules") for group in groups if len(group) > 1]
+
+
+def _small(stages):
+    # a scaffold stage is small by design: the layers rule asks for it
+    built = _built(stages)
+    return [sid for sid, s in stages.items()
+            if sid not in built and is_small(s["brief"]) and not _scaffold(s["brief"].get("kind", ""))]
+
+
+def _overlapping(sid, stages):
+    return sorted(k for k, o in stages.items() if k != sid and _overlap(stages[sid]["brief"], o["brief"]))
+
+
+def _overlap(a, b):
+    # a shared file, a shared module, or a contract one provides and the other uses
+    files = {f["path"] for f in a["files"]} & {f["path"] for f in b["files"]}
+    contracts = set(a["uses"]) & _provided(b) or set(b["uses"]) & _provided(a)
+    return bool(files or _modules(a["files"]) & _modules(b["files"]) or contracts)
+
+
+def _within(briefs):
+    loaded = [f for f in itertools.chain.from_iterable(b["files"] for b in briefs) if not no_load(f)]
+    return len(loaded) <= COMBINE_FILES and len(_modules(loaded)) < COMBINE_MODULES
+
+
+def _modules(files):
+    return {module_of(f["path"]) for f in files if not no_load(f)}
+
+
+def _provided(brief):
+    return {c["name"] for c in brief["provides"]}
 
 
 def _checks_later(ph, stages, pos):
@@ -101,10 +147,6 @@ def _small_phases(work):
                                  f"stage(s); each phase pays its own prepare and review, so merge it into phase "
                                  f"{near}, as stages grouped by area"), "where": ph["phase"]})
     return found
-
-
-def _touches(brief):
-    return {f["path"] for f in brief["files"]} | {c["name"] for c in brief["provides"]} | set(brief["uses"])
 
 
 def _scaffold(kind):

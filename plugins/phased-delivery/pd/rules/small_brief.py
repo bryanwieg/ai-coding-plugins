@@ -10,7 +10,8 @@ OUT_OF_SCOPE = "any change to a file not in files"
 
 
 def is_small(brief: dict) -> bool:
-    """True when every `files` entry that carries load has `lines` `under 30`."""
+    """True when every `files` entry that carries load has `lines` `under 30`. The driver reads it to write a small
+    stage's brief, and plan-check to report its `small-stage` and `small-combine` findings."""
     return brief.get("kind") != "tests" and all(f["lines"] == "under 30" for f in brief["files"] if not no_load(f))
 
 
