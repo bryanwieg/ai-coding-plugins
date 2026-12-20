@@ -26,6 +26,7 @@ import json
 import os
 import sys
 
+from pd.data.files import save_json
 from pd.render.models import render_models
 from pd.rules import routing
 from pd.rules.load import NEEDS, needs_arg
@@ -129,9 +130,7 @@ def available(args: argparse.Namespace) -> int:
     lacking = [t for t in dict.fromkeys(r["tool"] for r in rows) if t not in {e["tool"] for e in held}]
     if lacking:
         added = [tool_entry(t, [r for r in rows if r["tool"] == t]) for t in lacking]
-        with open(args.path, "w", encoding="utf-8") as out:
-            json.dump({"tools": held + added}, out, indent=1)
-            out.write("\n")
+        save_json(args.path, {"tools": held + added})
         print("\n".join(lacking))
     return 0
 
