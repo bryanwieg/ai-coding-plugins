@@ -12,6 +12,14 @@ The driver fills in these lines, in this order, each present when it applies:
 - Phase: the phase's number, NN
 - Stage: the stage's id, NN.n
 - Plan folder: the plan folder's path
+- Plan slice: one line of JSON with the plan's `goal` and `why`, this phase's
+  entry in plan.json in full, the decisions that list this phase or `all`, the
+  phase's outcomes, `existing`, and each other phase's number, name, kind,
+  `depends_on` and `provides`
+- Stage outline: the stage's outline brief as one line of JSON
+- Phase brief: the phase's brief from `phase.json` as one line of JSON
+- Other stages: one JSON bullet per other stage of the phase, with its `id`,
+  `title`, `kind`, `order`, `files`, `provides` and `uses`
 - Stage file: the stage's outline file, which the brief replaces
 - Conventions: the path of the repository's CONVENTIONS.md, present only when
   that file exists
@@ -19,6 +27,8 @@ The driver fills in these lines, in this order, each present when it applies:
   `evidence`, `rule`, `file`, and `covered_by` on a `k` item with a file once
   the brief has `checks`)
 - Plan-check problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
+
+Read plan.json or a stage file only for what the slice, outline and stage lines lack.
 
 The brief call answers in two steps of one session. The draft, from the lines
 above, returns `brief`. The driver writes it over the outline and lists its
@@ -55,10 +65,10 @@ output you have not seen yet.
    changes.
 2. Open each `load` citation and the definition of each contract in `uses`.
    Where the code no longer says what the outline recorded, correct `load`.
-3. Read again what the stage's kind needs, as the table in the outline
-   directions lists it. For each unit the stage changes, find its references
-   and read the call sites in files its `relies_on` does not already cite,
-   at most 10 per unit.
+3. Read what the stage's own `kind` and `load` in the `- Stage outline:` line
+   name: each `pattern`, `relies_on` and `retires` citation. For each unit
+   the stage changes, find its references and read the call sites in files
+   its `relies_on` does not already cite, at most 10 per unit.
 4. For `checks`, open the test file and find each test by name before you
    name it in a command.
 

@@ -315,3 +315,21 @@ def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
     run = next(x for x in planning(repo)["runs"] if x["layer"] == "outline")
     if thinking == 3:
         assert (run["model"], run["effort"]) == ("sonnet", "high"), run
+
+
+def test_brief_call_prompt_carries_the_plan_slice_and_the_phase_stages(repo):
+    """A brief call's prompt holds the plan slice of its phase, its stage's outline, the phase brief and one bullet per
+    other stage of the phase."""
+    write(repo, changed(layered, outlined))
+    stages = {p.stem: json.loads(p.read_text())["brief"] for p in sorted((repo / "plan" / P1).glob("01.*.json"))}
+    brief_run(repo, {"driver_briefs": False})
+    prompt = prompts(repo)[0]
+    plan = json.loads((repo / "plan" / "plan.json").read_text())
+    slice_ = json.loads(next(x for x in prompt.splitlines() if x.startswith("- Plan slice: "))[len("- Plan slice: "):])
+    assert [d["id"] for d in slice_["decisions"]] == [d["id"] for d in plan["decisions"]
+                                                      if {"01", "all"} & set(d["phases"])]
+    assert [o["id"] for o in slice_["outcomes"]] == [o["id"] for o in plan["outcomes"] if o["phase"] == "01"]
+    assert [p["phase"] for p in slice_["other_phases"]] == [p["phase"] for p in plan["phases"] if p["phase"] != "01"]
+    others = [json.loads(x.strip()[2:]) for x in prompt.split("- Other stages:\n")[1].splitlines()
+              if x.startswith("  - ")]
+    assert [o["id"] for o in others] == [i for i in stages if i != "01.1"]

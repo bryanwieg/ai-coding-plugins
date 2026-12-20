@@ -67,10 +67,10 @@ checks nothing else. To convert format 1 to 2:
 3. Give each `files` entry `lines`, estimated from the brief and the code,
    and drop the stage-level `lines`.
 4. Replace each `model_basis` with a `load` section: the facts
-   "What to settle" in [layer-outline.md](layer-outline.md) lists for
+   "What to settle" in [outline-format.md](../../shared-guidance/outline-format.md) lists for
    `load`, and a `target` on every behaviour item.
 5. Split each stage over the weight budget of 12 ("What to settle" in
-   [layer-outline.md](layer-outline.md), `files`).
+   [outline-format.md](../../shared-guidance/outline-format.md), `files`).
 6. Raise `revision` by one in every stage whose brief changed.
 7. Run `plan-check.py` and fix what it still reports; this also brings a
    plan from an earlier plugin version up to the current schema.

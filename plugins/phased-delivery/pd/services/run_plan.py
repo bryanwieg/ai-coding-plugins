@@ -5,6 +5,7 @@ import json
 import os
 
 from pd.data.plan import SCHEMAS, stage_names
+from pd.render.inputs import slice_line
 from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
 from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
@@ -251,11 +252,18 @@ def _inputs(ctx, a):
     """The call's input lines: its layer and phase, the plan folder and documents, and what it must address."""
     docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             f"- Plan folder: `{ctx.plan_dir}`", *docs, *conventions_line(ctx.top),
+             f"- Plan folder: `{ctx.plan_dir}`", *_slice(ctx, a), *docs, *conventions_line(ctx.top),
              *_self_hosted(ctx, a["layer"]), *_quick(ctx, a["layer"])]
     for key, title in (("problems", "Problems"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
     return lines
+
+
+def _slice(ctx, a):
+    """The plan slice line of an outline or outline-review call that starts a session; a fork already holds it."""
+    if a["layer"] not in ("outline", "outline-review") or (a.get("retry") and a.get("after")):
+        return []
+    return [slice_line(_read(ctx.plan_dir, "plan.json"), a["phase"])]
 
 
 def _self_hosted(ctx, layer):

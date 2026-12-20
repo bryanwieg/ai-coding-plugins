@@ -8,6 +8,7 @@ import uuid
 from functools import partial
 from typing import NamedTuple
 
+from pd.data.agents import AGENTS
 from pd.data.files import json_object, save_json
 from pd.effects import stream_reads
 from pd.effects.commands import Watch, blocks, short, stop_commands, write
@@ -18,9 +19,6 @@ UNKNOWN = "unknown"
 OWN = "phased-delivery@ai-coding-plugins"
 SHELL_LOG = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                          "scripts", "shell-log.sh")
-# appended to every call's guide, whichever guide it runs
-NAVIGATION = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                          "skills", "implement-in-phases", "navigation.md")
 STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
@@ -63,13 +61,15 @@ class Models:
         self.clock = clock
         self.repo = repo
         self.say = partial(print, file=sys.stderr)  # as usage.wait_under_limit's say; a service may replace it
-        self._fixed = None  # (settings JSON, thinking-display flags), read on the first call
+        self._fixed = None  # (settings, thinking-display flags), read on the first call
         self.config = None  # the run's own claude config folder, CLAUDE_CONFIG_DIR of every call when set
 
-    def call(self, guide: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
+    def call(self, agent: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
              limits: dict) -> CallResult:
-        """Run one call with the directions file guide, navigation.md after it, and the input lines, at pair's model, effort and cap_usd;
-        pair's json_schema, when given, is the output's --json-schema and its tools the call's tools.
+        """Run one call of agent, a key of AGENTS, with its guide and shared-guidance files as the system prompt and the
+        input lines, at pair's model, effort and cap_usd;
+        pair's json_schema, when given, is the output's --json-schema and its tools the call's tools; pair's deny_reads,
+        when given, are absolute folder paths, glob characters allowed, that the call may not read.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
@@ -81,15 +81,15 @@ class Models:
             self.say(f"pd.effects.models: {pair['session'].get('after')}/session.json is missing, malformed or holds "
                      "no session id in UUID form; the call is refused")
             return CallResult(1, *(UNKNOWN,) * 6, "")
-        with open(guide) as g, open(NAVIGATION) as n:
-            directions = g.read() + n.read()
+        directions = _system_text(agent)
         system = os.path.abspath(os.path.join(folder, "system.md"))
         write(system, directions)
         write(os.path.join(folder, "prompt.md"), directions + given)  # the whole call, for reading
         settings, think = self._fixed_flags()
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
-               "--max-budget-usd", step.budget, "--settings", settings, *schema,
+               "--max-budget-usd", step.budget, "--settings", _settings_json(settings, pair.get("deny_reads", ())),
+               *schema,
                "--tools", ",".join(pair.get("tools", BUILD_TOOLS)), "--strict-mcp-config", "--disable-slash-commands",
                *think,
                "--append-system-prompt-file", system, "--exclude-dynamic-system-prompt-sections",
@@ -111,7 +111,7 @@ class Models:
             # claude knows it (it then rejects the invalid value, naming the option; otherwise --version runs)
             probe = self.runner.run(["claude", "--thinking-display", "check", "--version"], self.repo, stdin="")
             known = "--thinking-display" in probe.out + probe.err
-            self._fixed = (json.dumps(plugin_settings(self.say)), ["--thinking-display", "summarized"] if known else [])
+            self._fixed = (plugin_settings(self.say), ["--thinking-display", "summarized"] if known else [])
         return self._fixed
 
 
@@ -139,6 +139,24 @@ def _read(path: str) -> dict:
     except (OSError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _system_text(agent: str) -> str:
+    """The text of agent's guide, then of each of its shared-guidance files in order."""
+    guide, shared = AGENTS[agent]
+    texts = []
+    for path in (guide, *shared):
+        with open(path) as f:
+            texts.append(f.read())
+    return "".join(texts)
+
+
+def _settings_json(settings: dict, deny_reads) -> str:
+    """settings as --settings JSON, with a Read deny rule for each folder of deny_reads."""
+    if not deny_reads:
+        return json.dumps(settings)
+    denied = [f"Read(//{folder.lstrip('/')}/**)" for folder in deny_reads]
+    return json.dumps({**settings, "permissions": {"deny": denied}})
 
 
 def plugin_settings(say) -> dict:

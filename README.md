@@ -219,8 +219,10 @@ refused for usage is undone and rerun after it; plan-in-phases checks the same
 before each review round. Each call also gets only the built-in tools Bash, Read, Edit and Write (planning and read-only review calls get Read, Grep and Glob),
 no MCP servers, and no skills or slash commands, which saves about 20k tokens
 of setup on every turn.
-Every call's guide ends with `navigation.md`, which tells the agent to read the
-code around a line a search found before citing or relying on it.
+Every call's system prompt is its agent's one guide followed by the
+shared-guidance files `AGENTS` (`pd/data/agents.py`) declares for that agent.
+`reading.md` is declared for every agent and tells it to read the code around a
+line a search found before citing or relying on it.
 
 ### Planning mode
 
@@ -243,7 +245,9 @@ to direct.
 
 `plugins/phased-delivery/scripts/run-plan.py PLAN_DIR --spec SPEC` plans the
 whole change as a driver, each model call a headless `claude` whose system
-prompt is the planning guides. It has three layers: the plan layer writes
+prompt is its layer's guide plus the shared-guidance files declared for it: the
+plan and architecture calls get `plan-format.md`, the outline and outline-review
+calls `outline-format.md`, and all of them `reading.md`. It has three layers: the plan layer writes
 `plan.json`; the outline layer writes each phase's `phase.json` and
 outline-only stage files; the brief layer writes full stage briefs. Each
 layer is gated by `plan-check.py` (the `--plan-only` gate after the plan, the
@@ -307,7 +311,8 @@ life: `plan.json` (outcomes, cross-phase decisions, a contract registry,
 outcome tests, phases) and, per phase, a folder `NN-name` holding
 `phase.json` and one stage file `NN.n.json` per stage. Each of those has a
 `brief`, written by the layers (outline at planning, the full brief at prepare) and by revising, and a `record`, written only by
-the build scripts. The layer guides in the skill say what goes in each field,
+the build scripts. The plan and outline field rules are in the shared-guidance files
+`plan-format.md` and `outline-format.md`, and the brief's in `layer-brief.md`,
 down to the interface level and no further. Each phase is a self-contained
 piece of the goal that declares in `depends_on` the earlier phases whose
 contracts its stages use. Inside a phase, each stage has a `kind` naming its

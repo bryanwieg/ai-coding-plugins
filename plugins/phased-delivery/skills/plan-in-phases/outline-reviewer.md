@@ -58,6 +58,11 @@ The driver fills in these lines, in this order, each present when it applies:
 - Layer: `outline-review`
 - Phase: the phase's number, NN
 - Plan folder: the plan folder's path
+- Plan slice: one line of JSON with the plan's `goal` and `why`, this phase's
+  entry in plan.json in full, the decisions that list this phase or `all`, the
+  phase's outcomes, `existing`, and each other phase's number, name, kind,
+  `depends_on` and `provides`; read plan.json or a stage file only for what it
+  lacks
 - Spec: the specification's path
 - Design: the design document's path
 - Conventions: the path of the repository's CONVENTIONS.md, present only when
@@ -79,7 +84,7 @@ Report only these, each with evidence; wording and style are not findings.
 | `contradicts-code` | a `provides` shape, `files` entry or `uses` name is false about the code, or breaks the pattern the code uses for that kind of interface; cite the line | a detail a builder will notice when opening the file |
 | `outcome-untestable` | an outcome cannot be observed through its entry point once the phase's last stage is built, or the `tests` of a stage that is not of kind `tests` is not `[]` | an outcome you would word differently |
 | `order-wrong` | a stage uses work a later stage builds, or the phase leaves the repository incoherent after a stage | an order mark that could be parallel |
-| `tests-stage` | a phase's outline holds a `tests` stage and no spec or design text names its tests as a deliverable of one of the three kinds in layer-plan.md (checks moved into the test suite from elsewhere, tests for code that already exists, a test the user asked for by name); or the stage covers the phase's own new code; or its kind, order or phase breaks the placement rule of layer-outline.md (never joined with `+`, after the phase's internals stages and before its integration stage, never in a docs phase) | a test you would add or drop by taste |
+| `tests-stage` | a phase's outline holds a `tests` stage and no spec or design text names its tests as a deliverable of one of the three kinds the outline format states (checks moved into the test suite from elsewhere, tests for code that already exists, a test the user asked for by name); or the stage covers the phase's own new code; or its kind, order or phase breaks the placement rule of the outline format (never joined with `+`, after the phase's internals stages and before its integration stage, never in a docs phase) | a test you would add or drop by taste |
 | `over-specified` | an outline field holds code: a function body, an expression, a statement order or a private helper | precise interfaces, routes or formats |
 
 Example (an unrelated feature, login rate limiting): a valid `keep-wrong` is

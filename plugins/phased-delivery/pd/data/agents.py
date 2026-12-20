@@ -1,0 +1,32 @@
+"""Each agent the driver calls: its guide and the shared-guidance files given after it, in prompt order."""
+
+import os
+
+from pd.data.plan import SKILLS
+
+_SKILLS = os.path.normpath(SKILLS)
+_PLANNING = os.path.join(_SKILLS, "plan-in-phases")
+_BUILDING = os.path.join(_SKILLS, "implement-in-phases")
+_SHARED = os.path.join(os.path.dirname(_SKILLS), "shared-guidance")
+_PLAN_FORMAT = os.path.join(_SHARED, "plan-format.md")
+_OUTLINE_FORMAT = os.path.join(_SHARED, "outline-format.md")
+_READING = os.path.join(_SHARED, "reading.md")
+_STAGE_BUILDER = os.path.join(_BUILDING, "stage-builder.md")
+_REVISE_GUIDE = os.path.join(_BUILDING, "revise-guide.md")
+
+# keyed by the call kinds the callers pass: the planning layers of pd.data.plan.LAYERS and the build kinds
+AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "plan": (os.path.join(_PLANNING, "layer-plan.md"), (_PLAN_FORMAT, _READING)),
+    "architecture": (os.path.join(_PLANNING, "architecture-reviewer.md"), (_PLAN_FORMAT, _READING)),
+    "outline": (os.path.join(_PLANNING, "layer-outline.md"), (_OUTLINE_FORMAT, _READING)),
+    "outline-review": (os.path.join(_PLANNING, "outline-reviewer.md"), (_OUTLINE_FORMAT, _READING)),
+    "brief": (os.path.join(_PLANNING, "layer-brief.md"), (_READING,)),
+    "build": (_STAGE_BUILDER, (_READING,)),
+    "fix": (_STAGE_BUILDER, (_READING,)),
+    "prepare": (_REVISE_GUIDE, (_READING,)),
+    "revise": (_REVISE_GUIDE, (_READING,)),
+    "conformance": (os.path.join(_BUILDING, "phase-reviewer.md"), (_READING,)),
+    "structure": (os.path.join(_BUILDING, "code-reviewer.md"), (_READING,)),
+    "test-writer": (os.path.join(_BUILDING, "test-writer.md"), (_READING,)),
+    "test-reviewer": (os.path.join(_BUILDING, "test-reviewer.md"), (_READING,)),
+}

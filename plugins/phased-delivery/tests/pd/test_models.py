@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from pd.data.agents import AGENTS
 from pd.effects.commands import Watch
 from pd.effects.fakes import FakeClock, FakeRunner, Spawn
 from pd.effects.models import Models
@@ -27,11 +28,9 @@ def has(cmd, flag):
 def call(tmp_path, script, pair=PAIR):
     clock = FakeClock(1000.0)
     runner = FakeRunner(clock, script)
-    guide = tmp_path / "guide.md"
-    guide.write_text("# Directions\n")
     folder = tmp_path / "call"
     folder.mkdir(exist_ok=True)
-    result = Models(runner, clock, str(tmp_path)).call(str(guide), ["- Stage: 02.1", "- Check: pytest"], None,
+    result = Models(runner, clock, str(tmp_path)).call("build", ["- Stage: 02.1", "- Check: pytest"], None,
                                                        pair, str(folder), LIMITS)
     return result, runner, clock, folder
 
@@ -110,3 +109,17 @@ def test_session_stalled_writes_unknown_totals(tmp_path, mode, known):
     assert (record["mode"], record["steps"]) == (mode, 1 if mode == "new" else 2)
     assert (record["id"] is not None) == known and result.session_id == record["id"]
     assert result.cost == "unknown"
+
+
+def test_system_prompt_is_the_agents_guide_then_its_shared_files_in_order(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    guide, shared = tmp_path / "guide.md", [tmp_path / "second.md", tmp_path / "first.md"]
+    for path, text in zip([guide, *shared], ["guide\n", "B\n", "A\n"]):
+        path.write_text(text)
+    monkeypatch.setitem(AGENTS, "outline", (str(guide), tuple(map(str, shared))))
+    clock = FakeClock(1000.0)
+    runner = FakeRunner(clock, [Spawn([INIT, RESULT]), Completed(0, "", "")])
+    folder = tmp_path / "call"
+    folder.mkdir()
+    Models(runner, clock, str(tmp_path)).call("outline", ["- Layer: outline"], None, PAIR, str(folder), LIMITS)
+    assert (folder / "system.md").read_text() == "guide\nB\nA\n"

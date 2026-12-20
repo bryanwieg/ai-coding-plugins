@@ -61,7 +61,7 @@ code fix.
   runs with `sh -c` from the repository root and must exit 0. A brief whose
   `done_when` can only be confirmed by reading gets an empty list.
 - `load`: check the six `load` fields
-  ([layer-outline.md](../plan-in-phases/layer-outline.md), `load`) against
+  ([outline-format.md](../../shared-guidance/outline-format.md), `load`) against
   the brief and the code when either changed, and rewrite those that no
   longer hold; for an old-form brief, which has scores in place of `load`,
   write `load` and a `target` on every behaviour item
@@ -101,7 +101,7 @@ original's `order`. The split keeps the stage's contracts, divided among
 the new stages: each provides part of the original's `provides`, uses what
 that part needs, and has its own `files`, each with its `lines`, `checks`
 and its own `load`, counted for its own part; each new stage stays within the budget of
-[layer-outline.md](../plan-in-phases/layer-outline.md) (`files`): weight 12.
+[outline-format.md](../../shared-guidance/outline-format.md) (`files`): weight 12.
 Re-point the `order` of the stage that was ordered after the original to
 the last new stage, so the split is built before the integration that
 follows it, and delete the original's stage file; a built stage is not

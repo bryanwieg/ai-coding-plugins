@@ -73,3 +73,14 @@ def test_brief_retry_may_return_the_answers_alone_only_with_a_kept_brief(ctx, mo
            "kept": kept}
     [found], _ = run(ctx, monkeypatch, [{"structured": structured}], [ask])
     assert found["result"] == result
+
+
+def test_planning_call_may_not_read_the_plan_runs_or_the_work_folder(ctx, monkeypatch):
+    ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"], "step": "draft"}
+    _, [argv] = run(ctx, monkeypatch, [{"structured": {"plan": PLAN}}], [ask])
+    denied = json.loads(option(argv, "--settings"))["permissions"]["deny"]
+    folders = [(Path(ctx.work).absolute(), "[0-9]*"), (Path(ctx.plan_dir).absolute() / "runs", "*/*/[0-9]*")]
+    named = [f"Read(/{folder}/{glob}/**)" for folder, glob in folders]
+    real = [f"Read(/{folder.resolve()}/{glob}/**)" for folder, glob in folders]
+    assert denied == list(dict.fromkeys([*named, *real]))
+    assert not any("claude-config" in rule or rule.endswith("/runs/**") for rule in denied)
