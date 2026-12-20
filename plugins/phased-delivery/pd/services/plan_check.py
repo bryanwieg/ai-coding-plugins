@@ -16,7 +16,7 @@ from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_overview, render_phase
 from pd.rules.citations import WHERE, norm
-from pd.rules.items import LETTERS, item_problems, stage_items
+from pd.rules.items import LETTERS, item_problems, older_items, stage_items
 from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_problems
 from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
@@ -305,7 +305,11 @@ def _stage_checked(sid, s, ctx):
 
 
 def _item_problems(sid, s, ctx):
-    """A layered full brief's item problems: its item_answers against record.items and the items its draft adds."""
+    found = _item_found(sid, s, ctx)
+    return [{**f, "level": "warning"} for f in found] if older_items(s["record"].get("items", [])) else found
+
+
+def _item_found(sid, s, ctx):
     b = s["brief"]
     if "item_answers" not in b:
         return [problem(s["file"], sid, "item-answers", f"stage {sid}: item_answers is required in a layered plan's "

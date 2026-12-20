@@ -9,8 +9,7 @@ A step that lists items of a brief that has `checks` adds `covered_by` to each k
 that cover the file, computed by `with_cover`; the stage record's items never hold it.
 
 An `item answer` is {id, verdict, reason, command, file}, all strings, reason non-empty. Verdicts by kind: kept
-`covered_by_check` (the item has a file) or `kept`; check `in_checks`; candidate `pattern found`, `fact dropped` or
-`keep` with a reason in KEEP_REASONS; reader `affected` or `not_affected`. command is the `checks` command for
+`covered_by_check` (the item has a file) or `kept`; check `in_checks`; candidate `fact dropped` or `keep` with a reason in KEEP_REASONS; reader `affected` or `not_affected`. command is the `checks` command for
 `covered_by_check` and `in_checks`, else empty; file is the affected file, else empty.
 
 The item problems are the errors `item-unanswered`, `item-repeated`, `item-unknown` (quoting the listed ids),
@@ -30,9 +29,12 @@ from pd.rules.tiers import build_step
 
 LETTERS = {"kept": "k", "check": "t", "candidate": "c", "reader": "r"}
 VERDICTS = {"kept": ("covered_by_check", "kept"), "check": ("in_checks",),
-            "candidate": ("pattern found", "fact dropped", "keep"), "reader": ("affected", "not_affected")}
+            "candidate": ("fact dropped", "keep"), "reader": ("affected", "not_affected")}
 COMMANDED = {"covered_by_check", "in_checks"}  # the verdicts that name a checks command
 RELIES = "relies_on "
+# rule names the older plugin stored in items that the current one cannot produce, by item kind
+RETIRED = {"candidate": {"band-edge", "one-fact", "unconnected", "no-pattern-crossing", "internals-modules"},
+           "kept": {"no-pattern", "after_run", "secrets", "permissions"}}
 
 
 def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) -> list[dict]:
@@ -122,7 +124,7 @@ def _file(item, answer, files):
 
 def older_items(items: list[dict]) -> bool:
     """Whether a stored item carries a rule name retired for its kind, as the older plugin listed them."""
-    return False
+    return any(i.get("rule") in RETIRED.get(i.get("kind"), ()) for i in items)
 
 
 def merged_answers(kept: list[dict], given: list[dict]) -> list[dict]:
