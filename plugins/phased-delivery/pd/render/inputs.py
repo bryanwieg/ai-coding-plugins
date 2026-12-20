@@ -6,6 +6,7 @@ import json
 import os
 
 from pd.rules.driver import finding_line
+from pd.rules.plan_entries import plan_slice
 
 HANDOFF_CAP, INLINE_HANDOFFS_CAP, HANDOFFS_CAP = 50, 150, 300
 STAGE_KINDS = ("build", "fix", "revise")
@@ -23,12 +24,7 @@ def nested(title: str, items, fmt) -> list[str]:
 def slice_line(plan: dict, phase: str) -> str:
     """`- Plan slice: ` and one line of JSON: the plan's goal and why, the phase's entry, its decisions and outcomes,
     existing, and the other phases' name, kind, depends_on and provides."""
-    others = [{"phase": p["phase"], "name": p["name"], "kind": p["kind"], "depends_on": p["depends_on"],
-               "provides": p.get("provides", [])} for p in plan["phases"] if p["phase"] != phase]
-    cut = {"goal": plan["goal"], "why": plan["why"], "phase": next(p for p in plan["phases"] if p["phase"] == phase),
-           "decisions": [d for d in plan["decisions"] if {phase, "all"} & set(d["phases"])],
-           "outcomes": [o for o in plan["outcomes"] if o["phase"] == phase], "existing": plan["existing"],
-           "other_phases": others}
+    cut = plan_slice(plan, phase)
     return f"- Plan slice: {json.dumps(cut)}"
 
 

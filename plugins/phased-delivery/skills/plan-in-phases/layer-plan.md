@@ -28,6 +28,9 @@ The driver fills in these lines, in this order, each present when it applies:
   that file exists
 - Size: on a quick run, the quick limits: at most one work phase before the
   docs phase; plan-check refuses more
+- Changed: on a resumed call, the bullets `{key, entry}` of entries changed since the last step (entry null for one
+  removed) and `{doc, path}` of a document whose text changed, or `none`; a resumed call carries no Plan slice or
+  Spec line
 - Problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
 - Findings: on a revise, the architecture review's `now` findings, or the outline review's findings marked `plan`, or an outline's file request the driver could not list itself (type `files-request`, its `evidence` why the phase needs the path): each names in `files` a path no phase lists; add it to the `files` of the phase that edits it (the driver's gate checks it), each followed by one JSON bullet per item
 

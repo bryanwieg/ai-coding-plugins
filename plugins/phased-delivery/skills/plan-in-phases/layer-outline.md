@@ -32,6 +32,9 @@ The driver fills in these lines, in this order, each present when it applies:
   that file exists
 - Size: on a quick run, the quick limits: the work phase has at most 3
   stages, in any order; plan-check refuses more
+- Changed: on a resumed call, the bullets `{key, entry}` of entries changed since the last step (entry null for one
+  removed) and `{doc, path}` of a document whose text changed, or `none`; a resumed call carries no Plan slice or
+  Spec line
 - Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
 - Findings: the architecture review's `build` findings for this phase, on every outline call, the outline review's `now` findings on a revise, and the outline review findings marked `plan` and this outline's own file requests (type `files-request`) whose `files` a plan revise moved into this phase: give each such path to the stage that edits it, each followed by one JSON bullet per item
 
