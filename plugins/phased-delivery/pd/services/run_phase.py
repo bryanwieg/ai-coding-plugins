@@ -156,7 +156,8 @@ def _revise_pair(ctx, action):
 
 def _brief(ctx, action):
     """The brief of the action's outline stage, written by the driver for a small stage's first try (D2), else by the
-    level-3 planning call, and the phase checked: {problems}, none when the brief passed, or {questions}."""
+    level-3 planning call, and the phase checked: {problems}, none when the brief passed, or {questions}. Items are
+    listed with dimensions without by_driver on purpose (D7): the mark comes last, see _union."""
     sid, args = action.stage, action.args
     path = os.path.join(ctx.pdir, f"{sid}.json")
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
@@ -309,7 +310,9 @@ def _answer_items(path, pair):
 
 def _union(ctx, path):
     """D5: the listed items plus those the written draft adds, numbered after them as the brief gate numbers them,
-    saved as the stage's record.items."""
+    saved as the stage's record.items. dimensions is called without by_driver on purpose (D7): the driver sets its
+    mark only after the items are answered, so they are listed as for a model's brief and the brief also passes
+    plan-check once the mark is taken off."""
     s = load_json(path)
     dims = dimensions(s["brief"], ctx.git, phase_record(ctx)["start_commit"])
     rules = load_settings(ctx.top, ctx.plan_dir)["check_rules"]
