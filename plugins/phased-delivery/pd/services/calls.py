@@ -69,7 +69,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
     restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
     if records:
-        raise Halt("record-changed", f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
+        raise Halt("record-changed",
+                   f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,

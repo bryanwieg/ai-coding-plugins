@@ -88,7 +88,8 @@ class Models:
         settings, think = self._fixed_flags()
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
-               "--max-budget-usd", step.budget, "--settings", _settings_json(settings, pair.get("deny_reads", ())), *schema,
+               "--max-budget-usd", step.budget, "--settings", _settings_json(settings, pair.get("deny_reads", ())),
+               *schema,
                "--tools", ",".join(pair.get("tools", BUILD_TOOLS)), "--strict-mcp-config", "--disable-slash-commands",
                *think,
                "--append-system-prompt-file", system, "--exclude-dynamic-system-prompt-sections",
