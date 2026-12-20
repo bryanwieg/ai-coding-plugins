@@ -292,7 +292,7 @@ def _retry(state, run, target, last):
     if key in stepped:  # the step-up try, or a try after its files request, failed
         # an outline gate's depends problem retries plan.json, but the outline is what failed: its halt allows the
         # plan.json change
-        ran = _pick_of(state, last, last.get("layer"), last.get("phase"))
+        ran = _pick_of(state, last, layer, phase)
         detail = f"{key} failed at its step-up, from {stepped[key]} to {ran}: {_text(problems)}"
         return _halt(FAILED["outline" if kind == "outline" else layer], detail, layer, phase)
     run = _counted(run, key, problems)
