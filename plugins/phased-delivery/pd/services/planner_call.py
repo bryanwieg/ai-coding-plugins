@@ -189,7 +189,7 @@ def _record(ctx, job, result, outcome):
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
            "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session,
            "folder": os.path.relpath(job["folder"], ctx.plan_dir), "ended": utc(ctx.clock.now()),
-           "pick": f"{pair['model']} {pair['effort']}", "cache": result.cache, "cache_write": result.cache_write,
+           "pick": pair["name"], "cache": result.cache, "cache_write": result.cache_write,
            "mode": pair["session"]["mode"], "seen": {}}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
