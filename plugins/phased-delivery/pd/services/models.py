@@ -83,9 +83,9 @@ class Routing:
         used, resets_at = screen.get("seven_day") or week_reading(recent_streams(self.work))
         return used, resets_at, screen.get("fable_week", (None, None))[0]
 
-    def route(self, role: str, needs: dict, request: dict) -> dict:
-        """The pair for role with needs and request, as pd.cli.select_models route prints it."""
-        rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table)
+    def route(self, role: str, needs: dict, request: dict, tool: str = "claude-code") -> dict:
+        """The pair for role with needs and request among tool's rows, as pd.cli.select_models route prints it."""
+        rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table, tool)
         return pair_for(rows, role, needs, request, self.week(Clock().now())[:2])
 
     def charge(self, pair: dict, cost: float | None, stage: str) -> None:
@@ -171,14 +171,16 @@ def save_week(path: str, record: dict) -> None:
 
 
 def load_available(path: str) -> dict:
-    """The models-available.json in path; ValueError when it lacks 'tool' or a non-empty 'models' list."""
+    """The models-available.json in path as {'tools': [entry, ...]}, a file in the one-entry shape read as one entry;
+    ValueError when the list is empty or an entry lacks 'tool' or a non-empty 'models' list."""
     try:
         available = load_json(path)
-        if not isinstance(available, dict) or not available.get("models") or not available.get("tool"):
-            raise ValueError("needs 'tool' and a non-empty 'models' list")
+        entries = available.get("tools", [available]) if isinstance(available, dict) else []
+        if not entries or not all(isinstance(e, dict) and e.get("models") and e.get("tool") for e in entries):
+            raise ValueError("needs a non-empty 'tools' list, each entry with 'tool' and a non-empty 'models' list")
     except ValueError as error:
         raise ValueError(f"bad available file: {error}") from error
-    return available
+    return {"tools": entries}
 
 
 def session_rows(available: dict, rows: list[dict]) -> list[dict]:
@@ -214,9 +216,10 @@ def load_models(path: str) -> dict:
     return table
 
 
-def offered_rows(available_path: str, table_path: str) -> list[dict]:
-    """The table rows the tool offers, each with the tool's model name as tool_model."""
-    available = load_available(available_path)
+def offered_rows(available_path: str, table_path: str, tool: str = "claude-code") -> list[dict]:
+    """The table rows tool's entry offers, each with the tool's model name as tool_model."""
+    # shortcut: the first entry serves every tool, until 01.2 chooses the entry by exact tool
+    available = load_available(available_path)["tools"][0]
     rows = []
     for row in load_models(table_path)["candidates"]:
         entry = next((e for e in available["models"] if names_row(e, row)), None)
@@ -263,8 +266,9 @@ def routed(pick: dict, why: str, asked: dict) -> dict:
     review_cap = rules.CAP_TOKENS["review"]
     cap_tokens = rules.build_cap(asked) if role == "build" else rules.CAP_TOKENS.get(role, review_cap)
     cap_usd = max(rules.MIN_CAP_USD, round(cap_tokens * pick["price_in"] / 1000000, 2))
-    return {"name": f"{pick['model']} {pick['effort']}", "model": pick["tool_model"], "effort": pick["effort"],
+    return {"name": f"{pick['model']} {pick['effort']}", "tool": pick.get("tool", "claude-code"),
+            "model": pick["tool_model"], "effort": pick["effort"],
             "step": pick["step"], "premium": pick["premium"], "levels": pick["ratings"],
             "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,
             "cap_usd": min(cap_usd, asked["premium_cap_usd"]) if pick["premium"] else cap_usd,
-            "why": f"role {role}; {why}"}
+            "price_in": pick["price_in"], "price_out": pick["price_out"], "why": f"role {role}; {why}"}
