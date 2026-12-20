@@ -128,7 +128,7 @@ def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "
     premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
     if stepped is None and premium is not None:
         return premium, f"up {request['up']} past the top standard row: the premium step"
-    pick = _paced(rows, stepped or _top_row(rows), fast)
+    pick = _paced(rows, stepped or _top_row(rows), fast and net >= 0)  # a pick stepped down is not moved back
     return pick, f"{'pinned' if pin else 'needs met'} at {pick_name(base)}, {steps}"
 
 

@@ -79,7 +79,8 @@ deletion risks is a thinking concern. Context citations are not
 modules either. A source file is its path without the last extension, and
 a test file counts as the source file whose name it tests
 (`test_ratelimit.py` counts as `app/ratelimit`), or as its own name when
-the brief names no such source file. The contracts are the names in
+the brief names no such source file. Equal file names in different folders
+are different modules. The contracts are the names in
 `provides` and `uses`, each once. The span items:
 
 - **format**: `semantics` holds `format`.
@@ -174,7 +175,8 @@ the matching need; no need is capped.
   the pick stays at the top standard row. `--down N` walks the same
   ladder back: a high pick takes its model step's medium row when that
   is offered, else the previous step's high row; a medium pick takes the
-  previous step's high row; the lowest row stays.
+  previous step's high row; the lowest row stays. A pick reached by stepping down is not moved to the
+  fast row; the `brief` role, which takes no steps, keeps its pacing.
 - **`fix`**: review fixes, routed as a build of the fix's stage. A fix's
   change lines are 15 per `local` finding, plus the stage's change lines
   once when any finding is not `local`.
@@ -245,7 +247,8 @@ A step's high row is its row rated highest in thinking.
 on the shipped table) replaces a step-0 pick while the week's usage
 leaves room: the weekly percent left must be at least 40 times the part
 of the week still to run, so the room asked for falls to 0 at the reset;
-with no usage reading the step-0 pick stays. `models.md` and plan-check
+with no usage reading the step-0 pick stays. A pick of a build-routed role
+reached by stepping down is not moved to the fast row. `models.md` and plan-check
 show the unpaced pick.
 
 `scripts/select-models.py` in this plugin (two directories above this
