@@ -3,6 +3,7 @@
 Usage:
   python3 -m pd.cli.select_models AVAILABLE.json [--out models.md] [--table models.json]
   python3 -m pd.cli.select_models check MODELS_MD [--table models.json]
+  python3 -m pd.cli.select_models available AVAILABLE.json [--table models.json]
   python3 -m pd.cli.select_models route AVAILABLE.json --role ROLE
       [--needs comprehension:N,context:N,thinking:N] [--up N | --down N]
       [--premium-cap-usd USD] [--prompt-tokens N]
@@ -12,7 +13,8 @@ AVAILABLE.json is models-available.json, the models and thinking levels the
 tool offers; the table defaults to the plugin's models.json. ROLE is one of
 build, fix, pass, review, top, prepare and revise. The first form writes models.md (to stdout without
 --out); check compares a models.md's Table line with the table's fingerprint;
-route prints one JSON line with the pick: {name, model, effort, step, premium,
+available keeps the file's entries and adds one for each tool the table names that the file lacks,
+printing the tools added; route prints one JSON line with the pick: {name, model, effort, step, premium,
 levels, needs, cap_tokens, cap_usd, why}; step 0 takes its fast row while the
 week's usage reading leaves room.
 Exit codes: 0 written, current or printed; 1 models.md is stale; 2 bad input;
@@ -33,7 +35,7 @@ from pd.services.models import (MODELS_TABLE, fingerprint, load_available, load_
 
 PROG = "python3 -m pd.cli.select_models"
 TOOLS = ("claude-code", "codex")
-SUBCOMMANDS = ("check", "route")
+SUBCOMMANDS = ("available", "check", "route")
 # the picks models.md shows: (label, role, needs); a step-0 pick is the cheaper row, as the fast one follows the week
 BUILD_SHOWN = [(f"build, needs {n}", "build", dict.fromkeys(NEEDS, n)) for n in range(3)]
 SHOWN = BUILD_SHOWN + [(role, role, None) for role in ("pass", "review", "top")]
@@ -114,7 +116,27 @@ def route(args: argparse.Namespace) -> int:
     return 0
 
 
-COMMANDS = {"": write, "check": check, "route": route}
+def tool_entry(tool: str, rows: list[dict]) -> dict:
+    models = list(dict.fromkeys(r["model"] for r in rows))
+    return {"tool": tool, "subagent_model_choice": "allowed",
+            "models": [{"id": m, "efforts": list(dict.fromkeys(r["effort"] for r in rows if r["model"] == m))}
+                       for m in models]}
+
+
+def available(args: argparse.Namespace) -> int:
+    rows = load_models(args.table)["candidates"]
+    held = load_available(args.path)["tools"] if os.path.exists(args.path) else []
+    lacking = [t for t in dict.fromkeys(r["tool"] for r in rows) if t not in {e["tool"] for e in held}]
+    if lacking:
+        added = [tool_entry(t, [r for r in rows if r["tool"] == t]) for t in lacking]
+        with open(args.path, "w", encoding="utf-8") as out:
+            json.dump({"tools": held + added}, out, indent=1)
+            out.write("\n")
+        print("\n".join(lacking))
+    return 0
+
+
+COMMANDS = {"": write, "available": available, "check": check, "route": route}
 
 
 def main(argv: list[str]) -> int:
