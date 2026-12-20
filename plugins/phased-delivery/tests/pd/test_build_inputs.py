@@ -77,14 +77,15 @@ def test_one_build_try_reads_the_repository_once(tmp_path):
 
 
 @pytest.mark.parametrize("phases, expected", [
-    ([["01"], ["02"]], ["- D1: first"]),
-    ([["02"], ["all"]], ["- D2: second"]),
+    ([["01"], ["02"]], ["- D1: first Reason: why one"]),
+    ([["02"], ["all"]], ["- D2: second Reason: why two"]),
     ([["02"], ["03"]], ["none"]),
 ])
 def test_structure_review_lists_the_decisions_of_its_phase(tmp_path, monkeypatch, phases, expected):
     pdir = tmp_path / "01-demo"
     (tmp_path / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-demo"}]}))
-    decisions = [{"id": "D1", "text": "first", "phases": phases[0]}, {"id": "D2", "text": "second", "phases": phases[1]}]
+    decisions = [{"id": "D1", "text": "first", "reason": "why one", "phases": phases[0]},
+                 {"id": "D2", "text": "second", "reason": "why two", "phases": phases[1]}]
     monkeypatch.setattr(inputs, "read_plan", lambda _dir: SimpleNamespace(plan={"decisions": decisions}))
     monkeypatch.setattr(inputs, "phase_record", lambda _ctx: {"start_commit": "HEAD"})
     monkeypatch.setattr(inputs, "_conventions", lambda _ctx: ("conventions", "x", []))
