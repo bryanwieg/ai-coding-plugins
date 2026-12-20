@@ -67,8 +67,12 @@ def call(ctx, ask: dict, pair: dict) -> dict:
            "pair": pair | schema | session,
            "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
-    (result, timed), before = _tries(ctx, job, present)
-    records, briefs = _guard(before, ask["keep_briefs"])
+    marked = _unmarked(ctx) if ask["kind"] in ("prepare", "revise") else {}
+    try:
+        (result, timed), before = _tries(ctx, job, present)
+        records, briefs = _guard(before, ask["keep_briefs"])
+    finally:
+        _remarked(marked)
     added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
     restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
     if records:
@@ -346,6 +350,26 @@ def _undo(ctx, before, present):
         save_json(p, doc)
     restore(ctx, [os.path.relpath(p, ctx.top) for p in sorted(_plan_files(ctx.plan_dir) - present)])
     restore(ctx)
+
+
+def _unmarked(ctx):
+    """Take brief_by off every stage of the phase for a model call that may rewrite briefs: {path: the brief
+    that held it}."""
+    marked = {}
+    for sid, stage in read_stages(ctx).items():
+        if "brief_by" in stage["record"]:
+            path = os.path.join(ctx.pdir, f"{sid}.json")
+            marked[path] = stage["brief"]
+            save_json(path, {**stage, "record": {k: v for k, v in stage["record"].items() if k != "brief_by"}})
+    return marked
+
+
+def _remarked(marked):
+    """Put brief_by back on each stage of marked whose brief the call left as it was."""
+    for path, brief in marked.items():
+        stage = _doc(path)
+        if stage is not None and stage.get("brief") == brief:
+            save_json(path, {**stage, "record": {**stage["record"], "brief_by": "driver"}})
 
 
 def _guard(before, keep_briefs):
