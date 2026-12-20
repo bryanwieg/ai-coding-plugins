@@ -9,7 +9,7 @@ import os
 
 from pd.data.plan import is_test
 from pd.effects.system import Git
-from pd.rules.load import CONCERNS, MIDPOINTS, brief_concerns, cited, module_of, modules, no_load, reasoning, span_items
+from pd.rules.load import MIDPOINTS, brief_concerns, cited, module_of, modules, no_load, reasoning, span_items
 
 DIMENSIONS = ("reasoning", "span", "modules", "context_lines", "thinking", "change_lines")
 
@@ -44,7 +44,9 @@ def concerns(brief: dict, git: Git, base: str) -> list[str]:
     if brief.get("load") is None or "untested" in held:
         return held
     edited = [f["path"] for f in _loaded(brief) if f["action"] == "edit" and not is_test(f["path"])]
-    return [c for c in CONCERNS if c in held or (c == "untested" and any(untested(git, base, p) for p in edited))]
+    if any(untested(git, base, p) for p in edited):
+        return held + ["untested"]
+    return held
 
 
 def thinking(brief: dict, git: Git, base: str) -> int:
