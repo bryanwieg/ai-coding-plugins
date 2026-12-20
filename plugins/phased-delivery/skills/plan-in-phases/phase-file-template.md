@@ -77,7 +77,7 @@ Budget: <the project's, or ~1 min per stage, a few minutes for the suite>
 | Stage | Goal | Needs | Pick | Order | Status | Kind |
 | --- | --- | --- | --- | --- | --- | --- |
 | NN.1 | … | coding:1,comprehension:1,context:0,thinking:0 | <model> <effort> | first | planned | skeleton+interfaces |
-| NN.2 | … | coding:0,comprehension:0,context:0,thinking:0 | <model> <effort> | parallel with NN.3 | planned | internals |
+| NN.2 | … | comprehension:0,context:0,thinking:0 | <model> <effort> | parallel with NN.3 | planned | internals |
 
 Picks: <model> <effort>: <stages>, …; estimated build cost: <sum of the rows' costs>
 
