@@ -32,7 +32,8 @@ def _thinking(brief, dims):
     if load is None:
         return [_fact("model_basis", False)]
     held = brief_concerns(brief)
-    # git alone tells an untested edited file, so it is the thinking left over from the brief's own concerns
+    # untested needs git and who wrote the brief (empty checks or an untested edited file), so it is the thinking
+    # left over from the brief's own concerns
     untested = ["untested"] if dims["thinking"] > len(held) else []
     # the brief's load declares retires (unless a deleted file alone raises it), ordering and security
     declared = {"ordering", "security"} | ({"retires"} if load["retires"] else set())

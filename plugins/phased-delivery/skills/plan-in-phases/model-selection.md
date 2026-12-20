@@ -51,8 +51,10 @@ against. Count each concern that holds, 0 to 5, named in this order:
    `trust_boundary`; any of them is the one concern.
 4. **behaviours**: three or more behaviour items share one `target`.
 5. **untested**: an edited file that is neither a test nor a doc (`.md`,
-   `.rst`, `.txt`) has no test at the base, or the brief's `checks` is
-   `[]`. A file has no test when no test file has its module's name and no
+   `.rst`, `.txt`) has no test at the base, or a model call wrote the
+   brief with `checks` `[]`. Empty checks do not count for a brief the
+   driver wrote (`record.brief_by` is `driver`): it is untested only when
+   an edited file has no test at the base. A file has no test when no test file has its module's name and no
    test file names the file. A file whose type the repository does not
    test at all does not count: no test file has its suffix or holds the
    suffix as text (`.sh` in a repository whose tests name no shell
@@ -266,8 +268,9 @@ while a `code_read` fact names a pattern.
 prints a `needs` line per need above 0, naming the facts behind it:
 `01.3: thinking 2 from retires + security`, `01.2: comprehension 1 from
 span 5 = 1 modules + 2 provides + trust_boundary + relies_on app/auth`.
-A `thinking` line names the concerns that hold in the order above; an
-untested edited file that only the repository shows is named last.
+A `thinking` line names the concerns that hold in the order above;
+`untested` is named last, whether from empty checks or an untested edited
+file.
 It also finds the one routing candidate, `top-step`, which holds for a stage
 whose needs put its build at the top standard model step (comprehension or
 context 2).

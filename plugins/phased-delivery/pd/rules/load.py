@@ -115,8 +115,8 @@ def band(value: int, low: int, high: int) -> int:
 
 
 def brief_concerns(brief: dict) -> list[str]:
-    """The CONCERNS the brief alone shows, in CONCERNS order: untested only for a brief whose checks are [], since an
-    edited file without a test needs the repository; none for a brief with no load or no loaded file."""
+    """The CONCERNS the brief alone shows, in CONCERNS order, never untested: that needs the repository and who wrote
+    the brief (pd.services.load.concerns); none for a brief with no load or no loaded file."""
     load = brief.get("load")
     files = [f for f in brief["files"] if not no_load(f)]
     if load is None or not files:
@@ -125,8 +125,8 @@ def brief_concerns(brief: dict) -> list[str]:
     targets = Counter(b["target"] for b in brief.get("behaviour", []) if b.get("target"))
     held = {"retires": bool(load["retires"]) or any(f["action"] == "delete" for f in files),
             "ordering": bool(ORDERING & semantics), "security": bool((SECURITY | {"trust_boundary"}) & semantics),
-            "behaviours": any(n >= SHARED_TARGET for n in targets.values()), "untested": brief.get("checks") == []}
-    return [c for c in CONCERNS if held[c]]
+            "behaviours": any(n >= SHARED_TARGET for n in targets.values())}
+    return [c for c in CONCERNS if held.get(c)]
 
 
 def needs(dims: dict, prompt_tokens: int | None = None) -> dict:

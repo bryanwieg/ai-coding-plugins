@@ -25,7 +25,7 @@ from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
 from pd.rules.tiers import choose
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.script_tests import script_tests
 from pd.services.sources import over_limit_problems, relocated, unlisted_types
@@ -310,7 +310,7 @@ def _item_problems(sid, s, ctx):
     if "item_answers" not in b:
         return [problem(s["file"], sid, "item-answers", f"stage {sid}: item_answers is required in a layered plan's "
                                                         "brief; answer each listed item by its id")]
-    dims = dimensions(b, ctx["git"], s["base"] or "HEAD")
+    dims = dimensions(b, ctx["git"], s["base"] or "HEAD", by_driver(s))
     items = draft_items(ctx["plan_dir"], b, s["record"].get("items", []), dims, ctx["rules"])
     scope = {"files": [f["path"] for f in b["files"]], "checks": b["checks"]}
     return item_problems(s["file"], sid, items, b["item_answers"], scope)
@@ -436,7 +436,7 @@ def with_loads(git: Git, phases: list[tuple[dict, dict, dict]], nums: list[str])
 
 
 def _with_dims(git, base, found):
-    return {sid: {**s, "dims": dimensions(s["brief"], git, base)} for sid, s in found.items()}
+    return {sid: {**s, "dims": dimensions(s["brief"], git, base, by_driver(s))} for sid, s in found.items()}
 
 
 def with_tiers(plan_dir: str, phases: list) -> list:

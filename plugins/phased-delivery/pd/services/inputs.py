@@ -10,7 +10,7 @@ from pd.render import inputs as render
 from pd.rules.driver import PASSES
 from pd.rules.gate import scope
 from pd.rules.phase_tests import stage_tests
-from pd.services.load import concerns
+from pd.services.load import by_driver, concerns
 from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages, say
 from pd.services.sources import imported
 
@@ -62,12 +62,12 @@ def _build(ctx, sid, extra):
     tried = [x for x in attempts if x["revision"] == brief["revision"]]
     high = [f for f in attempts[-1].get("measured", []) if f["level"] == "high"] if attempts else []
     earlier = [render.earlier_line(rec["commit"])] if rec.get("commit") else []
-    by_driver = [BY_DRIVER] if rec.get("brief_by") == "driver" else []
-    held = concerns(brief, ctx.git, phase_record(ctx)["start_commit"])
+    driven = by_driver(s)
+    held = concerns(brief, ctx.git, phase_record(ctx)["start_commit"], driven)
     return _stage_call(ctx, sid, _items(
         ("instructions", "project instructions", [ctx.instructions]), _conventions(ctx),
         ("links", "driver", ["- Anything else the brief links to: none"]),
-        ("brief by", f"{sid}.json record brief_by", by_driver),
+        ("brief by", f"{sid}.json record brief_by", [BY_DRIVER] if driven else []),
         ("re-check", "stage concerns at the phase's start", [render.recheck_line(held)] if held else []),
         ("earlier commit", f"{sid}.json record commit", earlier),
         ("previous try", f"{sid}.json record attempts", render.previous_lines(high, tried)),

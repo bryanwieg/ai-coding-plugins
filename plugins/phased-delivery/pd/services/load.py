@@ -6,12 +6,16 @@ absent fields (behaviour, checks, context) as empty, and having no checks field 
 """
 
 import os
+import re
 
 from pd.data.plan import is_test
 from pd.effects.system import Git
 from pd.rules.load import MIDPOINTS, brief_concerns, cited, module_of, modules, no_load, reasoning, span_items
 
 DIMENSIONS = ("reasoning", "span", "modules", "context_lines", "thinking", "change_lines")
+FULL_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# git's answers at a full commit id never change, so one process asks each once per repository top folder
+_KEPT: dict[tuple[str, ...], str] = {}
 
 
 def _read(git: Git, *args: str) -> str:
@@ -24,7 +28,7 @@ def untested(git: Git, base: str, path: str) -> bool:
     """No test file in the repository at BASE is the module's test or names the file, though the repository tests
     files of its type: some test file has the file's suffix or holds it as text. A type no test covers is no fact
     about this file, so it is not counted; a file without a suffix is."""
-    tests = [p for p in _read(git, "ls-tree", "-r", "--name-only", base).splitlines() if is_test(p)]
+    tests = [p for p in _kept(git, base, "ls-tree", "-r", "--name-only", base).splitlines() if is_test(p)]
     if any(is_test(p) for p in _naming(git, base, os.path.basename(path))) or \
             any(module_of(p) == module_of(path) for p in tests):
         return False
@@ -34,22 +38,35 @@ def untested(git: Git, base: str, path: str) -> bool:
 
 def _naming(git, base, text):
     """The paths at base whose text holds text."""
-    return [line.split(":", 1)[1] for line in _read(git, "grep", "-l", "-F", "-e", text, base, "--").splitlines()]
+    return [line.split(":", 1)[1] for line in _kept(git, base, "grep", "-l", "-F", "-e", text, base, "--").splitlines()]
+
+
+def _kept(git, base, *args):
+    """_read of args, kept for the process when base is a full commit id; a name such as HEAD moves, so is asked."""
+    if not FULL_ID.fullmatch(base):
+        return _read(git, *args)
+    key = (git.top, *args)
+    if key not in _KEPT:
+        _KEPT[key] = _read(git, *args)
+    return _KEPT[key]
 
 
 def by_driver(stage: dict) -> bool:
     """Whether the stage file's record says the driver wrote its brief."""
-    return False
+    return stage.get("record", {}).get("brief_by") == "driver"
 
 
 def concerns(brief: dict, git: Git, base: str, by_driver: bool = False) -> list[str]:
-    """The CONCERNS that hold for brief at base, in CONCERNS order: the brief's own, and untested also when an edited
-    non-test file has no test at base."""
+    """The CONCERNS that hold for brief at base, in CONCERNS order: the brief's own, then untested when an edited
+    non-test file has no test at base, or when a brief with loaded files has checks [] and the driver did not write it:
+    the driver writes [] when no check rule matches."""
     held = brief_concerns(brief)
-    if brief.get("load") is None or "untested" in held:
+    loaded = _loaded(brief)
+    if brief.get("load") is None or not loaded:
         return held
-    edited = [f["path"] for f in _loaded(brief) if f["action"] == "edit" and not is_test(f["path"])]
-    if any(untested(git, base, p) for p in edited):
+    unchecked = brief.get("checks") == [] and not by_driver
+    edited = [f["path"] for f in loaded if f["action"] == "edit" and not is_test(f["path"])]
+    if unchecked or any(untested(git, base, p) for p in edited):
         return held + ["untested"]
     return held
 
