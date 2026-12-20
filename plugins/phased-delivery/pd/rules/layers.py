@@ -98,8 +98,8 @@ def plan_only_problems(found: list[dict]) -> list[dict]:
 
 
 def outline_phase_problems(plan: dict, found: list[dict], phase: str) -> list[dict]:
-    """Of found, those the level-2 gate of phase keeps: plan.json's and phase's own files', but coverage, other
-    phases' depends_on and internal for a contract plan.json gives phase, which need phases not outlined yet."""
+    """Of found, those the level-2 gate of phase keeps: plan.json's and phase's own files', but other phases'
+    depends_on and internal for a contract plan.json gives phase, which need phases not outlined yet."""
     ph = next(ph for ph in plan["phases"] if ph["phase"] == phase)
     later = {c["name"] for c in ph.get("provides", [])}  # its users may be in phases not outlined yet
     return [x for x in found if (x["file"].startswith(ph["dir"] + "/")
@@ -108,4 +108,4 @@ def outline_phase_problems(plan: dict, found: list[dict], phase: str) -> list[di
 
 
 def _plan_kept(x, phase):
-    return x["file"] == "plan.json" and x["kind"] != "coverage" and (x["kind"] != "depends" or x["where"] == phase)
+    return x["file"] == "plan.json" and (x["kind"] != "depends" or x["where"] == phase)

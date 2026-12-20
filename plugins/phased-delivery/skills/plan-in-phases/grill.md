@@ -29,20 +29,22 @@ you may see something they missed. Discuss it together until you can both
 state the reason and you agree which way is better: theirs, yours, or a third option
 neither started with. Change your view when their reasons hold; keep making
 your case while they do not. The user makes the final call. Record the
-concern, the reasoning and the outcome in the affected phase's Notes. Do not
-raise concerns about taste or style.
+concern, the reasoning and the outcome in the specification, or in the design
+when it changes the design. Do not raise concerns about taste or style.
 
 Leave the grill with the change's purpose written as a few observable
 outcomes: what a user can do or see afterwards that they could not before,
 and what no longer goes wrong ("running X on Y writes Z", "a lapsed plan no
 longer hangs the build"). Each outcome must be checkable by running the
 program. One that cannot be turned into a test means the goal is not yet
-understood: keep asking. These outcomes drive the tests (see
-[layer-brief.md](layer-brief.md)).
+understood: keep asking. These outcomes become the plan's `outcomes` (see
+[layer-plan.md](layer-plan.md)), and each phase's test step writes its tests
+from them.
 
 Stop when no question or concern is left whose answer would change the plan.
 A change to 1 or 2 files may need only a few questions; ask none just to fill the step.
 
-Record each answer where planning will use it: as a decision in the Notes of
-the phase it affects, or, if it changes the specification or design, in that
-document with the user's agreement.
+Record each answer where planning will use it: in the specification, or in
+the design when it changes the design, as a decision with the user's name and
+the date. The planning calls read those two documents and nothing of this
+conversation.
