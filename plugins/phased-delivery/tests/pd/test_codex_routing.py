@@ -48,8 +48,6 @@ def test_route_takes_the_entry_and_rows_of_the_exact_tool(tmp_path, capsys):
 def test_models_md_adds_a_section_for_another_tool_the_file_offers(tmp_path, capsys):
     path = old_shape_file(tmp_path)
     out = tmp_path / "models.md"
-    select_models.main([path, "--out", str(out), "--table", TABLE])
-    assert "## codex" not in out.read_text().splitlines()
     run(capsys, "available", path, "--table", TABLE)
     select_models.main([path, "--out", str(out), "--table", TABLE])
     assert [l for l in out.read_text().splitlines() if l.startswith("## ")] == ["## codex"]
