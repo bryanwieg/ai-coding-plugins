@@ -1,4 +1,5 @@
-"""Models: one headless claude -p call, its stream followed into the call folder and stopped by the watchdog."""
+"""Models: one headless claude -p or codex exec call, its stream followed into the call folder and stopped by the
+watchdog."""
 
 import json
 import os
@@ -10,7 +11,7 @@ from typing import NamedTuple
 
 from pd.data.agents import AGENTS
 from pd.data.files import json_object, save_json
-from pd.effects import stream_reads
+from pd.effects import codex, stream_reads
 from pd.effects.commands import Watch, blocks, short, stop_commands, write
 from pd.effects.system import ENTRYPOINT, Clock, Proc, Runner
 from pd.rules.watchdog import WATCHDOG
@@ -75,6 +76,7 @@ class Models:
         when given, are absolute folder paths, glob characters allowed, that the call may not read; its deny_files,
         when given, absolute file paths, glob characters allowed, that the call may not read.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
+        pair's tool "codex" runs codex exec instead, at pair's prices and with no dollar cap.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
         limits maps each watchdog state and "hung" to its seconds without progress (pd.rules.watchdog).
@@ -89,6 +91,8 @@ class Models:
         system = os.path.abspath(os.path.join(folder, "system.md"))
         write(system, directions)
         write(os.path.join(folder, "prompt.md"), directions + given)  # the whole call, for reading
+        if pair.get("tool") == "codex":
+            return self._codex(pair, folder, limits)
         settings, think = self._fixed_flags()
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
@@ -111,6 +115,35 @@ class Models:
             save_json(os.path.join(folder, "session.json"), record)
         cache = env["CLAUDE_CODE_PROMPT_CACHE_TTL"]
         return outcome._replace(cache=cache, **stream_reads.measures(self.repo, folder))
+
+    def _codex(self, pair: dict, folder: str, limits: dict) -> CallResult:
+        """call's codex exec run of pair, its prompt read from folder/prompt.md; a refusal exits codex.REFUSED."""
+        step = _step(pair.get("session"), pair["cap_usd"])  # call has refused a session step it cannot read
+        mode = codex.sandbox()
+        if mode not in codex.SANDBOXES:
+            self.say(f"pd.effects.models: CODEX_BUILD_SANDBOX must be one of {', '.join(codex.SANDBOXES)}, not "
+                     f"{mode!r}; the call is refused")
+            return CallResult(2, *(UNKNOWN,) * 6, "")
+        with open(os.path.join(folder, "prompt.md"), encoding="utf-8") as f:
+            prompt = f.read()
+        try:
+            spawned = self.runner.spawn(codex.command(pair, step, mode, self.repo, folder), self.repo,
+                                        codex.child_env(), prompt)
+        except FileNotFoundError as error:
+            codex.refuse(folder, "not-installed", str(error))
+            return CallResult(codex.REFUSED, *(UNKNOWN,) * 6, "")
+        proc = codex.CodexProc(spawned, folder, pair)
+        watcher = Watch(None, limits, self.clock, self.runner, _heartbeat(self.say))
+        (status, results), stalled = _follow(proc, folder, watcher)
+        outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
+        refusal = None if stalled else proc.refusal()
+        if refusal:
+            codex.refuse(folder, *refusal)
+            outcome = outcome._replace(exit=codex.REFUSED)
+        if step.mode:
+            save_json(os.path.join(folder, "session.json"), codex.session_record(step, outcome, proc.thread))
+            outcome = outcome._replace(session_id=proc.thread)
+        return outcome._replace(**stream_reads.measures(self.repo, folder))
 
     def _fixed_flags(self) -> tuple:
         if self._fixed is None:
