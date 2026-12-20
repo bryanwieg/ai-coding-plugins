@@ -230,4 +230,4 @@ def test_stopped_fix_naming_a_phase_decision_is_noted_only_when_the_reviser_conf
     waived = [f.get("waived") for f in json.loads((phase / "review.json").read_text())["findings"]]
     assert waived == [None if halts else {"decision": "D3", "why": "D3 excludes the split"}]
     problem = log.calls[-1][0]["extra"][0]
-    assert f"decision named: {'D3' if named == 'D3' else 'none'}" in problem
+    assert f"  - decision named: {'D3' if named == 'D3' else 'none'}" in problem.splitlines()

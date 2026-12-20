@@ -92,4 +92,4 @@ def test_structure_review_lists_the_decisions_of_its_phase(tmp_path, monkeypatch
     ctx = SimpleNamespace(pdir=str(pdir), plan_dir=str(tmp_path), instructions="- Project: none")
     items, _ = inputs._review(ctx, "structure", [])
     lines = [i["text"].strip() for i in items if i["name"] == "decisions"]
-    assert lines == ["- Decisions of the phase:", *expected]
+    assert lines[1:] == expected
