@@ -168,8 +168,9 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   `trust_boundary`, `secrets` and `permissions` the change touches),
   `after_run` (`true` when a step depends on what a run shows) and `retires`
   (each path, option, format, contract or behaviour the stage removes that
-  code, a command or a user depends on; never a comment, a heading or
-  wording that describes one). Each citation is checked against the file: a `shows` is one run of words
+  code, a command or a user depends on, and each existing contract whose
+  signature the stage changes; never a comment, a heading or wording that
+  describes one). Each citation is checked against the file: a `shows` is one run of words
   copied exactly from the cited lines, never a paraphrase or two passages
   joined, so cite lines you read.
 
@@ -224,7 +225,7 @@ Each of these has failed an outline before; check the answer against each.
   lays down. Keep them as separate `internals` stages with no opening stage.
 - Defaulting `pattern` to `null` without searching the repository for code of
   the same kind. A `null` that plan-check's `load-pattern` warning contradicts
-  raises the stage's coding need for nothing.
+  raises the `no-pattern-crossing` candidate on a crossing stage for nothing.
 - A failure of splitting one behaviour over several stages, or one contract over
   several `provides` names, so that no one stage's test shows it, or so that
   a stage's contract is half of what its users need.

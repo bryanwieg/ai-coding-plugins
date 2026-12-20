@@ -80,7 +80,7 @@ def _checked(plan_dir, repo, docs, mode):
     staged = with_tiers(plan_dir, with_loads(git, phases, clean))
     stages = flatten(staged)
     rendered = write(plan_dir, plan, staged, clean) if clean and not mode["gate"] else []
-    return Checked(problems + pushback_problems(stages, fmt == LAYERED, scope), rendered, sorted(raw),
+    return Checked(problems + pushback_problems(stages, fmt == LAYERED, scope, mode["gate"]), rendered, sorted(raw),
                    tier_mix(stages), _open_items(stages))
 
 

@@ -12,10 +12,12 @@ def load(semantics):
             "relies_on": [], "semantics": list(semantics), "after_run": False, "retires": []}
 
 
-@pytest.mark.parametrize("semantics, one_fact", [(["secrets"], True)])
+@pytest.mark.parametrize("semantics, one_fact", [(["secrets"], True), (["secrets", "permissions"], True)])
 def test_one_fact_shared_flag(semantics, one_fact):
     rows = [{"tier": t, "premium": False, "ratings": dict.fromkeys(NEEDS, 3 * t)} for t in (0, 1)]
-    b = {"kind": "integration", "provides": [], "uses": [], "files": [], "checks": ["c"],
+    # secrets and permissions are the one security concern, so dropping it alone lowers the tier
+    b = {"kind": "integration", "provides": [], "uses": [], "checks": ["c"],
+         "files": [{"path": "app/views.py", "action": "edit", "role": "r", "lines": "under 30"}],
          "load": load(semantics=semantics)}
     dims = {"reasoning": 0, "span": 0, "modules": 0, "context_lines": 0, "thinking": 1}
     assert ("one-fact" in routed(rows, b, dims, 1)["held"]) == one_fact
@@ -23,10 +25,10 @@ def test_one_fact_shared_flag(semantics, one_fact):
 
 def test_unanswered_item_problem_quotes_the_item():
     # the brief writer answers from the problem alone, so it holds the item's evidence, not only its id
-    item = {"id": "k1", "kind": "kept", "evidence": "raises coding: after_run", "rule": "after_run", "file": ""}
+    item = {"id": "k1", "kind": "kept", "evidence": "raises thinking: security", "rule": "security", "file": ""}
     found = item_problems("01.1.json", "01.1", [item], [], {"files": [], "checks": []})
     assert [(x["kind"], x["msg"]) for x in found] == [
-        ("item-unanswered", "item k1 (raises coding: after_run) is not answered; answer it once")]
+        ("item-unanswered", "item k1 (raises thinking: security) is not answered; answer it once")]
 
 
 def test_merged_answers_replace_by_id_and_keep_the_rest():

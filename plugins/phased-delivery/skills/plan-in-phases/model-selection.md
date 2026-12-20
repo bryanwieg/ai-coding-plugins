@@ -22,7 +22,8 @@ are in [layer-outline.md](layer-outline.md) (see "What to settle" there).
 
 ### Reasoning: the coding items that hold
 
-Reasoning measures writing difficulty. Count each item that holds, 0 to 2:
+Reasoning measures writing difficulty. It is recorded and shown, and sets
+no need: routing reads none of it. Count each item that holds, 0 to 2:
 
 1. **no-pattern**: `pattern` is `null` and the stage crosses a boundary:
    its `uses` is not empty, or it works substantively in 2 or more modules
@@ -31,34 +32,39 @@ Reasoning measures writing difficulty. Count each item that holds, 0 to 2:
    followed.
 2. **after_run**: `after_run` is `true`.
 
-`choices`, three or more behaviour items on one target, and `ordering`
-or `concurrency` semantics raise no need. `format`, `trust_boundary` and
-the relied-on modules no check covers add to span instead.
+`choices` counts nowhere. `format`, `trust_boundary` and the relied-on
+modules no check covers add to span; three or more behaviour items on one
+target and `ordering` or `concurrency` semantics are thinking concerns.
 
 Example: the pattern is cited and `after_run` is false: reasoning 0.
 
-### Thinking: the thinking items that hold
+### Thinking: the concerns that hold
 
-Count each item that holds, 0 to 5:
+A concern is something the builder must re-check its whole change
+against. Count each concern that holds, 0 to 5, named in this order:
 
-1. An edited file that is neither a test nor a doc (`.md`, `.rst`, `.txt`)
-   has no test at the base: no test file has its module's name and no test
-   file names the file. A file whose type the repository does not test at
-   all does not count: no test file has its suffix or holds the suffix as
-   text (`.sh` in a repository whose tests name no shell script).
-2. The stage deletes a file, or `retires` is not empty.
-3. `semantics` holds `secrets` or `permissions`.
-4. The brief has no checks.
-5. The brief has five or more behaviour items; items that share
-   `target`, `given` and `when` count once.
+1. **retires**: `retires` is not empty, or the stage deletes a file.
+   `retires` also names each existing contract whose signature the stage
+   changes, so a changed signature raises it.
+2. **ordering**: `semantics` holds `ordering` or `concurrency`.
+3. **security**: `semantics` holds `secrets`, `permissions` or
+   `trust_boundary`; any of them is the one concern.
+4. **behaviours**: three or more behaviour items share one `target`.
+5. **untested**: an edited file that is neither a test nor a doc (`.md`,
+   `.rst`, `.txt`) has no test at the base, or the brief's `checks` is
+   `[]`. A file has no test when no test file has its module's name and no
+   test file names the file. A file whose type the repository does not
+   test at all does not count: no test file has its suffix or holds the
+   suffix as text (`.sh` in a repository whose tests name no shell
+   script).
 
-A stage whose every file has `lines` `under 30` counts at most 2, unless
-item 3 holds: the items count facts of the brief, not the amount of work.
+The build call's inputs name the concerns that hold on their `Re-check:`
+line.
 
 A test file is one under a `test/` or `tests/` folder, named `test_*`,
 `*_test.*`, `*.test.*` or `conftest.py`. Example: no test names
-`app/views/login.py` or a module `login` (item 1), and nothing else holds:
-thinking 1.
+`app/views/login.py` or a module `login` (untested), and `semantics`
+holds `trust_boundary` (security): thinking 2.
 
 ### Concept span: modules, contracts and span items
 
@@ -69,7 +75,7 @@ creates, or edits with `lines` of `30-150` or `over 150`. A deleted file,
 an edit `under 30` (a rename, a changed call, an import) and a move (a
 file created under the name of a file the brief deletes) are not modules:
 they ask little comprehension however many files they span, and what a
-deletion risks is a thinking item. Context citations are not
+deletion risks is a thinking concern. Context citations are not
 modules either. A source file is its path without the last extension, and
 a test file counts as the source file whose name it tests
 (`test_ratelimit.py` counts as `app/ratelimit`), or as its own name when
@@ -115,29 +121,27 @@ test file of `30-150` 90: change lines 195.
 
 A documentation file (`.md`, `.rst`, `.txt`) and a file whose
 `comments_only` is `true` carry no load: each counts as no edited file,
-no module, no change lines and no held context lines, and does not lift
-the `under 30` cap on thinking. A stage whose every file is one of these
+no module, no change lines and no held context lines. A stage whose every file is one of these
 has all six dimensions at 0, whatever its contracts, load facts and
 checks, so its build routes to the lowest tier offered; the prompt-size
 floor on context still applies.
 
 ## Needs
 
-Each dimension sets a need, 0, 1 or 2 (thinking has no top); nothing is
-summed or averaged.
+A stage has three needs: comprehension and context, each 0, 1 or 2, and
+thinking, 0 to 5; nothing is summed or averaged.
 
 | Need | 0 | 1 | 2 |
 | --- | --- | --- | --- |
-| coding, from reasoning | 0 items | 1 item | 2 items |
-| comprehension, from span | under 4 | 4 to 6 | 7 or more, or 4 or more modules |
+| comprehension, from span and modules | span under 4 and under 3 modules | span 4 to 9, or 3 or more modules | span 10 or more |
 | context, from context lines | under 1000 | 1000 to 2999 | 3000 or more |
 
 Context is at least 1 when the prompt estimate is 35000 tokens or more.
-Thinking is the thinking-item count.
+Thinking is the number of concerns that hold.
 
-Example: reasoning 0, span 5, modules 1, context lines 172 and thinking 1
-give `coding:0,comprehension:1,context:0,thinking:1`; with a 40000-token
-prompt, context 1.
+Example: span 5, modules 1, context lines 172 and the concerns untested
+and security give `comprehension:1,context:0,thinking:2`; with a
+40000-token prompt, context 1.
 
 `plan-check.py` reports an error for a brief with neither `load` nor the
 seven old scores, and for a behaviour item with no `target`. A stage over
@@ -148,7 +152,7 @@ file) and may not pass 12.
 ## Roles
 
 Every call routes by a role, passed to `route` as `--role`. A row meets
-needs when each of its four ratings is at or above the matching need,
+needs when each of its ratings of the three needs is at or above the matching need,
 with the thinking need capped at 3, the highest thinking rating. The
 ladder is the standard tiers the session offers, lowest first.
 
@@ -163,10 +167,10 @@ ladder is the standard tiers the session offers, lowest first.
   change lines are 15 per `local` finding, plus the stage's change lines
   once when any finding is not `local`.
 - **`pass`**: the targeted passes and the audit, routed as a build with
-  coding, comprehension and context needs 1 and thinking 0.
+  comprehension and context needs 1 and thinking 0.
 - **`review`**: the phase review: the top standard tier.
 - **`top`**: the premium reviser, and the review of a phase holding a stage
-  with all three needs at 2, or coding 2 with two or more thinking items:
+  with comprehension or context 2 and thinking 3 or more:
   the highest-rated premium row when the weekly premium budget has room,
   else the `review` pick.
 - **`prepare`**: the prepare review: one tier below the stage's `build`
@@ -239,15 +243,17 @@ while a `code_read` fact names a pattern.
 
 **Needs lines and candidates.** For each stage above tier 0, plan-check
 prints a `needs` line per need above 0, naming the facts behind it:
-`01.3: coding 2 from no-pattern + after_run`, `01.2: comprehension 1 from
+`01.3: thinking 2 from retires + security`, `01.2: comprehension 1 from
 span 5 = 1 modules + 2 provides + trust_boundary + relies_on app/auth`.
+A `thinking` line names the concerns that hold in the order above; an
+untested edited file that only the repository shows is named last.
 It also finds the routing candidates that hold:
 
 - `one-fact`: dropping one declared fact alone lowers the stage's tier;
 - `band-edge`: span is 3 to 8, near a band edge;
 - `unconnected`: 2 or more modules, joined by fewer contracts than
   modules;
-- `no-pattern-crossing`: the no-pattern coding item holds;
+- `no-pattern-crossing`: the no-pattern reasoning item holds;
 - `internals-modules`: 2 or more modules in a stage whose kind holds
   internals, bare or joined.
 
@@ -255,16 +261,19 @@ In a format-3 plan, on a stage above tier 0 that is not done and is in
 the checked scope (`--phase`), each candidate that holds needs an
 `answers` entry in the outline (`{"candidate", "answer", "reason"}`, the
 answer `split`, `pattern found`, `fact dropped` or `keep`, a keep with a
-reason); plan-check fails such a stage with an unanswered one
-(`candidate-unanswered`). The outline holds no entry for a fact. When
+reason). An unanswered one is `candidate-unanswered`: an error at the
+outline gate (`--outline-phase`), and a warning in the full and `--phase`
+check, so an outline written by an older plugin passes the check at its
+phase start. The outline holds no entry for a fact. When
 the driver prepares the stage it lists each declared fact printed in a
 needs line as an item, and each candidate that holds again, and the brief
 answers each item by its id in `item_answers`. A fact behind a need of 0
-is not listed. The declared facts are no-pattern, after_run, the counted
-`semantics` entries (`format`, `trust_boundary`, `secrets`, `permissions`),
-each relied-on module no check covers and `retires`. Modules, contracts,
-context lines, untested files and the other counts are printed but are not
-items. An entry naming a candidate that no longer holds is ignored. A
+is not listed. The declared facts are the span items `format`,
+`trust_boundary` and each relied-on module no check covers, and the
+concerns `retires` (when `retires` is not empty), `ordering` and
+`security`. Modules, contracts, context lines, the concerns `behaviours`
+and `untested`, a `retires` raised by a deleted file alone and the other
+counts are printed but are not items. An entry naming a candidate that no longer holds is ignored. A
 format-2 plan gets the needs lines only.
 
 ### 1. List what the running tool offers
@@ -340,7 +349,7 @@ had.
 
 An outline-only brief (a format-3 plan's stage before its brief layer)
 holds no goal, behaviour, checks or context. Its needs read the absent
-fields as empty: the no-checks thinking item does not hold, and with no
+fields as empty: the untested concern does not hold for want of checks, and with no
 checks field every relied-on module counts as covered. The brief call is
 routed on these needs.
 
