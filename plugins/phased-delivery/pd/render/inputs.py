@@ -2,6 +2,7 @@
 them."""
 
 import itertools
+import json
 import os
 
 from pd.rules.driver import finding_line
@@ -17,6 +18,26 @@ def bullets(items, fmt) -> list[str]:
 def nested(title: str, items, fmt) -> list[str]:
     """`- title:` with the bullets of items under it, indented, or `none`."""
     return [f"- {title}:", *(f"  {line}" for line in bullets(items, fmt))]
+
+
+def slice_line(plan: dict, phase: str) -> str:
+    """`- Plan slice: ` and one line of JSON: the plan's goal and why, the phase's entry, its decisions and outcomes,
+    existing, and the other phases' name, kind, depends_on and provides."""
+    others = [{"phase": p["phase"], "name": p["name"], "kind": p["kind"], "depends_on": p["depends_on"],
+               "provides": p.get("provides", [])} for p in plan["phases"] if p["phase"] != phase]
+    cut = {"goal": plan["goal"], "why": plan["why"], "phase": next(p for p in plan["phases"] if p["phase"] == phase),
+           "decisions": [d for d in plan["decisions"] if {phase, "all"} & set(d["phases"])],
+           "outcomes": [o for o in plan["outcomes"] if o["phase"] == phase], "existing": plan["existing"],
+           "other_phases": others}
+    return f"- Plan slice: {json.dumps(cut)}"
+
+
+def outline_lines(sid: str, stages: dict, phase_brief: dict) -> list[str]:
+    """The brief call's lines: the stage's outline, its phase's brief and one bullet per other stage."""
+    keys = ("title", "kind", "order", "files", "provides", "uses")
+    others = [{"id": i, **{k: s["brief"].get(k) for k in keys}} for i, s in stages.items() if i != sid]
+    return [f"- Stage outline: {json.dumps(stages[sid]['brief'])}", f"- Phase brief: {json.dumps(phase_brief)}",
+            *nested("Other stages", others, json.dumps)]
 
 
 def outcome_line(x: dict) -> str:

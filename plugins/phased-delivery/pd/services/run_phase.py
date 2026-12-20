@@ -8,7 +8,7 @@ from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
 from pd.data.settings import load_settings
 from pd.effects.sessions import close_config, open_config, sweep_configs
-from pd.render.inputs import failed_patch_line, prompt_inputs
+from pd.render.inputs import failed_patch_line, outline_lines, prompt_inputs, slice_line
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
@@ -169,8 +169,8 @@ def _brief(ctx, action):
     kept = _kept(args.get("after")) if args["tries"] else None
     items = with_cover(items, kept["checks"]) if kept else items  # the outline has no checks to cover with yet
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
-             f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", items),
-             *_bullets("- Plan-check problems:", args["problems"])]
+             *_outline_block(ctx, sid, args), f"- Stage file: `{path}`", *conventions_line(ctx.top),
+             *_bullets("- Items:", items), *_bullets("- Plan-check problems:", args["problems"])]
     again = {"step": "retry", "after": args.get("after"), "kept": bool(kept)} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
     job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
@@ -180,6 +180,15 @@ def _brief(ctx, action):
         return {**ended, "folder": None, "pair": pair}
     job = {**job, "folder": res["folder"]}
     return _drafted(ctx, job, res) if "brief" in res["output"] else _reanswered(ctx, job, kept, res["output"])
+
+
+def _outline_block(ctx, sid, args):
+    """The plan slice, stage outline, phase brief and other stages lines of a brief call that starts a session."""
+    if args["tries"] and args.get("after"):
+        return []
+    plan = load_json(os.path.join(ctx.plan_dir, "plan.json"))
+    phase = load_json(os.path.join(ctx.pdir, "phase.json"))["brief"]
+    return [slice_line(plan, phase_number(ctx)), *outline_lines(sid, read_stages(ctx), phase)]
 
 
 def _by_driver(ctx, sid, path):
