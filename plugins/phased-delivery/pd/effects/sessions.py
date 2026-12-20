@@ -8,11 +8,13 @@ import stat
 import sys
 import tempfile
 
-from pd.data.files import json_object
+from pd.data.files import json_object, load_json
+from pd.effects.models import UUID_FORM
 
 LINKED = (".credentials.json", ".claude.json", "plugins")
 CREDENTIALS = ".credentials.json"
 FOLDER = "claude-config"
+LAYERS = ("plan", "outline", "architecture", "outline-review")  # the layers whose sessions a later run resumes
 _held = {}  # folder -> its open .lock file; the lock lasts while the file stays open
 
 
@@ -131,17 +133,94 @@ def sweep_configs(runs_dir: str) -> list[str]:
     return closed
 
 
+def _copy_file(source: str, target: str) -> bool:
+    """Copy source over target with its modification time when it is a regular file, not a link: whether it copied."""
+    if os.path.islink(source) or not os.path.isfile(source):
+        return False
+    try:
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy2(source, target)
+    except OSError as error:
+        _warn(f"cannot copy {source} to {target} ({error}); that session file is left out")
+        return False
+    return True
+
+
+def _copy_files(source: str, target: str) -> list[str]:
+    """_copy_file for each file under the folder source, links and the folders they name skipped: the paths copied."""
+    copied = []
+    for parent, folders, files in os.walk(source):
+        folders[:] = [f for f in folders if not os.path.islink(os.path.join(parent, f))]
+        for name in sorted(files):
+            path = os.path.join(parent, name)
+            to = os.path.join(target, os.path.relpath(path, source))
+            if _copy_file(path, to):
+                copied.append(to)
+    return copied
+
+
+def _projects(config: str) -> list[str]:
+    """The project folder names under config's projects/, empty when it holds none."""
+    root = os.path.join(config, "projects")
+    return sorted(n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n))) if os.path.isdir(root) else []
+
+
+def _copy_project(source: str, target: str, ids: list[str]) -> list[str]:
+    copied = []
+    for name in sorted(os.listdir(source)):
+        path, to = os.path.join(source, name), os.path.join(target, name)
+        if name.endswith(".jsonl") and name[:-6] in ids:
+            if _copy_file(path, to):
+                copied.append(to)
+        elif name in ids and os.path.isdir(path) and not os.path.islink(path):
+            copied += _copy_files(path, to)
+    return copied
+
+
 def copy_out(config: str, kept: str, ids: list[str]) -> list[str]:
     """Copy each session of ids, its <id>.jsonl and <id>/ folder under config's projects/, into kept's projects/:
-    the paths copied."""
-    return []
+    the paths copied. An id is matched against the folder's listing, never joined into a path."""
+    copied = []
+    for project in _projects(config):
+        copied += _copy_project(os.path.join(config, "projects", project), os.path.join(kept, "projects", project), ids)
+    return copied
 
 
 def copy_in(kept: str, config: str) -> list[str]:
     """Copy kept's projects/ tree into config's projects/: the paths copied."""
-    return []
+    source = os.path.join(kept, "projects")
+    if os.path.islink(source) or not os.path.isdir(source):
+        return []
+    return _copy_files(source, os.path.join(config, "projects"))
 
 
 def sweep_kept(kept: str, now: float, older_than: float | None) -> list[str]:
-    """Remove each kept session older than older_than seconds at now, every one for None: the paths removed."""
-    return []
+    """Remove each kept session file older than older_than seconds at now and the folders that leaves empty, the
+    whole folder for None: the file paths removed."""
+    removed = []
+    for parent, _, files in os.walk(kept, topdown=False):
+        for name in files:
+            path = os.path.join(parent, name)
+            if older_than is None or now - os.lstat(path).st_mtime > older_than:
+                os.unlink(path)
+                removed.append(path)
+        if parent != kept and not os.listdir(parent):
+            os.rmdir(parent)
+    if older_than is None and os.path.isdir(kept):
+        shutil.rmtree(kept)
+    return removed
+
+
+def last_ids(plan_dir: str, runs: list[dict]) -> list[str]:
+    """The session id each layer session's last run records in its folder's session.json, for each plan, outline,
+    architecture and outline-review layer and phase; a run whose folder holds no id in UUID form is skipped."""
+    found = {}
+    for run in runs:
+        if run.get("layer") in LAYERS and isinstance(run.get("folder"), str):
+            try:
+                sid = load_json(os.path.join(plan_dir, run["folder"], "session.json")).get("id")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(sid, str) and UUID_FORM.fullmatch(sid):
+                found[(run["layer"], run.get("phase"))] = sid
+    return list(found.values())

@@ -5,6 +5,7 @@ import json
 import os
 
 from pd.data.plan import SCHEMAS, stage_names
+from pd.effects.sessions import copy_in, copy_out, last_ids, sweep_kept
 from pd.render.inputs import slice_line
 from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
@@ -23,6 +24,7 @@ from pd.services.run_context import Halt, gated, say, utc
 from pd.services.run_phase import configured, load_json, save_json, set_halt
 
 PLANNED, HALTED = 0, 10
+KEPT_SECONDS = 3600  # D10: a kept session older than this is removed when a run starts
 PINS = {"plan": "plan_pair", "outline": "outline_pair", "architecture": "review_pair"}  # build.json's pins
 REVIEWS = ("architecture", "outline-review")
 CHANGE_BANDS = (500, 1500)  # D5: an outline's thinking from its planned change lines
@@ -35,7 +37,20 @@ STORED = [f"skills/{SCHEMAS[k]}" for k in ("plan", "phase", "stage")]  # the for
 def run(ctx) -> int:
     """Plan ctx.plan_dir: the exit status, PLANNED or HALTED; the planning report is printed on stdout. Its
     claude calls run in the run's own config folder."""
-    return configured(ctx, _loop)
+    return configured(ctx, _loop, _keeper)
+
+
+def _keeper(ctx, code):
+    """Kept layer sessions: at the start drop those over an hour old and copy the rest into the config; at the end
+    keep exactly the layers' last sessions after a halt or a quick exit 0, none after a full exit 0."""
+    kept, now = os.path.join(ctx.plan_dir, "runs", "sessions"), ctx.clock.now()
+    if code is None:
+        sweep_kept(kept, now, KEPT_SECONDS)
+        copy_in(kept, ctx.models.config)
+        return
+    sweep_kept(kept, now, None)
+    if code == HALTED or ctx.args.size == "quick":
+        copy_out(ctx.models.config, kept, last_ids(ctx.plan_dir, _planning(ctx)["runs"]))
 
 
 def _loop(ctx):
