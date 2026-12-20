@@ -1,9 +1,9 @@
-"""One planning call: a claude -p call with the planning guides as its system prompt and the layer's JSON schema,
+"""One planning call: a claude -p call with its layer's guide as its system prompt and the layer's JSON schema,
 on read-only tools, its repository changes outside the plan folder undone."""
 
 import os
 
-from pd.data.plan import ANSWERS, SKILLS, layer_schema
+from pd.data.plan import ANSWERS, layer_schema
 from pd.effects.commands import write
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
@@ -14,9 +14,6 @@ from pd.services.models import recent_streams
 from pd.services.run_context import Halt, plan_rel, restore, say, utc
 from pd.services.run_phase import load_json, save_json
 
-# D9: the same prefix in the same order for every planning call, so the calls share the prompt cache
-PLANNING_GUIDES = tuple(os.path.join(SKILLS, "plan-in-phases", name) for name in (
-    "layer-plan.md", "layer-outline.md", "layer-brief.md", "architecture-reviewer.md", "outline-reviewer.md"))
 # D7: planning only, by its tools: the call reads the repository and the driver writes the plan JSON
 PLANNING_TOOLS = ("Read", "Grep", "Glob")
 LAYER_ROLES = {"plan": "plan", "outline": "outline", "brief": "brief", "architecture": "review",
@@ -46,9 +43,10 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), step != "draft" and step)
                      if x)
     folder = call_folder(ctx.work, label)
-    job = {"ask": ask, "step": step, "label": label, "folder": folder, "guide": _prefix(ctx.work),
+    job = {"ask": ask, "step": step, "label": label, "folder": folder,
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
+                    "deny_reads": _denied(ctx),
                     "session": {"mode": "new"} if after is None else {"mode": "fork", "after": after}}}
     result, tried = _tries(ctx, job)
     verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step, bool(ask.get("kept")))
@@ -69,15 +67,11 @@ def _exchange(after):
         return f.read().strip() or None
 
 
-def _prefix(work):
-    """The system prompt file of every planning call: the planning guides concatenated in their order."""
-    texts = []
-    for name in PLANNING_GUIDES:
-        with open(name) as f:
-            texts.append(f.read())
-    path = os.path.join(work, "planning-guides.md")
-    write(path, "\n".join(texts))
-    return path
+def _denied(ctx):
+    """The folders a planning call may not read: the plan folder's runs/ and the work folder, which a --work option
+    may put outside runs/, each also as its realpath."""
+    folders = [os.path.join(os.path.abspath(ctx.plan_dir), "runs"), os.path.abspath(ctx.work)]
+    return list(dict.fromkeys([*folders, *map(os.path.realpath, folders)]))
 
 
 def _tries(ctx, job):
@@ -112,7 +106,7 @@ def _one(ctx, job):
     say(f"{job['label']}: {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log")
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     with following(feed_label(job["label"], None, pair["model"], pair["effort"]), folder):
-        result = ctx.models.call(job["guide"], job["ask"]["inputs"], None, job["pair"], folder, call_limits())
+        result = ctx.models.call(job["ask"]["layer"], job["ask"]["inputs"], None, job["pair"], folder, call_limits())
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
 
 

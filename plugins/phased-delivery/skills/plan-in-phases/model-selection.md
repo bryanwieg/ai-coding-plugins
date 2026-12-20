@@ -18,7 +18,7 @@ The examples follow one stage: login rate limiting, which creates
 (under 30 lines, 120 lines long), and whose context cites
 `app/throttle.py:12-40`, the sliding window it copies (`pattern`), and
 `app/auth.py:30-52`, which it relies on (`relies_on`). The `load` fields
-are in [layer-outline.md](layer-outline.md) (see "What to settle" there).
+are in [outline-format.md](../../shared-guidance/outline-format.md) (see "What to settle" there).
 
 ### Reasoning: the coding items that hold
 

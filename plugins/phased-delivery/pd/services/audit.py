@@ -14,7 +14,7 @@ from pd.measure import git, measure
 from pd.measure.helper_candidates import helper_candidates
 from pd.measure.lint import linted_by
 from pd.render.audit import finding_line
-from pd.services.calls import GUIDES, call_limits
+from pd.services.calls import call_limits
 
 WEIGHTS = {"low": 1, "medium": 3, "high": 9}
 # Every first import of a third-party package would be an outside_import: nothing is added in an audit.
@@ -67,7 +67,7 @@ def _review(top: str, spots: list[dict], pair: dict) -> list[list[str]]:
         for i, spot in enumerate(spots, 1):
             out = os.path.join(tmp, "calls", f"{i:02d}-{KIND}")
             os.makedirs(out)
-            result = models.call(GUIDES[KIND], _pass_inputs(spot), None, {**pair, "json_schema": call_schema(KIND)},
+            result = models.call(KIND, _pass_inputs(spot), None, {**pair, "json_schema": call_schema(KIND)},
                                  out, call_limits())
             reviews.append(_pass_lines(result))
         return reviews

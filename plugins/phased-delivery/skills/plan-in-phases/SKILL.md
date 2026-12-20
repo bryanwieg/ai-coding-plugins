@@ -123,11 +123,15 @@ of kind `lint` in `review-tests.json`.
 
 `scripts/run-plan.py` (in this plugin, two directories above this skill's
 directory) plans the whole change in layers, each model call a headless
-`claude` whose system prompt is the five planning guides of this folder in
-a fixed order: [layer-plan.md](layer-plan.md),
-[layer-outline.md](layer-outline.md), [layer-brief.md](layer-brief.md),
-[architecture-reviewer.md](architecture-reviewer.md) and
-[outline-reviewer.md](outline-reviewer.md). It writes `plan.json`, gates it
+`claude` whose system prompt is its agent's guide followed by the
+shared-guidance files that `AGENTS` in `pd/data/agents.py` declares for it:
+[layer-plan.md](layer-plan.md) and
+[architecture-reviewer.md](architecture-reviewer.md) with the plan format,
+[plan-format.md](../../shared-guidance/plan-format.md), [layer-outline.md](layer-outline.md) and
+[outline-reviewer.md](outline-reviewer.md) with the outline format,
+[outline-format.md](../../shared-guidance/outline-format.md), and [layer-brief.md](layer-brief.md); each also gets the
+reading file, [reading.md](../../shared-guidance/reading.md). A planning call
+may not read the plan folder's `runs/`. It writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
 writes each phase's outline, gates it and runs the outline review. Stage
 briefs are written later, by the build driver's prepare step. A planning

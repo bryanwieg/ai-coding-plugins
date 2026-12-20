@@ -38,7 +38,7 @@ and what no longer goes wrong ("running X on Y writes Z", "a lapsed plan no
 longer hangs the build"). Each outcome must be checkable by running the
 program. One that cannot be turned into a test means the goal is not yet
 understood: keep asking. These outcomes become the plan's `outcomes` (see
-[layer-plan.md](layer-plan.md)), and each phase's test step writes its tests
+[plan-format.md](../../shared-guidance/plan-format.md)), and each phase's test step writes its tests
 from them.
 
 Stop when no question or concern is left whose answer would change the plan.

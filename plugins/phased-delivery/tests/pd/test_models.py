@@ -27,11 +27,9 @@ def has(cmd, flag):
 def call(tmp_path, script, pair=PAIR):
     clock = FakeClock(1000.0)
     runner = FakeRunner(clock, script)
-    guide = tmp_path / "guide.md"
-    guide.write_text("# Directions\n")
     folder = tmp_path / "call"
     folder.mkdir(exist_ok=True)
-    result = Models(runner, clock, str(tmp_path)).call(str(guide), ["- Stage: 02.1", "- Check: pytest"], None,
+    result = Models(runner, clock, str(tmp_path)).call("build", ["- Stage: 02.1", "- Check: pytest"], None,
                                                        pair, str(folder), LIMITS)
     return result, runner, clock, folder
 

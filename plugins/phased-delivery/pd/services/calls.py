@@ -10,6 +10,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+from pd.data.agents import AGENTS
 from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
 from pd.effects.models import UNKNOWN, write_inputs
@@ -26,16 +27,9 @@ from pd.render.inputs import prompt_inputs
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import by_driver, dimensions
-from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
+from pd.services.models import prompt_tokens, recent_streams, stage_load
 from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
-GUIDE_DIR = os.path.join(PLUGIN, "skills", "implement-in-phases")
-REVISE_GUIDE = os.path.join(GUIDE_DIR, "revise-guide.md")
-GUIDES = {"build": STAGE_BUILDER, "fix": STAGE_BUILDER, "prepare": REVISE_GUIDE, "revise": REVISE_GUIDE,
-          "conformance": os.path.join(GUIDE_DIR, "phase-reviewer.md"),
-          "structure": os.path.join(GUIDE_DIR, "code-reviewer.md"),
-          "test-writer": os.path.join(GUIDE_DIR, "test-writer.md"),
-          "test-reviewer": os.path.join(GUIDE_DIR, "test-reviewer.md")}
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
@@ -57,13 +51,12 @@ def call(ctx, ask: dict, pair: dict) -> dict:
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
-    guide = GUIDES[ask["kind"]]
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
     schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
     session = {"session": ask["session"]} if ask.get("session") else {}  # every rerun asks the same session
-    job = {**ask, "guide": guide, "inputs": inputs, "reference": reference, "folder": folder,
+    job = {**ask, "inputs": inputs, "reference": reference, "folder": folder,
            "pair": pair | schema | session,
            "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
@@ -76,7 +69,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
     restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
     if records:
-        raise Halt("record-changed", f"the {ask['label']} call changed a record; its directions: {guide}")
+        raise Halt("record-changed", f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
@@ -163,7 +156,7 @@ def _one(ctx, job):
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     _save_inputs(ctx, job, started)
     with following(label, folder):
-        result = ctx.models.call(job["guide"], job["inputs"], job["reference"], pair, folder, call_limits())
+        result = ctx.models.call(job["kind"], job["inputs"], job["reference"], pair, folder, call_limits())
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
 
 
