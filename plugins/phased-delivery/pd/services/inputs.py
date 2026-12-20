@@ -120,7 +120,7 @@ def _review(ctx, kind, extra):
 def _phase_decisions(ctx):
     phase = phase_number(ctx)
     mine = [x for x in read_plan(ctx.plan_dir).plan["decisions"] if {phase, "all"} & set(x["phases"])]
-    return render.nested("Decisions of the phase", mine, lambda x: f"{x['id']}: {x['text']}")
+    return render.nested("Decisions of the phase", mine, render.decision_line)
 
 
 def _diff(rec):
