@@ -25,7 +25,7 @@ from pd.render.feed import feed_label
 from pd.render.inputs import prompt_inputs
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
 from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
@@ -308,11 +308,11 @@ def _save_handoff(ctx, folder, kept):
         "stage": meta["stage"], "model": meta["model"], "effort": meta["effort"], "commit": meta["commit"], **kept})
 
 
-def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> dict:
-    """The build role's pair for the brief's needs at the phase's start with the prompt of inputs, steps up or
-    down, with its load; a fix of found findings takes its change lines from them."""
+def stage_pair(ctx, stage: dict, inputs: list[str], steps: dict, found=None) -> dict:
+    """The build role's pair for the needs of the stage file's brief at the phase's start with the prompt of inputs,
+    steps up or down, with its load; a fix of found findings takes its change lines from them."""
     text = "\n".join(inputs)
-    load = stage_load(brief, ctx.git, phase_record(ctx)["start_commit"], text, found)
+    load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
     request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
     return {**route(ctx, "build", load["needs"], request), "load": load}
 
@@ -320,7 +320,7 @@ def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> 
 def prepare_needs(ctx) -> dict:
     """The highest of each need of the phase's stages at its start commit, as the conformance review computes them."""
     base = phase_record(ctx)["start_commit"]
-    return highest([needs(dimensions(s["brief"], ctx.git, base)) for s in read_stages(ctx).values()])
+    return highest([needs(dimensions(s["brief"], ctx.git, base, by_driver(s))) for s in read_stages(ctx).values()])
 
 
 def premium_pair(ctx) -> dict | None:

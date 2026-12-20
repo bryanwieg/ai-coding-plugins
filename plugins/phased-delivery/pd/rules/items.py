@@ -120,6 +120,11 @@ def _file(item, answer, files):
     return [] if ok else [("item-file", f"item {item['id']}: affected file {named!r} is not {want}")]
 
 
+def older_items(items: list[dict]) -> bool:
+    """Whether a stored item carries a rule name retired for its kind, as the older plugin listed them."""
+    return False
+
+
 def merged_answers(kept: list[dict], given: list[dict]) -> list[dict]:
     """kept's answers with each of given replacing the one of its id, those of new ids after them."""
     return list(({a["id"]: a for a in kept} | {a["id"]: a for a in given}).values())

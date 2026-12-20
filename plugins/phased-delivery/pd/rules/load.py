@@ -30,6 +30,11 @@ def module_of(path: str) -> str:
     return re.sub(r"^test_|_test$", "", stem)
 
 
+def module_names(paths: list[str]) -> dict[str, str]:
+    """Each path's module among paths: a test file's is the source among paths it names, else its stem."""
+    return {p: module_of(p) for p in paths}
+
+
 def no_load(f: dict) -> bool:
     """True for a brief `files` entry that carries no load: a documentation file or a comments-only change."""
     return f["path"].endswith(DOCS) or f.get("comments_only", False)

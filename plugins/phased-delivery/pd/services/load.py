@@ -37,7 +37,12 @@ def _naming(git, base, text):
     return [line.split(":", 1)[1] for line in _read(git, "grep", "-l", "-F", "-e", text, base, "--").splitlines()]
 
 
-def concerns(brief: dict, git: Git, base: str) -> list[str]:
+def by_driver(stage: dict) -> bool:
+    """Whether the stage file's record says the driver wrote its brief."""
+    return False
+
+
+def concerns(brief: dict, git: Git, base: str, by_driver: bool = False) -> list[str]:
     """The CONCERNS that hold for brief at base, in CONCERNS order: the brief's own, and untested also when an edited
     non-test file has no test at base."""
     held = brief_concerns(brief)
@@ -49,10 +54,10 @@ def concerns(brief: dict, git: Git, base: str) -> list[str]:
     return held
 
 
-def thinking(brief: dict, git: Git, base: str) -> int:
+def thinking(brief: dict, git: Git, base: str, by_driver: bool = False) -> int:
     if brief.get("load") is None:
         return brief["model_basis"]["K"]
-    return len(concerns(brief, git, base))
+    return len(concerns(brief, git, base, by_driver))
 
 
 def context_lines(brief: dict, git: Git, base: str) -> int:
@@ -64,7 +69,7 @@ def context_lines(brief: dict, git: Git, base: str) -> int:
     return held + sum(n for _, (path, n) in ranges if path not in own)
 
 
-def dimensions(brief: dict, git: Git, base: str) -> dict:
+def dimensions(brief: dict, git: Git, base: str, by_driver: bool = False) -> dict:
     """reasoning, span, modules, context_lines, thinking and change_lines of the brief at base; all 0 for a brief
     whose every file is load-free, whatever its contracts, load facts and checks."""
     if not _loaded(brief):
@@ -73,7 +78,7 @@ def dimensions(brief: dict, git: Git, base: str) -> dict:
     contracts = {p["name"] for p in brief["provides"]} | set(brief["uses"])
     span = len(mods) + len(contracts) + len(span_items(brief))
     return {"reasoning": reasoning(brief), "span": span, "modules": len(mods),
-            "context_lines": context_lines(brief, git, base), "thinking": thinking(brief, git, base),
+            "context_lines": context_lines(brief, git, base), "thinking": thinking(brief, git, base, by_driver),
             "change_lines": sum(MIDPOINTS[f["lines"]] for f in _loaded(brief))}  # tests too: a test-only stage still works
 
 

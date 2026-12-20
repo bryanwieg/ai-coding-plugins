@@ -18,7 +18,7 @@ from pd.render.feed import EFFORT_LETTERS, feed_label
 from pd.rules import routing as rules
 from pd.rules.load import needs
 from pd.rules.tiers import PASS_NEEDS, choose, tier0_fast
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MODELS_TABLE = os.path.join(PLUGIN, "models.json")
@@ -114,10 +114,10 @@ def prompt_tokens(inputs: str) -> int:
         return len(f.read() + inputs) // 4
 
 
-def stage_load(brief: dict, git: Git, base: str, inputs: str, found=None) -> dict:
-    """{dims, needs}: the load of a build of brief from base with the prompt inputs, or of a fix of the found
-    findings, whose change lines come from them."""
-    dims = dimensions(brief, git, base)
+def stage_load(stage: dict, git: Git, base: str, inputs: str, found=None) -> dict:
+    """{dims, needs}: the load of a build of the stage file's brief from base with the prompt inputs, or of a fix of
+    the found findings, whose change lines come from them."""
+    dims = dimensions(stage["brief"], git, base, by_driver(stage))
     lines = dims["change_lines"] if found is None else fix_change_lines(dims, found)
     return {"dims": {**dims, "change_lines": lines}, "needs": needs(dims, prompt_tokens(inputs))}
 
