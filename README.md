@@ -69,7 +69,9 @@ build's token cap. There are three needs. Comprehension is 2 from a span of 10
 20,000 tokens or more; thinking is the count of five named concerns that hold:
 `retires` (a deletion or retired contract), `ordering`, `security`,
 `behaviours` (three or more behaviour items on one target) and `untested`
-(a brief with no checks), with no cap for a stage of short files. A build
+(an edited non-test file with no test at the phase's start, or empty checks in
+a brief a model call wrote; empty checks do not count for a brief the driver
+wrote), with no cap for a stage of short files. A build
 call's inputs carry a `- Re-check:` line naming the concerns held at the
 phase's start commit, and no line when none holds. A brief that holds the old
 seven scores in `model_basis` and no `load` is converted when read. The planner
@@ -117,7 +119,9 @@ the tool offers:
   `test-reviewer` (its reviewer) the row opus medium, each the pass or review
   pick when the tool does not offer that row.
 - `plan` (the plan layer's call) routes as a build at needs 2, 2, 3, and
-  `outline` (a phase's outline call) as a build at that phase's needs; the
+  `outline` (a phase's outline call) as a build at that phase's needs, its
+  thinking need 0 under 500 planned change lines, 1 from 500 to 1499 and 3 from
+  1500, which is a high-effort row; the
   table's `plan_pair` and `outline_pair` in `build.json` pin their rows. Their
   calls have a 1M token cap.
 - `prepare` (the phase prepare review) takes the build pick for the highest of
@@ -128,7 +132,8 @@ the tool offers:
   and context 2, whatever built the stage.
 
 A step-0 pick takes the fast row (sonnet medium) while the week's usage leaves
-room, else haiku high: the weekly percent left, from the newest usage reading
+room, else haiku high; a pick reached by stepping down (`--down` above `--up`)
+is not moved to the fast row: the weekly percent left, from the newest usage reading
 (the status line's `claude-usage.json` or a recent call's rate-limit event),
 must be at least 40 times the part of the week still to run, so the room asked
 for falls to 0 at the reset. With no reading it takes the cheap row.
@@ -148,6 +153,9 @@ or `keep` with one of three reasons: `one contract`, `atomic change` or
 unanswered. `candidate-unanswered` is an
 error at the outline gate and a warning elsewhere, for a candidate with no
 `answers` entry.
+The item problems of a stage whose stored items hold a retired rule name, one
+an older plugin listed and the current plugin no longer produces, are warnings,
+not errors.
 A stage file in the old format, with `kept` entries holding `fact`, gets an
 `old-format` error that says to rerun the outline or prepare.
 It warns `load-pattern`
@@ -248,7 +256,9 @@ a rescore is checked, and assessed, as full. Briefs are not written by
 run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare.
 A small stage gets a brief written by the driver, with no call; when plan-check
 rejects it, the stage returns to its outline and gets the brief call (the
-`driver_briefs` setting turns this off). Every other stage gets one call, and the driver checks the phase clean before building it. Each plan,
+`driver_briefs` setting turns this off). A prepare or revise call that
+changes a driver-written brief removes its driver mark; an unchanged brief
+keeps it. Every other stage gets one call, and the driver checks the phase clean before building it. Each plan,
 outline and brief call takes a draft step, then an items step in the same
 session that answers the readers, routing candidates or items the draft raised;
 a draft with none skips the items step. The plan
@@ -284,7 +294,8 @@ hit rate `{total, affected}`. The accepted brief's
 `record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
 Planning calls section. The report has a `Driver briefs: N of M` line, the
-stages with a full brief that the driver wrote. The driver exits 0 when planned, 10 when halted (read
+stages with a full brief that the driver wrote and whose driver mark is still
+on. The driver exits 0 when planned, 10 when halted (read
 the halt in `planning.json`; a planner that asks questions writes
 `questions.json` with options and a recommendation, and the rerun starts a
 fresh call of the same layer from the files on disk) and 2 for bad usage.
@@ -338,7 +349,10 @@ stage of the phase provides, or two list one file) and do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`); a
 small stage is not counted. A stage other than that scaffold stage, not yet built, whose load-carrying
 files are all under 30 lines and that shares a file, a module or a contract with
-another stage of its phase is a `small-stage` warning; two or more such stages
+another stage of its phase (two files are the same module by their paths
+without the extension, a test file being the source it tests among the compared
+stages' files, so equal file names in different folders are different modules)
+is a `small-stage` warning; two or more such stages
 that overlap nothing are a `small-combine` warning, grouped within three
 load-carrying files in fewer than 3 modules. A work phase estimated
 under 150 non-test lines in a plan with other work phases is a `small-phase`
