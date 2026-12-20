@@ -6,6 +6,7 @@ import pytest
 
 from pd.cli import select_models
 from pd.rules import routing as rules
+from pd.rules import tiers
 from pd.services import models
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -77,3 +78,39 @@ def test_route_refuses_a_coding_need(tmp_path, capsys):
     with pytest.raises(SystemExit) as stopped:
         select_models.main(argv)
     assert stopped.value.code == 2
+
+
+def route_build(tmp_path, capsys, needs, *more):
+    p = plan(tmp_path)
+    kinds = ("comprehension", "context", "thinking")
+    argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
+            "--needs", ",".join(f"{k}:{v}" for k, v in zip(kinds, needs)), *more]
+    select_models.main(argv)
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("needs, name, step", [
+    ((0, 0, 1), "haiku high", 0),
+    ((0, 0, 2), "sonnet medium", 1),
+    ((1, 0, 3), "sonnet high", 1),
+    ((2, 0, 2), "opus medium", 2),
+    ((0, 2, 3), "opus high", 2),
+])
+def test_build_pick_is_the_cheapest_row_meeting_the_needs(tmp_path, capsys, needs, name, step):
+    pick = route_build(tmp_path, capsys, needs)
+    assert (pick["name"], pick["step"]) == (name, step)
+
+
+@pytest.mark.parametrize("up, name", [(1, "sonnet high"), (2, "opus high")])
+def test_failed_build_steps_effort_before_model(tmp_path, capsys, up, name):
+    pick = route_build(tmp_path, capsys, (1, 0, 0), "--up", str(up))
+    assert pick["name"] == name
+
+
+def test_haiku_pick_takes_the_fast_row_only_while_the_week_has_room():
+    low = {"comprehension": 0, "context": 0, "thinking": 1}
+    asking = {"up": 0, "down": 0, "premium_cap_usd": 0.0}
+    rows = json.loads((PLUGIN / "models.json").read_text())["candidates"]
+    picked = {fast: tiers.choose(rows, "build", low, asking, fast)[0] for fast in (False, True)}
+    assert {f: (p["model"], p["effort"]) for f, p in picked.items()} == {
+        False: ("haiku", "high"), True: ("sonnet", "medium")}
