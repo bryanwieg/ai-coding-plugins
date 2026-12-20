@@ -643,7 +643,8 @@ returns its findings and verdict as structured output; a report breaking the
 practice finding rules is asked for once more, with a `- The last report's
 problems:` line naming the rule, and a second such report halts
 `review-invalid`. The structure pass runs on the pair routed with
-`--role pass` and gets the phase's files measured from its start commit. It
+`--role pass` and gets the phase's files measured from its start commit
+and the phase's plan decisions (those naming the phase or `all`). It
 adds the findings the measurer cannot see, or marks a measured one
 `mismeasured`, and looks for a better alternative: one that
 lowers a measured value, raises none past its limit and keeps behaviour. The
@@ -689,8 +690,13 @@ the driver measures again, and a measured finding an earlier fix resolved is
 marked fixed without a call. The stage's second
 practice revision runs the reviser on the top pair, once per phase, only
 when `premium_reviser` is on (the default) and the Fable week has room (see
-Models). A reviser answer of `unchanged` or `escalate`, or a third
-practice revision, halts `practice-unresolved`: the session then revises
+Models). The reviser is given the fixer's reason and the decision the
+fixer named. When a stopped fix names a plan decision of its phase and the
+reviser confirms it, the fix ends with its findings `noted` (each review
+finding records `waived` with the decision and the fixer's reason) and the run
+goes on. An unconfirmed decision, an id the plan does not hold for the phase,
+a reviser answer of `unchanged` or `escalate`, or a third
+practice revision halts `practice-unresolved`: the session then revises
 the whole plan once for those findings and reruns, and a second such halt on
 the stage stops for you to review the run and the skill.
 The session itself builds only a stage
