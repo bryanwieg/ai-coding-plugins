@@ -192,9 +192,9 @@ the matching need; no need is capped.
   there.
 - **`brief`**: the brief call of an outline stage, whatever the retry's
   `up` step: the stage's `build` pick when its needs put it at model
-  step 0, else sonnet high; with sonnet high not offered, the highest
-  offered row below it, else the lowest offered row. phase.md shows the
-  pick on the stage's `Brief:` line.
+  step 0, else step 1's high row (sonnet high on the shipped table); with
+  that row not offered, the highest offered row below it, else the lowest
+  offered row. phase.md shows the pick on the stage's `Brief:` line.
 - **`revise`**: the reviser: the cheapest standard row rated comprehension
   2 and context 2 (opus medium), whatever built the stage.
 
@@ -241,12 +241,12 @@ step holds a row per effort: the shipped table has haiku high
 `{2,2,2}` and opus high `{2,2,5}` (comprehension, context, thinking).
 A step's high row is its row rated highest in thinking.
 
-**The fast row's weekly switch.** Sonnet medium is the `fast` row. A
-haiku-high pick takes it while the week's usage leaves room: the weekly
-percent left must be at least 40 times the part of the week still to
-run, so the room asked for falls to 0 at the reset; with no usage
-reading the pick stays haiku high. `models.md` and plan-check show the
-unpaced pick.
+**The fast row's weekly switch.** The row flagged `fast` (sonnet medium
+on the shipped table) replaces a step-0 pick while the week's usage
+leaves room: the weekly percent left must be at least 40 times the part
+of the week still to run, so the room asked for falls to 0 at the reset;
+with no usage reading the step-0 pick stays. `models.md` and plan-check
+show the unpaced pick.
 
 `scripts/select-models.py` in this plugin (two directories above this
 skill's directory) writes the plan's `models.md`: the pick of each role
