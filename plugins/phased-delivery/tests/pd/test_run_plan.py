@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import types
 from unittest import mock
 
 import pytest
@@ -16,6 +15,7 @@ from test_pd_plan_check import P1, SPEC, changed, write
 from test_run_throughs import BUILD, call_labels, fake_env, git
 
 from pd.cli import run_phase, run_plan, select_models
+from pd.services.models import Routing
 
 PLUGIN = Path(__file__).resolve().parents[2]
 TABLE = PLUGIN / "models.json"
@@ -215,15 +215,21 @@ def test_small_stage_brief_written_by_the_driver_or_the_brief_call(repo, build, 
 
 @pytest.mark.parametrize("count, thinking", [(8, 3), (3, 1), (1, 0)])
 def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
-    """An outline of a phase entry planning 1500 lines or more is needed at thinking 3, which selects a high row."""
-    from pd.effects.system import Git, Runner
-    from pd.rules import tiers
-    from pd.services.run_plan import _outline_needs
-    entry = {"files": [{"path": f"app/n{i}.py", "action": "create", "lines": "over 150"} for i in range(count)],
-             "provides": []}
-    ctx = types.SimpleNamespace(git=Git(str(repo), Runner()))
-    got = _outline_needs(ctx, entry)
-    assert got["thinking"] == thinking
-    rows = json.loads(TABLE.read_text())["candidates"]
-    pick, _ = tiers.choose(rows, "outline", got, {"up": 0, "down": 0, "premium_cap_usd": 0.0}, False)
-    assert thinking < 3 or pick["effort"] == "high"
+    """The outline call of a phase entry planning 1500 lines or more is routed with a thinking need of 3, so it runs at
+    high effort; 500 to 1499 lines keep 1 and fewer keep 0."""
+    planned = json.loads(json.dumps(PLANNED["plan.json"]))
+    first = planned["phases"][0]
+    files = [{"path": f"app/n{i}.py", "action": "create", "lines": "over 150"} for i in range(count)]
+    planned["phases"][0] = {**first, "files": files, "provides": first["provides"][:1]}
+    routed = []
+    original = Routing.route
+
+    def record(self, role, needs, request):
+        routed.append((role, needs))
+        return original(self, role, needs, request)
+    with mock.patch.object(Routing, "route", record):
+        plan(repo, [{"structured": {"plan": planned, "reader_answers": []}}, outline(P1)], "--size", "quick")
+    assert [n["thinking"] for r, n in routed if r == "outline"][0] == thinking
+    run = next(x for x in planning(repo)["runs"] if x["layer"] == "outline")
+    if thinking == 3:
+        assert (run["model"], run["effort"]) == ("sonnet", "high"), run
