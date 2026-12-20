@@ -104,8 +104,8 @@ def test_session_stalled_writes_unknown_totals(tmp_path, mode, known):
     result, [_cmd], record = session_call(tmp_path, session, [Spawn([INIT, 400.0, RESULT], code=-15),
                                                              Completed(0, "", "")])
     assert result.exit == 7 and (tmp_path / "call" / "stalled").exists()
-    assert record["totals"] == dict.fromkeys(["tokens", "output_tokens", "cache_read", "cost", "model_seconds"],
-                                             "unknown")
+    assert record["totals"] == dict.fromkeys(
+        ["tokens", "output_tokens", "cache_read", "cache_write", "cost", "model_seconds"], "unknown")
     assert (record["mode"], record["steps"]) == (mode, 1 if mode == "new" else 2)
     assert (record["id"] is not None) == known and result.session_id == record["id"]
     assert result.cost == "unknown"
