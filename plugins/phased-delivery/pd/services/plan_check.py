@@ -21,7 +21,7 @@ from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_pr
 from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
-from pd.rules.pushback import answer_problems, held_evidence, pushback_problems, routed, tier_mix
+from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems, routed
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
 from pd.rules.tiers import choose
@@ -34,18 +34,18 @@ LAYERED = 3  # a layered plan, which must answer its stages' load facts and rout
 FORMATS = (2, LAYERED)
 FIXTURE = re.compile(r"(?:[\w.-]+/)*fixtures/[\w-]+(?:[./][\w-]+)*")  # a path under a fixtures folder
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
-# the Tier column is the build rule's pick with no steps and no premium room, so it reads no usage
+# the Pick column is the build rule's pick with no steps and no premium room, so it reads no usage
 STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 class Checked(NamedTuple):
-    """A check's problems, the files it rendered, the documents whose quotes it checked, the plan's tier mix and the
+    """A check's problems, the files it rendered, the documents whose quotes it checked, the plan's pick mix and the
     c items of the held routing candidates its routed outline stages leave open, each with its `stage`."""
 
     problems: list[dict]
     rendered: list[str]
     quotes: list[str]
-    tiers: dict = {}  # noqa: RUF012 -- read only
+    picks: dict = {}  # noqa: RUF012 -- read only
     items: list = []  # noqa: RUF012 -- read only
 
 
@@ -81,18 +81,18 @@ def _checked(plan_dir, repo, docs, mode):
     stages = flatten(staged)
     rendered = write(plan_dir, plan, staged, clean) if clean and not mode["gate"] else []
     return Checked(problems + pushback_problems(stages, fmt == LAYERED, scope, mode["gate"]), rendered, sorted(raw),
-                   tier_mix(stages), _open_items(stages))
+                   pick_mix(stages), _open_items(stages))
 
 
 def _open_items(stages):
     """D5: the routed stages' held routing candidates that answer_problems finds open, as c items with their stage."""
-    tiered = [(sid, s) for sid, s in stages.items() if "tier" in s]
-    entries = itertools.chain.from_iterable(_open_candidates(sid, s) for sid, s in tiered)
+    picked = [(sid, s) for sid, s in stages.items() if "pick" in s]
+    entries = itertools.chain.from_iterable(_open_candidates(sid, s) for sid, s in picked)
     return [{"id": f"{LETTERS['candidate']}{n}", "kind": "candidate", **e} for n, e in enumerate(entries, 1)]
 
 
 def _open_candidates(sid, s):
-    return [{"evidence": held_evidence(c, s["tier"]["step"]), "rule": c, "file": "", "stage": sid}
+    return [{"evidence": held_evidence(c, s["pick"]["step"]), "rule": c, "file": "", "stage": sid}
             for c in s["held"] if answer_problems(sid, {**s, "held": [c]})]
 
 
@@ -416,7 +416,7 @@ def summary(checked: Checked) -> dict:
     """The summary line plan-check prints after the problems: needs lines count as neither errors nor warnings."""
     levels = [x["level"] for x in checked.problems]
     return {"errors": levels.count("error"), "warnings": levels.count("warning"), "rendered": checked.rendered,
-            "quotes_checked": checked.quotes, "tiers": checked.tiers}
+            "quotes_checked": checked.quotes, "picks": checked.picks}
 
 
 def phase_bases(git: Git, phases: list[tuple[dict, dict | None, dict]]) -> dict[str, str | None]:
@@ -469,7 +469,7 @@ def _stage_tiers(rows, found):
 def _tiered(rows, s):
     pick, _ = choose(rows, "build", needs(s["dims"]), STILL, False)
     brief_pick, _ = choose(rows, "brief", needs(s["dims"]), STILL, False)
-    return {**s, "tier": pick, "brief_tier": brief_pick, **routed(s["brief"], s["dims"], pick["step"])}
+    return {**s, "pick": pick, "brief_pick": brief_pick, **routed(s["brief"], s["dims"], pick["step"])}
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:

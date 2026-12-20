@@ -14,8 +14,8 @@ from pd.data.plan import RecordedPhase, stage_names
 from pd.effects.models import USAGE_KEYS
 from pd.effects.system import Runner
 from pd.render.assess import calls, planning_calls, record_sections, seconds_of, sheet
-from pd.render.models import tier_name
 from pd.render.planning import run_line
+from pd.rules.pushback import pick_name
 from pd.services.assess_load import load_lines
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.review_fix import NAMES
@@ -267,15 +267,15 @@ def fact_sheet(plan_dir: str, repo: str, transcripts: str) -> str:
     planning_path = os.path.join(plan_dir, "planning.json")
     planning = files.load_json(planning_path) if os.path.isfile(planning_path) else None
     bodies = [*record_sections(plan, phases), planning_lines(phases, plan_dir, repo, transcripts, planning),
-              planning_calls(planning, phases, _built_tiers(plan_dir)), load_lines(plan_dir, phases, repo)]
+              planning_calls(planning, phases, _built_picks(plan_dir)), load_lines(plan_dir, phases, repo)]
     return sheet(plan["description"], bodies, work_text(phases, repo))
 
 
-def _built_tiers(plan_dir):
-    """{(tool model, effort): tier name} of the rows the plan's models-available.json offers; none when it is missing
+def _built_picks(plan_dir):
+    """{(tool model, effort): pick name} of the rows the plan's models-available.json offers; none when it is missing
     or offers no standard row of the plugin's models.json."""
     try:
         rows = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
     except ValueError:
         return {}
-    return {(r["tool_model"], r["effort"]): tier_name(r) for r in rows}
+    return {(r["tool_model"], r["effort"]): pick_name(r) for r in rows}

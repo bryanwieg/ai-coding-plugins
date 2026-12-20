@@ -6,7 +6,7 @@ import itertools
 import time
 
 from pd.data.plan import RecordedPhase
-from pd.render.planning import driver_briefs_line, item_verdicts_line, run_line, tiers_line
+from pd.render.planning import driver_briefs_line, item_verdicts_line, planned_line, run_line
 from pd.render.stats import TITLE
 
 # format contract: the assess skill names the fact sheet's sections
@@ -28,24 +28,23 @@ def sheet(description: str, bodies: list[list[str]], work: str | None) -> str:
     return f"# Assessment facts: {description}\n\n" + "\n\n".join([*parts, work or _section(TITLE, [])]) + "\n"
 
 
-def planning_calls(planning: dict | None, phases: list[RecordedPhase], tiers: dict) -> list[str]:
+def planning_calls(planning: dict | None, phases: list[RecordedPhase], picks: dict) -> list[str]:
     """The Planning calls body, none without planning.json: each call and the sums per layer, the recorded item
-    verdicts, the driver-written briefs, boundary rejections, the tier mix as planned and as built, and first-try
-    failures by the tier of the brief call that wrote each stage's brief, or the driver; tiers maps a build's
-    (model, effort) to its tier name."""
+    verdicts, the driver-written briefs, boundary rejections, the pick mix as planned and as built, and first-try
+    failures by the pick of the brief call that wrote each stage's brief, or the driver; picks maps a call's
+    (model, effort) to its pick name."""
     if planning is None:
         return []
     runs = planning["runs"]
     stages = list(itertools.chain.from_iterable(ph.stages.values() for ph in phases))
-    built = [(sid, tiers.get((a["model"], a["effort"]), "unknown"), a) for sid, a in _first_builds(phases).items()]
+    built = [(sid, picks.get((a["model"], a["effort"]), "unknown"), a) for sid, a in _first_builds(phases).items()]
     entries = itertools.chain.from_iterable(ph.stages.items() for ph in phases)
     driven = {sid for sid, s in entries if s.get("record", {}).get("brief_by") == "driver"}
     layers = dict.fromkeys(x["layer"] for x in runs)
     return [*(f"- {run_line(x)}" for x in runs), *(_layer_line(layer, runs) for layer in layers),
             f"- Boundary rejections: {sum(x['result'] == 'rejected' for x in runs)}",
             f"- {item_verdicts_line(stages)}", f"- {driver_briefs_line(stages)}",
-            f"- {tiers_line(planning.get('planned_tiers') or {})}", _built_line(built),
-            _writer_line(built, runs, driven)]
+            f"- {planned_line(planning)}", _built_line(built), _writer_line(built, runs, driven, picks)]
 
 
 def _first_builds(phases):
@@ -74,24 +73,21 @@ def _total(entries, key, fmt):
 
 
 def _built_line(built):
-    counts = Counter(tier for _, tier, _ in built)
-    return "- Tiers as built: " + (", ".join(f"{t}: {n}" for t, n in sorted(counts.items())) or "none")
+    counts = Counter(pick for _, pick, _ in built)
+    return "- Picks as built: " + (", ".join(f"{t}: {n}" for t, n in sorted(counts.items())) or "none")
 
 
-def _writer_line(built, runs, driven):
-    """First-try failures over first builds, grouped by the tier of the stage's last accepted brief call, or `driver`
+def _writer_line(built, runs, driven, picks):
+    """First-try failures over first builds, grouped by the pick of the stage's last accepted brief call, or `driver`
     for a stage of driven, whose brief the driver wrote."""
-    called = {x["stage"]: _tier_label(x.get("step", x.get("tier"))) for x in runs if x["layer"] == "brief" and x["result"] == "accepted"}
+    briefs = [x for x in runs if x["layer"] == "brief" and x["result"] == "accepted"]
+    called = {x["stage"]: picks.get((x["model"], x["effort"]), "unknown") for x in briefs}
     writers = {**called, **dict.fromkeys(driven, "driver")}
     groups = {}
     for sid, _, a in built:
         groups.setdefault(writers.get(sid, "unknown"), []).append(a["result"] != "accepted")
     found = ", ".join(f"{t}: {sum(g)} of {len(g)}" for t, g in sorted(groups.items()))
-    return "- First-try failures by brief writer's tier: " + (found or "none")
-
-
-def _tier_label(tier):
-    return "premium" if tier is None else str(tier)
+    return "- First-try failures by brief writer's pick: " + (found or "none")
 
 
 def seconds_of(stamp: str) -> int:

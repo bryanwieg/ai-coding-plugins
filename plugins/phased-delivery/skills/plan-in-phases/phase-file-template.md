@@ -74,12 +74,12 @@ Budget: <the project's, or ~1 min per stage, a few minutes for the suite>
 
 ## Stages
 
-| Stage | Goal | Needs | Tier | Order | Status | Kind |
+| Stage | Goal | Needs | Pick | Order | Status | Kind |
 | --- | --- | --- | --- | --- | --- | --- |
 | NN.1 | … | coding:1,comprehension:1,context:0,thinking:0 | <model> <effort> | first | planned | skeleton+interfaces |
 | NN.2 | … | coding:0,comprehension:0,context:0,thinking:0 | <model> <effort> | parallel with NN.3 | planned | internals |
 
-Tiers: <tier>: <stages>, …; estimated build cost: <sum of the rows' costs>
+Picks: <model> <effort>: <stages>, …; estimated build cost: <sum of the rows' costs>
 
 ## NN.1 <title>
 <stage brief>
@@ -93,13 +93,13 @@ Tiers: <tier>: <stages>, …; estimated build cost: <sum of the rows' costs>
 brief's other fields and the repository, as
 [model-selection.md](model-selection.md) ("Needs") describes; the brief's
 `Load:` line shows the dimensions behind it. Plans record load facts,
-never model names or effort levels. `Tier` and the `Tiers:` line appear
-only when the plan folder holds `models-available.json`: `Tier` is the
+never model names or effort levels. `Pick` and the `Picks:` line appear
+only when the plan folder holds `models-available.json`: `Pick` is the
 model and effort of the row the `build` role picks for the stage's needs
-from the plugin's `models.json` (tier 0's cheap row, no steps, no premium),
-and `Tiers:` counts the phase's stages per tier and sums their rows'
+from the plugin's `models.json` (no fast row, no steps, no premium),
+and `Picks:` counts the phase's stages per pick and sums their rows'
 relative costs. The driver adds the prompt estimate and routes at
-dispatch, so a build can take a higher tier than the column shows. `Order` says what must come first and what may run in
+dispatch, so a build can take a higher pick than the column shows. `Order` says what must come first and what may run in
 parallel. The `Status` column and line come from each file's `record`,
 which the build scripts write: a stage is `planned`, `in progress`, `done`
 or `reopened` (its brief's `revision` was raised after it was built).

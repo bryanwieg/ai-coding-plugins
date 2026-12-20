@@ -108,7 +108,7 @@ def pushback_problems(stages: dict, layered: bool, scope: str | None, gate: bool
     """The needs lines of the routed stages, and in a layered plan the answer problems of those not done in scope, at
     the outline gate's level when gate."""
     rows = [needs_lines(sid, s) + (answer_problems(sid, s, gate) if _answerable(s, layered, scope) else [])
-            for sid, s in stages.items() if "tier" in s]
+            for sid, s in stages.items() if "pick" in s]
     return list(itertools.chain.from_iterable(rows))
 
 
@@ -116,8 +116,13 @@ def _mix_entry(rows):
     return {"stages": len(rows), "cost": sum(r["cost"] for r in rows)}
 
 
-def tier_mix(stages: dict) -> dict:
-    """{tier: {stages, cost}}: the routed stages and their estimated build cost per tier."""
-    rows = [s["tier"] for s in stages.values() if "tier" in s]
-    ordered = sorted(rows, key=lambda r: r["step"])
-    return {t: _mix_entry(list(g)) for t, g in itertools.groupby(ordered, key=lambda r: r["step"])}
+def pick_name(row: dict) -> str:
+    """A row's pick, named `model effort`."""
+    return f"{row['model']} {row['effort']}"
+
+
+def pick_mix(stages: dict) -> dict:
+    """{"model effort": {stages, cost}}: the routed stages and their estimated build cost per build pick, the cheapest
+    pick first."""
+    rows = sorted((s["pick"] for s in stages.values() if "pick" in s), key=lambda r: (r["cost"], pick_name(r)))
+    return {p: _mix_entry(list(g)) for p, g in itertools.groupby(rows, key=pick_name)}

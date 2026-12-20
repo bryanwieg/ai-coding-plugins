@@ -23,7 +23,7 @@ LAYER_ROLES = {"plan": "plan", "outline": "outline", "brief": "brief", "architec
                "outline-review": "pass"}
 # the call folder's file naming its exchange's session id, the draft's, which every later step's run records
 EXCHANGE = "exchange"
-EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_tiers": {}}
+EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
 
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
@@ -172,7 +172,7 @@ def _record(ctx, job, result, outcome):
     ask, pair = job["ask"], job["pair"]
     session = result.session_id if pair["session"]["mode"] == "new" else job["exchange"]
     run = {"layer": ask["layer"], "phase": ask.get("phase"), "stage": ask.get("stage"),
-           "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"], "step": pair["step"],
+           "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"],
            "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
            "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session}

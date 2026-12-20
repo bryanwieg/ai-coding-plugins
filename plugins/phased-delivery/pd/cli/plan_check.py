@@ -9,7 +9,7 @@ Usage:
   python3 -m pd.cli.plan_check PLAN_DIR [--repo DIR] --relocate NN --base COMMIT
 
 Prints one JSON line per problem or needs line, then a summary line {errors,
-warnings, rendered, quotes_checked, tiers}. Exit 0 with no error, 1 with an error, 2 for a
+warnings, rendered, quotes_checked, picks}. Exit 0 with no error, 1 with an error, 2 for a
 usage error or an unreadable spec or design. --plan-only checks plan.json
 alone; --outline-phase checks plan.json and phase NN's outline. --packet and --pack print a
 stage's packet or the stages' context pack; --relocate rewrites the moved

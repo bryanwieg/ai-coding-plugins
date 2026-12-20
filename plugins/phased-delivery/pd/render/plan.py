@@ -6,7 +6,7 @@ from pd.data.plan import is_outline
 from pd.render.inputs import bullets
 from pd.rules.load import needs, needs_arg
 from pd.rules.plan import brief_items, outcome_rows, phase_status, registry, stage_status
-from pd.rules.pushback import tier_mix
+from pd.rules.pushback import pick_mix, pick_name
 
 
 def check_lines(stages: dict, commands: list[str]) -> list[str]:
@@ -81,15 +81,15 @@ def render_stage(sid: str, s: dict, plan: dict, stages: dict, proves: dict) -> l
 
 
 def _outline_lines(sid, s, contracts):
-    """An outline stage's section: its outline, needs, tier and the brief call's pick; prepare writes the rest of its
+    """An outline stage's section: its outline, needs, build pick and the brief call's pick; prepare writes the rest of its
     brief."""
     b = s["brief"]
-    tier = [f"Tier: {s['tier']['model']} {s['tier']['effort']}"] if "tier" in s else []
-    pick = f"{s['brief_tier']['model']} {s['brief_tier']['effort']}" if "brief_tier" in s else "written at prepare"
+    build = [f"Pick: {pick_name(s['pick'])}"] if "pick" in s else []
+    brief = pick_name(s["brief_pick"]) if "brief_pick" in s else "written at prepare"
     return (["", f"## {sid} {b['title']}".rstrip(), "", f"Kind: {b.get('kind', '-')}", f"Order: {b['order']}",
              "", "Contracts:"] + contracts
             + ["", "Files:"] + bullets(b["files"], _file_line)
-            + ["", _load_line(s)] + tier + ["", f"Brief: {pick}"])
+            + ["", _load_line(s)] + build + ["", f"Brief: {brief}"])
 
 
 def _decision_note(x):
@@ -104,24 +104,24 @@ def _decision_note(x):
 
 def _stage_row(sid, s):
     b = s["brief"]
-    tier = f" {s['tier']['model']} {s['tier']['effort']} |" if "tier" in s else ""
-    return (f"| {sid} | {b.get('goal', '-')} | {_needs_cell(s)} |{tier} {b['order']} | {stage_status(s)} | "
+    pick = f" {pick_name(s['pick'])} |" if "pick" in s else ""
+    return (f"| {sid} | {b.get('goal', '-')} | {_needs_cell(s)} |{pick} {b['order']} | {stage_status(s)} | "
             f"{b.get('kind', '-')} |")
 
 
 def _stage_table(found):
-    """The Stages section: the stage table, with a Tier column and the phase's tier line when the stages have tiers."""
-    mix = tier_mix(found)
-    cols = ["Stage", "Goal", "Needs"] + (["Tier"] if mix else []) + ["Order", "Status", "Kind"]
+    """The Stages section: the stage table, with a Pick column and the phase's picks line when the stages have picks."""
+    mix = pick_mix(found)
+    cols = ["Stage", "Goal", "Needs"] + (["Pick"] if mix else []) + ["Order", "Status", "Kind"]
     table = ["", "## Stages", "", f"| {' | '.join(cols)} |", "| --- " * len(cols) + "|"]
-    return table + [_stage_row(sid, s) for sid, s in found.items()] + _tier_line(mix)
+    return table + [_stage_row(sid, s) for sid, s in found.items()] + _picks_line(mix)
 
 
-def _tier_line(mix):
-    """The tier mix line, none when no stage has a tier."""
+def _picks_line(mix):
+    """The pick mix line, none when no stage has a pick."""
     counts = ", ".join(f"{t}: {m['stages']}" for t, m in mix.items())
     cost = sum(m["cost"] for m in mix.values())
-    return ["", f"Tiers: {counts}; estimated build cost: {cost:g}"] if mix else []
+    return ["", f"Picks: {counts}; estimated build cost: {cost:g}"] if mix else []
 
 
 def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> str:
@@ -190,6 +190,6 @@ def render_overview(plan: dict, phases: list, stages: dict) -> str:
              + ["", "## Contracts"] + bullets(registry(stages), _contract_line)
              + ["", "## Existing interfaces"] + bullets(plan["existing"], lambda e: _existing_line(e, stages))
              + ["", "## Phases", "", "| Phase | Kind | Status |", "| --- | --- | --- |"] + rows
-             + _tier_line(tier_mix(stages))
+             + _picks_line(pick_mix(stages))
              + ["", "## Independent phases"] + bullets(_independent(phases), str))
     return "\n".join(lines) + "\n"
