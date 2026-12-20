@@ -131,7 +131,8 @@ shared-guidance files that `AGENTS` in `pd/data/agents.py` declares for it:
 [outline-reviewer.md](outline-reviewer.md) with the outline format,
 [outline-format.md](../../shared-guidance/outline-format.md), and [layer-brief.md](layer-brief.md); each also gets the
 reading file, [reading.md](../../shared-guidance/reading.md). A planning call
-may not read the plan folder's `runs/`. It writes `plan.json`, gates it
+may not read the call folders under the plan folder's `runs/` or of its own
+run; the run's `claude-config` stays readable. It writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
 writes each phase's outline, gates it and runs the outline review. Stage
 briefs are written later, by the build driver's prepare step. A planning

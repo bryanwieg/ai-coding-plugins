@@ -68,10 +68,14 @@ def _exchange(after):
 
 
 def _denied(ctx):
-    """The folders a planning call may not read: the plan folder's runs/ and the work folder, which a --work option
-    may put outside runs/, each also as its realpath."""
-    folders = [os.path.join(os.path.abspath(ctx.plan_dir), "runs"), os.path.abspath(ctx.work)]
-    return list(dict.fromkeys([*folders, *map(os.path.realpath, folders)]))
+    """The call folders a planning call may not read: this run's, in the work folder, which a --work option may put
+    outside runs/, and every run's under the plan folder's runs/, each also from its folder's realpath. The run's
+    claude-config, where Claude Code saves oversized tool results for the call to read, stays readable."""
+    folders = [(os.path.abspath(ctx.work), "[0-9]*"),
+               (os.path.join(os.path.abspath(ctx.plan_dir), "runs"), "*/*/[0-9]*")]
+    named = [os.path.join(folder, glob) for folder, glob in folders]
+    real = [os.path.join(os.path.realpath(folder), glob) for folder, glob in folders]
+    return list(dict.fromkeys([*named, *real]))
 
 
 def _tries(ctx, job):

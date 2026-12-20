@@ -69,7 +69,7 @@ class Models:
         """Run one call of agent, a key of AGENTS, with its guide and shared-guidance files as the system prompt and the
         input lines, at pair's model, effort and cap_usd;
         pair's json_schema, when given, is the output's --json-schema and its tools the call's tools; pair's deny_reads,
-        when given, are absolute folders the call may not read.
+        when given, are absolute folder paths, glob characters allowed, that the call may not read.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
