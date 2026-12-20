@@ -153,7 +153,16 @@ Then:
   forces it. When only an exception would fit, or the cause is in another
   phase, escalate with the cause.
 - When nothing in the phase is the cause, report `unchanged`; the run then
-  stops with `practice-unresolved`.
+  stops with `practice-unresolved`, except on a confirmed decision (below).
+
+A problem from a review fix whose fixer stopped holds `the fixer of NN.n
+stopped: <why>` and `decision named: D<n>` or `decision named: none` before
+its findings. With `D<n>`, read that decision in `plan.json` and set
+`decision_confirmed` true when each listed finding's Action would change
+what the decision settles, false otherwise. With `none`, and on every other
+problem, set it null. A report of `unchanged` with `decision_confirmed`
+true does not stop the run with `practice-unresolved`: the driver notes the
+findings and keeps the decision and the fixer's why in the review file.
 
 ## Raise revisions and check
 
@@ -195,6 +204,8 @@ Your final answer is structured output, with these fields:
   reports no error, or not run and said so in `verified`), `unchanged`
   (nothing needed to change) or `escalate` (nothing was changed). A missing
   report counts as escalate.
+- `decision_confirmed`: true or false when the Problem holds `decision
+  named: D<n>`, as "A practice problem" says; null otherwise.
 - `level`: for `escalate` only, `phase`, `spec` or `design`, where `phase`
   means the fix is above this phase; null otherwise.
 - `reason`: for `escalate` only, `needs` (what is needed), `paths` (the

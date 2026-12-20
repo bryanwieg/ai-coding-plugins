@@ -115,12 +115,35 @@ def _step(ctx, a, pair):
 
 
 def _requested(ctx, phase, res):
-    """The outcome of res, an outline's files request, as plan findings, recorded on its run: a plan revise lists them."""
+    """The outcome of res, an outline's files request, recorded on its run: the driver lists each path in phase's
+    files in plan.json itself, and the outcome is listed. A plan that then fails its own check is put back, and the
+    requests are plan findings a plan revise lists."""
+    asked = res["output"]["files_request"]
     findings = [{"type": "files-request", "when": "plan", "phase": phase, "stage": None, "files": [x["path"]],
                  "evidence": x["why"], "recommendation": f"List {x['path']} in the files of phase {phase}."}
-                for x in res["output"]["files_request"]]
-    _amend_run(ctx, {"findings": findings})
-    return {**_found(res), "findings": findings}
+                for x in asked]
+    listed = _list_files(ctx, phase, asked)
+    _amend_run(ctx, {"findings": findings, "listed": listed})
+    return {**_found(res), "findings": findings, "listed": listed}
+
+
+def _list_files(ctx, phase, asked):
+    """Add each asked path phase's files lack to them in plan.json: True when that plan passes its own check, else
+    plan.json is as it was."""
+    path = os.path.join(ctx.plan_dir, "plan.json")
+    held = load_json(path)
+    save_json(path, {**held, "phases": [_with_asked(ph, asked) if ph["phase"] == phase else ph
+                                        for ph in held["phases"]]})
+    if not _plan_errors(ctx, []):
+        return True
+    save_json(path, held)
+    return False
+
+
+def _with_asked(ph, asked):
+    have = {f["path"] for f in ph.get("files", [])}
+    new = {x["path"]: {k: x[k] for k in ("path", "action", "lines")} for x in asked if x["path"] not in have}
+    return {**ph, "files": [*ph.get("files", []), *new.values()]}
 
 
 def _found(res):

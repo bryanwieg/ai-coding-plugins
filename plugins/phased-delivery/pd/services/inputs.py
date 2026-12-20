@@ -106,6 +106,7 @@ def _review(ctx, kind, extra):
     instructions = ("instructions", "project instructions", [ctx.instructions])
     if kind != "conformance":
         return [*head, *_items(instructions, _conventions(ctx), (kind, "driver", extra),
+                               ("decisions", "plan.json decisions", _phase_decisions(ctx)),
                                ("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, ())]))], []
     with open(os.path.join(ctx.pdir, "phase.md")) as f:
         phase_md = f.read()
@@ -114,6 +115,12 @@ def _review(ctx, kind, extra):
                            ("phase.md", "phase.md", ["- The phase's phase.md:", "", phase_md]),
                            ("phase pack", "pack of the phase's stages", [_phase_pack(ctx, ("helpers", "headroom"))]))
             ], []
+
+
+def _phase_decisions(ctx):
+    phase = phase_number(ctx)
+    mine = [x for x in read_plan(ctx.plan_dir).plan["decisions"] if {phase, "all"} & set(x["phases"])]
+    return render.nested("Decisions of the phase", mine, render.decision_line)
 
 
 def _diff(rec):

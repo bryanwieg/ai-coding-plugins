@@ -95,9 +95,11 @@ def structured(pair, report):
     word, _, why = report.splitlines()[-1].removeprefix("Result: ").partition(": ")
     base = {"files": [], "verified": {"ran": [], "read": [], "unverified": []}, "deviations": [], "handoff": [],
             "process": None}
-    if "done_when" not in pair["json_schema"]["properties"]:  # prepare and revise
-        return {**base, "result": word, "level": None, "reason": None}
-    reason = {"needs": "a ruling", "paths": [], "why": why} if word == "stopped" else None
+    if "done_when" not in pair["json_schema"]["properties"]:  # prepare and revise, whose decision_confirmed is null
+        confirmed = {"decision_confirmed": None} if "decision_confirmed" in pair["json_schema"]["properties"] else {}
+        return {**base, "result": word, "level": None, "reason": None, **confirmed}
+    decision = {"decision": None} if pair["json_schema"]["properties"]["reason"]["$ref"].endswith("fix_reason") else {}
+    reason = {"needs": "a ruling", "paths": [], "why": why, **decision} if word == "stopped" else None
     return {**base, "result": word, "reason": reason, "done_when": []}
 
 

@@ -306,5 +306,11 @@ Everything above applies, with these changes:
   the stage's files and those test files, stop with `result` `stopped` and
   every file the fix needs in `reason.paths`: the driver gives the findings
   to the stage that owns those files, or to the reviser.
+- If a finding's Action would change what a decision of the packet's
+  `Decisions:` settles, stop with `result` `stopped` and that decision's id,
+  such as `D3`, in `reason.decision`, whatever paths `reason.paths` names.
+  The driver gives the findings to the reviser, and they are noted only when
+  the reviser confirms that decision. Every other fix report has
+  `reason.decision` null.
 - Report as above, with each finding's action as a `done_when` item in place
   of the "Done when" items.

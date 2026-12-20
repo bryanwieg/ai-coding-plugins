@@ -8,7 +8,7 @@ import os
 import re
 
 from pd.data.files import load_json, save_json
-from pd.data.plan import planned_names, read_review
+from pd.data.plan import planned_names, read_plan, read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
@@ -20,7 +20,7 @@ from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_c
 from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.load import by_driver, dimensions
-from pd.services.review_report import report_problems, write_review
+from pd.services.review_report import report_problems, waive, write_review
 from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
                                      review_suite, say, suite_after_fixes)
 
@@ -31,7 +31,7 @@ LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its rev
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "tests", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
-_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": []}  # a fix's first try: no step up, no try before it
+_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": [], "named": None}  # a fix's first try: no step up, no try before it
 
 
 def carry(ctx, action) -> dict:
@@ -265,10 +265,10 @@ def _fix_step(ctx, step, args):
         say(f"fix {sid}: findings {named}")
         # a moved finding is fixed on the stage owning its fix_paths, and is not moved again
         base = ctx.git.head()
-        lines = _ladder(ctx, {"stage": sid, "found": [{**found[k], "stage": sid} for k in keys], "tries": 0,
-                              "routed": rnd == 1, "moved": step.action == "move"})
+        lines, named = _ladder(ctx, {"stage": sid, "found": [{**found[k], "stage": sid} for k in keys], "tries": 0,
+                                     "routed": rnd == 1, "moved": step.action == "move"})
         if lines:
-            return _unfixed(ctx, sid, keys, lines)
+            return _unfixed(ctx, sid, keys, lines, named)
         _note_removed(ctx, keys[0], base)
         return _mark(ctx, keys, "fixed")
     except Halt as h:
@@ -305,13 +305,13 @@ def _plan_gap(ctx, steps, found):
 
 
 def _ladder(ctx, fix):
-    """Try the fix, then on as after_fix says: None when committed, else the problem lines for the reviser."""
+    """Try the fix, then on as after_fix says: (None when committed, else the reviser's problem lines; at's named)."""
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
-        verdict, what = review.after_fix({**fix, "stopped": at["stopped"], "outside": at["outside"]}, why, at["high"], stages)
+        verdict, what = review.after_fix({**fix, **at}, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
-            return what
+            return what, at["named"]
         if verdict == "halt":
             raise Halt("fix-failed", what)
         if verdict == "move":
@@ -321,7 +321,7 @@ def _ladder(ctx, fix):
             continue
         up = 1 if verdict == "up" else _rung(ctx, fix, at)
         if up is None:
-            return what
+            return what, at["named"]
         say(f"fix {fix['stage']}: {why}; " + ("again one step up" if verdict == "up" else "up the stage's ladder"))
         fix, at = {**fix, "tries": fix["tries"] + 1}, {**at, "up": up}
 
@@ -356,6 +356,8 @@ def _fix_try(ctx, fix, at):
     logged = record_charged(ctx, sid, pair, res, flags)
     report = res["report"] or {}
     stopped = stop_why(report)
+    reason = (report["reason"] or {}) if stopped else {}
+    decision = reason.get("decision") and review.phase_decision(reason["decision"], read_plan(ctx.plan_dir).plan["decisions"], sid)
     why = (stopped or (res["edited"] and "edited the plan")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
            or _commit(ctx, sid))
@@ -368,7 +370,7 @@ def _fix_try(ctx, fix, at):
         say(f"stage {sid}: rejected: {why}")
     restore(ctx)
     return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
-                 "stopped": bool(stopped), "outside": (report["reason"] or {}).get("paths", []) if stopped else []}
+                 "stopped": bool(stopped), "outside": reason.get("paths", []), "named": decision and {"decision": decision, "why": stopped}}
 
 
 def _fix_pair(ctx, fix, up, inputs):
@@ -396,15 +398,20 @@ def _commit(ctx, sid):
     return ""
 
 
-def _unfixed(ctx, sid, keys, lines):
-    """The reviser for findings no fix resolved, once per phase: the reopened stage; after that they are noted."""
+def _unfixed(ctx, sid, keys, lines, named=None):
+    """The reviser for findings no fix resolved, once per phase: the reopened stage; else noted, waived on NAMED confirmed."""
     verdict, passes = review.after_unfixed(phase_record(ctx), keys)
     if verdict == "noted":
         say(f"fix {sid}: failed, the review was restarted once already: noted")
         return _mark(ctx, keys, "noted")
     listed = "\n".join(lines)
     say(f"stage {sid}: revising for its measured findings")
-    if _revise(ctx, sid, listed) == "unchanged":
+    word, confirmed = _revise(ctx, sid, listed)
+    if word == "unchanged" and named and confirmed is True:
+        say(f"fix {sid}: the reviser confirmed {named['decision']}: noted")
+        waive([(os.path.join(ctx.pdir, NAMES[k[:2]]), k[2]) for k in keys], named)
+        return _mark(ctx, keys, "noted")
+    if word == "unchanged":
         raise Halt("practice-unresolved", f"stage {sid}: the reviser changed nothing for:\n{listed}")
     shelve(ctx, passes)
     path = os.path.join(ctx.pdir, "phase.json")
@@ -414,30 +421,32 @@ def _unfixed(ctx, sid, keys, lines):
 
 
 def _revise(ctx, sid, listed):
-    """Run the reviser for the stage's listed problem and check the phase: 'revised' or 'unchanged'."""
+    """Run the reviser for the stage's listed problem and check the phase: (its word, its decision_confirmed)."""
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
     ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
-    word, line = revise(ctx, ask, route(ctx, "revise", {}, {}))
+    report = _reviser(ctx, ask, route(ctx, "revise", {}, {}))
+    word, line = review.reviser_answer(report)
     if not word:  # an escalate line, or none
         raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {line or NO_RESULT}\n{listed}")
     failed = plan_check(ctx)
     if failed:
         raise Halt("revise-failed", failed)
-    return word
+    return word, report.get("decision_confirmed")
 
 
 def revise(ctx, ask: dict, pair: dict) -> tuple[str | None, str]:
-    """The reviser's call for ask on pair, recorded as ask's what: ('revised' or 'unchanged', or None for an
-    escalation or no result; the text an escalation's halt shows). Raises Halt build-error when the call fails."""
+    """The reviser's call for ask on pair as review.reviser_answer gives it; Halt build-error when the call fails."""
+    return review.reviser_answer(_reviser(ctx, ask, pair))
+
+
+def _reviser(ctx, ask, pair):
+    """The reviser's report for ask on pair, recorded as ask's what; {result: None} for none."""
     res = call(ctx, ask, pair)
     keep_handoff(ctx, res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     record_charged(ctx, ask["what"], pair, res, {})
-    report = res["report"] or {"result": None}
-    if report["result"] == "escalate":
-        return None, f"escalate: {report['level']}: {(report['reason'] or {}).get('why')}"
-    return report["result"], report["result"] or ""
+    return res["report"] or {"result": None}
 
 
 def shelve(ctx, passes) -> None:

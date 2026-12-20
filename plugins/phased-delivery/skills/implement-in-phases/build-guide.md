@@ -601,9 +601,16 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   files of the passes whose fix failed are set aside, the stage is rebuilt
   and the phase reviewed again. After that one restart a failed fix is
   noted. A fixer's `result` `stopped` on any try ends the fix, with no call
-  one step up: a stop with `reason.paths` moves once to the one other
-  stage whose files hold them all; any other stop sends the findings to
-  the reviser in round 1; in round 2 they are noted. A fix that
+  one step up: in round 1 a stop whose `reason.decision` names a decision
+  of `plan.json` listing the phase or `all` sends the findings to the
+  reviser, whatever its paths; otherwise a stop with `reason.paths` moves
+  once to the one other stage whose files hold them all; any other stop
+  sends the findings to the reviser in round 1; in round 2 they are noted.
+  The reviser's Problem holds the fixer's why and `decision named: D<n>`
+  or `none`. When the reviser answers `unchanged` with
+  `decision_confirmed` true on a named decision, the findings are noted
+  with `waived` {decision, why} in their review file, and the review
+  neither restarts nor uses up its restart. A fix that
   fails with no such finding, edits the plan or changes none of the
   stage's files halts `fix-failed`, naming the stage and its findings.
 - `note`: marked `noted`, listed in the reports, and the phase goes on;
@@ -619,7 +626,9 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
 A practice revision the reviser cannot make, during a build or a restart,
 halts `practice-unresolved`, naming the stage and its findings: the session
 revises the whole plan once by [revise-guide.md](revise-guide.md) and
-reruns; a second such halt on the stage stops for the user.
+reruns; a second such halt on the stage stops for the user. A review fix
+whose fixer named a decision of its phase, confirmed by a reviser that
+changed nothing, does not halt so: its findings are noted.
 
 ## Handoffs
 

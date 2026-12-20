@@ -24,7 +24,10 @@
           "kind": {"enum": ["limit", "growth", "split", "dense", "boundary", "pattern", "orphan", "unreferenced",
                             "residue", "duplicate", "forbidden", "existing", "lint"]},
           "level": {"enum": ["low", "medium", "high"]},
-          "by": {"enum": ["driver"]}
+          "by": {"enum": ["driver"]},
+          "waived": {"type": "object", "additionalProperties": false, "required": ["decision", "why"],
+                     "properties": {"decision": {"type": "string", "pattern": "^D\\d+$"},
+                                    "why": {"type": "string", "description": "Free text: the stopped fixer's why"}}}
         }
       }
     },

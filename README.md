@@ -343,7 +343,7 @@ stage's files, its checks and its `unrun_tests` (a test acknowledged as naming a
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
-in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. An outline that needs a file its phase does not list returns a file request (`files_request`), not a question: a plan revise, gated on a phase listing each requested path, is followed by that phase's outline call again, with no halt and no `questions.json`. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate.
+in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. An outline that needs a file its phase does not list returns a file request (`files_request`, each with the path, its `action`, its `lines` and why), not a question: the driver lists each requested path in that phase's files in `plan.json` itself, with no model call, and calls that phase's outline again on the same pick, with no halt and no `questions.json`; outlines of other phases are not written again. Only when the plan with the added files fails its own check does the request go to a plan revise, gated on a phase listing each requested path. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate. The `interfaces-first` rule is also checked at a phase's own outline gate: a stage providing a contract that a file of a later phase uses, in another module, needs a skeleton or interfaces level, before the later phase is outlined.
 A work phase not yet built whose two or more stages with internals share work (one uses a contract another
 stage of the phase provides, or two list one file) and do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`); a
@@ -643,7 +643,8 @@ returns its findings and verdict as structured output; a report breaking the
 practice finding rules is asked for once more, with a `- The last report's
 problems:` line naming the rule, and a second such report halts
 `review-invalid`. The structure pass runs on the pair routed with
-`--role pass` and gets the phase's files measured from its start commit. It
+`--role pass` and gets the phase's files measured from its start commit
+and the phase's plan decisions (those naming the phase or `all`). It
 adds the findings the measurer cannot see, or marks a measured one
 `mismeasured`, and looks for a better alternative: one that
 lowers a measured value, raises none past its limit and keeps behaviour. The
@@ -689,7 +690,13 @@ the driver measures again, and a measured finding an earlier fix resolved is
 marked fixed without a call. The stage's second
 practice revision runs the reviser on the top pair, once per phase, only
 when `premium_reviser` is on (the default) and the Fable week has room (see
-Models). A reviser answer of `unchanged` or `escalate`, or a third
+Models). The reviser is given the fixer's reason and the decision the
+fixer named. When a stopped fix in round 1 names a plan decision of its phase
+and the reviser answers `unchanged` with the decision confirmed, the fix ends
+with its findings `noted` (each review finding records `waived` with the
+decision and the fixer's reason) and the run goes on. Otherwise, including an
+unconfirmed decision or an id the plan does not hold for the phase, the
+reviser's answer counts as before: `unchanged` or `escalate`, or a third
 practice revision, halts `practice-unresolved`: the session then revises
 the whole plan once for those findings and reruns, and a second such halt on
 the stage stops for you to review the run and the skill.
