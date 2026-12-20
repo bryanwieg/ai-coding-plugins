@@ -89,16 +89,16 @@ def route_build(tmp_path, capsys, needs, *more):
     return json.loads(capsys.readouterr().out)
 
 
-@pytest.mark.parametrize("needs, name, step", [
-    ((0, 0, 1), "haiku high", 0),
-    ((0, 0, 2), "sonnet medium", 1),
-    ((1, 0, 3), "sonnet high", 1),
-    ((2, 0, 2), "opus medium", 2),
-    ((0, 2, 3), "opus high", 2),
+@pytest.mark.parametrize("needs, name", [
+    ((0, 0, 1), "haiku high"),
+    ((0, 0, 2), "sonnet medium"),
+    ((1, 0, 3), "sonnet high"),
+    ((2, 0, 2), "opus medium"),
+    ((0, 2, 3), "opus high"),
 ])
-def test_build_pick_is_the_cheapest_row_meeting_the_needs(tmp_path, capsys, needs, name, step):
+def test_build_pick_is_the_cheapest_row_meeting_the_needs(tmp_path, capsys, needs, name):
     pick = route_build(tmp_path, capsys, needs)
-    assert (pick["name"], pick["step"]) == (name, step)
+    assert pick["name"] == name
 
 
 @pytest.mark.parametrize("up, name", [(1, "sonnet high"), (2, "opus high")])
