@@ -60,6 +60,21 @@ def test_interfaces_first(tmp_path):
     assert "interfaces-first" not in errors(rows), rows
 
 
+def test_interfaces_first_at_the_providers_own_outline_gate(tmp_path):
+    """Phase 02 is not outlined yet; plan.json lists its file app/two.py, which uses 01.1's check_rate."""
+    def at_gate(kind, used_by):
+        f = changed(gated)
+        del f["02-p/02.1.json"], f["02-p/phase.json"]
+        # 01.2 uses check_rate too; not an internals stage, it does not raise the error within the phase
+        brief(f, "01.1")["kind"], brief(f, "01.2")["kind"] = kind, "interfaces"
+        for holder in (brief(f, "01.1"), f["plan.json"]["phases"][0]):
+            holder["provides"][0]["used_by"] = used_by
+        return "interfaces-first" in errors(run(tmp_path, f, "--outline-phase", "01")[1])
+    assert at_gate("internals", ["app/two.py"])
+    assert not at_gate("interfaces+internals", ["app/two.py"])
+    assert not at_gate("internals", ["app/views.py", "user"])  # no file of a later phase uses it
+
+
 def test_outline_stages_check_and_render(tmp_path):
     code, rows, summary = run(tmp_path, changed(layered, outlined))
     assert code == 0, rows

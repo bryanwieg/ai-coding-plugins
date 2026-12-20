@@ -1,12 +1,13 @@
 """The rules of a layered plan, format 3: phase contracts and interfaces first, and which problems the plan-only
 check and the level-2 gate of one phase's outline keep."""
 
-from pd.rules.load import modules
+from pd.rules.load import module_names, modules
 from pd.rules.plan import brief_items, registry
 from pd.rules.stage_checks import problem
 
 F = "plan.json"
 CONTRACTS = "phase-contracts"
+LEVELS = frozenset({"skeleton", "interfaces"})  # the levels that provide a contract to another module
 PLAN_ONLY = frozenset({"id", "phase", "departure", "ref", "registry", "existing", "shape", "shape-near"})  # plan.json's own rules, which need no stage
 
 
@@ -17,7 +18,8 @@ def layer_problems(plan: dict, stages: dict) -> list[dict]:
     existing = {e["name"] for e in plan["existing"]}
     return (_phase_fields(work) + _outcome_phases(plan, work) + _unprovided(work, stages)
             + _unlisted_uses(plan, stages, provider)
-            + _interfaces_first(stages, {k: v for k, v in provider.items() if k not in existing}))
+            + _interfaces_first(stages, {k: v for k, v in provider.items() if k not in existing})
+            + _later_users(work, stages, existing))
 
 
 def _phase_fields(work):
@@ -68,8 +70,26 @@ def _interfaces_first(stages, provider):
 def _crosses(user, by):
     # user has an internals level; by shares none of user's modules and has no skeleton or interfaces level
     levels = set(by.get("kind", "").split("+"))
-    return ("internals" in user.get("kind", "").split("+") and not levels & {"skeleton", "interfaces"}
+    return ("internals" in user.get("kind", "").split("+") and not levels & LEVELS
             and not modules(user) & modules(by))
+
+
+def _later_users(work, stages, existing):
+    # the interfaces-first error a later phase's internals stage would raise, at the provider's own outline gate:
+    # plan.json already lists the later phases' files, though their stages are not outlined yet
+    later = {ph["phase"]: {f["path"] for after in work[i + 1:] for f in after.get("files", [])}
+             for i, ph in enumerate(work)}
+    found = []
+    for sid, c in brief_items(stages, "provides"):
+        b = stages[sid]["brief"]
+        used = later.get(stages[sid]["phase"], set()) & set(c.get("used_by", []))
+        users = sorted(p for p in used if module_names([p])[p] not in modules(b))
+        if users and c["name"] not in existing and not set(b.get("kind", "").split("+")) & LEVELS:
+            found.append(problem(stages[sid]["file"], sid, "interfaces-first",
+                                 f"{c['name']}: a later phase edits {', '.join(users)}, another module that uses it, "
+                                 f"but {sid} has no skeleton or interfaces level; give {sid} one, or provide it in "
+                                 f"a skeleton or interfaces stage before {sid}"))
+    return found
 
 
 def plan_only_problems(found: list[dict]) -> list[dict]:

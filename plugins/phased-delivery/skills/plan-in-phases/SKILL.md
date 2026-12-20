@@ -175,8 +175,10 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   spec (or the design) as a decision with the user's name and the date, and
   rerun; the layer that asked is called again from the plan on disk and the
   updated spec. An outline that needs a file its phase does not list asks no
-  question: it returns a file request, a plan revise lists the file, and that
-  phase's outline is called again, with no halt and no `questions.json`.
+  question: it returns a file request, the driver lists the file in that
+  phase's files (a plan revise lists it only when the plan then fails its
+  check), and that phase's outline is called again, with no halt and no
+  `questions.json`.
 - **`plan-failed`:** `plan.json` failed its gate in three tries, or its
   revise after the architecture review failed it in three tries (each retry
   is given the gate's problems, by resuming the failed session on the same

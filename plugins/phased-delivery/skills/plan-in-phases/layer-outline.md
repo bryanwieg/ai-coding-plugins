@@ -151,7 +151,11 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   internals.
   One contract per name, and no two stages provide the same name. In a phase with an opening stage, that stage
   provides every contract of plan.json's phase entry that a later stage uses,
-  with mock bodies, and a later stage keeps each signature.
+  with mock bodies, and a later stage keeps each signature. A stage providing a
+  contract whose `used_by` names a file that a later phase's `files` in
+  plan.json list, in another module than the stage's own, has a `skeleton` or
+  `interfaces` level in its `kind`: plan-check reports `interfaces-first`
+  otherwise.
 - `uses`: the names of contracts the stage relies on, each provided by an
   earlier stage or listed in plan.json's `existing`.
 - `tests`: `[]` for every kind but `tests`. Builders write no tests, and the
@@ -256,8 +260,10 @@ with its options, a recommendation and why. The driver writes the files; edit
 no file.
 
 When the phase needs a file its `files` in plan.json do not list, return
-`files_request` instead of `phase` and `stages`: each `{"path", "why"}`, the
-path and why the phase must change it. Never ask a question for it: the
-driver lists the paths by a plan revise, then calls this outline again with
-the requests among its Findings. Ask `questions` only for what the spec and
+`files_request` instead of `phase` and `stages`: each `{"path", "action",
+"lines", "why"}`, the path, how the phase changes it (`create`, `edit` or
+`delete`), the lines it adds or rewrites there (`under 30`, `30-150` or
+`over 150`) and why the phase must change it. Never ask a question for it:
+the driver lists the paths in the phase's files, then calls this outline
+again with the requests among its Findings. Ask `questions` only for what the spec and
 the design leave open.

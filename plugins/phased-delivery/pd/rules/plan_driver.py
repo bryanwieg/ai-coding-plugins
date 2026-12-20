@@ -145,8 +145,8 @@ def _files(ph):
 
 def _plan_findings(r):
     """The findings an accepted outline review run r marked plan, or an outline run r's files request."""
-    if (r["layer"], r["result"]) not in (("outline-review", "accepted"), ("outline", "files")):
-        return []
+    if (r["layer"], r["result"]) not in (("outline-review", "accepted"), ("outline", "files")) or r.get("listed"):
+        return []  # a files request the driver listed itself needs no plan revise
     return [f for f in r.get("findings") or [] if f["when"] == "plan"]
 
 
@@ -206,7 +206,7 @@ def _after_call(state, last, run):
     if last["result"] == "accepted":
         return _forward(state, run, {})
     if last["result"] == "files":
-        return _after_files(last, run)
+        return _after_files(state, last, run)
     layer, phase, gated = last["layer"], last["phase"], last.get("problems")
     problems = gated or [_try_problem(last)]
     if last.get("review"):  # D6: one revise after a review, retried with its gate problems up to TRIES
@@ -221,16 +221,20 @@ def _after_call(state, last, run):
     return _retry(state, run, (layer, phase, problems), last)
 
 
-def _after_files(last, run):
-    """An outline's files request: a plan revise gated on listing its paths, counted among the outline's tries; the
-    phase's outline follows once it is accepted."""
-    key = _key("outline", last["phase"])
+def _after_files(state, last, run):
+    """An outline's files request, counted among the outline's tries: the phase's outline again with the requests
+    when the driver listed their paths, else a plan revise gated on listing them, which the outline follows."""
+    phase = last["phase"]
+    key = _key("outline", phase)
     tries = run["tries"].get(key, 0) + 1
     paths = ", ".join(sorted(set(chain.from_iterable(f["files"] for f in last["findings"]))))
     if tries >= TRIES:
-        return _halt(FAILED["outline"], f"{key} asked for unlisted files {tries} times: {paths}", "outline",
-                     last["phase"])
-    return _revise(None, last["findings"], {**run, "tries": {**run["tries"], key: tries}}, {})
+        return _halt(FAILED["outline"], f"{key} asked for unlisted files {tries} times: {paths}", "outline", phase)
+    run = {**run, "tries": {**run["tries"], key: tries}}
+    if last.get("listed"):  # a request is no failed try: the outline keeps its step
+        again = {"findings": _kept(state.planning, phase) + last["findings"], "up": last.get("up", 0)}
+        return _call("outline", phase, run, again)
+    return _revise(None, last["findings"], run, {})
 
 
 def _after_review(state, last, run):

@@ -15,6 +15,7 @@ from test_pd_plan_check import P1, SPEC, changed, write
 from test_run_throughs import BUILD, call_labels, fake_env, git
 
 from pd.cli import run_phase, run_plan, select_models
+from pd.rules.plan_driver import PlanState, next_plan_action
 from pd.services.models import Routing
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -149,6 +150,39 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     assert "spec.md quotes the old label." in calls[4] and "spec.md quotes the old label." in calls[6]
     notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"].get("notes", [])
     assert not any("spec.md" in n for n in notes), notes
+
+
+def request(action):
+    return {"structured": {"files_request": [{"path": "spec.md", "action": action, "lines": "under 30",
+                                              "why": "spec.md quotes the old label."}]}}
+
+
+def test_files_request_is_listed_by_the_driver_without_a_plan_call(repo):
+    steps = [LEVEL1, REVIEW, request("edit"), outline(P1), REVIEW, outline("02-p/"), REVIEW]
+    result = plan(repo, steps)
+    assert result.returncode == 0, result.stderr
+    runs = planning(repo)["runs"]
+    assert [(x["layer"], x["result"]) for x in runs] == [
+        ("plan", "accepted"), ("architecture", "accepted"), ("outline", "files"), ("outline", "accepted"),
+        ("outline-review", "accepted"), ("outline", "accepted"), ("outline-review", "accepted")]
+    listed = json.loads((repo / "plan" / "plan.json").read_text())["phases"][0]["files"]
+    assert {"path": "spec.md", "action": "edit", "lines": "under 30"} in listed
+    assert "spec.md quotes the old label." in prompts(repo)[3]
+    # a request is no failed try: the outline is called again on the pair it had
+    assert [runs[3][k] for k in ("model", "effort")] == [runs[2][k] for k in ("model", "effort")]
+
+
+def test_files_request_the_driver_could_not_list_goes_to_a_plan_revise():
+    finding = {"type": "files-request", "when": "plan", "phase": "01", "stage": None, "files": ["spec.md"]}
+
+    def after(listed, tried):
+        last = {"kind": "outline", "layer": "outline", "phase": "01", "result": "files", "findings": [finding],
+                "listed": listed, "up": 0, "run": {"tries": {"outline 01": tried}}}
+        act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}))
+        return act.kind, act.args.get("layer"), act.args.get("up"), act.args.get("reason")
+    assert after(True, 0) == ("outline", "outline", 0, None)
+    assert after(False, 0) == ("revise", "plan", 0, None)
+    assert after(True, 2) == ("halt", "outline", None, "outline-failed")  # the third request of one run
 
 
 def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
