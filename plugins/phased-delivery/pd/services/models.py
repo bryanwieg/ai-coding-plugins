@@ -27,7 +27,7 @@ STAGE_BUILDER = os.path.join(PLUGIN, "skills", "implement-in-phases", "stage-bui
 DEFAULT_EFFORT = "default"
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
-MODEL_ROW_KEYS = ("model", "effort", "tier", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
+MODEL_ROW_KEYS = ("model", "effort", "step", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
 SCREEN_KEEP = 300  # seconds a /usage reading is used before it is read again
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
@@ -264,7 +264,7 @@ def routed(pick: dict, why: str, asked: dict) -> dict:
     cap_tokens = rules.build_cap(asked) if role == "build" else rules.CAP_TOKENS.get(role, review_cap)
     cap_usd = max(rules.MIN_CAP_USD, round(cap_tokens * pick["price_in"] / 1000000, 2))
     return {"name": f"{pick['model']} {pick['effort']}", "model": pick["tool_model"], "effort": pick["effort"],
-            "tier": pick["tier"], "premium": pick["premium"], "levels": pick["ratings"],
+            "step": pick["step"], "premium": pick["premium"], "levels": pick["ratings"],
             "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,
             "cap_usd": min(cap_usd, asked["premium_cap_usd"]) if pick["premium"] else cap_usd,
             "why": f"role {role}; {why}"}

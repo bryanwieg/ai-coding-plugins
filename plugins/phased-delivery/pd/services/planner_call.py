@@ -172,7 +172,7 @@ def _record(ctx, job, result, outcome):
     ask, pair = job["ask"], job["pair"]
     session = result.session_id if pair["session"]["mode"] == "new" else job["exchange"]
     run = {"layer": ask["layer"], "phase": ask.get("phase"), "stage": ask.get("stage"),
-           "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"], "tier": pair["tier"],
+           "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"], "step": pair["step"],
            "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
            "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session}

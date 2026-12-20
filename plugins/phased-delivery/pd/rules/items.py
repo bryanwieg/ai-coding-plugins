@@ -26,7 +26,7 @@ import itertools
 from pd.rules.load import check_covers, needs, relied_on
 from pd.rules.pushback import KEEP_NAMES, KEEP_REASONS, held_evidence, routed
 from pd.rules.stage_checks import problem
-from pd.rules.tiers import build_tier
+from pd.rules.tiers import build_step
 
 LETTERS = {"kept": "k", "check": "t", "candidate": "c", "reader": "r"}
 VERDICTS = {"kept": ("covered_by_check", "kept"), "check": ("in_checks",),
@@ -52,7 +52,7 @@ def _routed(rows, brief, dims):
     outline = brief.get("checks") is None
     listed = {**brief, "checks": ()} if outline else brief
     span = {**dims, "span": dims["span"] + len(relied)} if outline else dims
-    tier = build_tier(rows, needs(span)) if rows else 0
+    tier = build_step(rows, needs(span)) if rows else 0
     return {**routed(listed, span, tier), "tier": tier, "relied": relied}
 
 

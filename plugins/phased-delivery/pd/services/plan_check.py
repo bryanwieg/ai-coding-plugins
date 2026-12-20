@@ -92,7 +92,7 @@ def _open_items(stages):
 
 
 def _open_candidates(sid, s):
-    return [{"evidence": held_evidence(c, s["tier"]["tier"]), "rule": c, "file": "", "stage": sid}
+    return [{"evidence": held_evidence(c, s["tier"]["step"]), "rule": c, "file": "", "stage": sid}
             for c in s["held"] if answer_problems(sid, {**s, "held": [c]})]
 
 
@@ -469,7 +469,7 @@ def _stage_tiers(rows, found):
 def _tiered(rows, s):
     pick, _ = choose(rows, "build", needs(s["dims"]), STILL, False)
     brief_pick, _ = choose(rows, "brief", needs(s["dims"]), STILL, False)
-    return {**s, "tier": pick, "brief_tier": brief_pick, **routed(s["brief"], s["dims"], pick["tier"])}
+    return {**s, "tier": pick, "brief_tier": brief_pick, **routed(s["brief"], s["dims"], pick["step"])}
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:

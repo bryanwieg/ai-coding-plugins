@@ -14,7 +14,7 @@ def render_models(rows: list[dict], fingerprint: str, picks: dict) -> str:
         "",
         f"Table: {fingerprint}",
         "",
-        "| Role | Model | Effort | Tier | Why |",
+        "| Role | Model | Effort | Step | Why |",
         "| --- | --- | --- | --- | --- |",
         *(f"| {label} | {row['tool_model']} | {row['effort']} | {tier_name(row)} | {why} |"
           for label, (row, why) in picks.items()),
@@ -26,11 +26,11 @@ def render_models(rows: list[dict], fingerprint: str, picks: dict) -> str:
 
 
 def tier_name(row: dict) -> str:
-    return "premium" if row["premium"] else str(row["tier"])
+    return "premium" if row["premium"] else str(row["step"])
 
 
 def row_line(row: dict) -> str:
     ratings = ", ".join(f"{k} {row['ratings'][k]}" for k in NEEDS)
     fast = " (fast)" if row["fast"] else ""
-    return (f"- {row['model']} {row['effort']}{fast}: tier {tier_name(row)}, {ratings}; cost {row['cost']}x, "
+    return (f"- {row['model']} {row['effort']}{fast}: step {tier_name(row)}, {ratings}; cost {row['cost']}x, "
             f"time {row['time']}x; tool model {row['tool_model']}")

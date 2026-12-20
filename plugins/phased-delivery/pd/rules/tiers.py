@@ -9,9 +9,9 @@ from pd.rules.load import NEEDS
 WEEK = 7 * 86400
 FAST_ROOM = 40  # the weekly percent left that tier 0's fast row needs at the week's start, falling to 0 at its end
 TOP_THINKING = 3  # the highest thinking rating; the thinking need sums five flags, so it runs to 5
-REVISE_NEEDS = {"coding": 0, "comprehension": 2, "context": 2, "thinking": 0}
-PASS_NEEDS = {"coding": 1, "comprehension": 1, "context": 1, "thinking": 0}
-PLAN_NEEDS = {"coding": 2, "comprehension": 2, "context": 2, "thinking": 0}
+REVISE_NEEDS = {"comprehension": 2, "context": 2, "thinking": 0}
+PASS_NEEDS = {"comprehension": 1, "context": 1, "thinking": 0}
+PLAN_NEEDS = {"comprehension": 2, "context": 2, "thinking": 0}
 
 
 def meets(row: dict, needs: dict) -> bool:
@@ -21,12 +21,12 @@ def meets(row: dict, needs: dict) -> bool:
 
 def ladder(rows: list[dict]) -> list[int]:
     """The standard tiers offered, lowest first."""
-    return sorted({r["tier"] for r in rows if not r["premium"]})
+    return sorted({r["step"] for r in rows if not r["premium"]})
 
 
 def row_at(rows: list[dict], tier: int, fast: bool) -> dict:
     """The tier's fast row when fast and it has one, else its cheapest row."""
-    at = [r for r in rows if r["tier"] == tier and not r["premium"]]
+    at = [r for r in rows if r["step"] == tier and not r["premium"]]
     quick = [r for r in at if r["fast"]] if fast else []
     return min(quick or at, key=lambda r: r["cost"])
 
@@ -42,9 +42,9 @@ def premium_pick(rows: list[dict], needs: dict) -> dict | None:
     return min(met, key=lambda r: r["cost"]) if met else max(premium, key=rated, default=None)
 
 
-def build_tier(rows: list[dict], needs: dict) -> int:
-    """The lowest standard tier with a row meeting needs, else the top standard tier."""
-    met = [r["tier"] for r in rows if not r["premium"] and meets(r, needs)]
+def build_step(rows: list[dict], needs: dict) -> int:
+    """The lowest standard step with a row meeting needs, else the top standard step."""
+    met = [r["step"] for r in rows if not r["premium"] and meets(r, needs)]
     return min(met) if met else ladder(rows)[-1]
 
 
@@ -60,8 +60,8 @@ def _start(rows: list[dict], needs: dict, pin: dict | None) -> int:
     """The tier a build's ladder starts at: the pinned row's, the top standard tier for a pinned premium row, else
     the needs'."""
     if pin is None:
-        return build_tier(rows, needs)
-    return ladder(rows)[-1] if pin["premium"] else pin["tier"]
+        return build_step(rows, needs)
+    return ladder(rows)[-1] if pin["premium"] else pin["step"]
 
 
 def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "stage_pairs") -> tuple[dict, str]:
@@ -107,7 +107,7 @@ def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tupl
 
 def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
     tiers = ladder(rows)
-    base = build_tier(rows, needs)
+    base = build_step(rows, needs)
     upper = [t for t in tiers if t >= 1] or tiers[-1:]
     below = [t for t in upper if t < base]
     start = below[-1] if below else upper[0]
@@ -119,7 +119,7 @@ def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[d
 def brief(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
     del request  # a brief call takes no retry step: its stage is work a tier-1 model can build
     tiers = ladder(rows)
-    base = build_tier(rows, needs)
+    base = build_step(rows, needs)
     fit = [t for t in tiers if t <= min(base, 1)] or tiers[:1]
     return row_at(rows, fit[-1], fast), f"brief: the lower of the build pick's tier {base} and tier 1, tier {fit[-1]}"
 
@@ -137,7 +137,7 @@ def outline(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[d
 
 def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
     del needs, request  # a revise takes the lowest tier rated comprehension 2 and context 2, whatever built the stage
-    tier = build_tier(rows, REVISE_NEEDS)
+    tier = build_step(rows, REVISE_NEEDS)
     return row_at(rows, tier, fast), f"revise: the lowest standard tier rated comprehension 2 and context 2, tier {tier}"
 
 

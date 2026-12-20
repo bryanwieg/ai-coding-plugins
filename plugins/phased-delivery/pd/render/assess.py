@@ -81,7 +81,7 @@ def _built_line(built):
 def _writer_line(built, runs, driven):
     """First-try failures over first builds, grouped by the tier of the stage's last accepted brief call, or `driver`
     for a stage of driven, whose brief the driver wrote."""
-    called = {x["stage"]: _tier_label(x["tier"]) for x in runs if x["layer"] == "brief" and x["result"] == "accepted"}
+    called = {x["stage"]: _tier_label(x.get("step", x.get("tier"))) for x in runs if x["layer"] == "brief" and x["result"] == "accepted"}
     writers = {**called, **dict.fromkeys(driven, "driver")}
     groups = {}
     for sid, _, a in built:

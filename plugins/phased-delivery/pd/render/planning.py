@@ -57,7 +57,7 @@ def run_line(x: dict) -> str:
         outcome.append(f"{len(x['findings'])} findings")
     step = x.get("step")
     named = f" {step}" if step in ("items", "retry") or x["result"] == "drafted" else ""
-    return (f"{_where(x)}{named}: {x['role']} {x['model']} {x['effort']}, tier {x['tier']}, "
+    return (f"{_where(x)}{named}: {x['role']} {x['model']} {x['effort']}, step {x.get('step', x.get('tier'))}, "
             f"{_known(x['tokens'])} tokens, {_known(x['cache_read'])} cache read, {_known(x['cost'], '${:.2f}')}, "
             f"{x['seconds']}s, {', '.join(outcome)}")
 

@@ -4,7 +4,7 @@ Usage:
   python3 -m pd.cli.select_models AVAILABLE.json [--out models.md] [--table models.json]
   python3 -m pd.cli.select_models check MODELS_MD [--table models.json]
   python3 -m pd.cli.select_models route AVAILABLE.json --role ROLE
-      [--needs coding:N,comprehension:N,context:N,thinking:N] [--up N | --down N]
+      [--needs comprehension:N,context:N,thinking:N] [--up N | --down N]
       [--premium-cap-usd USD] [--prompt-tokens N]
       [--change-lines N] [--table models.json]
 
@@ -12,8 +12,8 @@ AVAILABLE.json is models-available.json, the models and thinking levels the
 tool offers; the table defaults to the plugin's models.json. ROLE is one of
 build, fix, pass, review, top, prepare and revise. The first form writes models.md (to stdout without
 --out); check compares a models.md's Table line with the table's fingerprint;
-route prints one JSON line with the pick: {name, model, effort, tier, premium,
-levels, needs, cap_tokens, cap_usd, why}; tier 0 takes its fast row while the
+route prints one JSON line with the pick: {name, model, effort, step, premium,
+levels, needs, cap_tokens, cap_usd, why}; step 0 takes its fast row while the
 week's usage reading leaves room.
 Exit codes: 0 written, current or printed; 1 models.md is stale; 2 bad input;
 3 table missing.
