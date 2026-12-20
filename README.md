@@ -55,34 +55,36 @@ phased plans only with the implement-in-phases skill.
 ### Models
 
 The skills never name models. Each stage's brief records its load, and the
-router reads its needs from it: `coding` (two items: no pattern to follow
-on a stage that crosses modules or uses a contract, and a step after the run
-(`after_run`)), `span` (the modules it works in, files it creates or edits by
-30 lines or more, plus the contracts it touches, plus the `format`,
-`trust_boundary` and `relies_on` items), `context
-lines` (the lines of the files it edits and cites), `thinking` (five yes-or-no facts: an
-untested edited module of a file type the repository tests, a deletion or retired contract, a security semantic,
-no checks, five or more behaviours) and `change lines` (the midpoints of its
-files' line bands). Files that are documentation or marked `comments_only` add no load, and a
-stage whose every file is one has every load dimension at 0 (a prompt of
-20,000 tokens or more still sets context to 1). Size never raises the model: change lines set the build's
-token cap. Needs follow from the load: coding is its item count, at most 2;
-comprehension is 2 for four or more modules, otherwise 0 under a span of 4,
-1 under 7 and 2 from 7; context is 0 under 1,000 lines, 1 under 3,000 and 2
-from 3,000, and at least 1 for a prompt of 20,000 tokens or more; thinking is
-the count of `thinking` facts, at most 2 for a stage whose every file is
-under 30 lines and has no security semantic. A brief that holds the old seven scores in
-`model_basis` and no `load` is converted when read. The planner lists the
-models and thinking levels the running tool offers in the plan's
+router reads its needs from it: `span` (the modules it works in, files it
+creates or edits by 30 lines or more, plus the contracts it touches, plus the
+`format`, `trust_boundary` and `relies_on` items), `context lines` (the lines
+of the files it edits and cites), `thinking` (the concerns that hold) and
+`change lines` (the midpoints of its files' line bands). Files that are
+documentation or marked `comments_only` add no load, and a stage whose every
+file is one has every load dimension at 0 (a prompt of 20,000 tokens or more
+still sets context to 1). Size never raises the model: change lines set the
+build's token cap. There are three needs. Comprehension is 2 from a span of 10
+(so opus), 1 from a span of 4 or from 3 modules, else 0; context is 0 under
+1,000 lines, 1 under 3,000 and 2 from 3,000, and at least 1 for a prompt of
+20,000 tokens or more; thinking is the count of five named concerns that hold:
+`retires` (a deletion or retired contract), `ordering`, `security`,
+`behaviours` (three or more behaviour items on one target) and `untested`
+(a brief with no checks), with no cap for a stage of short files. A build
+call's inputs carry a `- Re-check:` line naming the concerns held at the
+phase's start commit, and no line when none holds. A brief that holds the old
+seven scores in `model_basis` and no `load` is converted when read. The planner
+lists the models and thinking levels the running tool offers in the plan's
 `models-available.json`, and `plugins/phased-delivery/scripts/select-models.py`
 writes the plan's `models.md` from `models.json`.
 
-`plugins/phased-delivery/models.json` is the routing table, kept by hand: one
-row per model and thinking level (haiku high, sonnet medium and high, opus
-medium and high, fable low and medium). Each row holds its tier, four
-one-sided ratings (`coding`, `comprehension`, `context`, `thinking`; a rating
-meets every need at or below it), its cost and time relative to the cheapest
-and fastest row, its list prices per million tokens and a premium flag. Cost
+`plugins/phased-delivery/models.json` is the routing table, kept by hand, in
+format 2: one row per model and effort (haiku high, sonnet medium and high,
+opus medium and high, fable low and medium). Each row holds its model step (0
+haiku, 1 sonnet, 2 opus, none for premium), its effort, three one-sided
+ratings (`comprehension`, `context`, `thinking`, the most concerns the row
+takes; a rating meets every need at or below it), its cost and time relative
+to the cheapest and fastest row, its list prices per million tokens and a
+premium flag. Cost
 and time come from the Artificial Analysis cost and time per task; the ratings
 are ours. The router matches a row to the tool's model by name and leaves out
 a row the tool does not offer. The selector writes the table's fingerprint
@@ -91,61 +93,69 @@ implementer runs `select-models.py check` and reruns the selector only when
 the table changed. The scripts use only the Python standard library and run
 the `pd` package.
 
-Standard rows carry a tier, dearer and stronger as it rises: tier 0 (haiku
-high, sonnet medium), tier 1 (sonnet high), tier 2 (opus medium) and tier 3
-(opus high). Premium rows (fable) carry none. At each dispatch,
-`select-models.py route --role ROLE --needs ...` picks one row the tool
-offers:
+Standard rows carry a model step, dearer and stronger as it rises: step 0
+(haiku), step 1 (sonnet) and step 2 (opus); premium rows (fable) carry none.
+A model's rows differ in effort, medium or high. The ladder moves effort
+first: a medium row steps up to its model's high row, and a high row to the
+next step's high row; a step down goes back the same way. Haiku high stays.
+At each dispatch, `select-models.py route --role ROLE --needs ...` picks one row
+the tool offers:
 
-- `build` (a stage's build and its fixes) takes the lowest tier with a row
-  meeting every need, or the top standard tier when none does. `--up N` and
-  `--down N` move that many tiers; a second step up past the top standard tier
+- `build` (a stage's build and its fixes) takes the cheapest standard row
+  meeting every need, or the top standard row when none does. `--up N` and
+  `--down N` move that many ladder steps; a second step up past opus high
   takes the cheapest premium row meeting the needs, when the weekly premium
   budget has room.
-- `review` (the phase review) takes the top standard tier; `pass` (the
-  structure pass and the audit) routes as a build at needs of 1 on coding,
-  comprehension and context.
-- `top` (the premium reviser and the review of a phase with a demanding stage)
+- `review` (the phase review) takes opus high; `pass` (the
+  structure pass and the audit) routes as a build at needs of 1, 1 and 3 on
+  comprehension, context and thinking.
+- `top` (the premium reviser and the review of a phase with a demanding stage,
+  one with comprehension or context 2 and thinking 3 or more)
   takes the highest-rated premium row while the premium budget has room, else
   the review pick.
 - `test-writer` (the phase's test writer) takes the row sonnet medium and
   `test-reviewer` (its reviewer) the row opus medium, each the pass or review
   pick when the tool does not offer that row.
-- `plan` (the plan layer's call) routes as a build at needs 2, 2, 2, 0, and
+- `plan` (the plan layer's call) routes as a build at needs 2, 2, 3, and
   `outline` (a phase's outline call) as a build at that phase's needs; the
   table's `plan_pair` and `outline_pair` in `build.json` pin their rows. Their
   calls have a 1M token cap.
-- `prepare` (the phase prepare review) takes one tier below the
-  build tier for the highest of each need across the phase's stages, and never
-  below tier 1; `brief` (a stage's brief call, see Planning by layers) routes
-  on that stage's own needs at the lower of the build's tier and tier 1;
-  `revise` takes the lowest standard tier rated comprehension 2
+- `prepare` (the phase prepare review) takes the build pick for the highest of
+  each need across the phase's stages one ladder step down, never below sonnet
+  high; `brief` (a stage's brief call, see Planning by layers) takes the build
+  pick on that stage's own needs when it is at step 0, else sonnet high;
+  `revise` takes the cheapest standard row rated comprehension 2
   and context 2, whatever built the stage.
 
-Tier 0 holds a cheap slow row (haiku high) and a faster, dearer one (sonnet
-medium). It takes the fast row while the week's usage leaves room: the weekly
-percent left, from the newest usage reading (the status line's
-`claude-usage.json` or a recent call's rate-limit event), must be at
-least 40 times the part of the week still to run, so the room asked for falls
-to 0 at the reset. With no reading it takes the cheap row.
+A step-0 pick takes the fast row (sonnet medium) while the week's usage leaves
+room, else haiku high: the weekly percent left, from the newest usage reading
+(the status line's `claude-usage.json` or a recent call's rate-limit event),
+must be at least 40 times the part of the week still to run, so the room asked
+for falls to 0 at the reset. With no reading it takes the cheap row.
 
-`plan-check` writes a Tier column in each phase file's stage table, a line
-with the phase's tier mix and estimated build cost, a `needs` line per need
-above 0 on each stage above tier 0 naming the facts behind it, and the routing
-candidates that hold: `one-fact`, `band-edge`, `unconnected`,
-`no-pattern-crossing` and `internals-modules`. A brief call's input lists
+`plan-check` writes a Pick column in each phase file's stage table, a `Picks:`
+line with the phase's picks (model and effort, with stage counts) and estimated
+build cost, a `needs` line per need above 0 on each stage above step 0 naming
+the load behind it (a `thinking` line names its concerns), and the routing
+candidate that holds: `top-step`, for a stage whose build is at the top standard
+step (comprehension or context 2). A brief call's input lists
 `k`, `t`, `c` and `r` items under `- Items:`, and its gate checks one typed
 answer per id in `item_answers`: `item-unanswered`, `item-repeated`,
 `item-unknown` (quoting the listed ids), `item-verdict`, `item-command` and
-`item-file` each quote the item id. An outline stage that is not done also fails
-with `candidate-unanswered` when a routing candidate has no `answers` entry
-(`split`, `pattern found`, `fact dropped` or `keep`; a keep needs a reason).
+`item-file` each quote the item id. A `top-step` candidate is answered `split`
+or `keep` with one of three reasons: `one contract`, `atomic change` or
+`security boundary`; any other reason is an error. `candidate-unanswered` is an
+error at the outline gate and a warning elsewhere, for a candidate with no
+`answers` entry.
 A stage file in the old format, with `kept` entries holding `fact`, gets an
 `old-format` error that says to rerun the outline or prepare.
 It warns `load-pattern`
 for a stage whose `load.pattern` is null while a `code_read` fact names a
 pattern. A stage's comprehension
-counts the modules it changes, not the ones it only cites.
+counts the modules it changes, not the ones it only cites. Reports speak of
+picks: the planning report prints `Picks as planned`, the assessment
+`Picks as built` and `First-try failures by brief writer's pick`, and `models.md` has a
+`Step` column.
 
 Each call has a dollar cap: its token cap at the pair's input price, and at
 least $0.25. A build's token cap is 15 tokens per prompt token times 1 plus its
@@ -154,8 +164,8 @@ or the top pair's is 1M. Claude stages and phase reviews are built headless: the
 runs each call as `claude -p` through `pd` (build-guide.md, "Model calls"). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
-is retried on the next cheaper tier (`--down 1`). A stage that fails its checks
-is retried one tier up. A review fix whose fixer stops is not retried up: its
+is retried on the next cheaper ladder step (`--down 1`). A stage that fails its checks
+is retried one ladder step up. A review fix whose fixer stops is not retried up: its
 findings go to the reviser in round 1 and are noted in round 2. The caps and
 cutoffs are not yet calibrated.
 
@@ -250,7 +260,7 @@ tests (the locked fields); a stage file that already holds a full
 brief gets no brief call. Each layer gets three tries; a try that fails its
 gate, gives no usable output or changes a file outside the plan folder (undone,
 recorded as rejected with the paths) is retried by resuming the failed session
-with the problems, on the same model, effort and tier. A retry that creates new
+with the problems, on the same model and effort. A retry that creates new
 items is followed by an items step, and the third failed try still halts. A
 brief retry may return `item_answers` alone when every problem names an item:
 the driver keeps the brief that failed (`failed-brief.json` in the gated call's
@@ -324,9 +334,11 @@ independent phases, pairs with no `depends_on` path between them and no file
 in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. An outline that needs a file its phase does not list returns a file request (`files_request`), not a question: a plan revise, gated on a phase listing each requested path, is followed by that phase's outline call again, with no halt and no `questions.json`. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate.
 A work phase not yet built whose two or more stages with internals share work (one uses a contract another
 stage of the phase provides, or two list one file) and do not open with a
-`skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`), and a
-stage other than that scaffold stage estimated under 80 non-test lines that shares a file or contract with
-another stage of its phase is a `small-stage` warning. A work phase estimated
+stage other than that scaffold stage is not counted. A stage not yet built whose load-carrying
+files are all under 30 lines and that shares a file, a module or a contract with
+another stage of its phase is a `small-stage` warning; two or more such stages
+that overlap nothing are a `small-combine` warning, grouped within three
+load-carrying files in fewer than 3 modules. A work phase estimated
 under 150 non-test lines in a plan with other work phases is a `small-phase`
 error: each phase pays its own prepare and review. A stage check naming a
 non-test file that a later stage of its phase edits is a `check-later`
@@ -488,7 +500,7 @@ most tests the writer may add) and `test_review` (a boolean, default true;
 true; `false` sends every stage to the brief call), `review_pair` (a string, a pinned row for the review) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the ladder
 (a premium pin applies only while the premium cap has room, else the ladder
-starts at the top standard tier).
+starts at the top standard row).
 The driver runs it once per phase, before the review, which sees its result
 (a run that passed on the same commit is reused, so a review restarted after
 a halt does not run it again), and again after the review's fixes when a fix
