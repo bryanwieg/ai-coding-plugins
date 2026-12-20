@@ -267,7 +267,7 @@ def routed(pick: dict, why: str, asked: dict) -> dict:
     review_cap = rules.CAP_TOKENS["review"]
     cap_tokens = rules.build_cap(asked) if role == "build" else rules.CAP_TOKENS.get(role, review_cap)
     cap_usd = max(rules.MIN_CAP_USD, round(cap_tokens * pick["price_in"] / 1000000, 2))
-    return {"name": f"{pick['model']} {pick['effort']}", "tool": pick.get("tool", "claude-code"),
+    return {"name": f"{pick['model']} {pick['effort']}", "tool": pick["tool"],
             "model": pick["tool_model"], "effort": pick["effort"],
             "step": pick["step"], "premium": pick["premium"], "levels": pick["ratings"],
             "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,
