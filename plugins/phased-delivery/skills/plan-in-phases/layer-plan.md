@@ -51,6 +51,12 @@ Research before you write a phase; do not draft a field and check it
 afterwards. This layer reads wide and stops at the signature: every interface
 the change touches and who uses it, and no function body.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Send the tool calls that do not need each other's output
+in one message: every file the inputs already name, and every search whose
+term you already know. Start a new turn only for a call whose input depends on
+output you have not seen yet.
+
 1. Read the spec and the design in full.
 2. For each component, command, file or name they mention, find where it is
    defined by search and list what that file defines.
@@ -139,15 +145,16 @@ Settle each field in the order below, from the spec and the code you read.
     `used_by` names only users outside the plan's stages: existing non-test
     files, `user` or `disk`. A `shape` is at most 200 characters for a
     function, class, error, test-helper or other, 300 for a config, event or
-    cli, 400 for a format and 500 for a route; plan-check counts them, and a
-    longer shape describes internals. One contract per `name`, and no two phases
+    cli, 400 for a format and 500 for a route; plan-check counts them (up to
+    a tenth over only warns), and a longer shape describes internals. One contract per `name`, and no two phases
     provide the same name. List a contract by the name its providing stage
     will use. Another phase's stage using a contract the phase does not list
     is a `phase-contracts` problem.
   - A work phase has `files`: each `path` the phase creates, edits or deletes,
     with `action` and `lines` (`under 30`, `30-150` or `over 150`, the
-    non-test lines the phase adds to it). Every file must exist for an edit or
-    delete; a test file is listed like any other.
+    code lines the phase adds or rewrites in it, comment lines and the lines
+    of a documentation file not counted). Every file must exist for an edit
+    or delete; a test file is listed like any other.
   - A work phase plans a `tests` stage (level 2 settles its kind and order)
     only when the specification or design names tests as a deliverable of
     one of three kinds: checks moved into the test suite from elsewhere,

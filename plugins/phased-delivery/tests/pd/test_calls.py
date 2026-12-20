@@ -208,3 +208,22 @@ def test_report_lists_outcomes_without_a_test():
     assert outcome_lines({}) == [] and outcome_lines({"tests": {"writer": None}}) == []
     assert outcome_lines({"tests": {"writer": writer}}) == [
         "Outcome tests: 2 written, 1 outcome(s) covered by existing tests", "Outcomes without a test:", "- O1: loud"]
+
+
+def test_revise_clears_the_driver_mark_of_a_changed_brief(tmp_path, monkeypatch):
+    seen = []
+
+    def revise(folder):
+        stages = {n: json.loads((folder.parents[3] / "01-x" / f"{n}.json").read_text()) for n in ("01.1", "01.2")}
+        seen.extend("brief_by" in s["record"] for s in stages.values())
+        path = folder.parents[3] / "01-x" / "01.1.json"
+        path.write_text(json.dumps({**stages["01.1"], "brief": {"goal": "changed"}}))
+        return 0, REPORT
+    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [revise])
+    for name in ("01.1", "01.2"):
+        (phase / f"{name}.json").write_text(json.dumps({"brief": {"goal": "g"}, "record": {"brief_by": "driver"}}))
+    (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}]}))
+    git(top, "commit", "-q", "-am", "driven")
+    calls.call(ctx, ask(kind="revise", label="revise-01", sid=None, keep_briefs=False), PAIR)
+    records = [json.loads((phase / f"{n}.json").read_text())["record"] for n in ("01.1", "01.2")]
+    assert seen == [False, False] and records == [{}, {"brief_by": "driver"}]

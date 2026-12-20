@@ -52,17 +52,18 @@ def repository(root, briefs):
 
 
 # the dimensions, then the needs at no prompt estimate and at 35000 tokens and their arguments, for each of briefs()
-# on repository(): the values the script pd.services.load replaced gave, which the test adjusts where pd differs
+# on repository(): the values the script pd.services.load replaced gave, which the test adjusts where pd differs;
+# Gone's thinking is 2 concerns, as no checks and its untested file are the one untested concern
 OLD = [
     ({"reasoning": 1, "span": 1, "modules": 1, "context_lines": 4, "thinking": 1, "change_lines": 15},
-     [{"coding": 1, "comprehension": 0, "context": 0, "thinking": 1}, {"coding": 1, "comprehension": 0, "context": 1, "thinking": 1}],
-     ["coding:1,comprehension:0,context:0,thinking:1", "coding:1,comprehension:0,context:1,thinking:1"]),
+     [{"comprehension": 0, "context": 0, "thinking": 1}, {"comprehension": 0, "context": 1, "thinking": 1}],
+     ["comprehension:0,context:0,thinking:1", "comprehension:0,context:1,thinking:1"]),
     ({"reasoning": 2, "span": 8, "modules": 5, "context_lines": 68, "thinking": 3, "change_lines": 610},
-     [{"coding": 2, "comprehension": 2, "context": 0, "thinking": 3}, {"coding": 2, "comprehension": 2, "context": 1, "thinking": 3}],
-     ["coding:2,comprehension:2,context:0,thinking:3", "coding:2,comprehension:2,context:1,thinking:3"]),
-    ({"reasoning": 0, "span": 2, "modules": 2, "context_lines": 9, "thinking": 3, "change_lines": 215},
-     [{"coding": 0, "comprehension": 0, "context": 0, "thinking": 3}, {"coding": 0, "comprehension": 0, "context": 1, "thinking": 3}],
-     ["coding:0,comprehension:0,context:0,thinking:3", "coding:0,comprehension:0,context:1,thinking:3"]),
+     [{"comprehension": 1, "context": 0, "thinking": 3}, {"comprehension": 1, "context": 1, "thinking": 3}],
+     ["comprehension:1,context:0,thinking:3", "comprehension:1,context:1,thinking:3"]),
+    ({"reasoning": 0, "span": 2, "modules": 2, "context_lines": 9, "thinking": 2, "change_lines": 215},
+     [{"comprehension": 0, "context": 0, "thinking": 2}, {"comprehension": 0, "context": 1, "thinking": 2}],
+     ["comprehension:0,context:0,thinking:2", "comprehension:0,context:1,thinking:2"]),
 ]
 
 
@@ -73,11 +74,12 @@ def test_load_matches(tmp_path):
     for brief, (expected, needs, args) in zip(given, OLD, strict=True):
         dims = service.dimensions(brief, git, base)
         # pd counts only the brief's own substantive files' modules, the old script every file's and its cited
-        # files' too; pd holds no deleted file in context
-        deleted = sum(len((tmp_path / f["path"]).read_text().splitlines()) for f in brief["files"]
-                      if f["action"] == "delete")
-        assert dims["context_lines"] == expected["context_lines"] - deleted, brief["title"]
-        assert without(dims) == without(expected), brief["title"]
+        # files' too; pd holds no deleted file in context, and counts no load-free file (README.md)
+        unheld = sum(len((tmp_path / f["path"]).read_text().splitlines()) for f in brief["files"]
+                     if f["action"] == "delete" or rules.no_load(f))
+        assert dims["context_lines"] == expected["context_lines"] - unheld, brief["title"]
+        free = sum(rules.MIDPOINTS[f["lines"]] for f in brief["files"] if rules.no_load(f))
+        assert without(dims) == without({**expected, "change_lines": expected["change_lines"] - free}), brief["title"]
         # coding now counts writing difficulty alone: none of these crosses with no pattern or runs after
         assert dims["reasoning"] == 0, brief["title"]
         # span now adds the moved items: the wide brief's relies_on module no check covers
@@ -99,14 +101,15 @@ def test_prompt_threshold():
 
 
 def test_thinking_capped_for_a_stage_of_short_files(tmp_path):
-    # three items hold (a delete, no checks, five behaviours); every file under 30 lines counts at most 2
+    # three concerns hold (retires by the delete, untested by no checks, five behaviours on one target), and the
+    # secret adds security; every file under 30 lines caps nothing
     load = {"pattern": None, "choices": [], "relies_on": [], "semantics": [], "after_run": False, "retires": []}
     short = {"files": [{"path": "a.sh", "action": "delete", "lines": "under 30"}], "checks": [], "load": load,
              "behaviour": [{"target": "a.sh", "given": str(i)} for i in range(5)]}
     git = Git(str(tmp_path), Runner())
     longer = {**short, "files": [{**short["files"][0], "lines": "30-150"}]}
     secret = {**short, "load": {**load, "semantics": ["secrets"]}}
-    assert [service.thinking(b, git, "HEAD") for b in (short, longer, secret)] == [2, 3, 4]
+    assert [service.thinking(b, git, "HEAD") for b in (short, longer, secret)] == [3, 3, 4]
 
 
 def test_untested_skips_a_file_type_the_repository_does_not_test(tmp_path):
@@ -115,3 +118,32 @@ def test_untested_skips_a_file_type_the_repository_does_not_test(tmp_path):
                                                                                    "app/a.py", "q", "run")]}])
     git = Git(str(tmp_path), Runner())
     assert [service.untested(git, base, p) for p in ("bin/tool.sh", "app/core.py", "run")] == [False, True, True]
+
+
+def test_documentation_and_comments_only_files_carry_no_load(tmp_path):
+    """A stage of a documentation file and a comments-only change has every dimension 0, whatever its contracts and
+    load facts."""
+    wide = briefs()[1]
+    base = repository(tmp_path, [wide])
+    files = [{"path": "README.md", "action": "edit", "lines": "30-150"},
+             {"path": "app/core.py", "action": "edit", "lines": "30-150", "comments_only": True}]
+    only = {**wide, "files": files, "uses": ["g"], "load": {**wide["load"], "after_run": True}}
+    assert service.dimensions(only, Git(str(tmp_path), Runner()), base) == dict.fromkeys(service.DIMENSIONS, 0)
+
+
+def test_driver_brief_with_empty_checks_and_tested_files_is_not_untested(tmp_path):
+    # sorted paths a, b, c, d: repository() gives a and d a test
+    paths = ["app/a.py", "app/b.py", "app/c.py", "app/d.py"]
+    gone = briefs()[2]
+    load = {**gone["load"], "retires": []}
+
+    def brief(*edited):
+        return {**gone, "files": [{"path": p, "action": "edit", "lines": "under 30"} for p in edited],
+                "behaviour": [], "context": {"code_read": []}, "load": load, "checks": []}
+    base = repository(tmp_path, [brief(*paths)])
+    git = Git(str(tmp_path), Runner())
+    tested, bare = brief("app/a.py", "app/d.py"), brief("app/a.py", "app/b.py")
+    assert service.concerns(tested, git, base, True) == []
+    assert service.concerns(tested, git, base, False) == ["untested"]
+    assert service.concerns(bare, git, base, True) == ["untested"]
+    assert service.dimensions(tested, git, base, False)["thinking"] == service.dimensions(tested, git, base, True)["thinking"] + 1

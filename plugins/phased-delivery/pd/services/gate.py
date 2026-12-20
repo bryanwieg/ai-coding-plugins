@@ -15,7 +15,7 @@ from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.load import needs, needs_arg
 from pd.rules.stage_checks import problem, revision_problems
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 from pd.services.plan_check import LAYERED, render_plan
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer")  # logged in phase.json for spend only
@@ -158,7 +158,7 @@ class Gate:
             raise Declined(f"no changed files for {sid}")
         earlier = [y for y in _attempts(s) if y["fix"] == x["fix"]
                    and y["result"] in ("failed", "stopped", "rejected") and not y["commit"]]
-        needs = self._needs(x, s["brief"], pj["record"]["start_commit"])
+        needs = self._needs(x, s, pj["record"]["start_commit"])
         lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",
                  f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
                  f"Attempt: {len(earlier) + 1}", *_usage_trailers(x)]
@@ -217,9 +217,10 @@ class Gate:
         self._save_phase(pj, built=last)
         render_plan(self.plan_dir)
 
-    def _needs(self, x, brief, start):
-        """The attempt's routed needs; for one recorded without routing, the brief's at the phase's start."""
-        return needs_arg(x["routed"]["needs"] if x.get("routed") else needs(dimensions(brief, self.git, start)))
+    def _needs(self, x, s, start):
+        """The attempt's routed needs; for one recorded without routing, stage s's at the phase's start."""
+        routed = x.get("routed")
+        return needs_arg(routed["needs"] if routed else needs(dimensions(s["brief"], self.git, start, by_driver(s))))
 
     def _git(self, *args):
         return self.runner.run(["git", "-C", self.top, *args], self.top)

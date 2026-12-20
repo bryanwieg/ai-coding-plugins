@@ -14,9 +14,9 @@ def render_models(rows: list[dict], fingerprint: str, picks: dict) -> str:
         "",
         f"Table: {fingerprint}",
         "",
-        "| Role | Model | Effort | Tier | Why |",
+        "| Role | Model | Effort | Step | Why |",
         "| --- | --- | --- | --- | --- |",
-        *(f"| {label} | {row['tool_model']} | {row['effort']} | {tier_name(row)} | {why} |"
+        *(f"| {label} | {row['tool_model']} | {row['effort']} | {step_name(row)} | {why} |"
           for label, (row, why) in picks.items()),
         "",
         "Rows offered (ratings; cost and time relative to the cheapest and fastest row):",
@@ -25,12 +25,12 @@ def render_models(rows: list[dict], fingerprint: str, picks: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def tier_name(row: dict) -> str:
-    return "premium" if row["premium"] else str(row["tier"])
+def step_name(row: dict) -> str:
+    return "premium" if row["premium"] else str(row["step"])
 
 
 def row_line(row: dict) -> str:
     ratings = ", ".join(f"{k} {row['ratings'][k]}" for k in NEEDS)
     fast = " (fast)" if row["fast"] else ""
-    return (f"- {row['model']} {row['effort']}{fast}: tier {tier_name(row)}, {ratings}; cost {row['cost']}x, "
+    return (f"- {row['model']} {row['effort']}{fast}: step {step_name(row)}, {ratings}; cost {row['cost']}x, "
             f"time {row['time']}x; tool model {row['tool_model']}")

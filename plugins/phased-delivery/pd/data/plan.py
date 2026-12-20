@@ -182,10 +182,17 @@ def _answers():
     return {"plan": {"plan": _without(plan, (ANSWERS["plan"],)),
                      ANSWERS["plan"]: plan["properties"][ANSWERS["plan"]]},
             "brief": {"brief": _without(stage, ("files", "answers", ANSWERS["brief"])),
-                      ANSWERS["brief"]: stage["properties"][ANSWERS["brief"]]},
+                      ANSWERS["brief"]: _item_verdicts(stage["properties"][ANSWERS["brief"]])},
             "outline": {"phase": schema("phase")["properties"]["brief"],
                         "stages": {"type": "array", "minItems": 1, "items": item},
                         ANSWERS["outline"]: {"type": "array", "items": staged}}}
+
+
+def _item_verdicts(answers):
+    """The brief call's item_answers less `pattern found`, a verdict stored files keep but a new brief never gives."""
+    item = answers["items"]
+    verdict = {"enum": [v for v in item["properties"]["verdict"]["enum"] if v != "pattern found"]}
+    return {**answers, "items": {**item, "properties": {**item["properties"], "verdict": verdict}}}
 
 
 def _without(doc, keys):

@@ -19,7 +19,7 @@ from pd.rules.routing import is_top
 from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_charged, route, stage_pair
 from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 from pd.services.review_report import report_problems, write_review
 from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
                                      review_suite, say, suite_after_fixes)
@@ -124,7 +124,7 @@ def _conformance(ctx, stages):
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
     base = phase_record(ctx)["start_commit"]
-    loads = [needs(dimensions(s["brief"], ctx.git, base)) for s in stages.values()]
+    loads = [needs(dimensions(s["brief"], ctx.git, base, by_driver(s))) for s in stages.values()]
     tested = os.path.join(ctx.pdir, NAMES[("tests", 1)])
     failing = read_review(tested)["findings"] if os.path.isfile(tested) else []
     told = [("- Failing new tests, already findings of the tests pass; do not report them: "
@@ -375,7 +375,7 @@ def _fix_pair(ctx, fix, up, inputs):
     """The pair a fix of the stage with the prompt inputs takes at step up, from the stage's stage_pairs row."""
     sid, pins = fix["stage"], ctx.settings.get("stage_pairs", {})
     steps = {"up": up, **({"pinned": pins[sid]} if sid in pins else {})}
-    return stage_pair(ctx, read_stages(ctx)[sid]["brief"], inputs, steps, fix["found"])
+    return stage_pair(ctx, read_stages(ctx)[sid], inputs, steps, fix["found"])
 
 
 def _fix_lines(found, high, patch):

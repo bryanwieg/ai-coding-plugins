@@ -13,7 +13,7 @@ from pd.effects.usage import windows_of
 from pd.rules.assess import clean, first_build, headings_read, load_body, rates_learned
 from pd.rules.load import needs
 from pd.rules.routing import START_RATES, new_week, percent_per_usd
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 from pd.services.models import fable_path, load_week, read_week, save_week
 
 FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -53,7 +53,7 @@ def _stage_load(s, git, base):
                                              f"{base}^{{commit}}"], git.top).code:
         return routed
     try:
-        dims = dimensions(s["brief"], git, base)
+        dims = dimensions(s["brief"], git, base, by_driver(s))
     except (KeyError, ValueError):
         return None
     return {"dims": dims, "needs": needs(dims)}

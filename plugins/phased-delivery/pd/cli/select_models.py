@@ -1,10 +1,10 @@
-"""Route calls by tier, and write and check models.md, from models.json.
+"""Route calls by role and pick (a model step and an effort), and write and check models.md, from models.json.
 
 Usage:
   python3 -m pd.cli.select_models AVAILABLE.json [--out models.md] [--table models.json]
   python3 -m pd.cli.select_models check MODELS_MD [--table models.json]
   python3 -m pd.cli.select_models route AVAILABLE.json --role ROLE
-      [--needs coding:N,comprehension:N,context:N,thinking:N] [--up N | --down N]
+      [--needs comprehension:N,context:N,thinking:N] [--up N | --down N]
       [--premium-cap-usd USD] [--prompt-tokens N]
       [--change-lines N] [--table models.json]
 
@@ -12,8 +12,8 @@ AVAILABLE.json is models-available.json, the models and thinking levels the
 tool offers; the table defaults to the plugin's models.json. ROLE is one of
 build, fix, pass, review, top, prepare and revise. The first form writes models.md (to stdout without
 --out); check compares a models.md's Table line with the table's fingerprint;
-route prints one JSON line with the pick: {name, model, effort, tier, premium,
-levels, needs, cap_tokens, cap_usd, why}; tier 0 takes its fast row while the
+route prints one JSON line with the pick: {name, model, effort, step, premium,
+levels, needs, cap_tokens, cap_usd, why}; step 0 takes its fast row while the
 week's usage reading leaves room.
 Exit codes: 0 written, current or printed; 1 models.md is stale; 2 bad input;
 3 table missing.
@@ -33,7 +33,7 @@ from pd.services.models import (MODELS_TABLE, fingerprint, load_models, offered_
 
 PROG = "python3 -m pd.cli.select_models"
 SUBCOMMANDS = ("check", "route")
-# the picks models.md shows: (label, role, needs); its tier 0 is the cheaper row, as the fast one follows the week
+# the picks models.md shows: (label, role, needs); a step-0 pick is the cheaper row, as the fast one follows the week
 BUILD_SHOWN = [(f"build, needs {n}", "build", dict.fromkeys(NEEDS, n)) for n in range(3)]
 SHOWN = BUILD_SHOWN + [(role, role, None) for role in ("pass", "review", "top")]
 

@@ -1,4 +1,4 @@
-"""The tier rules of pd.rules.tiers over the plugin's models.json rows."""
+"""The two-pick rules of pd.rules.tiers over the plugin's models.json rows."""
 import json
 from pathlib import Path
 
@@ -9,19 +9,19 @@ from pd.rules import tiers
 ROWS = json.loads((Path(__file__).resolve().parents[2] / "models.json").read_text())["candidates"]
 
 
-def needs(coding, comprehension, context, thinking):
-    return {"coding": coding, "comprehension": comprehension, "context": context, "thinking": thinking}
+def needs(comprehension, context, thinking):
+    return {"comprehension": comprehension, "context": context, "thinking": thinking}
 
 
 def asked(up=0, down=0):
     return {"up": up, "down": down, "premium_cap_usd": 0.0}
 
 
-LOW = needs(1, 1, 0, 1)
+LOW = needs(1, 0, 1)
 CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
-    (ROWS, "build", LOW, asked(up=1), False, ("opus", "medium")),
+    (ROWS, "build", LOW, asked(up=1), False, ("sonnet", "high")),
     (ROWS, "build", LOW, asked(down=1), False, ("haiku", "high")),
-    (ROWS, "build", needs(0, 0, 0, 0), asked(), False, ("haiku", "high")),
+    (ROWS, "build", needs(0, 0, 0), asked(), False, ("haiku", "high")),
     (ROWS, "top", None, asked(), False, ("opus", "high")),
     (ROWS, "prepare", LOW, asked(), True, ("sonnet", "high")),
 ]
@@ -31,3 +31,10 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
 def test_choose_table(rows, role, given, asking, fast, want):
     pick, why = tiers.choose(rows, role, given, asking, fast)
     assert (pick["model"], pick["effort"]) == want and why
+
+
+def test_step_down_to_step_0_is_not_paced():
+    """With room in the week (fast), a build stepped down to step 0 is not swapped back to the fast row."""
+    picks = [tiers.choose(ROWS, "build", given, asking, True)[0] for given, asking in (
+        (needs(1, 0, 1), asked(down=1)), (needs(0, 0, 1), asked(down=1)), (needs(0, 0, 1), asked()))]
+    assert [(p["model"], p["effort"]) for p in picks] == [("haiku", "high"), ("haiku", "high"), ("sonnet", "medium")]

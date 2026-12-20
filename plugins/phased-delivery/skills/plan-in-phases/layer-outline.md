@@ -49,6 +49,12 @@ Research before you split the phase into stages. This layer reads one phase
 to the unit: each function, class or block the phase changes, whole, and the
 code it relies on.
 
+Every turn re-reads the whole conversation, so each costs as much as
+everything above it. Send the tool calls that do not need each other's output
+in one message: every file the inputs already name, and every search whose
+term you already know. Start a new turn only for a call whose input depends on
+output you have not seen yet.
+
 1. Open every path in the phase's `files`, list what it defines, and read whole
    each unit the phase changes.
 2. For each of those units, find its references and read its call sites
@@ -74,8 +80,9 @@ What each field takes from the research:
 - `assumptions`: `verified` only with a `path:line` you read in this session;
   anything else is `open`, with how and when it is checked.
 - `load`: each `where` is a range you read, not a line a search returned.
-- An `answers` entry of `keep`: its `reason` names a contract or file you
-  opened.
+- An `answers` entry of `keep`: its `reason` is exactly one of `one
+  contract`, `atomic change` or `security boundary`, and the code you opened
+  shows it.
 
 The draft step does the research. The items step and a retry continue the
 same session: use what you already read, and open only what the items or the
@@ -123,7 +130,12 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   the stage it depends on, not after the previous one by habit.
 - `files`: every path the stage changes, with `action`, `role` and `lines`
   (`under 30`, `30-150` or `over 150`) as the phase's `files` in plan.json
-  give them. Stages that run in parallel share no file. A stage weighs 0.5, 2 or 5
+  give them: the code lines the stage adds or rewrites in the file, comment
+  lines and the lines of a documentation file not counted. Set
+  `comments_only` `true` on a file in which the stage changes only comments,
+  and leave it out otherwise; such a file and a documentation file carry no
+  load (see "Load-free files" in [model-selection.md](model-selection.md)).
+  Stages that run in parallel share no file. A stage weighs 0.5, 2 or 5
   per edited file by its `lines` (half that for a created or deleted file) and
   may not pass 12; an internals stage adds up to about 100-300 changed lines.
 - `provides`: each contract the stage builds that another stage, existing code
@@ -157,8 +169,9 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   `trust_boundary`, `secrets` and `permissions` the change touches),
   `after_run` (`true` when a step depends on what a run shows) and `retires`
   (each path, option, format, contract or behaviour the stage removes that
-  code, a command or a user depends on; never a comment, a heading or
-  wording that describes one). Each citation is checked against the file: a `shows` is one run of words
+  code, a command or a user depends on, and each existing contract whose
+  signature the stage changes; never a comment, a heading or wording that
+  describes one). Each citation is checked against the file: a `shows` is one run of words
   copied exactly from the cited lines, never a paraphrase or two passages
   joined, so cite lines you read.
 
@@ -171,16 +184,19 @@ meaning of each. The outline has no `kept` field: the driver lists the facts
 as items when it prepares the stage, and the brief answers them. Answer the
 candidates the check prints:
 
-- `answers`: `{"candidate": "band-edge", "answer": "keep", "reason": "one
-  contract"}` for each candidate that holds. `candidate` is one of
-  `one-fact`, `band-edge`, `unconnected`, `no-pattern-crossing` and
-  `internals-modules`. `answer` is one of: `split` (the stage is split in this
-  outline, each part dropping a tier and keeping its own contract and test),
-  `pattern found` (the stage's `load.pattern` now names the code it copies),
-  `fact dropped` (the fact no longer holds and is gone from `load`), or `keep`
-  (a non-empty `reason` that names the contract or file tying the parts).
-- Change the stage when the answer is `split`, `pattern found` or `fact
-  dropped`: the answers are checked against the stage as written. An entry
+- `answers`: `{"candidate": "top-step", "answer": "keep", "reason": "one
+  contract"}` for a stage that holds the `top-step` candidate. `answer` is
+  `split` (the stage is split in this outline, each part dropping a step and
+  keeping its own contract and test), or `keep` with `reason` exactly one of
+  `one contract`, `atomic change` or `security boundary`, and no other text.
+- Small stages: a stage is small when every load-carrying file is `under 30`
+  (documentation and comments-only files count nothing). Merge a small stage
+  into the stage it shares a file, a module or a provided contract with, and
+  combine small stages with no overlap within 3 load-carrying files in fewer
+  than 3 modules. A scaffold stage is exempt, and `layers` does not count a
+  small stage.
+- Change the stage when the answer is `split`: the answers are checked
+  against the stage as written. An entry
   naming a fact or candidate that no longer holds is ignored, so a revise may
   leave it.
 
@@ -195,6 +211,9 @@ its brief was already built.
 
 Each of these has failed an outline before; check the answer against each.
 
+- A plan.json decision id (`D<n>`) of a decision whose `phases` lists neither
+  this phase nor `all`: the phase's files do not define it, so the reader
+  cannot look it up. Say what the decision settles in words instead.
 - A failure of jumping to code: a `shape`, `files` role, `provides` entry or
   `load` fact that holds a function body, an expression, a statement order or
   a private helper, or a stage that begins logic before the contracts exist.
@@ -210,7 +229,7 @@ Each of these has failed an outline before; check the answer against each.
   lays down. Keep them as separate `internals` stages with no opening stage.
 - Defaulting `pattern` to `null` without searching the repository for code of
   the same kind. A `null` that plan-check's `load-pattern` warning contradicts
-  raises the stage's coding need for nothing.
+  warns on a crossing stage for nothing.
 - A failure of splitting one behaviour over several stages, or one contract over
   several `provides` names, so that no one stage's test shows it, or so that
   a stage's contract is half of what its users need.
@@ -218,7 +237,8 @@ Each of these has failed an outline before; check the answer against each.
   `provides` that nothing outside the stage uses. Each raises the stage's span
   and its needs.
 - Ignoring the needs lines: no `answers` entry for a candidate that holds, or
-  a `keep` answer whose reason names no contract or file.
+  a `keep` answer whose reason is not exactly one of `one contract`, `atomic
+  change` or `security boundary`.
 - Dropping a load fact to lower a need: a `relies_on`, `semantics` entry,
   `after_run` or `retires` that the stage's work shows and the outline leaves
   out. The outline review reads the code against them.

@@ -403,3 +403,19 @@ def test_script_tests_accepts_an_acknowledged_test(tmp_path):
     unrun = [{"test": "tests/test_win.py", "reason": "cannot_run_on_gate_host"}]
     found = [{k: t for k, _, t in script_tests(x, ctx)} for x in (b, {**b, "unrun_tests": unrun})]
     assert [x["script-tests-removed"] for x in found] == [["tests/test_win.py"], []]
+
+
+@pytest.mark.parametrize("rule, extra, code, level", [
+    ("band-edge", [], 0, "warning"), ("band-edge", ["--phase", "01"], 0, "warning"),
+    ("top-step", [], 1, "error"), ("top-step", ["--phase", "01"], 1, "error")])
+def test_retired_item_rules_turn_item_errors_into_warnings(tmp_path, rule, extra, code, level):
+    """An unbuilt brief with an unanswered item: warnings when a stored item has a retired rule, else errors."""
+    from test_layered_plan import layered
+
+    def stored(f):
+        layered(f)
+        f[P1 + "01.1.json"]["record"]["items"] = [{"id": "c1", "kind": "candidate", "rule": rule, "file": "",
+                                                    "evidence": "e"}]
+    got, rows, _ = run(tmp_path, changed(stored), *extra)
+    found = [x for x in rows if x["kind"].startswith("item-")]
+    assert got == code and found and {x["level"] for x in found} == {level}

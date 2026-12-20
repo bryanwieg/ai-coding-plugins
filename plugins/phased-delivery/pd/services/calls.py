@@ -25,7 +25,7 @@ from pd.render.feed import feed_label
 from pd.render.inputs import prompt_inputs
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 from pd.services.models import PLUGIN, STAGE_BUILDER, prompt_tokens, recent_streams, stage_load
 from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
@@ -67,8 +67,12 @@ def call(ctx, ask: dict, pair: dict) -> dict:
            "pair": pair | schema | session,
            "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
-    (result, timed), before = _tries(ctx, job, present)
-    records, briefs = _guard(before, ask["keep_briefs"])
+    marked = _unmarked(ctx) if ask["kind"] in ("prepare", "revise") else {}
+    try:
+        (result, timed), before = _tries(ctx, job, present)
+        records, briefs = _guard(before, ask["keep_briefs"])
+    finally:
+        _remarked(marked)
     added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
     restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
     if records:
@@ -308,11 +312,11 @@ def _save_handoff(ctx, folder, kept):
         "stage": meta["stage"], "model": meta["model"], "effort": meta["effort"], "commit": meta["commit"], **kept})
 
 
-def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> dict:
-    """The build role's pair for the brief's needs at the phase's start with the prompt of inputs, steps up or
-    down, with its load; a fix of found findings takes its change lines from them."""
+def stage_pair(ctx, stage: dict, inputs: list[str], steps: dict, found=None) -> dict:
+    """The build role's pair for the needs of the stage file's brief at the phase's start with the prompt of inputs,
+    steps up or down, with its load; a fix of found findings takes its change lines from them."""
     text = "\n".join(inputs)
-    load = stage_load(brief, ctx.git, phase_record(ctx)["start_commit"], text, found)
+    load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
     request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
     return {**route(ctx, "build", load["needs"], request), "load": load}
 
@@ -320,7 +324,7 @@ def stage_pair(ctx, brief: dict, inputs: list[str], steps: dict, found=None) -> 
 def prepare_needs(ctx) -> dict:
     """The highest of each need of the phase's stages at its start commit, as the conformance review computes them."""
     base = phase_record(ctx)["start_commit"]
-    return highest([needs(dimensions(s["brief"], ctx.git, base)) for s in read_stages(ctx).values()])
+    return highest([needs(dimensions(s["brief"], ctx.git, base, by_driver(s))) for s in read_stages(ctx).values()])
 
 
 def premium_pair(ctx) -> dict | None:
@@ -346,6 +350,28 @@ def _undo(ctx, before, present):
         save_json(p, doc)
     restore(ctx, [os.path.relpath(p, ctx.top) for p in sorted(_plan_files(ctx.plan_dir) - present)])
     restore(ctx)
+
+
+def _unmarked(ctx):
+    """Take brief_by off every stage of the phase for a model call that may rewrite briefs: {path: the brief
+    that held it}. This happens before the call and not in _guard after it (D10): the reviser runs plan-check on the
+    phase during its call, and with the mark still on disk that check would judge a rewritten brief as the driver's
+    and disagree with the driver's check after the call."""
+    marked = {}
+    for sid, stage in read_stages(ctx).items():
+        if "brief_by" in stage["record"]:
+            path = os.path.join(ctx.pdir, f"{sid}.json")
+            marked[path] = stage["brief"]
+            save_json(path, {**stage, "record": {k: v for k, v in stage["record"].items() if k != "brief_by"}})
+    return marked
+
+
+def _remarked(marked):
+    """Put brief_by back on each stage of marked whose brief the call left as it was."""
+    for path, brief in marked.items():
+        stage = _doc(path)
+        if stage is not None and stage.get("brief") == brief:
+            save_json(path, {**stage, "record": {**stage["record"], "brief_by": "driver"}})
 
 
 def _guard(before, keep_briefs):

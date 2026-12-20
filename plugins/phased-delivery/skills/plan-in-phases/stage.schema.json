@@ -13,7 +13,7 @@
         "files": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
           "required": ["path", "action", "role", "lines"],
           "properties": {"path": {"type": "string"}, "action": {"enum": ["create", "edit", "delete"]}, "role": {"type": "string"},
-            "lines": {"enum": ["under 30", "30-150", "over 150"]}}}},
+            "lines": {"enum": ["under 30", "30-150", "over 150"]}, "comments_only": {"type": "boolean"}}}},
         "provides": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["kind", "name", "shape", "used_by"],
           "properties": {
@@ -71,8 +71,10 @@
         "answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["candidate", "answer"],
           "properties": {
-            "candidate": {"enum": ["one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules"]},
-            "answer": {"enum": ["split", "pattern found", "fact dropped", "keep"]}, "reason": {"type": "string"}}}},
+            "candidate": {"enum": ["top-step", "one-fact", "band-edge", "unconnected", "no-pattern-crossing",
+                                   "internals-modules"]},
+            "answer": {"enum": ["split", "pattern found", "fact dropped", "keep"]},
+            "reason": {"type": "string", "description": "Free text: prose a reviewer reads for an old candidate; for top-step answered keep, one of the typed keep reasons one contract, atomic change or security boundary (KEEP_REASONS in pd/rules/pushback.py), which plan-check matches exactly."}}}},
         "item_answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["id", "verdict", "reason", "command", "file"],
           "properties": {"id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},
@@ -95,6 +97,7 @@
               "properties": {"where": {"type": "string"}, "shows": {"type": "string"}}}}}}}},
     "record": {"type": "object", "additionalProperties": false,
       "properties": {
+        "brief_by": {"enum": ["driver"]},
         "revisions": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
         "attempts": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["revision", "n", "fix", "tool", "model", "effort", "exit", "tokens", "cost", "cap",
@@ -121,7 +124,7 @@
             "routed": {"type": "object", "additionalProperties": false, "required": ["name", "needs", "dims"],
               "properties": {"name": {"type": "string"},
                 "needs": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0},
-                  "required": ["coding", "comprehension", "context", "thinking"]},
+                  "required": ["comprehension", "context", "thinking"]},
                 "dims": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0},
                   "required": ["reasoning", "span", "modules", "context_lines", "thinking", "change_lines"]}}},
             "tests_outside": {"type": "array", "items": {"type": "string"}},

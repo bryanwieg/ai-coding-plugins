@@ -11,8 +11,10 @@ from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, prompt_inputs
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
+from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
 from pd.rules.review import entry_key
+from pd.rules.small_brief import driver_brief, is_small
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
                                stage_pair)
 from pd.services.gate import Refused
@@ -29,6 +31,8 @@ from pd.services.stats import work_report
 from pd.services import planner_call as planner
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # D10: the outline fields a brief keeps
+KEPT = "failed-brief.json"  # in a gated brief call's folder: the brief that failed there, for an answers-only retry
+DRIVER = {"model": "driver", "effort": "none"}  # D4: the pair a driver-written brief's item answers record
 CODES = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}  # build-check.py record's exit for its result
 
 
@@ -151,22 +155,79 @@ def _revise_pair(ctx, action):
 # ---- briefs
 
 def _brief(ctx, action):
-    """The level-3 planning call for the action's outline stage, its brief written and the phase checked:
-    {problems}, none when the brief passed, or {questions}."""
+    """The brief of the action's outline stage, written by the driver for a small stage's first try (D2), else by the
+    level-3 planning call, and the phase checked: {problems}, none when the brief passed, or {questions}. Items are
+    listed with dimensions without by_driver on purpose (D7): the mark comes last, see _union."""
     sid, args = action.stage, action.args
     path = os.path.join(ctx.pdir, f"{sid}.json")
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
-    pair = args.get("pair") or route(ctx, "prepare", needs(dims), {"up": args["up"]})
-    say(f"brief {sid}: role prepare, up {args['up']}, {pair['name']}: {pair['why']}")
+    items = _list_items(ctx, path, dims)
+    if not args["tries"] and _by_driver(ctx, sid, path):
+        return {"problems": []}
+    pair = args.get("pair") or route(ctx, "brief", needs(dims), {"up": args["up"]})
+    say(f"brief {sid}: role brief, up {args['up']}, {pair['name']}: {pair['why']}")
+    kept = _kept(args.get("after")) if args["tries"] else None
+    items = with_cover(items, kept["checks"]) if kept else items  # the outline has no checks to cover with yet
     lines = ["- Layer: brief", f"- Phase: {phase_number(ctx)}", f"- Stage: {sid}", f"- Plan folder: `{ctx.plan_dir}`",
-             f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", _list_items(ctx, path, dims)),
+             f"- Stage file: `{path}`", *conventions_line(ctx.top), *_bullets("- Items:", items),
              *_bullets("- Plan-check problems:", args["problems"])]
-    again = {"step": "retry", "after": args.get("after")} if args["tries"] else {}
+    again = {"step": "retry", "after": args.get("after"), "kept": bool(kept)} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
     job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
     res = planner.planner_call(ctx, ask, pair)
     ended = _ended(ctx, ask, res)
-    return {**ended, "folder": None, "pair": pair} if ended else _drafted(ctx, {**job, "folder": res["folder"]}, res)
+    if ended:
+        return {**ended, "folder": None, "pair": pair}
+    job = {**job, "folder": res["folder"]}
+    return _drafted(ctx, job, res) if "brief" in res["output"] else _reanswered(ctx, job, kept, res["output"])
+
+
+def _by_driver(ctx, sid, path):
+    """D2: True when driver_briefs is on, the outline stage at path is small and the driver wrote its brief, which
+    passed plan-check of the phase; else the stage file as it was and False, for the brief call."""
+    s = load_json(path)
+    settings = load_settings(ctx.top, ctx.plan_dir)
+    if not (settings["driver_briefs"] and is_small(s["brief"])):
+        return False
+    if not _driver_written(ctx, {"ask": {"stage": sid}, "path": path, "outline": s}, settings["check_rules"]):
+        save_json(path, s)
+        say(f"brief {sid}: driver brief failed plan-check, brief call")
+        return False
+    _answer_items(path, DRIVER)
+    done = load_json(path)
+    save_json(path, {**done, "record": {**done["record"], "brief_by": "driver"}})
+    say(f"brief {sid}: written by the driver")
+    return True
+
+
+def _driver_written(ctx, job, rules):
+    """Whether driver_brief answers the listed items and those its written brief adds, and that brief, written with
+    their answers, passes plan-check of the phase."""
+    outline, command = job["outline"]["brief"], ctx.settings.get("test_command")
+    # no items to answer yet: the checks and the rest of the brief, which name the items the brief adds
+    first = driver_brief(outline, [], rules, command)
+    if first is None or _write_brief(ctx, job, first):
+        return False
+    brief = driver_brief(outline, _union(ctx, job["path"]), rules, command)
+    return brief is not None and not _write_brief(ctx, job, brief) and not _phase_errors(ctx)
+
+
+def _kept(after):
+    """The brief that failed its gate in the call folder a retry resumes, None without one."""
+    path = os.path.join(after, KEPT) if after else ""
+    return load_json(path) if os.path.exists(path) else None
+
+
+def _reanswered(ctx, job, kept, given):
+    """A retry that returned item_answers alone: the kept brief written again with those answers replacing its own
+    by id, and gated; no draft and no items step are paid for again."""
+    draft = {k: v for k, v in kept.items() if k != "item_answers"}
+    problems = _write_brief(ctx, job, {**draft, "item_answers": []})
+    if not problems:
+        _union(ctx, job["path"])
+        problems = _write_brief(ctx, job, {**draft, "item_answers": merged_answers(kept["item_answers"],
+                                                                                 given["item_answers"])})
+    return _brief_gated(ctx, job, problems or _phase_errors(ctx))
 
 
 def _ended(ctx, ask, res):
@@ -190,7 +251,8 @@ def _drafted(ctx, job, res):
     if problems or not items:
         return _brief_gated(ctx, job, problems or _phase_errors(ctx))
     _amend_run(ctx, {"result": "drafted"})
-    ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", items)], "step": "items",
+    listed = with_cover(items, draft.get("checks", []))
+    ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", listed)], "step": "items",
            "after": res["folder"]}
     step = planner.planner_call(ctx, ask, job["pair"])
     ended = _ended(ctx, ask, step)
@@ -206,6 +268,9 @@ def _brief_gated(ctx, job, problems):
     """The gated step's run amended with problems: the outline put back on any, else the items answered;
     {problems, folder, pair}: the last accepted call's folder and pair, which a retry resumes."""
     if problems:
+        failed = load_json(job["path"])["brief"]
+        if "item_answers" in failed:  # a brief was written: a retry may answer its items alone
+            save_json(os.path.join(job["folder"], KEPT), failed)
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline, not a brief that failed
     else:
         _answer_items(job["path"], job["pair"])
@@ -245,7 +310,9 @@ def _answer_items(path, pair):
 
 def _union(ctx, path):
     """D5: the listed items plus those the written draft adds, numbered after them as the brief gate numbers them,
-    saved as the stage's record.items."""
+    saved as the stage's record.items. dimensions is called without by_driver on purpose (D7): the driver sets its
+    mark only after the items are answered, so they are listed as for a model's brief and the brief also passes
+    plan-check once the mark is taken off."""
     s = load_json(path)
     dims = dimensions(s["brief"], ctx.git, phase_record(ctx)["start_commit"])
     rules = load_settings(ctx.top, ctx.plan_dir)["check_rules"]
@@ -289,11 +356,11 @@ def _build(ctx, action):
         shelve(ctx, {p for p, _ in NAMES})
     patches = args["run"].get("patches", {})
     extra = [failed_patch_line(patches[sid])] if sid in patches else []
-    brief = load_json(os.path.join(ctx.pdir, f"{sid}.json"))["brief"]
+    stage = load_json(os.path.join(ctx.pdir, f"{sid}.json"))
     prepared = call_inputs(ctx, sid, "build", extra)
     pins = ctx.settings.get("stage_pairs", {})
     steps = {"up": args["up"], "down": args["down"], **({"pinned": pins[sid]} if sid in pins else {})}
-    pair = stage_pair(ctx, brief, prompt_inputs(prepared, "build", sid)[0], steps)
+    pair = stage_pair(ctx, stage, prompt_inputs(prepared, "build", sid)[0], steps)
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}

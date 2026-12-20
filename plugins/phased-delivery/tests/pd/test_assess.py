@@ -32,8 +32,8 @@ SHEETS = (
         "- 01 build 01.1: build-error, wait open",
         "- 01 prepare (gpt-9-sol high): unchanged",
         "- 01.1 revision 1 attempt 0 (gpt-9-sol high): error: build exit 3",
-        ("- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; "
-         "needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; "
+        ("- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
+         "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
         "- Description: Demo",
         "- Fable weekly percent, phase 01: 0.00 of its share 4.08",
@@ -60,11 +60,11 @@ SHEETS = (
         "- 01 build 01.1: build-error, wait <span>",
         "- 01 prepare (gpt-9-sol high): unchanged",
         "- 01.1 revision 1 attempt 0 (gpt-9-sol high): error: build exit 3",
-        ("- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; "
-         "needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; "
+        ("- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
+         "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
-        ("- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 15; "
-         "needs coding:0,comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; "
+        ("- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
+         "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
         "- Description: Demo",
         "- Fable weekly percent, phase 01: 0.00 of its share 4.08",

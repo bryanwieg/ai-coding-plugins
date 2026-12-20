@@ -2,7 +2,7 @@
 
 Each file is optional: {helpers: [{name, rules, forbid: [regex], interface?: {where, shows},
 exempt?: [glob]}], limits: {statements|nesting|branches|params|file_lines: int > 0},
-premium_reviser?: bool, reference?: [glob], check_rules?: [{files: glob, tests: path}],
+premium_reviser?: bool, driver_briefs?: bool, reference?: [glob], check_rules?: [{files: glob, tests: path}],
 linters?: [{files: glob, command: [str], level?: low|medium|high}]}. build.json's
 helpers override the registry's by name and key, its limits by key; reference globs of both files apply:
 files the measurer never compares a change against (duplicates), such as the old code a
@@ -21,7 +21,7 @@ LIMIT_KEYS = ("statements", "nesting", "branches", "params", "returns", "file_li
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:
-    """{helpers, limits, premium_reviser, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
+    """{helpers, limits, premium_reviser, driver_briefs, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         found.append(_read(os.path.join(plan_dir, "build.json")))
@@ -35,6 +35,7 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
             "check_rules": list(itertools.chain.from_iterable(f.get("check_rules", []) for f in found)),
             "linters": _merge_linters(found),
             "premium_reviser": next((f["premium_reviser"] for f in reversed(found) if "premium_reviser" in f), True),
+            "driver_briefs": next((f["driver_briefs"] for f in reversed(found) if "driver_briefs" in f), True),
             "fail_level": next((f["fail_level"] for f in reversed(found) if "fail_level" in f), "high")}
 
 
@@ -67,6 +68,8 @@ def _read(path):
         raise ValueError(f"{path}: reference must be a list of strings")
     if not isinstance(data.get("premium_reviser", True), bool):
         raise ValueError(f"{path}: premium_reviser must be true or false")
+    if not isinstance(data.get("driver_briefs", True), bool):
+        raise ValueError(f"{path}: driver_briefs must be true or false")
     if data.get("fail_level", "high") not in ("high", "medium"):
         raise ValueError(f"{path}: fail_level must be high or medium")
     return data

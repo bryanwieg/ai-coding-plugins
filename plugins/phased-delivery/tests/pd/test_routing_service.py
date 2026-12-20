@@ -2,8 +2,11 @@
 import json
 from pathlib import Path
 
+import pytest
 
+from pd.cli import select_models
 from pd.rules import routing as rules
+from pd.rules import tiers
 from pd.services import models
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -45,3 +48,69 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     now[0] += models.SCREEN_KEEP
     assert routing.premium_cap() == 0.0
     assert capsys.readouterr().err == f"[driver-script] Fable off: Fable week {rules.FABLE_METER_LIMIT:g}% used\n"
+
+
+@pytest.mark.parametrize("role, needs, name", [
+    ("brief", "2", "sonnet high"),
+    ("build", "2", "opus medium"),
+])
+def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name):
+    """The brief role takes sonnet high when the build pick is above model step 0."""
+    p = plan(tmp_path)
+    kinds = ("comprehension", "context", "thinking")
+    argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", role,
+            "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
+    select_models.main(argv)
+    assert json.loads(capsys.readouterr().out)["name"] == name
+
+
+@pytest.mark.parametrize("comprehension, context, thinking, top", [
+    (2, 0, 3, True), (0, 2, 3, True), (2, 2, 4, True), (2, 2, 2, False), (1, 1, 3, False), (0, 0, 4, False)])
+def test_top_review_needs_wide_reading_and_three_concerns(comprehension, context, thinking, top):
+    stages = [{"comprehension": comprehension, "context": context, "thinking": thinking}]
+    assert rules.is_top(stages) == top
+
+
+def test_route_refuses_a_coding_need(tmp_path, capsys):
+    p = plan(tmp_path)
+    argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
+            "--needs", "coding:0,comprehension:0,context:0,thinking:0"]
+    with pytest.raises(SystemExit) as stopped:
+        select_models.main(argv)
+    assert stopped.value.code == 2
+
+
+def route_build(tmp_path, capsys, needs, *more):
+    p = plan(tmp_path)
+    kinds = ("comprehension", "context", "thinking")
+    argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
+            "--needs", ",".join(f"{k}:{v}" for k, v in zip(kinds, needs)), *more]
+    select_models.main(argv)
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("needs, name", [
+    ((0, 0, 1), "haiku high"),
+    ((0, 0, 2), "sonnet medium"),
+    ((1, 0, 3), "sonnet high"),
+    ((2, 0, 2), "opus medium"),
+    ((0, 2, 3), "opus high"),
+])
+def test_build_pick_is_the_cheapest_row_meeting_the_needs(tmp_path, capsys, needs, name):
+    pick = route_build(tmp_path, capsys, needs)
+    assert pick["name"] == name
+
+
+@pytest.mark.parametrize("up, name", [(1, "sonnet high"), (2, "opus high")])
+def test_failed_build_steps_effort_before_model(tmp_path, capsys, up, name):
+    pick = route_build(tmp_path, capsys, (1, 0, 0), "--up", str(up))
+    assert pick["name"] == name
+
+
+def test_haiku_pick_takes_the_fast_row_only_while_the_week_has_room():
+    low = {"comprehension": 0, "context": 0, "thinking": 1}
+    asking = {"up": 0, "down": 0, "premium_cap_usd": 0.0}
+    rows = json.loads((PLUGIN / "models.json").read_text())["candidates"]
+    picked = {fast: tiers.choose(rows, "build", low, asking, fast)[0] for fast in (False, True)}
+    assert {f: (p["model"], p["effort"]) for f, p in picked.items()} == {
+        False: ("haiku", "high"), True: ("sonnet", "medium")}

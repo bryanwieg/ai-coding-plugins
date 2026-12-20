@@ -7,6 +7,7 @@ An old-form brief (seven model_basis scores, no `load`) counts its reasoning as 
 import bisect
 import os
 import re
+from collections import Counter
 
 from pd.data.plan import is_test
 
@@ -15,7 +16,10 @@ DOCS = (".md", ".rst", ".txt")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 SUBTLE = {"concurrency", "ordering", "format", "trust_boundary"}  # .ai-scratchpad/reasoning-items.py imports it
 SECURITY = {"secrets", "permissions"}
-NEEDS = ("coding", "comprehension", "context", "thinking")
+ORDERING = {"ordering", "concurrency"}
+NEEDS = ("comprehension", "context", "thinking")
+CONCERNS = ("retires", "ordering", "security", "behaviours", "untested")  # the thinking need counts those that hold
+SHARED_TARGET = 3  # behaviour items on one target that make it a concern
 PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of at least 1; 224 build tries showed
 # no drop in acceptance up to 25000 (about 17000 of setup comes on top of the estimate)
 
@@ -24,6 +28,17 @@ def module_of(path: str) -> str:
     """The module a file is or tests: test_x.py, x_test.go and x.py are all x."""
     stem = os.path.basename(path).split(".", 1)[0].replace("-", "_")
     return re.sub(r"^test_|_test$", "", stem)
+
+
+def module_names(paths: list[str]) -> dict[str, str]:
+    """Each path's module among paths: a test file's is the source among paths it names, else its stem."""
+    sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
+    return {p: sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
+
+
+def no_load(f: dict) -> bool:
+    """True for a brief `files` entry that carries no load: a documentation file or a comments-only change."""
+    return f["path"].endswith(DOCS) or f.get("comments_only", False)
 
 
 def cited(where: str) -> tuple[str, int] | None:
@@ -91,23 +106,36 @@ def modules(brief: dict) -> set[str]:
     """The modules of the brief's own substantive files, not of the files its context cites: a source file is its
     path without the extension; a test file is the source file whose stem it names, else that stem."""
     moved = {os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"}
-    paths = [f["path"] for f in brief["files"] if not f["path"].endswith(DOCS) and substantive(f, moved)]
-    sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
-    return {sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
+    paths = [f["path"] for f in brief["files"] if not no_load(f) and substantive(f, moved)]
+    return set(module_names(paths).values())
 
 
 def band(value: int, low: int, high: int) -> int:
     return bisect.bisect_right([low, high], value)
 
 
+def brief_concerns(brief: dict) -> list[str]:
+    """The CONCERNS the brief alone shows, in CONCERNS order, never untested: that needs the repository and who wrote
+    the brief (pd.services.load.concerns); none for a brief with no load or no loaded file."""
+    load = brief.get("load")
+    files = [f for f in brief["files"] if not no_load(f)]
+    if load is None or not files:
+        return []
+    semantics = set(load["semantics"])
+    targets = Counter(b["target"] for b in brief.get("behaviour", []) if b.get("target"))
+    held = {"retires": bool(load["retires"]) or any(f["action"] == "delete" for f in files),
+            "ordering": bool(ORDERING & semantics), "security": bool((SECURITY | {"trust_boundary"}) & semantics),
+            "behaviours": any(n >= SHARED_TARGET for n in targets.values())}
+    return [c for c in CONCERNS if held.get(c)]
+
+
 def needs(dims: dict, prompt_tokens: int | None = None) -> dict:
     context = band(dims["context_lines"], 1000, 3000)
     large = prompt_tokens is not None and prompt_tokens >= PROMPT_TOKENS
-    return {"coding": min(dims["reasoning"], 2),
-            "comprehension": 2 if dims["modules"] >= 4 else band(dims["span"], 4, 7),
+    return {"comprehension": max(band(dims["span"], 4, 10), int(dims["modules"] >= 3)),
             "context": max(context, 1) if large else context, "thinking": dims["thinking"]}
 
 
 def needs_arg(needs: dict) -> str:
-    """The Needs trailer text, such as coding:2,comprehension:1,context:0,thinking:0."""
+    """The Needs trailer text, such as comprehension:1,context:0,thinking:0."""
     return ",".join(f"{k}:{needs[k]}" for k in NEEDS)

@@ -1,4 +1,4 @@
-"""Model routing for the driver: the pair of each call by tier from models.json, the Fable cap and the weekly Fable
+"""Model routing for the driver: the pair of each call by role and pick from models.json, the Fable cap and the weekly Fable
 record.
 
 The Fable cap and record are copied from route_call.py and fable_week.py, reading the files in-process.
@@ -18,7 +18,7 @@ from pd.render.feed import EFFORT_LETTERS, feed_label
 from pd.rules import routing as rules
 from pd.rules.load import needs
 from pd.rules.tiers import PASS_NEEDS, choose, tier0_fast
-from pd.services.load import dimensions
+from pd.services.load import by_driver, dimensions
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MODELS_TABLE = os.path.join(PLUGIN, "models.json")
@@ -27,7 +27,7 @@ STAGE_BUILDER = os.path.join(PLUGIN, "skills", "implement-in-phases", "stage-bui
 DEFAULT_EFFORT = "default"
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
-MODEL_ROW_KEYS = ("model", "effort", "tier", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
+MODEL_ROW_KEYS = ("model", "effort", "step", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
 SCREEN_KEEP = 300  # seconds a /usage reading is used before it is read again
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
@@ -75,7 +75,7 @@ class Routing:
 
     def week(self, now: float) -> tuple[float | None, float | None, float | None]:
         """(the whole week's percent used, its reset time, the Fable week's percent used), the one reading both the
-        Fable gate and tier 0's fast row route on: /usage, read again once SCREEN_KEEP seconds old, which counts use
+        Fable gate and a step-0 pick's fast row route on: /usage, read again once SCREEN_KEEP seconds old, which counts use
         by any session or tool; else the newest status line or stream reading, with no Fable figure."""
         if now - self.screen[0] >= SCREEN_KEEP:
             self.screen = (now, usage.screen_reading(now))
@@ -114,10 +114,10 @@ def prompt_tokens(inputs: str) -> int:
         return len(f.read() + inputs) // 4
 
 
-def stage_load(brief: dict, git: Git, base: str, inputs: str, found=None) -> dict:
-    """{dims, needs}: the load of a build of brief from base with the prompt inputs, or of a fix of the found
-    findings, whose change lines come from them."""
-    dims = dimensions(brief, git, base)
+def stage_load(stage: dict, git: Git, base: str, inputs: str, found=None) -> dict:
+    """{dims, needs}: the load of a build of the stage file's brief from base with the prompt inputs, or of a fix of
+    the found findings, whose change lines come from them."""
+    dims = dimensions(stage["brief"], git, base, by_driver(stage))
     lines = dims["change_lines"] if found is None else fix_change_lines(dims, found)
     return {"dims": {**dims, "change_lines": lines}, "needs": needs(dims, prompt_tokens(inputs))}
 
@@ -249,7 +249,7 @@ def fingerprint(table: dict) -> str:
 
 def pair_for(rows: list[dict], role: str, needs: dict | None, asked: dict,
              week: tuple[float | None, float | None]) -> dict:
-    """The pair of the row choose picks for role, needs and asked, tier 0 fast while the week (percent used, reset
+    """The pair of the row choose picks for role, needs and asked, a step-0 pick fast while the week (percent used, reset
     time) has room."""
     used, resets_at = week
     pick, why = choose(rows, role, needs, asked, tier0_fast(used, resets_at, Clock().now()))
@@ -264,7 +264,7 @@ def routed(pick: dict, why: str, asked: dict) -> dict:
     cap_tokens = rules.build_cap(asked) if role == "build" else rules.CAP_TOKENS.get(role, review_cap)
     cap_usd = max(rules.MIN_CAP_USD, round(cap_tokens * pick["price_in"] / 1000000, 2))
     return {"name": f"{pick['model']} {pick['effort']}", "model": pick["tool_model"], "effort": pick["effort"],
-            "tier": pick["tier"], "premium": pick["premium"], "levels": pick["ratings"],
+            "step": pick["step"], "premium": pick["premium"], "levels": pick["ratings"],
             "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,
             "cap_usd": min(cap_usd, asked["premium_cap_usd"]) if pick["premium"] else cap_usd,
             "why": f"role {role}; {why}"}

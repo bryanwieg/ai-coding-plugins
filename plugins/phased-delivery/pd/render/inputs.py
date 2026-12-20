@@ -88,6 +88,10 @@ def failed_patch_line(path: str) -> str:
     return f"- Failed try's diff: `{path}`"
 
 
+def recheck_line(held: list[str]) -> str:
+    return "- Re-check: " + ", ".join(held)
+
+
 def earlier_line(commit: str) -> str:
     return (f"- Earlier commit: `{commit}` built this stage from an earlier brief; rebuild it against the brief in "
             "the packet")
