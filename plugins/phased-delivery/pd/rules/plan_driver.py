@@ -104,7 +104,8 @@ def _call(state, kind, phase, run, extra):
 def _resume(state, a):
     """resume {after, pick} for a plan or outline call that continues its layer's session within the hour, whatever
     the tries hold. A review layer, a step-up try and the first revise for now findings start a new session."""
-    first = a.get("review") and not a.get("retry") and any(f["when"] == "now" for f in a["findings"])
+    stepped = _tries_key(a["layer"], a["phase"], "revise") in a["run"].get("stepped", {})
+    first = a.get("review") and not a.get("retry") and not stepped and any(f["when"] == "now" for f in a["findings"])
     if a["layer"] in REVIEW_KINDS or "step_up" in a or first:
         return {}
     session = layer_session(state.planning, a["layer"], a["phase"], state.now)
@@ -251,7 +252,7 @@ def _after_files(state, last, run):
     if not last.get("listed"):
         return _revise(state, None, last["findings"], run, {})
     asked = _moved(state, phase) + last["findings"]
-    keep = {"up": last.get("up", 0), **{k: last[k] for k in ("step_up",) if k in last}}  # no failed try: same step
+    keep = {"up": last.get("up", 0)}  # a request is no failed try: the call keeps the step and, after a step-up try, its session
     if now := _unrevised(state.planning, "outline-review", "outline", phase):
         return _revise(state, phase, now + asked, run, keep)
     return _call(state, "outline", phase, run, {"findings": _kept(state.planning, phase) + asked, **keep})
@@ -287,18 +288,19 @@ def _retry(state, run, target, last):
     layer, phase, problems = target
     kind = last["kind"]
     key = _tries_key(layer, phase, "revise" if last.get("review") else "draft")
-    if last.get("step_up"):
+    stepped = {**run.get("stepped", {}), **({key: last["step_up"]["from"]} if last.get("step_up") else {})}
+    if key in stepped:  # the step-up try, or a try after its files request, failed
         # an outline gate's depends problem retries plan.json, but the outline is what failed: its halt allows the
         # plan.json change
-        reason = FAILED["outline"] if kind == "outline" else FAILED[layer]
         ran = _pick_of(state, last, last.get("layer"), last.get("phase"))
-        detail = f"{key} failed its step-up try, from {last['step_up']['from']} to {ran}: {_text(problems)}"
-        return _halt(reason, detail, layer, phase)
+        detail = f"{key} failed at its step-up, from {stepped[key]} to {ran}: {_text(problems)}"
+        return _halt(FAILED["outline" if kind == "outline" else layer], detail, layer, phase)
     run = _counted(run, key, problems)
     carry = _again(last, (layer, phase))
     if run["tries"][key] >= TRIES:  # the third failure: one step up from the failed try's pick, a new session
         step = {"from": _pick_of(state, last, layer, phase), "failed": run["failed"][key][-TRIES:]}
         carry = {"up": 1, "step_up": step}
+        run = {**run, "stepped": {**run.get("stepped", {}), key: step["from"]}}
     if last.get("review"):
         return _call(state, "revise", phase, run, {"review": True, "findings": last["findings"], "problems": problems,
                                                    **carry})
@@ -325,7 +327,7 @@ def _pick_of(state, last, layer, phase):
     layer's last run in planning.json."""
     pair = last.get("pair") if (last.get("layer"), last.get("phase")) == (layer, phase) else None
     if pair:
-        return f"{pair['model']} {pair['effort']}"
+        return pair["name"]
     picks = [r["pick"] for r in state.planning.get("runs", []) if (r["layer"], r.get("phase")) == (layer, phase)
              and r.get("pick")]
     return picks[-1] if picks else None

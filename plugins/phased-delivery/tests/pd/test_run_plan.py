@@ -189,7 +189,7 @@ def ran(layer, result, phase=None, findings=None, **more):
     return {"layer": layer, "phase": phase, "result": result, "findings": findings, **more}
 
 
-PAIR = {"model": "m", "effort": "high"}
+PAIR = {"model": "m", "effort": "high", "name": "m high"}
 
 
 def finding(when, text):
@@ -242,6 +242,8 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
     halt = after(0, step_up={"from": "m high", "failed": []}, up=1)
     assert (halt.kind, halt.args["reason"]) == ("halt", "outline-failed")
     assert "from m high to m high" in halt.args["detail"]
+    later = after(0, run={"tries": {}, "stepped": {"outline 01 revise": "a low"}}, up=1)  # after a files request
+    assert (later.kind, "from a low to m high" in later.args["detail"]) == ("halt", True)
 
 
 def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
