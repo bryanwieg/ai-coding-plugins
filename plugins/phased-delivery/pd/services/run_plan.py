@@ -6,7 +6,7 @@ import os
 import sys
 
 from pd.data.plan import SCHEMAS, stage_names
-from pd.effects.sessions import copy_in, copy_out, last_ids, sweep_kept
+from pd.effects.sessions import copy_in, copy_out, last_ids, remove_kept, sweep_kept
 from pd.render.feed import feed_label
 from pd.render.inputs import slice_line
 from pd.render.planning import planning_report
@@ -51,7 +51,7 @@ def _keeper(ctx, code):
         sweep_kept(kept, now, KEPT_SECONDS)
         copy_in(kept, ctx.models.config)
         return
-    sweep_kept(kept, now, None)
+    remove_kept(kept)
     if code == HALTED or ctx.args.size == "quick":
         copy_out(ctx.models.config, kept, last_ids(ctx.plan_dir, read_planning(ctx.plan_dir)["runs"]))
 

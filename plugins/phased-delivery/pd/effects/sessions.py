@@ -194,33 +194,44 @@ def copy_in(kept: str, config: str) -> list[str]:
     return _copy_files(source, os.path.join(config, "projects"))
 
 
-def sweep_kept(kept: str, now: float, older_than: float | None) -> list[str]:
-    """Remove each kept session file older than older_than seconds at now and the folders that leaves empty, the
-    whole folder for None: the file paths removed."""
+def sweep_kept(kept: str, now: float, older_than: float) -> list[str]:
+    """Remove each kept session file older than older_than seconds at now and the folders that leaves empty: the
+    file paths removed."""
     removed = []
     for parent, _, files in os.walk(kept, topdown=False):
         for name in files:
             path = os.path.join(parent, name)
-            if older_than is None or now - os.lstat(path).st_mtime > older_than:
+            if now - os.lstat(path).st_mtime > older_than:
                 os.unlink(path)
                 removed.append(path)
         if parent != kept and not os.listdir(parent):
             os.rmdir(parent)
-    if older_than is None and os.path.isdir(kept):
-        shutil.rmtree(kept)
     return removed
+
+
+def remove_kept(kept: str) -> None:
+    """Remove the whole kept folder when it exists."""
+    if os.path.isdir(kept):
+        shutil.rmtree(kept)
+
+
+def session_id(plan_dir: str, folder: str) -> str | None:
+    """The id in the session.json of the call folder folder, relative to plan_dir; None when the file is missing or
+    malformed or the id is not in UUID form."""
+    try:
+        sid = load_json(os.path.join(plan_dir, folder, "session.json")).get("id")
+    except (ValueError, AttributeError):
+        return None
+    return sid if isinstance(sid, str) and UUID_FORM.fullmatch(sid) else None
 
 
 def last_ids(plan_dir: str, runs: list[dict]) -> list[str]:
     """The session id each layer session's last run records in its folder's session.json, for each plan, outline,
     architecture and outline-review layer and phase; a run whose folder holds no id in UUID form is skipped."""
     found = {}
-    for run in runs:
-        if run.get("layer") in LAYERS and isinstance(run.get("folder"), str):
-            try:
-                sid = load_json(os.path.join(plan_dir, run["folder"], "session.json")).get("id")
-            except (ValueError, AttributeError):
-                continue
-            if isinstance(sid, str) and UUID_FORM.fullmatch(sid):
-                found[(run["layer"], run.get("phase"))] = sid
+    layered = [run for run in runs if run.get("layer") in LAYERS and isinstance(run.get("folder"), str)]
+    for run in layered:
+        sid = session_id(plan_dir, run["folder"])
+        if sid:
+            found[(run["layer"], run.get("phase"))] = sid
     return list(found.values())
