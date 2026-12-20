@@ -133,8 +133,9 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   give them: the code lines the stage adds or rewrites in the file, comment
   lines and the lines of a documentation file not counted. Set
   `comments_only` `true` on a file in which the stage changes only comments,
-  and leave it out otherwise; such a file and a documentation file carry no
-  load (see "Load-free files" in [model-selection.md](model-selection.md)).
+  and leave it out otherwise; such a file and a documentation file (`.md`,
+  `.rst`, `.txt`) carry no load: each counts as no edited file, no module and
+  no change lines in the stage's needs.
   Stages that run in parallel share no file. A stage weighs 0.5, 2 or 5
   per edited file by its `lines` (half that for a created or deleted file) and
   may not pass 12; an internals stage adds up to about 100-300 changed lines.
@@ -179,14 +180,12 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   copied exactly from the cited lines, never a paraphrase or two passages
   joined, so cite lines you read.
 
-**Needs and answers.** For each stage above tier 0, plan-check prints a
-`needs` line per need above 0, naming the facts behind it (`01.2:
-comprehension 1 from span 5 = 2 modules + 2 uses + format`), and finds the
-routing candidates that hold. [model-selection.md](model-selection.md) holds
-the needs and their items, and the lines and candidates; read it for the
-meaning of each. The outline has no `kept` field: the driver lists the facts
-as items when it prepares the stage, and the brief answers them. Answer the
-candidates the check prints:
+**Needs and answers.** The driver computes each stage's needs from its
+`files`, contracts and `load` facts, and finds the routing candidates that
+hold. The outline has no `kept` field: the driver lists the facts as items
+when it prepares the stage, and the brief answers them. A candidate that holds
+is listed in the items step, as an item naming its stage and the model step it
+holds at. Answer each candidate listed:
 
 - `answers`: `{"candidate": "top-step", "answer": "keep", "reason": "one
   contract"}` for a stage that holds the `top-step` candidate. `answer` is
@@ -246,9 +245,8 @@ Each of these has failed an outline before; check the answer against each.
 - Dropping a load fact to lower a need: a `relies_on`, `semantics` entry,
   `after_run` or `retires` that the stage's work shows and the outline leaves
   out. The outline review reads the code against them.
-- An outcome of this phase with no `writes` entry, a `turns on` entry in a
-  stage built before the one that writes the test, or a test name that is not
-  `path::name`.
+- A `tests` entry in a stage of another kind than `tests`, or a `tests`
+  stage's outcome test without its `outcome` id.
 - A stage over weight 12, or two parallel stages that list the same file.
 
 ## Output
