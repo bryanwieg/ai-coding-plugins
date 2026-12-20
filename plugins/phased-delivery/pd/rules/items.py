@@ -40,20 +40,20 @@ def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) ->
     got = _routed(rows, brief, dims)
     kept = [{"evidence": f"raises {f['need']}: {f['text']}", "rule": f["key"], "file": _fact_file(f["key"], got)}
             for f in got["facts"] if f["declared"]]
-    held = [{"evidence": held_evidence(name, got["tier"]), "rule": name, "file": ""} for name in got["held"]]
+    held = [{"evidence": held_evidence(name, got["step"]), "rule": name, "file": ""} for name in got["held"]]
     return (_numbered("kept", kept) + _numbered("check", _check_entries(brief, rules)) + _numbered("candidate", held))
 
 
 def _routed(rows, brief, dims):
-    """routed's {facts, held} with the tier and relied modules; an outline (no checks field) counts each relied-on
+    """routed's {facts, held} with the model step and relied modules; an outline (no checks field) counts each relied-on
     module uncovered (D3), its checks an empty tuple: no check covers, yet the `no checks` flag (checks == []) is off.
-    No rows (no standard row offered) route at tier 0, so only t and r items are listed."""
+    No rows (no standard row offered) route at step 0, so only t and r items are listed."""
     relied = relied_on(brief)
     outline = brief.get("checks") is None
     listed = {**brief, "checks": ()} if outline else brief
     span = {**dims, "span": dims["span"] + len(relied)} if outline else dims
-    tier = build_step(rows, needs(span)) if rows else 0
-    return {**routed(listed, span, tier), "tier": tier, "relied": relied}
+    step = build_step(rows, needs(span)) if rows else 0
+    return {**routed(listed, span, step), "step": step, "relied": relied}
 
 
 def _fact_file(key, got):

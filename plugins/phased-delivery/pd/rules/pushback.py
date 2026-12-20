@@ -58,14 +58,14 @@ def candidates(dims: dict) -> list[str]:
     return ["top-step"] if 2 in (level["comprehension"], level["context"]) else []
 
 
-def held_evidence(name: str, tier: int) -> str:
+def held_evidence(name: str, step: int) -> str:
     """The evidence of a held candidate's c item, the same for a brief and the outline items step."""
-    return f"routing candidate {name} holds at tier {tier}: split the stage, or keep it with reason {KEEP_NAMES}"
+    return f"routing candidate {name} holds at model step {step}: split the stage, or keep it with reason {KEEP_NAMES}"
 
 
-def routed(brief: dict, dims: dict, tier: int) -> dict:
-    """{facts, held}: the load facts and the routing candidates of a stage routed to tier, none at tier 0."""
-    if tier == 0:
+def routed(brief: dict, dims: dict, step: int) -> dict:
+    """{facts, held}: the load facts and the routing candidates of a stage routed to the model step, none at step 0."""
+    if step == 0:
         return {"facts": [], "held": []}
     return {"facts": load_facts(brief, dims), "held": candidates(dims)}
 
