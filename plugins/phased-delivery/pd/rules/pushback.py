@@ -4,7 +4,7 @@ problems of a layered plan's (format 3) outline that leaves a candidate unanswer
 import itertools
 
 from pd.data.plan import is_outline
-from pd.rules.load import NEEDS, brief_concerns, coding_items, needs, span_items
+from pd.rules.load import NEEDS, brief_concerns, coding_items, needs, no_load, span_items
 from pd.rules.plan import stage_status
 from pd.rules.stage_checks import problem
 from pd.rules.tiers import build_tier
@@ -72,12 +72,18 @@ def _one_fact(rows, facts, dims):
     return [key for key, less in dropped if build_tier(rows, needs(less)) < tier]
 
 
+def _droppable(f, brief):
+    # a deleted loaded file keeps the retires concern standing when load.retires is dropped
+    return f["key"] != "retires" or not any(x["action"] == "delete" for x in brief["files"] if not no_load(x))
+
+
 def routed(rows: list[dict], brief: dict, dims: dict, tier: int) -> dict:
     """{facts, held}: the load facts and the routing candidates of a stage routed to tier, none at tier 0."""
     if tier == 0:
         return {"facts": [], "held": []}
     facts = load_facts(brief, dims)
-    return {"facts": facts, "held": candidates(brief, dims, _one_fact(rows, facts, dims))}
+    one_fact = _one_fact(rows, [f for f in facts if _droppable(f, brief)], dims)
+    return {"facts": facts, "held": candidates(brief, dims, one_fact)}
 
 
 def _needs_line(sid, need, s):
