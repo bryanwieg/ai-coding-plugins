@@ -59,9 +59,12 @@ def session_record(step, outcome, thread: str | None) -> dict:
     return {"id": thread, "mode": step.mode, "from": step.parent, "steps": step.steps, "totals": totals}
 
 
+def number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _plus(before, own):
-    numbers = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (before, own))
-    return before + own if numbers else UNKNOWN
+    return before + own if number(before) and number(own) else UNKNOWN
 
 
 def _bare(command: str) -> str:

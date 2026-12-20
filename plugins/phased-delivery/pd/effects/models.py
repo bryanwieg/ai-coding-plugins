@@ -309,7 +309,7 @@ def _step(session: dict | None, cap: float) -> _Step | None:
     if not (isinstance(parent, str) and UUID_FORM.fullmatch(parent)):
         return None
     totals = after.get("totals") if isinstance(after.get("totals"), dict) else {}
-    before = {k: totals[k] for k in SESSION_TOTALS if _number(totals.get(k))}
+    before = {k: totals[k] for k in SESSION_TOTALS if codex.number(totals.get(k))}
     done = after.get("steps")
     steps = (done if isinstance(done, int) and not isinstance(done, bool) and done > 0 else 1) + 1
     budget = before["cost"] + cap if "cost" in before else cap * steps
@@ -323,22 +323,18 @@ def _own(step: _Step, outcome: CallResult, found: dict) -> tuple:
     totals less the previous step's, a total unknown on either side unknown (decision D3)."""
     cost = found.get("total_cost_usd")
     totals = {"tokens": outcome.tokens, "output_tokens": outcome.output_tokens, "cache_read": outcome.cache_read,
-              "cache_write": outcome.cache_write, "cost": cost if _number(cost) else UNKNOWN,
+              "cache_write": outcome.cache_write, "cost": cost if codex.number(cost) else UNKNOWN,
               "model_seconds": outcome.model_seconds}
     reported = found.get("session_id")
     sid = reported if step.mode == "fork" and isinstance(reported, str) else step.id
     own = {k: _less(totals[k], step.before.get(k)) for k in SESSION_TOTALS if k != "cost"}
     spent = _less(totals["cost"], step.before.get("cost"))
     record = {"id": sid, "mode": step.mode, "from": step.parent, "steps": step.steps, "totals": totals}
-    return outcome._replace(**own, cost=round(spent, 2) if _number(spent) else UNKNOWN, session_id=sid), record
-
-
-def _number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return outcome._replace(**own, cost=round(spent, 2) if codex.number(spent) else UNKNOWN, session_id=sid), record
 
 
 def _less(total, before):
-    return total - before if _number(total) and _number(before) else UNKNOWN
+    return total - before if codex.number(total) and codex.number(before) else UNKNOWN
 
 
 def _tokens(result: dict) -> tuple:
