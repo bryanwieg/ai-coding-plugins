@@ -13,7 +13,7 @@ from test_routing_service import AVAILABLE, TABLE, plan
 from test_run_throughs import (BUILD, BUILD_ONE, HAPPY, PHASE, PLAN_DIR, PLUGIN, PRACTICE, REVIEW, REVISED_NOTHING,
                                STAGES, build_report, drive, git, make_repo, read, revise_report, stage, subjects)
 
-TOP_NEEDS = {"coding": 2, "comprehension": 2, "context": 2, "thinking": 3}
+TOP_NEEDS = {"comprehension": 2, "context": 2, "thinking": 3}
 
 
 def test_reply_text_does_not_change_the_run(tmp_path):

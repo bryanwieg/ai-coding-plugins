@@ -54,7 +54,7 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     ("build", "2", "opus medium"),
 ])
 def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name):
-    """The brief role takes the lower of the build's tier and tier 1."""
+    """The brief role takes sonnet high when the build pick is above model step 0."""
     p = plan(tmp_path)
     kinds = ("comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", role,

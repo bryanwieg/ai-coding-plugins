@@ -123,7 +123,7 @@ A documentation file (`.md`, `.rst`, `.txt`) and a file whose
 `comments_only` is `true` carry no load: each counts as no edited file,
 no module, no change lines and no held context lines. A stage whose every file is one of these
 has all six dimensions at 0, whatever its contracts, load facts and
-checks, so its build routes to the lowest tier offered; the prompt-size
+checks, so its build routes to the cheapest standard row offered; the prompt-size
 floor on context still applies.
 
 ## Needs
@@ -151,37 +151,52 @@ file) and may not pass 12.
 
 ## Roles
 
-Every call routes by a role, passed to `route` as `--role`. A row meets
-needs when each of its ratings of the three needs is at or above the matching need,
-with the thinking need capped at 3, the highest thinking rating. The
-ladder is the standard tiers the session offers, lowest first.
+Every call routes by a role, passed to `route` as `--role`. A pick is a
+model step and an effort, named `model effort` (`sonnet high`). A row
+meets needs when each of its ratings of the three needs is at or above
+the matching need; no need is capped.
 
-- **`build`**: stage builds, by the stage's needs: the lowest tier with a
-  row meeting every need, or the top standard tier when none does, at
-  that tier's cheapest row (tier 0's fast row while the week has room,
-  below). `--up N` and `--down N` step the ladder
-  from there; a second step up past the top standard tier takes the
-  premium step: the cheapest premium row meeting the needs, else the
-  highest-rated one, only when the weekly premium budget has room.
+- **`build`**: stage builds, by the stage's needs: the cheapest standard
+  row meeting every need, or the top standard row (the high row of the
+  top model step) when none does. The model step follows the concept
+  needs: the top step at comprehension or context 2, step 0 at
+  comprehension 0, context 0 and thinking 1 or less, the step between
+  otherwise. The effort follows thinking: high at 3 or more, else medium.
+  On the shipped table, needs `0,0,1`, `1,0,1`, `1,1,3`, `2,2,2` and
+  `2,2,3` (comprehension, context, thinking) give haiku high, sonnet
+  medium, sonnet high, opus medium and opus high. A haiku-high pick takes
+  the fast row while the week has room (below).
+  `--up N` steps N times from there, effort first: a medium pick takes
+  the same model step's high row, a high pick the next model step's high
+  row. Past the top standard row, a second step up takes the premium
+  step: the cheapest premium row meeting the needs, else the
+  highest-rated one, only when the weekly premium budget has room; else
+  the pick stays at the top standard row. `--down N` walks the same
+  ladder back: a high pick takes its model step's medium row when that
+  is offered, else the previous step's high row; a medium pick takes the
+  previous step's high row; the lowest row stays.
 - **`fix`**: review fixes, routed as a build of the fix's stage. A fix's
   change lines are 15 per `local` finding, plus the stage's change lines
   once when any finding is not `local`.
 - **`pass`**: the targeted passes and the audit, routed as a build with
-  comprehension and context needs 1 and thinking 0.
-- **`review`**: the phase review: the top standard tier.
+  comprehension and context needs 1 and thinking 3 (sonnet high on the
+  shipped table).
+- **`review`**: the phase review: the top standard row (opus high).
 - **`top`**: the premium reviser, and the review of a phase holding a stage
   with comprehension or context 2 and thinking 3 or more:
   the highest-rated premium row when the weekly premium budget has room,
   else the `review` pick.
-- **`prepare`**: the prepare review: one tier below the stage's `build`
-  tier, and never below tier 1.
-- **`brief`**: the brief call of an outline stage: the lower of the
-  stage's `build` tier and tier 1, whatever the retry's `up` step; with
-  that tier not offered, the highest offered tier below it, else the
-  lowest offered tier. phase.md shows the pick on the stage's `Brief:`
-  line.
-- **`revise`**: the reviser: the lowest standard tier rated comprehension 2
-  and context 2, whatever built the stage.
+- **`prepare`**: the prepare review: the `build` pick for the highest of
+  each need across the phase's stages, one `--down` step lower, never
+  below the high row of model step 1 (sonnet high); `--up` steps from
+  there.
+- **`brief`**: the brief call of an outline stage, whatever the retry's
+  `up` step: the stage's `build` pick when its needs put it at model
+  step 0, else sonnet high; with sonnet high not offered, the highest
+  offered row below it, else the lowest offered row. phase.md shows the
+  pick on the stage's `Brief:` line.
+- **`revise`**: the reviser: the cheapest standard row rated comprehension
+  2 and context 2 (opus medium), whatever built the stage.
 
 The driver's calls, flags, exit codes and caps are in "Route each stage" and "Limits" in
 [build-guide.md](../implement-in-phases/build-guide.md).
@@ -210,38 +225,41 @@ model can be strong at one level and weak at another, so rows are
 compared as pairs.
 
 The plugin's `models.json` holds one row per pair: the model and effort,
-its `tier`, a `fast` flag, a `premium` flag, list prices, and cost and
-time relative to the cheapest and fastest row. Each row has four
-one-sided ratings, `coding`, `comprehension`, `context` and `thinking`:
--1 to 2, thinking 0 to 3, and a rating meets every need at or below it,
-so a row rated 1 serves needs 0 and 1. The ratings are set by hand from
+its model `step`, a `fast` flag, a `premium` flag, list prices, and cost
+and time relative to the cheapest and fastest row. Each row has three
+one-sided ratings, `comprehension` and `context`, 0 to 2, and `thinking`,
+the most concerns the row takes; a rating meets every need at or below
+it, so a row rated 1 serves needs 0 and 1. The ratings are set by hand from
 the source the table's `source` names and its `checked` date; the table
 changes only when those are redone.
 
-**Tiers.** Standard rows carry a tier from 0 up, dearer and stronger as
-it rises; premium rows carry none and are reached only by the `top` role
-and the premium step. A tier may hold more than one row: its cheapest row
-is the one routed, except tier 0's fast row.
+**Model steps and efforts.** Standard rows carry a model step, dearer and
+stronger as it rises: 0 haiku, 1 sonnet, 2 opus; premium rows carry none
+(`null`) and are reached only by the `top` role and the premium step. A
+step holds a row per effort: the shipped table has haiku high
+`{0,0,1}`, sonnet medium `{1,1,2}`, sonnet high `{1,1,5}`, opus medium
+`{2,2,2}` and opus high `{2,2,5}` (comprehension, context, thinking).
+A step's high row is its row rated highest in thinking.
 
-**Tier 0's weekly switch.** Tier 0 holds a cheap slow row and a dearer
-fast one. Tier 0 takes the fast row while the week's usage leaves room:
-the weekly percent left must be at least 40 times the part of the week
-still to run, so the room asked for falls to 0 at the reset; with no usage
-reading it takes the cheap row. `models.md` and plan-check show the cheap
-row.
+**The fast row's weekly switch.** Sonnet medium is the `fast` row. A
+haiku-high pick takes it while the week's usage leaves room: the weekly
+percent left must be at least 40 times the part of the week still to
+run, so the room asked for falls to 0 at the reset; with no usage
+reading the pick stays haiku high. `models.md` and plan-check show the
+unpaced pick.
 
 `scripts/select-models.py` in this plugin (two directories above this
 skill's directory) writes the plan's `models.md`: the pick of each role
 and of builds at uniform needs 0, 1 and 2, and every row the session
-offers with its tier, ratings, cost and time. Every phase file links to
+offers with its step, ratings, cost and time. Every phase file links to
 it. Never write or edit it by hand. Its `Table:` line holds the
 fingerprint of `models.json`'s rows. When the plan folder holds
 `models-available.json`, plan-check shows each stage's `build` row in the
-Tier column, the plan's and each phase's tier mix and estimated build
+Pick column, the plan's and each phase's pick mix and estimated build
 cost, and warns `load-pattern` for a stage whose `load.pattern` is null
 while a `code_read` fact names a pattern.
 
-**Needs lines and candidates.** For each stage above tier 0, plan-check
+**Needs lines and candidates.** For each stage above model step 0, plan-check
 prints a `needs` line per need above 0, naming the facts behind it:
 `01.3: thinking 2 from retires + security`, `01.2: comprehension 1 from
 span 5 = 1 modules + 2 provides + trust_boundary + relies_on app/auth`.
@@ -251,7 +269,7 @@ It also finds the one routing candidate, `top-step`, which holds for a stage
 whose needs put its build at the top standard model step (comprehension or
 context 2).
 
-In a format-3 plan, on a stage above tier 0 that is not done and is in
+In a format-3 plan, on a stage above model step 0 that is not done and is in
 the checked scope (`--phase`), each candidate that holds needs an
 `answers` entry in the outline (`{"candidate", "answer", "reason"}`, the
 answer `split`, or `keep` with `reason` one of `one contract`, `atomic
@@ -314,7 +332,7 @@ What the code enforces, so the agent does not:
   tool lists; a row no tool model names is not offered.
 - Only the pairs the table holds are routed; no interpolation.
 - A session offering only premium rows is refused: routing needs a
-  standard tier.
+  standard row.
 
 ### 3. Handle what the script reports
 
@@ -325,7 +343,7 @@ What the code enforces, so the agent does not:
 - **Exit 3, table missing:** tell the user; the driver cannot route
   without `models.json`.
 - **No Python available:** say so in the plan's Notes; plan-check shows no
-  tiers and the driver cannot run.
+  picks and the driver cannot run.
 
 At the start of each phase, `run-phase.py` runs
 

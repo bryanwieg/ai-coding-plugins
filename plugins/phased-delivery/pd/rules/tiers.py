@@ -1,34 +1,85 @@
-"""Tier routing over models.json's rows: the row each call takes, whether tier 0 takes its fast row, and the
-highest needs of a phase's stages.
+"""Two-pick routing over models.json's rows: a model step from the concept needs and an effort from the thinking need,
+the row each call takes, whether a haiku-high pick takes the fast row, and the highest needs of a phase's stages.
 
 Pure: no file, process or clock access. A row's ratings meet a need at or below them.
 """
 
 from pd.rules.load import NEEDS
+from pd.rules.pushback import pick_name
 
 WEEK = 7 * 86400
-FAST_ROOM = 40  # the weekly percent left that tier 0's fast row needs at the week's start, falling to 0 at its end
-TOP_THINKING = 3  # the highest thinking rating; the thinking need sums five flags, so it runs to 5
+FAST_ROOM = 40  # the weekly percent left that the fast row needs at the week's start, falling to 0 at its end
 REVISE_NEEDS = {"comprehension": 2, "context": 2, "thinking": 0}
-PASS_NEEDS = {"comprehension": 1, "context": 1, "thinking": 0}
-PLAN_NEEDS = {"comprehension": 2, "context": 2, "thinking": 0}
+PASS_NEEDS = {"comprehension": 1, "context": 1, "thinking": 3}
+PLAN_NEEDS = {"comprehension": 2, "context": 2, "thinking": 3}
 
 
 def meets(row: dict, needs: dict) -> bool:
-    capped = {**needs, "thinking": min(needs["thinking"], TOP_THINKING)}
-    return all(row["ratings"][k] >= capped[k] for k in NEEDS)
+    return all(row["ratings"][k] >= needs[k] for k in NEEDS)
 
 
 def ladder(rows: list[dict]) -> list[int]:
-    """The standard tiers offered, lowest first."""
+    """The standard model steps offered, lowest first."""
     return sorted({r["step"] for r in rows if not r["premium"]})
 
 
-def row_at(rows: list[dict], tier: int, fast: bool) -> dict:
-    """The tier's fast row when fast and it has one, else its cheapest row."""
-    at = [r for r in rows if r["step"] == tier and not r["premium"]]
-    quick = [r for r in at if r["fast"]] if fast else []
-    return min(quick or at, key=lambda r: r["cost"])
+def _standard(rows):
+    return [r for r in rows if not r["premium"]]
+
+
+def _rank(row):
+    """A standard row's place on the ladder: its model step, then its effort, read from its thinking rating."""
+    return row["step"], row["ratings"]["thinking"]
+
+
+def _high_row(rows, step):
+    """The step's high row: its row rated highest in thinking."""
+    return max((r for r in _standard(rows) if r["step"] == step), key=_rank)
+
+
+def _top_row(rows):
+    """The top standard row: the high row of the top model step."""
+    return _high_row(rows, ladder(rows)[-1])
+
+
+def _cheapest(rows, needs):
+    """The cheapest standard row meeting every need, else the top standard row."""
+    met = [r for r in _standard(rows) if meets(r, needs)]
+    return min(met, key=lambda r: r["cost"]) if met else _top_row(rows)
+
+
+def _paced(rows, pick, fast):
+    """The cheapest fast row in place of a step-0 pick while the week has room."""
+    quick = [r for r in _standard(rows) if r["fast"]] if fast and pick["step"] == 0 else []
+    return min(quick, key=lambda r: r["cost"], default=pick)
+
+
+def _up(rows, row):
+    """One step up: effort first, to the step's high row, then the next model step's high row; None past the top."""
+    high = _high_row(rows, row["step"])
+    if _rank(row) < _rank(high):
+        return high
+    above = [s for s in ladder(rows) if s > row["step"]]
+    return _high_row(rows, above[0]) if above else None
+
+
+def _down(rows, row):
+    """One step down: a high row takes its step's next row below it, else the previous step's high row; the lowest
+    row stays."""
+    same = [r for r in _standard(rows) if r["step"] == row["step"] and _rank(r) < _rank(row)]
+    below = [s for s in ladder(rows) if s < row["step"]]
+    if same and row == _high_row(rows, row["step"]):
+        return max(same, key=_rank)
+    return _high_row(rows, below[-1]) if below else row
+
+
+def _walk(rows, row, net):
+    """The row net steps up from row, down when net is negative; None when a step up passes the top standard row."""
+    if row is None or net == 0:
+        return row
+    if net > 0:
+        return _walk(rows, _up(rows, row), net - 1)
+    return _walk(rows, _down(rows, row), net + 1)
 
 
 def rated(row: dict) -> int:
@@ -43,43 +94,42 @@ def premium_pick(rows: list[dict], needs: dict) -> dict | None:
 
 
 def build_step(rows: list[dict], needs: dict) -> int:
-    """The lowest standard step with a row meeting needs, else the top standard step."""
-    met = [r["step"] for r in rows if not r["premium"] and meets(r, needs)]
-    return min(met) if met else ladder(rows)[-1]
+    """The standard model step of the build pick for needs."""
+    return _cheapest(rows, needs)["step"]
 
 
 def pinned_row(rows: list[dict], pinned: str, key: str) -> dict:
     """The offered row named pinned ("model effort"); ValueError naming build.json's key for a name no row has."""
-    pick = next((r for r in rows if f"{r['model']} {r['effort']}" == pinned), None)
+    pick = next((r for r in rows if pick_name(r) == pinned), None)
     if pick is None:
         raise ValueError(f"{key} {pinned!r} is not an offered row")
     return pick
 
 
-def _start(rows: list[dict], needs: dict, pin: dict | None) -> int:
-    """The tier a build's ladder starts at: the pinned row's, the top standard tier for a pinned premium row, else
-    the needs'."""
+def _start(rows: list[dict], needs: dict, pin: dict | None) -> dict:
+    """The row a build's ladder starts at: the pinned row, the top standard row for a pinned premium row, else the
+    cheapest row meeting the needs."""
     if pin is None:
-        return build_step(rows, needs)
-    return ladder(rows)[-1] if pin["premium"] else pin["step"]
+        return _cheapest(rows, needs)
+    return _top_row(rows) if pin["premium"] else pin
 
 
 def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "stage_pairs") -> tuple[dict, str]:
     """The build pick; key is the build.json setting a pin in request comes from, named when it fails. A pinned
     premium row is kept only while the premium cap has room."""
-    tiers = ladder(rows)
     named = pinned_row(rows, request["pinned"], key) if "pinned" in request else None
     base = _start(rows, needs, named)
     pin = None if named and named["premium"] and request["premium_cap_usd"] <= 0 else named
-    index = tiers.index(base) + request["up"] - request["down"]
-    premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
-    if index >= len(tiers) and premium is not None:
-        return premium, f"up {request['up']} past the top standard tier: the premium step"
+    net = request["up"] - request["down"]
     steps = f"up {request['up']}, down {request['down']}"
-    if pin is not None and index == tiers.index(base):
+    if pin is not None and net == 0:
         return pin, f"pinned by build.json's {key}, {steps}"
-    tier = tiers[min(max(index, 0), len(tiers) - 1)]
-    return row_at(rows, tier, fast), f"{'pinned' if pin else 'needs met'} at tier {base}, {steps}"
+    stepped = _walk(rows, base, net)
+    premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
+    if stepped is None and premium is not None:
+        return premium, f"up {request['up']} past the top standard row: the premium step"
+    pick = _paced(rows, stepped or _top_row(rows), fast)
+    return pick, f"{'pinned' if pin else 'needs met'} at {pick_name(base)}, {steps}"
 
 
 def passed(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
@@ -89,11 +139,11 @@ def passed(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
 
 
 def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    """The top standard tier whatever the stage, or the offered row the request pins; ValueError for a pinned name
+    """The top standard row whatever the stage, or the offered row the request pins; ValueError for a pinned name
     no row has."""
-    del needs
+    del needs, fast
     if "pinned" not in request:
-        return row_at(rows, ladder(rows)[-1], fast), "review: the top standard tier"
+        return _top_row(rows), "review: the top standard row"
     return pinned_row(rows, request["pinned"], "review_pair"), "review: pinned by build.json's review_pair"
 
 
@@ -106,26 +156,30 @@ def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tupl
 
 
 def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
-    tiers = ladder(rows)
-    base = build_step(rows, needs)
-    upper = [t for t in tiers if t >= 1] or tiers[-1:]
-    below = [t for t in upper if t < base]
-    start = below[-1] if below else upper[0]
-    tier = tiers[min(tiers.index(start) + request["up"], len(tiers) - 1)]
-    return row_at(rows, tier, fast), (f"prepare: one tier below the build pick's tier {base}, at least tier 1, "
-                                      f"up {request['up']}")
+    """The build pick for needs one step down, never below the high row of the lowest model step from 1 up, then
+    request's `up` steps up to the top standard row."""
+    del fast
+    base = _cheapest(rows, needs)
+    floor = _high_row(rows, ([s for s in ladder(rows) if s >= 1] or ladder(rows)[-1:])[0])
+    start = max(_down(rows, base), floor, key=_rank)
+    pick = _walk(rows, start, request["up"]) or _top_row(rows)
+    return pick, (f"prepare: one step down from the build pick {pick_name(base)}, at least {pick_name(floor)}, "
+                  f"up {request['up']}")
 
 
 def brief(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
-    del request  # a brief call takes no retry step: its stage is work a tier-1 model can build
-    tiers = ladder(rows)
-    base = build_step(rows, needs)
-    fit = [t for t in tiers if t <= min(base, 1)] or tiers[:1]
-    return row_at(rows, fit[-1], fast), f"brief: the lower of the build pick's tier {base} and tier 1, tier {fit[-1]}"
+    """The build pick when it is at model step 0, else the highest row at step 1 or below, else the lowest row."""
+    del request  # a brief call takes no retry step: its stage is work a step-1 model can build
+    base = _cheapest(rows, needs)
+    if base["step"] == 0:
+        return _paced(rows, base, fast), f"brief: the build pick at step 0, {pick_name(base)}"
+    low = [r for r in _standard(rows) if r["step"] <= 1]
+    pick = max(low, key=_rank) if low else min(_standard(rows), key=_rank)
+    return pick, f"brief: the build pick {pick_name(base)} is above step 0, so {pick_name(pick)}"
 
 
 def plan(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    del needs  # level 1 has fixed needs: the top standard tier, the premium step only at up 2
+    del needs  # level 1 has fixed needs: opus high, the premium step only at up 2
     pick, why = build(rows, PLAN_NEEDS, request, fast, "plan_pair")
     return pick, f"plan, routed as a build: {why}"
 
@@ -136,9 +190,9 @@ def outline(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[d
 
 
 def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    del needs, request  # a revise takes the lowest tier rated comprehension 2 and context 2, whatever built the stage
-    tier = build_step(rows, REVISE_NEEDS)
-    return row_at(rows, tier, fast), f"revise: the lowest standard tier rated comprehension 2 and context 2, tier {tier}"
+    del needs, request, fast  # a revise takes the cheapest row rated comprehension 2 and context 2, whatever built it
+    pick = _cheapest(rows, REVISE_NEEDS)
+    return pick, f"revise: the cheapest standard row rated comprehension 2 and context 2, {pick_name(pick)}"
 
 
 def test_writer(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
@@ -165,7 +219,8 @@ ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "pre
 
 
 def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    """The row role takes for needs and request among the offered rows, tier 0's fast row when fast, and why."""
+    """The row role takes for needs and request among the offered rows, the fast row for a step-0 pick when fast,
+    and why."""
     return ROLE_RULES[role](rows, needs, request, fast)
 
 
@@ -176,7 +231,7 @@ def week_left(resets_at: float, now: float) -> float:
 
 
 def tier0_fast(used: float | None, resets_at: float | None, now: float) -> bool:
-    """Whether tier 0 may take its fast row: the week's weekly used percent and reset time at now."""
+    """Whether a step-0 pick may take the fast row: the week's weekly used percent and reset time at now."""
     if used is None or resets_at is None:
         return False
     return 100 - used >= FAST_ROOM * week_left(resets_at, now)

@@ -21,8 +21,8 @@ required. `suite` is the command that runs the project's whole test suite
 from the repository root, or `""` for none. `build.json` may also hold
 `stage_pairs`, `{"NN.n": "<model> <effort>"}`: a row of `models.md` per
 stage, where that stage's builds and fixes start the ladder instead of the
-needs' tier (a premium pin applies only while the premium cap has room, else
-the ladder starts at the top standard tier); a `stage_pairs` that is not an object of strings is a
+needs' pick (a premium pin applies only while the premium cap has room, else
+the ladder starts at the top standard row); a `stage_pairs` that is not an object of strings is a
 `build.json` error. `build.json` may also hold `test_limit`, an integer above 0
 (default 3): the most tests the phase's test step may write; and `test_command`,
 a string: a command run through `sh -c` from the repository root, with the new
@@ -126,7 +126,7 @@ driver then prepares it:
    hints: plan-check finds it by its shows words, so code that moved
    since planning does not fail it, and only words found nowhere do;
 3. otherwise gives [revise-guide.md](revise-guide.md) to a headless reviser at the
-   `prepare` pick (`route --role prepare`, one tier below the build pick for
+   `prepare` pick (`route --role prepare`, one ladder step below the build pick for
    the highest of each need across the phase's stages), with "none" as the problem and the
    context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report whose `result` is `escalate`, or none, halts
@@ -169,8 +169,8 @@ parallel. For each:
    (SKILL.md, "A session-only stage").
 2. **Route.** `route --role build` with the stage's needs (computed from
    its brief at the phase's `start_commit` and the prompt estimate), its
-   change lines and the prompt tokens, moved `--up` one tier per failed or
-   rejected attempt at the brief's current revision, or `--down` one tier
+   change lines and the prompt tokens, moved `--up` one ladder step per failed or
+   rejected attempt at the brief's current revision, or `--down` one step
    per budget stop. Fable is offered only within its weekly room (route
    does this; see "Limits").
 3. **`can-try`.** A pair already tried at this revision, or a stage that has
@@ -199,7 +199,7 @@ parallel. For each:
    the end of its output. A fix of a review finding gets the same packet
    and pack.
    A revise run after a stage failed gets that stage's packet and pack, and
-   runs on `route --role revise`, the lowest standard tier rated comprehension 2
+   runs on `route --role revise`, the cheapest standard row rated comprehension 2
    and context 2, whatever built the stage.
    A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
@@ -222,7 +222,7 @@ parallel. For each:
    - a high measured finding routes as practice: after two attempts at the
      revision with a size kind (`limit`, `growth`, `split`, `dense`), or an
      `orphan` defined outside the brief's files, the reviser takes the
-     stage; any other kind first climbs the tiers. The reviser gets
+     stage; any other kind first climbs the ladder. The reviser gets
      a `practice: stage NN.n` problem with each finding and its base value;
      the next builder gets the last attempt's high findings as `- Previous
      attempt measured:`. On the stage's second practice revision the
@@ -250,7 +250,7 @@ parallel. For each:
      routed again;
    - budget stop: the first of a stage at its revision runs the reviser,
      which may split an `internals` stage (revise-guide.md); if it leaves
-     the brief unchanged the stage is routed again one tier down, and if it
+     the brief unchanged the stage is routed again one step down, and if it
      revises it the new revision is built. A later budget stop at the same
      revision is restored and routed again;
    - stalled (exit 7: no progress for
@@ -306,10 +306,10 @@ The driver, `scripts/run-phase.py`, is the one that routes: before every
 stage build, fix, revision, structure pass and review it runs
 
 ```
-python3 scripts/select-models.py route <plan>/models-available.json --role build|fix|pass|review|top|prepare|revise|test-writer|test-reviewer [--needs coding:N,comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
+python3 scripts/select-models.py route <plan>/models-available.json --role build|fix|pass|review|top|prepare|revise|test-writer|test-reviewer [--needs comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
 ```
 
-`--needs` is the stage's four needs (see "Needs" in
+`--needs` is the stage's three needs (see "Needs" in
 [model-selection.md](../plan-in-phases/model-selection.md)), computed from
 its brief at the phase's `start_commit` with the prompt estimate (the
 characters of the call's guide and inputs over 4), which raises the context
@@ -318,7 +318,7 @@ the weekly Fable budget leaves (see "Limits"); `--prompt-tokens` and
 `--change-lines` size a build's token cap. `--table` defaults to the plugin's
 `models.json`. The session routes nothing itself; the driver,
 version 1, routes to Claude only, as if Codex were off. It prints one JSON
-line: `model`, `effort`, `name`, `premium`, `tier` (null for a premium row), `levels` (the pick's ratings),
+line: `model`, `effort`, `name`, `premium`, `step` (null for a premium row), `levels` (the pick's ratings),
 `needs` (the needs it was routed with), `cap_tokens`, `cap_usd` and `why`
 (the rules that shaped the pick). Exit codes: 0 printed; 2 bad input (fix
 it from the message; an offer with no standard row is bad input, since
@@ -327,34 +327,35 @@ halts `build-error` on any exit but 0, with route's message; it never falls
 back to a pair of its own, which would get around the Fable budget and the
 cap.
 
-Standard rows of `models.json` carry a tier, dearer and stronger as it rises:
-tier 0 (haiku high, and sonnet medium as the fast row), tier 1 (sonnet high),
-tier 2 (opus medium) and tier 3 (opus high). Premium rows (Fable) carry none.
-Each row has four ratings (coding, comprehension, context, thinking) that meet
+Standard rows of `models.json` carry a model step, dearer and stronger as it
+rises: step 0 (haiku high), step 1 (sonnet medium, the fast row, and sonnet
+high) and step 2 (opus medium and opus high). Premium rows (Fable) carry none.
+Each row has three ratings (comprehension, context, thinking) that meet
 every need at or below them; the router leaves out a row the tool's
-`models-available.json` does not offer.
+`models-available.json` does not offer. A pick is a model step and an effort,
+named `model effort`; a step's high row is its row rated highest in thinking.
 
 What each role picks:
 
 | Role | Used for | Pick |
 | --- | --- | --- |
-| `build`, `fix` | stage builds and review fixes | The lowest tier whose ratings meet all four needs; when none does, the top standard tier. |
-| `pass` | the structure pass and the audit | As `build` with needs coding 1, comprehension 1, context 1 and thinking 0. |
-| `review` | the phase review | The top standard tier. |
-| `top` | the premium reviser, and the phase review when a stage has coding, comprehension and context needs all 2, or coding 2 with thinking 2 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
-| `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one tier lower, at least tier 1. |
-| `brief` | a stage's brief call | The lower of the stage's `build` pick's tier and tier 1, whatever its retry's `up`. |
+| `build`, `fix` | stage builds and review fixes | The cheapest standard row whose ratings meet all three needs; when none does, the top standard row (opus high). |
+| `pass` | the structure pass and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (sonnet high). |
+| `review` | the phase review | The top standard row (opus high). |
+| `top` | the premium reviser, and the phase review when a stage has comprehension or context need 2 with thinking 3 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
+| `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one `--down` step lower, never below sonnet high; `--up` steps from there. |
+| `brief` | a stage's brief call | The stage's `build` pick when it is at step 0, else sonnet high (the highest offered row below it, else the lowest offered row, when sonnet high is not offered), whatever its retry's `up`. |
 | `test-writer` | the phase's test step | The offered row sonnet medium, else the `pass` pick; no needs. Its record is `record.tests.writer` of `phase.json`. |
 | `test-reviewer` | the test step's review | The offered row opus medium, else the `review` pick; no needs, read-only tools. Its record is `record.tests.reviewer` of `phase.json`. |
-| `revise` | a stage's revise after failed builds | The lowest standard tier rated comprehension 2 and context 2, whatever built the stage (opus medium on the shipped table). |
+| `revise` | a stage's revise after failed builds | The cheapest standard row rated comprehension 2 and context 2, whatever built the stage (opus medium on the shipped table). |
 
 Other rules of `route`:
 
 | Rule | Pick |
 | --- | --- |
-| `--up N`, `--down N` | Move N tiers from the `build` pick. From the top standard tier, a second step up (the second failure, with a premium cap above 0) takes the cheapest premium row meeting the needs, else the highest. N is 0 or more; not both at once. |
-| Tier 0 | The fast row (sonnet medium) while the week's remaining percent is at least 40% times the share of the week still to run, from the newest usage reading (the status line's `claude-usage.json`, or for the driver a recent call's rate-limit event); the cheap row (haiku high) otherwise, and with no reading. |
-| Thinking | A rating, not a step: the needs' thinking count is met by a row's thinking rating like the other three. |
+| `--up N`, `--down N` | Move N ladder steps from the `build` pick, effort first: up, a medium pick takes its model step's high row and a high pick the next step's high row; down, a high pick takes its step's medium row when offered, else the previous step's high row, a medium pick the previous step's high row, and haiku high stays. Past the top standard row, a second step up (the second failure, with a premium cap above 0) takes the cheapest premium row meeting the needs, else the highest; else the pick stays at the top standard row. N is 0 or more; not both at once. |
+| Fast row | A haiku-high pick takes the fast row (sonnet medium) while the week's remaining percent is at least 40% times the share of the week still to run, from the newest usage reading (the status line's `claude-usage.json`, or for the driver a recent call's rate-limit event); it stays haiku high otherwise, and with no reading. |
+| Thinking | The needs' thinking count is met by a row's thinking rating like the other two, and sets the pick's effort: high at 3 or more, else medium. |
 
 The constants (token caps, `TOKENS_PER_PROMPT`, `MIN_CAP_USD`) are at the top
 of `pd/rules/routing.py`.
@@ -371,9 +372,9 @@ of `pd/rules/routing.py`.
   attempt; the stall watchdog stays as it is.
 - **Budget stop:** the first build of a stage's revision that
   stops at its cap (`--max-budget-usd`; the call's exit 8) runs the reviser, which may
-  split an `internals` stage. Unchanged, the stage is retried one tier
+  split an `internals` stage. Unchanged, the stage is retried one ladder step
   down; revised, the new revision is built. Later budget stops of that
-  revision step down a tier without the reviser (see "Build each stage" above).
+  revision step down once more without the reviser (see "Build each stage" above).
 - **Weekly Fable budget:** Fable drains the whole week fast, so it runs only
   while the week is on pace: before each call the driver reads `claude -p
   /usage` (every 5 minutes, without `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`;
@@ -396,7 +397,7 @@ of `pd/rules/routing.py`.
   After that Fable is off for the rest of the week unless the user runs
   `run-phase.py --allow-fable`, which lifts the checks for that run.
 - **Reviews** use `route --role review`, or `--role top` for a phase whose
-  stage needs meet the `top` rule above, never a tier down. A premium
+  stage needs meet the `top` rule above, never a step down. A premium
   review stopped at its cap is charged, then run once more on the `review`
   pick; a second stop at the cap, or a standard review's, halts
   `review-capped`.
@@ -591,16 +592,16 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   is carried into the pass's new review file when the review restarts.
   Each fix routes as a build with `--role build` and the stage's needs, its
   change lines from its findings (15 per `local` finding, plus the stage's
-  change lines when any is not `local`), then once more one tier up
+  change lines when any is not `local`), then once more one ladder step up
   (`--up 1`). In round 1 a fix that
   fails with a practice finding or a high measured finding is routed by
   kind: a size kind goes to the reviser at once, any other kind first
-  climbs the stage's tiers, one at a time, then goes to the reviser.
+  climbs the stage's ladder, one step at a time, then goes to the reviser.
   When the reviser revises, the review restarts: once per phase, only the
   files of the passes whose fix failed are set aside, the stage is rebuilt
   and the phase reviewed again. After that one restart a failed fix is
   noted. A fixer's `result` `stopped` on any try ends the fix, with no call
-  one tier up: a stop with `reason.paths` moves once to the one other
+  one step up: a stop with `reason.paths` moves once to the one other
   stage whose files hold them all; any other stop sends the findings to
   the reviser in round 1; in round 2 they are noted. A fix that
   fails with no such finding, edits the plan or changes none of the
