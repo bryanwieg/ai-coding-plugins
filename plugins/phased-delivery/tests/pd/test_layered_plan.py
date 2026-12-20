@@ -3,6 +3,8 @@ plan of test_pd_plan_check."""
 
 import itertools
 
+import pytest
+
 from pd.rules.stage_shape import shape_problems
 
 from test_pd_plan_check import (P1, brief, changed, docs, errors, kinds, phase_md, phased,
@@ -127,3 +129,35 @@ def test_layers_asks_a_scaffold_only_of_internals_stages_that_share_work():
     assert layers(inner("a.sh"), inner("b.sh", uses=["existing"])) == []
     assert layers(inner("a.py", provides=["f"]), inner("b.py", uses=["f"])) == ["layers"]
     assert layers(inner("a.py"), inner("a.py")) == ["layers"]
+
+
+def small(*paths, uses=(), provides=(), lines="under 30"):
+    files = [{"path": p, "action": "edit", "lines": lines} for p in paths]
+    return {"phase": "01", "record": {}, "brief": {"kind": "internals", "files": files, "checks": [],
+                                                   "uses": list(uses), "provides": [{"name": n} for n in provides]}}
+
+
+@pytest.mark.parametrize("stages, found", [
+    # a shared file, a shared module (a file and its test) and a used contract each overlap
+    ([small("a.py"), small("a.py")], [("small-stage", "01.1"), ("small-stage", "01.2")]),
+    ([small("pd/load.py", "tests/test_load.py"), small("x/other.py")], [("small-combine", "01.1")]),
+    ([small("pd/load.py"), small("tests/test_load.py")], [("small-stage", "01.1"), ("small-stage", "01.2")]),
+    ([small("a.py", provides=["f"]), small("b.py", uses=["f"])], [("small-stage", "01.1"), ("small-stage", "01.2")]),
+    # no overlap: combined while within 3 load-carrying files in fewer than 3 modules
+    ([small("a.py"), small("b.py")], [("small-combine", "01.1")]),
+    ([small("a.py"), small("b.py"), small("c.py")], [("small-combine", "01.1")]),
+    ([small("a.py", "b.py"), small("c.py")], []),
+    ([small("a.py", "test_a.py"), small("b.py", "test_b.py")], []),
+    ([small("a.py", "b.py"), small("c.py"), small("d.py")], [("small-combine", "01.2")]),
+    ([small("a.py"), small("b.py"), small("a.md", "b.md")], [("small-combine", "01.1")]),
+    # a stage of 30 to 80 lines is not small
+    ([small("a.py", lines="30-150"), small("a.py", lines="30-150")], []),
+    ([small("a.py"), small("b.py", lines="30-150")], []),
+])
+def test_small_stages_merge_or_combine(stages, found):
+    staged = {f"01.{i}": s for i, s in enumerate(stages, 1)}
+    plan = {"phases": [{"phase": "01", "dir": "01-one", "kind": "work"}]}
+    got = shape_problems(plan, staged, {sid: i for i, sid in enumerate(staged)})
+    assert [(x["kind"], x["where"]) for x in got if x["kind"].startswith("small")] == found
+    # a small stage is not counted by layers
+    assert not found or "layers" not in {x["kind"] for x in got}
