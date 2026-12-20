@@ -3,7 +3,7 @@ import itertools
 import re
 
 from pd.data.plan import is_test
-from pd.rules.load import module_of, no_load
+from pd.rules.load import module_names, no_load
 from pd.rules.plan import brief_items, size
 from pd.rules.small_brief import is_small
 
@@ -99,16 +99,25 @@ def _overlap(a, b):
     # a shared file, a shared module, or a contract one provides and the other uses
     files = {f["path"] for f in a["files"]} & {f["path"] for f in b["files"]}
     contracts = set(a["uses"]) & _provided(b) or set(b["uses"]) & _provided(a)
-    return bool(files or _modules(a["files"]) & _modules(b["files"]) or contracts)
+    return bool(files or _shared_modules(a["files"], b["files"]) or contracts)
 
 
 def _within(briefs):
     loaded = [f for f in itertools.chain.from_iterable(b["files"] for b in briefs) if not no_load(f)]
-    return len(loaded) <= COMBINE_FILES and len(_modules(loaded)) < COMBINE_MODULES
+    return len(loaded) <= COMBINE_FILES and len(_modules([loaded])[0]) < COMBINE_MODULES
 
 
-def _modules(files):
-    return {module_of(f["path"]) for f in files if not no_load(f)}
+def _modules(groups):
+    # the module sets of each group of files, identified together so a test finds its source in another group
+    loaded = [[f["path"] for f in files if not no_load(f)] for files in groups]
+    paths = list(itertools.chain.from_iterable(loaded))
+    names = module_names(paths)
+    return [{names[p] for p in group} for group in loaded]
+
+
+def _shared_modules(a, b):
+    first, second = _modules([a, b])
+    return first & second
 
 
 def _provided(brief):

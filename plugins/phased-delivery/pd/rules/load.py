@@ -32,7 +32,8 @@ def module_of(path: str) -> str:
 
 def module_names(paths: list[str]) -> dict[str, str]:
     """Each path's module among paths: a test file's is the source among paths it names, else its stem."""
-    return {p: module_of(p) for p in paths}
+    sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
+    return {p: sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
 
 
 def no_load(f: dict) -> bool:
@@ -106,8 +107,7 @@ def modules(brief: dict) -> set[str]:
     path without the extension; a test file is the source file whose stem it names, else that stem."""
     moved = {os.path.basename(f["path"]) for f in brief["files"] if f["action"] == "delete"}
     paths = [f["path"] for f in brief["files"] if not no_load(f) and substantive(f, moved)]
-    sources = {module_of(p): os.path.splitext(p)[0] for p in paths if not is_test(p)}
-    return {sources.get(module_of(p), module_of(p)) if is_test(p) else os.path.splitext(p)[0] for p in paths}
+    return set(module_names(paths).values())
 
 
 def band(value: int, low: int, high: int) -> int:
