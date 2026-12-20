@@ -300,7 +300,12 @@ format-2 plan gets the needs lines only.
 `small-stage` for a small stage that shares a file, a module or a provided
 contract with another stage of its phase: merge it into that stage. It warns
 `small-combine` for small stages of one phase with no overlap that fit one
-stage within 3 load-carrying files in fewer than 3 modules: combine them. A
+stage within 3 load-carrying files in fewer than 3 modules: combine them.
+Both tell modules apart over the files of the compared stages together: a
+source file is its path without the extension, a test file is the source it
+tests among those files, else its own stem. `pkg_a/__init__.py` and
+`pkg_b/__init__.py` are two modules; `pd/load.py` and `tests/test_load.py`
+are one. A
 scaffold stage is exempt from both, and `layers` does not count a small
 stage. Both are warnings in every check.
 
