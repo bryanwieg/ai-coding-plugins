@@ -691,12 +691,13 @@ marked fixed without a call. The stage's second
 practice revision runs the reviser on the top pair, once per phase, only
 when `premium_reviser` is on (the default) and the Fable week has room (see
 Models). The reviser is given the fixer's reason and the decision the
-fixer named. When a stopped fix names a plan decision of its phase and the
-reviser confirms it, the fix ends with its findings `noted` (each review
-finding records `waived` with the decision and the fixer's reason) and the run
-goes on. An unconfirmed decision, an id the plan does not hold for the phase,
-a reviser answer of `unchanged` or `escalate`, or a third
-practice revision halts `practice-unresolved`: the session then revises
+fixer named. When a stopped fix in round 1 names a plan decision of its phase
+and the reviser answers `unchanged` with the decision confirmed, the fix ends
+with its findings `noted` (each review finding records `waived` with the
+decision and the fixer's reason) and the run goes on. Otherwise, including an
+unconfirmed decision or an id the plan does not hold for the phase, the
+reviser's answer counts as before: `unchanged` or `escalate`, or a third
+practice revision, halts `practice-unresolved`: the session then revises
 the whole plan once for those findings and reruns, and a second such halt on
 the stage stops for you to review the run and the skill.
 The session itself builds only a stage
