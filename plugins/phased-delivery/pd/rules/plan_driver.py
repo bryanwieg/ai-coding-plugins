@@ -8,11 +8,12 @@ from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
 from pd.rules.plan import brief_items
+from pd.rules.plan_entries import layer_session
 
 # The steps an action names, in the order a plan takes them.
 KINDS = ("plan", "architecture", "revise", "outline", "outline-review", "finish", "halt")
 REVIEW_KINDS = ("architecture", "outline-review")
-TRIES = 3  # D4: a layer's tries in a run, up 0, 1 and 2
+TRIES = 3  # D6: a layer's tries on its pick under one key; the third failure is followed by one step-up try
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
           "outline-review": "outline-failed"}
 
@@ -21,12 +22,12 @@ PLAN_NEXT = {
     **NEXT,
     "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
                  "in the spec or the design, then rerun; the layer that asked is called again.",
-    "plan-failed": "plan.json, or its revise after the architecture review, did not pass its gate in three tries: "
-                   "read the problems in the detail, settle their cause with the user in the spec or the design, "
-                   "then rerun.",
+    "plan-failed": "plan.json, or its revise after the architecture review, did not pass its gate in three tries "
+                   "and one step-up try: read the problems in the detail, settle their cause with the user in the "
+                   "spec or the design, then rerun.",
     "outline-failed": "A phase's outline, or its revise after the outline review, did not pass its gate in three "
-                      "tries: read the problems in the detail, settle their cause with the user in the spec, the "
-                      "design or plan.json, then rerun.",
+                      "tries and one step-up try: read the problems in the detail, settle their cause with the user "
+                      "in the spec, the design or plan.json, then rerun.",
 }
 
 
@@ -45,7 +46,7 @@ class PlanState(NamedTuple):
 
     A call's args may also hold resume {after: the layer session run's call folder, pick: its `model effort`} for a
     re-entry or retry on that session, or step_up {from: the session's pick, failed: the problem lists of the 3 failed
-    tries}; no rule sets them yet.
+    tries} for the one try after them, which holds no resume.
     """
     plan: dict | None
     phases: dict
@@ -84,16 +85,30 @@ def _key(layer, phase):
     return layer if phase is None else f"{layer} {phase}"
 
 
+def _tries_key(layer, phase, kind):
+    """The run["tries"] key of a layer's draft, files or revise tries."""
+    return f"{_key(layer, phase)} {kind}"
+
+
 def _layer_of(kind, phase):
     if kind != "revise":
         return kind
     return "plan" if phase is None else "outline"
 
 
-def _call(kind, phase, run, extra):
-    layer = _layer_of(kind, phase)
-    up = run["tries"].get(_key(layer, phase), 0)
-    return Action(kind, None, {"layer": layer, "phase": phase, "up": up, "run": run, **extra})
+def _call(state, kind, phase, run, extra):
+    args = {"layer": _layer_of(kind, phase), "phase": phase, "up": 0, "run": run, **extra}
+    return Action(kind, None, {**args, **_resume(state, args)})
+
+
+def _resume(state, a):
+    """resume {after, pick} for a plan or outline call that continues its layer's session within the hour, whatever
+    the tries hold. A review layer, a step-up try and the first revise for now findings start a new session."""
+    first = a.get("review") and not a.get("retry") and any(f["when"] == "now" for f in a["findings"])
+    if a["layer"] in REVIEW_KINDS or "step_up" in a or first:
+        return {}
+    session = layer_session(state.planning, a["layer"], a["phase"], state.now)
+    return {"resume": {"after": session["folder"], "pick": session["pick"]}} if session else {}
 
 
 def _last(runs, layer, phase, accepted):
@@ -178,8 +193,8 @@ def _kept(planning, phase):
     return [f for f in review.get("findings") or [] if f["when"] == "build" and f["phase"] == phase]
 
 
-def _revise(phase, now, run, extra):
-    return _call("revise", phase, run, {**extra, "review": True, "findings": now})
+def _revise(state, phase, now, run, extra):
+    return _call(state, "revise", phase, run, {**extra, "review": True, "findings": now})
 
 
 def _forward(state, run, extra):
@@ -187,23 +202,23 @@ def _forward(state, run, extra):
     revise, then the check."""
     full, planning = state.size == "full", state.planning
     if state.plan is None:
-        return _call("plan", None, run, extra)
+        return _call(state, "plan", None, run, extra)
     if now := _unrevised(planning, "architecture", "plan", None):
-        return _revise(None, now, run, extra)
+        return _revise(state, None, now, run, extra)
     if replan := _unreplanned(planning):  # before the plain plan call: a revise that halted keeps its findings
-        return _revise(None, replan, run, extra)
+        return _revise(state, None, replan, run, extra)
     if _result(planning, "plan", None) not in (None, "accepted"):  # a plan.json that failed its gate, as after a halt
-        return _call("plan", None, run, extra)
+        return _call(state, "plan", None, run, extra)
     if full and _done(planning, "architecture", None) is None:
-        return _call("architecture", None, run, extra)
+        return _call(state, "architecture", None, run, extra)
     for n in [ph["phase"] for ph in state.plan["phases"]]:
         moved = _moved(state, n)
         if now := _unrevised(planning, "outline-review", "outline", n):
-            return _revise(n, now + moved, run, extra)
+            return _revise(state, n, now + moved, run, extra)
         if n not in state.phases or _result(planning, "outline", n) != "accepted" or moved:
-            return _call("outline", n, run, {**extra, "findings": _kept(planning, n) + moved})
+            return _call(state, "outline", n, run, {**extra, "findings": _kept(planning, n) + moved})
         if full and _done(planning, "outline-review", n) is None:
-            return _call("outline-review", n, run, extra)
+            return _call(state, "outline-review", n, run, extra)
     return Action("finish", None, {"step": "check", "run": run, **extra})
 
 
@@ -214,37 +229,32 @@ def _after_call(state, last, run):
         return _after_files(state, last, run)
     layer, phase, gated = last["layer"], last["phase"], last.get("problems")
     problems = gated or [_try_problem(last)]
-    if last.get("review"):  # D6: one revise after a review, retried with its problems up to TRIES
-        tries = run["tries"].get(_key(layer, phase), 0) + 1
-        if tries >= TRIES:
-            return _halt(FAILED[layer], f"the revise after the review failed: {_text(problems)}", layer, phase)
-        run = {**run, "tries": {**run["tries"], _key(layer, phase): tries}}
-        again = {"review": True, "findings": last["findings"], "problems": problems, **_resumed(last, (layer, phase))}
-        return _call("revise", phase, run, again)
-    if layer == "outline" and gated:  # a depends problem is fixed in plan.json, which the outline call cannot edit
+    if layer == "outline" and gated and not last.get("review"):
+        # a depends problem is fixed in plan.json, which the outline call cannot edit
         return _retry(state, run, _first_home(state, problems), last)
     return _retry(state, run, (layer, phase, problems), last)
 
 
 def _after_files(state, last, run):
-    """An outline's files request, counted among the outline's tries: the phase's outline again with the requests
+    """An outline's files request, counted under the outline's files key: the phase's outline again with the requests
     when the driver listed their paths, else a plan revise gated on listing them, which the outline follows. The
     call that follows a listed request is the one that asked: the revise after the review when its findings are
     not revised yet, and it keeps the plan findings moved into the phase."""
     phase = last["phase"]
-    key = _key("outline", phase)
+    key = _tries_key("outline", phase, "files")
     tries = run["tries"].get(key, 0) + 1
     paths = ", ".join(sorted(set(chain.from_iterable(f["files"] for f in last["findings"]))))
     if tries >= TRIES:
-        return _halt(FAILED["outline"], f"{key} asked for unlisted files {tries} times: {paths}", "outline", phase)
+        detail = f"{_key('outline', phase)} asked for unlisted files {tries} times: {paths}"
+        return _halt(FAILED["outline"], detail, "outline", phase)
     run = {**run, "tries": {**run["tries"], key: tries}}
     if not last.get("listed"):
-        return _revise(None, last["findings"], run, {})
+        return _revise(state, None, last["findings"], run, {})
     asked = _moved(state, phase) + last["findings"]
-    keep = {"up": last.get("up", 0)}  # a request is no failed try: the outline keeps its step
+    keep = {"up": last.get("up", 0), **{k: last[k] for k in ("step_up",) if k in last}}  # no failed try: same step
     if now := _unrevised(state.planning, "outline-review", "outline", phase):
-        return _revise(phase, now + asked, run, keep)
-    return _call("outline", phase, run, {"findings": _kept(state.planning, phase) + asked, **keep})
+        return _revise(state, phase, now + asked, run, keep)
+    return _call(state, "outline", phase, run, {"findings": _kept(state.planning, phase) + asked, **keep})
 
 
 def _after_review(state, last, run):
@@ -256,9 +266,9 @@ def _after_review(state, last, run):
     # D6: an outline review's build findings go into its phase's notes; the architecture review's to the outlines
     extra = {"notes": build} if build and last["kind"] == "outline-review" else {}
     if replan := [f for f in findings if f["when"] == "plan"]:  # a file no phase lists: plan.json first
-        return _revise(None, replan, run, extra)
+        return _revise(state, None, replan, run, extra)
     if now:
-        return _revise(last["phase"], now, run, extra)
+        return _revise(state, last["phase"], now, run, extra)
     return _forward(state, run, extra)
 
 
@@ -270,31 +280,55 @@ def _after_check(state, last, run):
 
 
 def _retry(state, run, target, last):
-    """The target layer again with its problems, an outline with its kept build findings too, or its halt after its
-    last try. last is the failed step's outcome: see _resumed for what a retry keeps of it."""
+    """The target layer again with its problems, an outline with its kept build findings too, or the revise after a
+    review again with its findings. Each failure is counted under the target's draft key, or its revise key for a
+    revise after a review; the third is followed by one step-up try, and a failed step-up try halts. last is the
+    failed step's outcome."""
     layer, phase, problems = target
     kind = last["kind"]
-    key = _key(layer, phase)
-    tries = run["tries"].get(key, 0) + 1
-    if tries >= TRIES:
+    key = _tries_key(layer, phase, "revise" if last.get("review") else "draft")
+    if last.get("step_up"):
         # an outline gate's depends problem retries plan.json, but the outline is what failed: its halt allows the
         # plan.json change
         reason = FAILED["outline"] if kind == "outline" else FAILED[layer]
-        return _halt(reason, f"{key} failed {tries} tries: {_text(problems)}", layer, phase)
+        ran = _pick_of(state, last, last.get("layer"), last.get("phase"))
+        detail = f"{key} failed its step-up try, from {last['step_up']['from']} to {ran}: {_text(problems)}"
+        return _halt(reason, detail, layer, phase)
+    run = _counted(run, key, problems)
+    carry = _again(last, (layer, phase))
+    if run["tries"][key] >= TRIES:  # the third failure: one step up from the failed try's pick, a new session
+        step = {"from": _pick_of(state, last, layer, phase), "failed": run["failed"][key][-TRIES:]}
+        carry = {"up": 1, "step_up": step}
+    if last.get("review"):
+        return _call(state, "revise", phase, run, {"review": True, "findings": last["findings"], "problems": problems,
+                                                   **carry})
     again = "revise" if layer == "plan" and kind != "plan" else layer
     kept = {"findings": _kept(state.planning, phase)} if layer == "outline" else {}
-    resume = _resumed(last, (layer, phase))
-    return _call(again, phase, {**run, "tries": {**run["tries"], key: tries}}, {"problems": problems, **kept, **resume})
+    return _call(state, again, phase, run, {"problems": problems, **kept, **carry})
 
 
-def _resumed(last, target):
-    """D7: a plan, outline or revise retry keeps the failed step's up, and resumes its session on its pair when the
-    retry is of the layer that failed and the failed step left a session; a final-check or depends retry starts a new
-    session. A review's retry is a fresh call at the next up: {}."""
-    if last["kind"] in REVIEW_KINDS:
-        return {}
-    same = last["kind"] != "finish" and (last["layer"], last["phase"]) == target and last.get("session")
-    return {"retry": True, "up": last.get("up", 0), **({"after": last["folder"], "pair": last["pair"]} if same else {})}
+def _counted(run, key, problems):
+    """run with one more failed try under key, its problems kept in run["failed"]."""
+    failed = run.get("failed", {})
+    return {**run, "tries": {**run["tries"], key: run["tries"].get(key, 0) + 1},
+            "failed": {**failed, key: [*failed.get(key, []), problems]}}
+
+
+def _again(last, target):
+    """A retry keeps the failed step's up when it is of the same layer and phase, else starts at 0."""
+    same = last["kind"] != "finish" and (last["layer"], last["phase"]) == target
+    return {"retry": True, "up": last.get("up", 0) if same else 0}
+
+
+def _pick_of(state, last, layer, phase):
+    """The `model effort` the last try of layer for phase ran on: last's pair when last is that layer's, else the
+    layer's last run in planning.json."""
+    pair = last.get("pair") if (last.get("layer"), last.get("phase")) == (layer, phase) else None
+    if pair:
+        return f"{pair['model']} {pair['effort']}"
+    picks = [r["pick"] for r in state.planning.get("runs", []) if (r["layer"], r.get("phase")) == (layer, phase)
+             and r.get("pick")]
+    return picks[-1] if picks else None
 
 
 def _try_problem(last):

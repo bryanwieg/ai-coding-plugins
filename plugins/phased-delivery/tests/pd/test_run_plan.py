@@ -177,7 +177,7 @@ def test_files_request_the_driver_could_not_list_goes_to_a_plan_revise():
 
     def after(listed, tried):
         last = {"kind": "outline", "layer": "outline", "phase": "01", "result": "files", "findings": [finding],
-                "listed": listed, "up": 0, "run": {"tries": {"outline 01": tried}}}
+                "listed": listed, "up": 0, "run": {"tries": {"outline 01 files": tried}}}
         act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}, 0.0))
         return act.kind, act.args.get("layer"), act.args.get("up"), act.args.get("reason")
     assert after(True, 0) == ("outline", "outline", 0, None)
@@ -187,6 +187,9 @@ def test_files_request_the_driver_could_not_list_goes_to_a_plan_revise():
 
 def ran(layer, result, phase=None, findings=None, **more):
     return {"layer": layer, "phase": phase, "result": result, "findings": findings, **more}
+
+
+PAIR = {"model": "m", "effort": "high"}
 
 
 def finding(when, text):
@@ -223,14 +226,22 @@ def test_revise_answering_with_a_files_request_keeps_the_reviews_findings():
 
 
 def test_revise_after_a_review_that_ends_in_error_is_tried_again():
-    def after(tried):
+    """Its failures count under the revise key, a draft's leave them whole, the third is followed by one step-up try
+    and a failed step-up try halts naming both picks."""
+    def after(tried, **more):
         last = {"kind": "revise", "layer": "outline", "phase": "01", "review": True, "result": "error",
-                "findings": [finding("now", "the review")], "outside": [], "up": 0,
-                "run": {"tries": {"outline 01": tried}}}
-        kind, _, _, findings = step([], last)
-        return kind, findings
-    assert after(0) == ("revise", ["the review"])
-    assert after(2) == ("halt", [])
+                "findings": [finding("now", "the review")], "outside": [], "up": 0, "pair": PAIR,
+                "run": {"tries": {"outline 01 draft": 2, "outline 01 revise": tried},
+                        "failed": {"outline 01 revise": [["p1"], ["p2"]][:tried]}}, **more}
+        return next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}, 0.0))
+    first, third = after(0), after(2)
+    assert (first.kind, first.args["up"], first.args["run"]["tries"]["outline 01 revise"]) == ("revise", 0, 1)
+    assert "step_up" not in first.args and first.args["retry"]
+    assert (third.kind, third.args["up"], third.args["step_up"]["from"]) == ("revise", 1, "m high")
+    assert len(third.args["step_up"]["failed"]) == 3 and "resume" not in third.args and "retry" not in third.args
+    halt = after(0, step_up={"from": "m high", "failed": []}, up=1)
+    assert (halt.kind, halt.args["reason"]) == ("halt", "outline-failed")
+    assert "from m high to m high" in halt.args["detail"]
 
 
 def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
