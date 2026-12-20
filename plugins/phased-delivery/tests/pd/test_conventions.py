@@ -45,7 +45,7 @@ def test_a_stage_failing_the_measure_twice_goes_to_the_reviser(tmp_path):
     git(repo, "commit", "-q", "-am", "tiers")
     big = {"files": {"src/two.py": "def f():\n" + "    x = 1\n" * 40}, "structured": build_report("src/two.py")}
     revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}},
-               "structured": revise_report("revised", PHASE + "/01.2.json")}
+               "structured": {**revise_report("revised", PHASE + "/01.2.json"), "decision_confirmed": None}}
     small = {"files": {"src/two.py": "x = 1\n"}, "structured": build_report("src/two.py")}
     result = drive(repo, [REVISED_NOTHING, BUILD_ONE, big, big, revised, small, REVIEW, *PRACTICE],
                    table=PLUGIN / "models.json")

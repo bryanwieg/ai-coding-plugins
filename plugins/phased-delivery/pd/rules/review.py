@@ -141,8 +141,8 @@ def describe(f: dict, status: str) -> str:
 def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, object]:
     """What follows a fix try of FIX, {stage, found, tries, routed, moved}: tries counts its failed tries before
     this one, routed is round 1, moved that it was moved to its stage once, stopped that the try's fixer stopped,
-    outside the paths outside the stage its stopped report needs;
-    WHY is the try's failure ('' when it was committed), HIGH its high measured findings.
+    outside the paths outside the stage its stopped report needs, named the {decision, why} of the decision of the
+    phase it named or None; WHY is the try's failure ('' when it was committed), HIGH its high measured findings.
 
     Returns ('fixed', None); ('move', the fix moved to the one other stage whose files hold every path of
     outside); ('up', None), once more one step up; ('climb', problem lines), further up the
@@ -151,13 +151,13 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
     """
     if not why:
         return "fixed", None
-    if fix["outside"]:  # no model can fix files the stage does not own: no step up
-        return _elsewhere(fix, fix["outside"], stages)
+    # no model can fix files the stage does not own: no step up; a named decision is the reviser's to confirm first
+    if fix["outside"] and not (fix["routed"] and fix.get("named")):
+        return _elsewhere(fix, stages, _stopped(fix, why))
     if fix.get("stopped"):  # the fixer judged the findings: no model further up can change the brief or its files
-        first = f"  - the fixer of {fix['stage']} stopped: {why}"
         if fix["routed"]:
-            return "revise", [first, *map(_practiced_line, fix["found"])]
-        return "halt", _failed(first, fix["found"])
+            return "revise", [*_stopped(fix, why), *map(_practiced_line, fix["found"])]
+        return "halt", _failed(_stopped(fix, why)[0], fix["found"])
     if not fix["tries"]:
         return "up", None
     practiced = [f for f in fix["found"] if f["type"] in PRACTICE_TYPES]
@@ -170,8 +170,14 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
     return ("revise" if kinds & set(SIZE_KINDS) else "climb"), lines
 
 
-def _elsewhere(fix, paths, stages):
-    sid = fix["stage"]
+def _stopped(fix, why):
+    """The reviser's first lines for a stopped fix: why its fixer stopped, and the decision of the phase it named."""
+    named = (fix.get("named") or {}).get("decision", "none")
+    return [f"  - the fixer of {fix['stage']} stopped: {why}", f"  - decision named: {named}"]
+
+
+def _elsewhere(fix, stages, stopped):
+    sid, paths = fix["stage"], fix["outside"]
     owner = None if fix["moved"] else _owner(paths, stages, sid)
     if owner:
         return "move", {**fix, "stage": owner, "found": [{**f, "stage": owner} for f in fix["found"]], "tries": 0,
@@ -179,7 +185,7 @@ def _elsewhere(fix, paths, stages):
     line = f"  - the fix of {sid} needs {', '.join(paths)}, outside its files and not all in one other stage"
     if not fix["routed"]:
         return "halt", _failed(line, fix["found"])
-    return "revise", [line]
+    return "revise", [*stopped, line]
 
 
 def _failed(first, found):
@@ -198,6 +204,21 @@ def after_unfixed(record: dict, keys: list) -> tuple[str, list]:
     if record.get("review_restarts", 0):
         return "noted", []
     return "revise", sorted({k[0] for k in keys})
+
+
+def phase_decision(named: str, decisions: list, sid: str) -> str | None:
+    """NAMED, the decision id a stopped fixer of stage SID gave, when plan.json's DECISIONS hold it for SID's phase or
+    all phases; else None, as if it named none."""
+    phase = sid.split(".")[0]
+    return named if any(d["id"] == named and {phase, "all"} & set(d["phases"]) for d in decisions) else None
+
+
+def reviser_answer(report: dict) -> tuple[str | None, str]:
+    """A reviser's report as ('revised' or 'unchanged', or None for an escalation or no result; the text an
+    escalation's halt shows)."""
+    if report["result"] == "escalate":
+        return None, f"escalate: {report['level']}: {(report['reason'] or {}).get('why')}"
+    return report["result"], report["result"] or ""
 
 
 def fix_halt(rnd: int, reason: str) -> str:

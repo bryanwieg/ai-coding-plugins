@@ -85,7 +85,8 @@ fix-failed: The fix for a review finding failed: revise the stage's brief and ra
 
 practice-unresolved: A stage's measured findings, named in the detail, were not resolved by its builds and
   revisions: revise the whole plan once by revising.md for them, then rerun; if it halts so again, stop: the
-  user reviews the run and the skill.
+  user reviews the run and the skill. A review fix whose fixer named a decision of its phase does not halt so when
+  the reviser confirms that decision and changes nothing: its findings are noted.
 
 suite-failed: build.json's suite still fails after the review's fixes: revise the brief of the stage at fault
   and raise its revision, or with the user commit a repair or set suite to '', then rerun.
