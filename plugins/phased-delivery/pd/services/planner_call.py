@@ -38,9 +38,11 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
     planning.json, its gate and findings None for the driver's gate to fill.
 
-    An ask's `resume` true beside after is accepted; the step still forks that folder's session."""
+    An ask's `resume` true beside after continues that folder's session instead of forking it."""
     step = ask.get("step") or "draft"
     after = ask.get("after")
+    continued = "resume" if ask.get("resume") else "fork"
+    begun = {"mode": "new"} if after is None else {"mode": continued, "after": after}
     # each later step its own run folder after the draft's label (D2)
     label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), step != "draft" and step)
                      if x)
@@ -48,8 +50,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     job = {"ask": ask, "step": step, "label": label, "folder": folder,
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
-                    "deny_reads": _denied(ctx),
-                    "session": {"mode": "new"} if after is None else {"mode": "fork", "after": after}}}
+                    "deny_reads": _denied(ctx), **_denied_files(ctx), "session": begun}}
     result, tried = _tries(ctx, job)
     verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step, bool(ask.get("kept")))
     session = _record(ctx, job, result, {**tried, "result": verdict})
@@ -70,12 +71,23 @@ def _exchange(after):
 
 
 def _denied(ctx):
-    """The call folders a planning call may not read: this run's, in the work folder, which a --work option may put
-    outside runs/, and every run's under the plan folder's runs/, each also from its folder's realpath. The run's
+    """The folders a planning call may not read: this run's call folders, in the work folder, which a --work option
+    may put outside runs/, every run's under the plan folder's runs/, then the kept layer sessions. The run's
     claude-config, where Claude Code saves oversized tool results for the call to read, stays readable."""
-    folders = [(os.path.abspath(ctx.work), "[0-9]*"),
-               (os.path.join(os.path.abspath(ctx.plan_dir), "runs"), "*/*/[0-9]*")]
-    named = [os.path.join(folder, glob) for folder, glob in folders]
+    runs = os.path.join(ctx.plan_dir, "runs")
+    return list(dict.fromkeys([*_forms([(ctx.work, "[0-9]*"), (runs, "*/*/[0-9]*")]), *_forms([(runs, "sessions")])]))
+
+
+def _denied_files(ctx):
+    """The pair's deny_files: the transcripts in the run's config folder, none when no config is set; the
+    <session id>/ folders beside them, which hold the call's own saved tool results, stay readable."""
+    config = ctx.models.config
+    return {"deny_files": _forms([(config, os.path.join("projects", "*", "*.jsonl"))])} if config else {}
+
+
+def _forms(folders):
+    """Each (folder, glob) joined, from the folder's absolute path and then from its realpath, deduplicated."""
+    named = [os.path.join(os.path.abspath(folder), glob) for folder, glob in folders]
     real = [os.path.join(os.path.realpath(folder), glob) for folder, glob in folders]
     return list(dict.fromkeys([*named, *real]))
 
