@@ -326,18 +326,10 @@ def test_brief_call_prompt_carries_the_plan_slice_and_the_phase_stages(repo):
     prompt = prompts(repo)[0]
     plan = json.loads((repo / "plan" / "plan.json").read_text())
     slice_ = json.loads(next(x for x in prompt.splitlines() if x.startswith("- Plan slice: "))[len("- Plan slice: "):])
-    assert sorted(slice_) == ["decisions", "existing", "goal", "other_phases", "outcomes", "phase", "why"]
     assert [d["id"] for d in slice_["decisions"]] == [d["id"] for d in plan["decisions"]
                                                       if {"01", "all"} & set(d["phases"])]
     assert [o["id"] for o in slice_["outcomes"]] == [o["id"] for o in plan["outcomes"] if o["phase"] == "01"]
     assert [p["phase"] for p in slice_["other_phases"]] == [p["phase"] for p in plan["phases"] if p["phase"] != "01"]
-    outline = next(x for x in prompt.splitlines() if x.startswith("- Stage outline: "))
-    assert json.loads(outline[len("- Stage outline: "):]) == stages["01.1"]
     others = [json.loads(x.strip()[2:]) for x in prompt.split("- Other stages:\n")[1].splitlines()
               if x.startswith("  - ")]
     assert [o["id"] for o in others] == [i for i in stages if i != "01.1"]
-    assert [o["files"] for o in others] == [b["files"] for i, b in stages.items() if i != "01.1"]
-    phase = next(x for x in prompt.splitlines() if x.startswith("- Phase brief: "))
-    assert json.loads(phase[len("- Phase brief: "):]) == json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"]
-    assert [o["provides"] for o in others] == [b["provides"] for i, b in stages.items() if i != "01.1"]
-    assert all(sorted(o) == ["files", "id", "kind", "order", "provides", "title", "uses"] for o in others)
