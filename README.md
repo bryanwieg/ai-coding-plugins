@@ -132,11 +132,11 @@ the tool offers:
   and context 2, whatever built the stage.
 
 A step-0 pick takes the fast row (sonnet medium) while the week's usage leaves
-room, else haiku high; a pick reached by stepping down (`--down` above `--up`)
-is not moved to the fast row: the weekly percent left, from the newest usage reading
+room, else haiku high: the weekly percent left, from the newest usage reading
 (the status line's `claude-usage.json` or a recent call's rate-limit event),
 must be at least 40 times the part of the week still to run, so the room asked
 for falls to 0 at the reset. With no reading it takes the cheap row.
+A pick reached by stepping down (`--down` above `--up`) is not moved to the fast row.
 
 `plan-check` writes a Pick column in each phase file's stage table, a `Picks:`
 line with the phase's picks (model and effort, with stage counts) and estimated
@@ -526,7 +526,7 @@ add `-n auto` to run it in parallel. The review's findings for a stage are fixed
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
 does not halt the phase. A
 builder sees its own stage's packet, the only plan text it is given, holding
-a `Brief written by: the driver` input line when the driver wrote the brief,
+a `Brief written by: the driver` input line when the brief still holds the driver mark (the driver wrote it and no prepare or revise call changed it),
 `Outcomes:` (every outcome for a docs stage) before the stage's brief and
 ending with `Check times:` (each check command's last recorded seconds), and
 a context pack of the current
