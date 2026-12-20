@@ -10,8 +10,8 @@ that cover the file, computed by `with_cover`; the stage record's items never ho
 
 An `item answer` is {id, verdict, reason, command, file}, all strings, reason non-empty. Verdicts by kind: kept
 `covered_by_check` (the item has a file) or `kept`; check `in_checks`; candidate `pattern found`, `fact dropped` or
-`keep`; reader `affected` or `not_affected`. command is the `checks` command for `covered_by_check` and `in_checks`,
-else empty; file is the affected file, else empty.
+`keep` with a reason in KEEP_REASONS; reader `affected` or `not_affected`. command is the `checks` command for
+`covered_by_check` and `in_checks`, else empty; file is the affected file, else empty.
 
 The item problems are the errors `item-unanswered`, `item-repeated`, `item-unknown` (quoting the listed ids),
 `item-verdict`, `item-command` and `item-file`, each quoting the item id; `item-unanswered` also the item's evidence,
@@ -24,7 +24,7 @@ import fnmatch
 import itertools
 
 from pd.rules.load import check_covers, needs, relied_on
-from pd.rules.pushback import routed
+from pd.rules.pushback import KEEP_NAMES, KEEP_REASONS, held_evidence, routed
 from pd.rules.stage_checks import problem
 from pd.rules.tiers import build_tier
 
@@ -40,8 +40,7 @@ def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) ->
     got = _routed(rows, brief, dims)
     kept = [{"evidence": f"raises {f['need']}: {f['text']}", "rule": f["key"], "file": _fact_file(f["key"], got)}
             for f in got["facts"] if f["declared"]]
-    held = [{"evidence": f"routing candidate {name} holds at tier {got['tier']}", "rule": name, "file": ""}
-            for name in got["held"]]
+    held = [{"evidence": held_evidence(name, got["tier"]), "rule": name, "file": ""} for name in got["held"]]
     return (_numbered("kept", kept) + _numbered("check", _check_entries(brief, rules)) + _numbered("candidate", held))
 
 
@@ -54,7 +53,7 @@ def _routed(rows, brief, dims):
     listed = {**brief, "checks": ()} if outline else brief
     span = {**dims, "span": dims["span"] + len(relied)} if outline else dims
     tier = build_tier(rows, needs(span)) if rows else 0
-    return {**routed(rows, listed, span, tier), "tier": tier, "relied": relied}
+    return {**routed(listed, span, tier), "tier": tier, "relied": relied}
 
 
 def _fact_file(key, got):
@@ -96,6 +95,8 @@ def _typed(item, answer, scope):
     if answer["verdict"] not in allowed:
         return [("item-verdict", (f"item {item['id']}: verdict {answer['verdict']!r} is not one of "
                                   f"{', '.join(allowed)}"))]
+    if item["kind"] == "candidate" and answer["verdict"] == "keep" and answer["reason"] not in KEEP_REASONS:
+        return [("item-verdict", f"item {item['id']}: keep takes reason {KEEP_NAMES}, not {answer['reason']!r}")]
     return _command(item, answer, scope["checks"]) + _file(item, answer, scope["files"])
 
 

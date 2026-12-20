@@ -21,7 +21,7 @@ from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_pr
 from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
-from pd.rules.pushback import answer_problems, pushback_problems, routed, tier_mix
+from pd.rules.pushback import answer_problems, held_evidence, pushback_problems, routed, tier_mix
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
 from pd.rules.tiers import choose
@@ -92,7 +92,7 @@ def _open_items(stages):
 
 
 def _open_candidates(sid, s):
-    return [{"evidence": f"routing candidate {c} holds at tier {s['tier']['tier']}", "rule": c, "file": "", "stage": sid}
+    return [{"evidence": held_evidence(c, s["tier"]["tier"]), "rule": c, "file": "", "stage": sid}
             for c in s["held"] if answer_problems(sid, {**s, "held": [c]})]
 
 
@@ -469,7 +469,7 @@ def _stage_tiers(rows, found):
 def _tiered(rows, s):
     pick, _ = choose(rows, "build", needs(s["dims"]), STILL, False)
     brief_pick, _ = choose(rows, "brief", needs(s["dims"]), STILL, False)
-    return {**s, "tier": pick, "brief_tier": brief_pick, **routed(rows, s["brief"], s["dims"], pick["tier"])}
+    return {**s, "tier": pick, "brief_tier": brief_pick, **routed(s["brief"], s["dims"], pick["tier"])}
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:

@@ -71,8 +71,10 @@
         "answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["candidate", "answer"],
           "properties": {
-            "candidate": {"enum": ["one-fact", "band-edge", "unconnected", "no-pattern-crossing", "internals-modules"]},
-            "answer": {"enum": ["split", "pattern found", "fact dropped", "keep"]}, "reason": {"type": "string"}}}},
+            "candidate": {"enum": ["top-step", "one-fact", "band-edge", "unconnected", "no-pattern-crossing",
+                                   "internals-modules"]},
+            "answer": {"enum": ["split", "pattern found", "fact dropped", "keep"]},
+            "reason": {"type": "string", "description": "Free text: prose a reviewer reads for an old candidate; for top-step answered keep, one of the typed keep reasons one contract, atomic change or security boundary (KEEP_REASONS in pd/rules/pushback.py), which plan-check matches exactly."}}}},
         "item_answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["id", "verdict", "reason", "command", "file"],
           "properties": {"id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},

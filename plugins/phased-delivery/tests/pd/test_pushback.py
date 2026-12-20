@@ -3,7 +3,6 @@
 import pytest
 
 from pd.rules.items import item_problems, merged_answers, with_cover
-from pd.rules.load import NEEDS
 from pd.rules.pushback import routed
 
 
@@ -12,15 +11,14 @@ def load(semantics):
             "relies_on": [], "semantics": list(semantics), "after_run": False, "retires": []}
 
 
-@pytest.mark.parametrize("semantics, one_fact", [(["secrets"], True), (["secrets", "permissions"], True)])
-def test_one_fact_shared_flag(semantics, one_fact):
-    rows = [{"tier": t, "premium": False, "ratings": dict.fromkeys(NEEDS, 3 * t)} for t in (0, 1)]
-    # secrets and permissions are the one security concern, so dropping it alone lowers the tier
-    b = {"kind": "integration", "provides": [], "uses": [], "checks": ["c"],
+@pytest.mark.parametrize("span, context_lines, held", [(9, 2999, []), (10, 0, ["top-step"]), (0, 3000, ["top-step"])])
+def test_one_fact_shared_flag(span, context_lines, held):
+    # top-step is the only candidate, held exactly when comprehension (span 10) or context (3000 lines) needs 2
+    b = {"kind": "internals", "provides": [], "uses": [], "checks": ["c"],
          "files": [{"path": "app/views.py", "action": "edit", "role": "r", "lines": "under 30"}],
-         "load": load(semantics=semantics)}
-    dims = {"reasoning": 0, "span": 0, "modules": 0, "context_lines": 0, "thinking": 1}
-    assert ("one-fact" in routed(rows, b, dims, 1)["held"]) == one_fact
+         "load": load(semantics=["secrets"])}
+    dims = {"reasoning": 0, "span": span, "modules": 2, "context_lines": context_lines, "thinking": 1}
+    assert routed(b, dims, 1)["held"] == held
 
 
 def test_unanswered_item_problem_quotes_the_item():
