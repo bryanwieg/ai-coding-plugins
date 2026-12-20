@@ -36,7 +36,9 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
-    planning.json, its gate and findings None for the driver's gate to fill."""
+    planning.json, its gate and findings None for the driver's gate to fill.
+
+    An ask's `resume` true beside after is accepted; the step still forks that folder's session."""
     step = ask.get("step") or "draft"
     after = ask.get("after")
     # each later step its own run folder after the draft's label (D2)
@@ -173,7 +175,10 @@ def _record(ctx, job, result, outcome):
            "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"],
            "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
-           "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session}
+           "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session,
+           "folder": os.path.relpath(job["folder"], ctx.plan_dir), "ended": utc(ctx.clock.now()),
+           "pick": f"{pair['model']} {pair['effort']}", "cache": result.cache, "cache_write": result.cache_write,
+           "mode": pair["session"]["mode"], "seen": {}}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
     save_json(path, {**doc, "runs": [*doc["runs"], run]})

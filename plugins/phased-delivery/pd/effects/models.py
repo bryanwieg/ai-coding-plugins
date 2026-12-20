@@ -40,6 +40,8 @@ class CallResult(NamedTuple):
     structured: object = None  # the result event's structured_output, from a call given a --json-schema
     cache_read: int | str = UNKNOWN
     session_id: str | None = None  # the claude session of a call given pair's session key
+    cache_write: int | str = UNKNOWN  # cache creation tokens of every model
+    cache: str | None = None  # the prompt cache lifetime the call ran with
 
 
 class _Step(NamedTuple):
@@ -69,7 +71,8 @@ class Models:
         """Run one call of agent, a key of AGENTS, with its guide and shared-guidance files as the system prompt and the
         input lines, at pair's model, effort and cap_usd;
         pair's json_schema, when given, is the output's --json-schema and its tools the call's tools; pair's deny_reads,
-        when given, are absolute folder paths, glob characters allowed, that the call may not read.
+        when given, are absolute folder paths, glob characters allowed, that the call may not read; its deny_files,
+        when given, absolute file paths, glob characters allowed, that the call may not read.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.

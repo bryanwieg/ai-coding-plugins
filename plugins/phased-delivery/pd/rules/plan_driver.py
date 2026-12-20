@@ -36,12 +36,16 @@ class PlanState(NamedTuple):
     plan: plan.json, None before level 1 wrote it; phases: {phase number: {stage id: stage file}} of each phase
     folder holding a phase.json; planning: planning.json, its runs' gate the gate's errors and findings the
     review's; last: the previous action's outcome, None at the start of a run; size: full or quick; settings:
-    build.json's keys.
+    build.json's keys; now: the driver clock's epoch seconds.
 
     last is the previous action's args with its kind, updated by what carrying it out found: result (planner_call's,
     failed when the gate failed), problems (the gate's or the last full check's errors), findings (a review's),
     questions, outside; a halt the effects raised goes in as halt: {reason, detail}. args["run"] carries the run's
-    tries: {layer key: failed tries}.
+    tries: {layer key: failed tries}; a layer key is `<layer>[ NN] draft|files|revise`.
+
+    A call's args may also hold resume {after: the layer session run's call folder, pick: its `model effort`} for a
+    re-entry or retry on that session, or step_up {from: the session's pick, failed: the problem lists of the 3 failed
+    tries}; no rule sets them yet.
     """
     plan: dict | None
     phases: dict
@@ -49,6 +53,7 @@ class PlanState(NamedTuple):
     last: dict | None
     size: str
     settings: dict
+    now: float
 
 
 def next_plan_action(state: PlanState) -> Action:

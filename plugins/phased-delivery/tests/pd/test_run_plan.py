@@ -178,7 +178,7 @@ def test_files_request_the_driver_could_not_list_goes_to_a_plan_revise():
     def after(listed, tried):
         last = {"kind": "outline", "layer": "outline", "phase": "01", "result": "files", "findings": [finding],
                 "listed": listed, "up": 0, "run": {"tries": {"outline 01": tried}}}
-        act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}))
+        act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}, 0.0))
         return act.kind, act.args.get("layer"), act.args.get("up"), act.args.get("reason")
     assert after(True, 0) == ("outline", "outline", 0, None)
     assert after(False, 0) == ("revise", "plan", 0, None)
@@ -196,7 +196,7 @@ def finding(when, text):
 
 def step(runs, last=None):
     """The next action's kind, layer, phase and its findings' evidence, from planning.json's runs and last."""
-    act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}))
+    act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}, 0.0))
     return act.kind, act.args.get("layer"), act.args.get("phase"), [f["evidence"] for f in act.args.get("findings", [])]
 
 
@@ -217,7 +217,7 @@ def test_revise_answering_with_a_files_request_keeps_the_reviews_findings():
             ran("outline", "files", "01", [asked], listed=True)]
     last = {"kind": "revise", "layer": "outline", "phase": "01", "review": True, "result": "files",
             "findings": [asked], "listed": True, "up": 1, "run": {"tries": {}}}
-    act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}))
+    act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}, 0.0))
     assert (act.kind, act.args["review"], act.args["up"]) == ("revise", True, 1)
     assert [f["evidence"] for f in act.args["findings"]] == ["the review", "the request"]
 

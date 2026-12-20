@@ -129,3 +129,19 @@ def sweep_configs(runs_dir: str) -> list[str]:
             close_config(folder)
             closed.append(folder)
     return closed
+
+
+def copy_out(config: str, kept: str, ids: list[str]) -> list[str]:
+    """Copy each session of ids, its <id>.jsonl and <id>/ folder under config's projects/, into kept's projects/:
+    the paths copied."""
+    return []
+
+
+def copy_in(kept: str, config: str) -> list[str]:
+    """Copy kept's projects/ tree into config's projects/: the paths copied."""
+    return []
+
+
+def sweep_kept(kept: str, now: float, older_than: float | None) -> list[str]:
+    """Remove each kept session older than older_than seconds at now, every one for None: the paths removed."""
+    return []

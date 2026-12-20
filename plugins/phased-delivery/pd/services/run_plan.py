@@ -55,7 +55,7 @@ def _loop(ctx):
 def _state(ctx, last):
     plan = _read(ctx.plan_dir, "plan.json")
     return PlanState(plan, _phases(ctx.plan_dir, plan), _read(ctx.plan_dir, "planning.json") or EMPTY_PLANNING, last,
-                     ctx.args.size, ctx.settings)
+                     ctx.args.size, ctx.settings, ctx.clock.now())
 
 
 def _phases(plan_dir, plan):
