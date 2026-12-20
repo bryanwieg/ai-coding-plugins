@@ -161,3 +161,16 @@ def test_small_stages_merge_or_combine(stages, found):
     assert [(x["kind"], x["where"]) for x in got if x["kind"].startswith("small")] == found
     # a small stage is not counted by layers
     assert not found or "layers" not in {x["kind"] for x in got}
+
+
+def test_equal_file_names_in_different_folders_are_different_modules():
+    def kinds_of(*stages):
+        staged = {f"01.{i}": s for i, s in enumerate(stages, 1)}
+        plan = {"phases": [{"phase": "01", "dir": "01-one", "kind": "work"}]}
+        got = shape_problems(plan, staged, {sid: i for i, sid in enumerate(staged)})
+        return [(x["kind"], x["where"], x["msg"]) for x in got if x["kind"].startswith("small")]
+    assert not [k for k in kinds_of(small("pkg_a/__init__.py"), small("pkg_b/__init__.py")) if k[0] == "small-stage"]
+    combined = kinds_of(small("a/utils.py"), small("b/utils.py"), small("c/utils.py"))
+    assert not [k for k in combined if k[0] == "small-combine" and "01.3" in k[2]]
+    assert [k[:2] for k in kinds_of(small("pd/load.py"), small("tests/test_load.py"))] == [("small-stage", "01.1"),
+                                                                                          ("small-stage", "01.2")]

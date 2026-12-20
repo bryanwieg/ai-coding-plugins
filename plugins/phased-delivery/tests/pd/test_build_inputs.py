@@ -7,6 +7,7 @@ import pytest
 
 from pd.effects.system import Git, Runner
 from pd.services import inputs
+from pd.services import load as service
 
 
 def load(retires, semantics):
@@ -34,3 +35,42 @@ def test_build_inputs_name_the_concerns_to_recheck(tmp_path, monkeypatch, retire
     ctx = SimpleNamespace(pdir=str(pdir), top=str(top), git=Git(str(top), Runner()), instructions="- Project: none")
     items, _ = inputs._build(ctx, "01.1", [])
     assert [i["text"] for i in items if i["name"] == "re-check"] == expected
+
+
+def test_one_build_try_reads_the_repository_once(tmp_path):
+    """The Re-check line and the routing's concerns, on separate Git objects of one repository, list the tree at the
+    start commit at most once and run no grep twice."""
+    seen = []
+
+    class Recording(Runner):
+        def run(self, cmd, cwd, *args, **kwargs):
+            seen.append(cmd[3:])
+            return super().run(cmd, cwd, *args, **kwargs)
+    top = tmp_path / "repo"
+    pdir = top / "plan" / "01-demo"
+    pdir.mkdir(parents=True)
+    for name in ("a", "b"):
+        (top / "src").mkdir(exist_ok=True)
+        (top / "tests").mkdir(exist_ok=True)
+        (top / "src" / f"{name}.py").write_text("x\n")
+        (top / "tests" / f"test_{name}.py").write_text("x\n")
+    env = ["-c", "user.email=t@e.x", "-c", "user.name=t"]
+    for args in (["init", "-q"], ["add", "-A"], [*env, "commit", "-q", "-m", "base"]):
+        subprocess.run(["git", "-C", str(top), *args], check=True)
+    start = subprocess.run(["git", "-C", str(top), "rev-parse", "HEAD"], check=True, capture_output=True,
+                           text=True).stdout.strip()
+    brief = {"files": [{"path": f"src/{n}.py", "action": "edit", "role": "r", "lines": "under 30"} for n in "ab"],
+             "checks": ["c"], "behaviour": [], "load": load(["x"], []), "revision": 1}
+    (pdir / "01.1.json").write_text(json.dumps({"brief": brief, "record": {}}))
+    (pdir / "phase.json").write_text(json.dumps({"brief": {}, "record": {"start_commit": start}}))
+    service._KEPT.clear()
+    runner = Recording()
+    ctx = SimpleNamespace(pdir=str(pdir), top=str(top), git=Git(str(top), runner), instructions="- Project: none")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(inputs, "_stage_call", lambda ctx, sid, items: (items, []))
+        items, _ = inputs._build(ctx, "01.1", [])
+    routed = service.concerns(brief, Git(str(top), runner), start)
+    assert [i["text"] for i in items if i["name"] == "re-check"] == ["- Re-check: retires"] and routed == ["retires"]
+    listings = [c for c in seen if c[:3] == ["ls-tree", "-r", "--name-only"] and len(c) == 4 and c[3] == start]
+    greps = [c for c in seen if c[:2] == ["grep", "-l"] and start in c]
+    assert len(listings) <= 1 and len(greps) == len({tuple(c) for c in greps})

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import types
 from unittest import mock
 
 import pytest
@@ -210,3 +211,19 @@ def test_small_stage_brief_written_by_the_driver_or_the_brief_call(repo, build, 
     record = json.loads((repo / "plan" / P1 / "01.2.json").read_text()).get("record", {})
     assert ("brief-01.2" in labels) == (not driver)
     assert record.get("brief_by") == ("driver" if driver else None)
+
+
+@pytest.mark.parametrize("count, thinking", [(8, 3), (3, 1), (1, 0)])
+def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
+    """An outline of a phase entry planning 1500 lines or more is needed at thinking 3, which selects a high row."""
+    from pd.effects.system import Git, Runner
+    from pd.rules import tiers
+    from pd.services.run_plan import _outline_needs
+    entry = {"files": [{"path": f"app/n{i}.py", "action": "create", "lines": "over 150"} for i in range(count)],
+             "provides": []}
+    ctx = types.SimpleNamespace(git=Git(str(repo), Runner()))
+    got = _outline_needs(ctx, entry)
+    assert got["thinking"] == thinking
+    rows = json.loads(TABLE.read_text())["candidates"]
+    pick, _ = tiers.choose(rows, "outline", got, {"up": 0, "down": 0, "premium_cap_usd": 0.0}, False)
+    assert thinking < 3 or pick["effort"] == "high"

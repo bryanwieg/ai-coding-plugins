@@ -31,3 +31,10 @@ CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
 def test_choose_table(rows, role, given, asking, fast, want):
     pick, why = tiers.choose(rows, role, given, asking, fast)
     assert (pick["model"], pick["effort"]) == want and why
+
+
+def test_step_down_to_step_0_is_not_paced():
+    """With room in the week (fast), a build stepped down to step 0 is not swapped back to the fast row."""
+    picks = [tiers.choose(ROWS, "build", given, asking, True)[0] for given, asking in (
+        (needs(1, 0, 1), asked(down=1)), (needs(0, 0, 1), asked(down=1)), (needs(0, 0, 1), asked()))]
+    assert [(p["model"], p["effort"]) for p in picks] == [("haiku", "high"), ("haiku", "high"), ("sonnet", "medium")]

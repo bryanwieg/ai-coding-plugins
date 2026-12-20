@@ -129,3 +129,21 @@ def test_documentation_and_comments_only_files_carry_no_load(tmp_path):
              {"path": "app/core.py", "action": "edit", "lines": "30-150", "comments_only": True}]
     only = {**wide, "files": files, "uses": ["g"], "load": {**wide["load"], "after_run": True}}
     assert service.dimensions(only, Git(str(tmp_path), Runner()), base) == dict.fromkeys(service.DIMENSIONS, 0)
+
+
+def test_driver_brief_with_empty_checks_and_tested_files_is_not_untested(tmp_path):
+    # sorted paths a, b, c, d: repository() gives a and d a test
+    paths = ["app/a.py", "app/b.py", "app/c.py", "app/d.py"]
+    gone = briefs()[2]
+    load = {**gone["load"], "retires": []}
+
+    def brief(*edited):
+        return {**gone, "files": [{"path": p, "action": "edit", "lines": "under 30"} for p in edited],
+                "behaviour": [], "context": {"code_read": []}, "load": load, "checks": []}
+    base = repository(tmp_path, [brief(*paths)])
+    git = Git(str(tmp_path), Runner())
+    tested, bare = brief("app/a.py", "app/d.py"), brief("app/a.py", "app/b.py")
+    assert service.concerns(tested, git, base, True) == []
+    assert service.concerns(tested, git, base, False) == ["untested"]
+    assert service.concerns(bare, git, base, True) == ["untested"]
+    assert service.dimensions(tested, git, base, False)["thinking"] == service.dimensions(tested, git, base, True)["thinking"] + 1

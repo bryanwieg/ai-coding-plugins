@@ -70,3 +70,11 @@ def test_candidate_item_keep_takes_a_typed_reason(verdict, reason, kinds):
     answer = {"id": "c1", "verdict": verdict, "reason": reason, "command": "", "file": ""}
     found = item_problems("f", "01.1", [item], [answer], {"files": [], "checks": []})
     assert [x["kind"] for x in found] == kinds
+
+
+def test_pattern_found_does_not_answer_a_candidate_item():
+    item = {"id": "c1", "kind": "candidate", "evidence": "e", "rule": "top-step", "file": ""}
+    answer = {"id": "c1", "verdict": "pattern found", "reason": "one contract", "command": "", "file": ""}
+    found = item_problems("f", "01.1", [item], [answer], {"files": [], "checks": []})
+    assert [x["kind"] for x in found] == ["item-verdict"]
+    assert found[0]["msg"].endswith("is not one of fact dropped, keep")
