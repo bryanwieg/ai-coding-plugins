@@ -203,3 +203,31 @@ def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
     del doc["record"]["attempts"][0]["session"]
     (phase / "01.1.json").write_text(json.dumps(doc))
     assert calls.fork_ask(ctx, "01.1", pair) == {}
+
+
+@pytest.mark.parametrize("named, confirmed, halts", [
+    ("D3", True, False), ("D3", False, True), ("D9", True, True), ("D4", True, True), (None, True, True)])
+def test_stopped_fix_naming_a_phase_decision_is_noted_only_when_the_reviser_confirms(
+        tmp_path, monkeypatch, named, confirmed, halts):
+    stopped = {"result": "stopped", "reason": {"needs": "n", "paths": [], "why": "D3 excludes the split",
+                                               "decision": named}}
+    script = [("review", "done", reports(finding("01.1", "a.py", 1))),
+              ("code-reviewer", "done", reports()),
+              ("fix-01.1", "accepted", nothing, stopped),
+              ("revise", "unchanged", nothing, {"decision_confirmed": confirmed})]
+    ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, script)
+    decisions = [{"id": "D3", "text": "t", "phases": ["01"]}, {"id": "D4", "text": "t", "phases": ["02"]}]
+    monkeypatch.setattr(review_fix, "read_plan", lambda _dir: SimpleNamespace(plan={"decisions": decisions}))
+    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
+    if halts:
+        with pytest.raises(review_fix.Halt) as halted:
+            review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+        assert halted.value.reason == "practice-unresolved"
+    else:
+        review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+        entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
+        assert [e["status"] for e in entries] == ["noted"]
+    waived = [f.get("waived") for f in json.loads((phase / "review.json").read_text())["findings"]]
+    assert waived == [None if halts else {"decision": "D3", "why": "D3 excludes the split"}]
+    problem = log.calls[-1][0]["extra"][0]
+    assert f"decision named: {'D3' if named == 'D3' else 'none'}" in problem

@@ -74,3 +74,22 @@ def test_one_build_try_reads_the_repository_once(tmp_path):
     listings = [c for c in seen if c[:3] == ["ls-tree", "-r", "--name-only"] and len(c) == 4 and c[3] == start]
     greps = [c for c in seen if c[:2] == ["grep", "-l"] and start in c]
     assert len(listings) <= 1 and len(greps) == len({tuple(c) for c in greps})
+
+
+@pytest.mark.parametrize("phases, expected", [
+    ([["01"], ["02"]], ["- D1: first"]),
+    ([["02"], ["all"]], ["- D2: second"]),
+    ([["02"], ["03"]], ["none"]),
+])
+def test_structure_review_lists_the_decisions_of_its_phase(tmp_path, monkeypatch, phases, expected):
+    pdir = tmp_path / "01-demo"
+    (tmp_path / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-demo"}]}))
+    decisions = [{"id": "D1", "text": "first", "phases": phases[0]}, {"id": "D2", "text": "second", "phases": phases[1]}]
+    monkeypatch.setattr(inputs, "read_plan", lambda _dir: SimpleNamespace(plan={"decisions": decisions}))
+    monkeypatch.setattr(inputs, "phase_record", lambda _ctx: {"start_commit": "HEAD"})
+    monkeypatch.setattr(inputs, "_conventions", lambda _ctx: ("conventions", "x", []))
+    monkeypatch.setattr(inputs, "_phase_pack", lambda _ctx, _skip: "")
+    ctx = SimpleNamespace(pdir=str(pdir), plan_dir=str(tmp_path), instructions="- Project: none")
+    items, _ = inputs._review(ctx, "structure", [])
+    lines = [i["text"].strip() for i in items if i["name"] == "decisions"]
+    assert lines == ["- Decisions of the phase:", *expected]
