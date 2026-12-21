@@ -11,6 +11,7 @@ from pd.rules.stamps import seconds_of
 
 NOTE = "Review round 1, at build: "  # the driver's own notes in phase.json's brief
 WITHIN = 3000  # D5: seconds a layer session stays resumable after its run ended
+DOCS = ("spec", "design")  # entry_hashes' keys of the documents
 
 
 def plan_slice(plan: dict, phase: str) -> dict:
@@ -79,6 +80,16 @@ def _cut(key: str, entry, phase: str):
     return entry if holds else False
 
 
+def stale_keys(plan: dict, phase: str, seen: dict[str, str], now: dict[str, str]) -> list[str]:
+    """The keys of phase's own plan.json entries whose hash differs between seen and now: its phase entry, the
+    decisions and outcomes of its slice, and an entry since removed; never a document, another phase's entry, an
+    outline or a stage."""
+    entries = _entries(plan, {})
+    keys = [k for k in changed_entries(seen, now) if k not in DOCS and not k.startswith("outline ") and "." not in k]
+    return [k for k in keys if (k == f"phase {phase}" if k.startswith("phase ")
+                                else _cut(k, entries.get(k), phase) is not False)]
+
+
 def changed_lines(plan: dict, outlines: dict, phase: str | None, keys: list[str], docs: dict) -> list[str]:
     """The Changed input lines for keys, cut to phase's slice and outline; all of them for None."""
     entries = _entries(plan, outlines)
@@ -106,6 +117,17 @@ def last_run(runs: list[dict], layer: str, phase: str | None, accepted: bool) ->
     found = [i for i, x in enumerate(runs) if (x["layer"], x.get("phase")) == (layer, phase)
              and x.get("step") != "check" and (x["result"] == "accepted" or not accepted)]
     return found[-1] if found else -1
+
+
+def session_tries(runs: list[dict], layer: str, phase: str | None) -> list[str]:
+    """The folders of the tries of layer's revise for phase that ran in the session of the last of them: the runs
+    of layer for phase after the last accepted review of phase that record that session. A retry resumes the failed
+    try's session and still holds what that try read; a step-up try or a fresh revise holds another session, so the
+    tries before it are left out, as are the reads made before the review's findings were given."""
+    reviewed = last_run(runs, review_layer(phase), phase, True)
+    tries = [r for r in runs[reviewed + 1:] if (r["layer"], r.get("phase")) == (layer, phase)]
+    session = tries[-1].get("session") if tries else None
+    return [r["folder"] for r in tries if session and r.get("session") == session and r.get("folder")]
 
 
 def is_check(r: dict, review: str, phase: str | None) -> bool:

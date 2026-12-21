@@ -16,6 +16,7 @@ from test_run_throughs import BUILD, call_labels, fake_env, git
 
 from pd.cli import run_phase, run_plan, select_models
 from pd.rules.plan_driver import PlanState, next_plan_action
+from pd.rules.plan_entries import entry_hashes
 from pd.services.models import Routing
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -119,6 +120,8 @@ def test_plan_listed_internal_contract_dropped(repo):
     record = planning(repo)
     assert [{k: d[k] for k in ("phase", "name")} for d in record["dropped"]] == [{"phase": "01", "name": "unused_helper"}]
     assert record["dropped"][0]["at"] and record["halt"] is None
+    # the outline retry ran after the drop, so its run saw phase 01's entry as the driver left it: a rerun calls nothing
+    assert plan(repo, [], "--size", "quick").returncode == 0 and prompts(repo) == []
 
 
 def test_plan_json_size_follows_the_size_option(repo):
@@ -128,6 +131,39 @@ def test_plan_json_size_follows_the_size_option(repo):
     result = plan(repo, [REVIEW] * 3)  # the rerun after a rescore: the reviews the quick run skipped
     assert result.returncode == 0, result.stderr
     assert json.loads((repo / "plan" / "plan.json").read_text())["size"]["verdict"] == "full"
+
+
+def test_rerun_outlines_a_phase_again_when_its_plan_entries_changed_since(repo):
+    """A phase whose plan.json entries changed after its outline was accepted is outlined again before its review."""
+    assert plan(repo, QUICK, "--size", "quick").returncode == 0
+    path = repo / "plan" / "plan.json"
+    held = json.loads(path.read_text())
+    decided = [{**d, "reason": "one process only"} for d in held["decisions"]]  # D1 is in every phase's slice
+    path.write_text(json.dumps({**held, "decisions": decided}))
+    result = plan(repo, [REVIEW, outline(P1), REVIEW, outline("02-p/"), REVIEW])
+    assert result.returncode == 0, result.stderr
+    layers = [(r["layer"], r["phase"]) for r in planning(repo)["runs"]][3:]
+    assert layers == [("architecture", None), ("outline", "01"), ("outline-review", "01"), ("outline", "02"),
+                      ("outline-review", "02")]
+
+
+def test_stale_outline_is_one_whose_own_plan_entries_differ_from_what_its_run_saw():
+    built = PLANNED["plan.json"]
+    now = entry_hashes(built, {}, {"spec": "the spec"})
+
+    def after(seen, hashes=now):
+        outlined = {"layer": "outline", "phase": "01", "result": "accepted", "findings": None,
+                    **({} if seen is None else {"seen": {**now, **seen}})}
+        runs = [ran("plan", "accepted"), ran("architecture", "accepted", findings=[]), outlined]
+        state = PlanState(built, {"01": {}, "02": {}}, {"runs": runs}, None, "full", {}, 0.0, hashes)
+        return next_plan_action(state).args["layer"]
+    assert after({}) == "outline-review"
+    assert after({"phase 01": "older"}) == after({"D1": "older"}) == after({"O1": "older"}) == "outline"
+    assert after({"D9": "removed since"}) == "outline"
+    # another phase's entry, a document and the outline's own stages are not the phase's plan entries
+    assert after({"phase 02": "older", "spec": "older", "outline 01": "older", "01.1": "older"}) == "outline-review"
+    assert after(None) == "outline-review"  # a run stamped before 0.63.0 saw nothing to compare
+    assert after({"phase 01": "older"}, None) == "outline-review"
 
 
 def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):

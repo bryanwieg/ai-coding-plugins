@@ -22,7 +22,8 @@ from pd.services.inputs import conventions_line
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.plan_revise import amend_run, answer_lines, answered, call_args, plan_docs, reviewed
-from pd.services.plan_sessions import changed_input, phase_stages, read_json, read_planning, resumable, stamp_runs
+from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
+                                       resumable, stamp_runs)
 from pd.services.planner_call import LAYER_ROLES, planner_call
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, say, utc
@@ -74,7 +75,7 @@ def _loop(ctx):
 def _state(ctx, last):
     plan = read_json(ctx.plan_dir, "plan.json")
     return PlanState(plan, phase_stages(ctx.plan_dir, plan), read_planning(ctx.plan_dir), last, ctx.args.size,
-                     ctx.settings, ctx.clock.now())
+                     ctx.settings, ctx.clock.now(), plan_hashes(ctx.plan_dir, plan_docs(ctx)))
 
 
 def _carry(ctx, action):

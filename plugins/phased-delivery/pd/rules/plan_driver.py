@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
 from pd.rules.plan import brief_items
-from pd.rules.plan_entries import is_check, last_run, layer_session, review_layer
+from pd.rules.plan_entries import is_check, last_run, layer_session, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
 
 # The steps an action names, in the order a plan takes them.
@@ -65,6 +65,7 @@ class PlanState(NamedTuple):
     size: str
     settings: dict
     now: float
+    hashes: dict | None = None  # the plan folder's entry hashes now, as a run's `seen` stamp holds them; None: unknown
 
 
 def next_plan_action(state: PlanState) -> Action:
@@ -280,9 +281,18 @@ def _pending(state, phase, run, extra):
     return _revise(state, phase, now, run, {"verdicts": verdicts, **extra, "now": now, "fresh": True})
 
 
+def _stale(state, phase):
+    """Whether phase's own plan.json entries changed after its outline was accepted: they differ from what its last
+    accepted outline run saw. Never with the hashes unknown or for a run stamped with none, as one planned before
+    0.63.0."""
+    seen = (_done(state.planning, "outline", phase) or {}).get("seen")
+    return bool(state.hashes and seen and stale_keys(state.plan, phase, seen, state.hashes))
+
+
 def _forward(state, run, extra):
     """The first step not taken yet: level 1, its review and revise, then each phase's outline, its review and
-    revise, then the check."""
+    revise, then the check. A phase whose plan entries changed after its outline was accepted is outlined again
+    first, so neither its review nor the check reads an outline older than the plan."""
     full, planning = state.size == "full", state.planning
     if state.plan is None:
         return _call(state, "plan", None, run, extra)
@@ -298,7 +308,7 @@ def _forward(state, run, extra):
         moved = _moved(state, n)
         if step := _pending(state, n, run, extra):
             return step
-        if n not in state.phases or _result(planning, "outline", n) != "accepted" or moved:
+        if n not in state.phases or _result(planning, "outline", n) != "accepted" or moved or _stale(state, n):
             return _call(state, "outline", n, run, {**extra, "findings": _kept(planning, n) + moved})
         if full and _done(planning, "outline-review", n) is None:
             return _call(state, "outline-review", n, run, extra)

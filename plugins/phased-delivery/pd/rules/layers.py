@@ -7,6 +7,9 @@ from pd.rules.stage_checks import problem
 
 F = "plan.json"
 CONTRACTS = "phase-contracts"
+# what the plan call does about an outcome with no work phase; plan-format.md's `outcomes` entry says the same
+OUTCOME_FIX = ("name the work phase whose stages deliver it, or remove an outcome that only says what the "
+               "documentation holds: the docs phase covers documentation without an outcome")
 LEVELS = frozenset({"skeleton", "interfaces"})  # the levels that provide a contract to another module
 PLAN_ONLY = frozenset({"id", "phase", "departure", "ref", "registry", "existing", "shape", "shape-near"})  # plan.json's own rules, which need no stage
 
@@ -30,10 +33,10 @@ def _phase_fields(work):
 
 def _outcome_phases(plan, work):
     names = {ph["phase"] for ph in work}
-    unnamed = [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names no phase")
+    unnamed = [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names no phase; {OUTCOME_FIX}")
                for x in plan["outcomes"] if "phase" not in x]
     return unnamed + [problem(F, x["id"], CONTRACTS, f"outcome {x['id']} names phase {x['phase']}, which is not a "
-                                                     "work phase of the plan")
+                                                     f"work phase of the plan; {OUTCOME_FIX}")
                       for x in plan["outcomes"] if "phase" in x and x["phase"] not in names]
 
 

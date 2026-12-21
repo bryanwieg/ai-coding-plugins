@@ -39,6 +39,18 @@ def test_report_lines_show_revise_and_step_up(tmp_path):
         "outline 01 step-up: ran on p2, left m high, 3 failed tries, accepted"]
 
 
+def test_report_line_of_a_revise_that_failed_its_gate_gives_its_problems_and_no_verdict(tmp_path):
+    """A try that failed the answer gate went to no check: `unchecked` and `fresh revise` would say it did."""
+    failed = run("outline", "01", step="draft", result="failed", gate=[{"msg": "a"}, {"msg": "b"}],
+                 revise={"review": "outline-review", "session": "author", "why": "within the hour"},
+                 answers=[{"id": "OR01-1", "answer": "changed"}])
+    runs = [run("outline-review", "01", findings=[{"id": "OR01-1", "type": "bug"}]), failed]
+    (tmp_path / "planning.json").write_text(json.dumps({"runs": runs, "halt": None, "halts": []}))
+    lines = [x.strip().removeprefix("- ") for x in planning_report(str(tmp_path)) if " revise (" in x]
+    assert [x.split(": ", 1)[1] for x in lines] == [
+        "1 changed, 0 disputed, answers [OR01-1 bug], gate failed, 2 problems, cache 7 read / 3 written"]
+
+
 def test_check_runs_are_not_plan_review_rounds(tmp_path):
     plan_dir = tmp_path / "plan"
     plan_dir.mkdir()

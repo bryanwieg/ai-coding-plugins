@@ -113,6 +113,17 @@ def test_plan_only_check(tmp_path):
     assert code == 1 and errors(rows) == {"existing"}, rows
 
 
+@pytest.mark.parametrize("owner", ["02", None])
+def test_outcome_outside_a_work_phase_is_refused_with_what_to_do_about_it(tmp_path, owner):
+    """An outcome owned by the docs phase, or by none, names its fix: a documentation outcome is removed."""
+    plan = changed(layered)["plan.json"]
+    plan["outcomes"][0].pop("phase") if owner is None else plan["outcomes"][0].update(phase=owner)
+    code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
+    said = [x["msg"] for x in rows if x["kind"] == "phase-contracts" and x["where"] == "O1"]
+    assert code == 1 and len(said) == 1, rows
+    assert "name the work phase whose stages deliver it, or remove an outcome that only says what the" in said[0]
+
+
 def gated(f):
     """Phases 01 and 02 outlined, the docs phase 03 not written yet, O1 owned by phase 02."""
     phased({"01": [], "02": ["01"], "03": ["01", "02"]}, {"02.1": work("two", "app/two.py", ["check_rate"])})(f)

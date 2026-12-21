@@ -134,7 +134,11 @@ reading file, [reading.md](../../shared-guidance/reading.md). A planning call
 may not read the call folders under the plan folder's `runs/` or of its own
 run; the run's `claude-config` stays readable. It writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
-writes each phase's outline, gates it and runs the outline review. Stage
+writes each phase's outline, gates it and runs the outline review. A phase
+whose own `plan.json` entries (its phase entry, a decision or an outcome of
+its slice) changed after its outline was accepted is outlined again before
+its review or the final check: on a rerun with `--size full` after a quick
+plan, for one, when the architecture revise changed them. Stage
 briefs are written later, by the build driver's prepare step. A planning
 call takes a draft step, then an items step in the same session that
 answers the readers, routing candidates or items the draft raised; a draft
@@ -149,7 +153,10 @@ now finding by it, `changed` naming the entries it changed or `disputed`
 naming the `path:line` that shows the finding false. The driver gates the
 answers by script: a missing answer, a `changed` entry that did not change, a
 `disputed` answer with no line, or a listed repository file the revise did not
-open fails the revise like any gate problem. A revise that passes is judged
+open fails the revise like any gate problem. The reads of every try of the
+revise's session since the review count, so a resumed retry need not read a
+file again; a step-up try and a fresh revise are new sessions and read each
+listed file themselves. A revise that passes is judged
 by the reviewer check, a step of the review's own session (a new session of
 the review's agent after 50 minutes), which gives each answer a verdict
 (`resolved` or `not resolved`, `withdrawn` or `upheld`) and any new now

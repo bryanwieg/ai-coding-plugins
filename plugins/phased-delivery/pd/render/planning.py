@@ -144,19 +144,23 @@ def _fresh_ran(runs, i, review):
 
 
 def _revise_line(runs, i):
+    """The line of revise run i: its answers with the check's verdict of each and whether the fresh revise ran; a
+    try that failed its gate went to no check, so its line says `gate failed` and gives no verdict word."""
     x = runs[i]
     rev = x["revise"]
     review = rev.get("review")
+    failed = x.get("result") == "failed"
     verdicts = {}
     for v in _check_verdicts(runs, i, review):
         verdicts.setdefault(v.get("id"), v.get("verdict"))
     answers = x.get("answers") or []
     counts = Counter(a.get("answer") for a in answers)
     before = [r for r in runs[:i] if _of(review, x.get("phase"), r)]
-    shown = "; ".join(f"{a.get('id')} {_type_of(before, a.get('id'))} {verdicts.get(a.get('id'), 'unchecked')}"
-                      for a in answers)
+    words = ("" if failed else " " + verdicts.get(a.get("id"), "unchecked") for a in answers)
+    shown = "; ".join(f"{a.get('id')} {_type_of(before, a.get('id'))}{word}" for a, word in zip(answers, words))
     first = runs[i - 1] if x.get("step") == "items" and i else x
+    after = (f"gate failed, {len(x.get('gate') or [])} problems" if failed else
+             f"fresh revise {'ran' if _fresh_ran(runs, i, review) else 'did not run'}")
     return (f"{_where(x)} revise ({rev.get('session')}, {rev.get('why')}): {counts['changed']} changed, "
-            f"{counts['disputed']} disputed, answers [{shown}], fresh revise "
-            f"{'ran' if _fresh_ran(runs, i, review) else 'did not run'}, "
+            f"{counts['disputed']} disputed, answers [{shown}], {after}, "
             f"cache {_known(first.get('cache_read'))} read / {_known(first.get('cache_write'))} written")
