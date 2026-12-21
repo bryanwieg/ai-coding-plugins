@@ -123,7 +123,7 @@ it names:
 1. Print its packet: `python3 scripts/plan-check.py <plan dir> --packet
    <NN.n>`. Build from the packet alone, under
    [stage-builder.md](stage-builder.md), like a headless builder.
-2. Gate it: `build-check.py record <phase dir> <NN.n> --tool claude-code
+2. Gate it: `build-check.py record <phase dir> <NN.n> --tool <your tool: claude-code or codex>
    --model orchestrator --effort default --exit 0 --tokens unknown --cost
    unknown` (add `--fix` when the stage already has a commit). Exit 1
    names the files outside the stage or the failing checks: correct the
@@ -145,7 +145,7 @@ When the driver exits 0, stop and report to the user:
 - what was verified by running something versus only by reading code, and
   what could not be verified;
 - plan adjustments made, as recorded in the phase's `notes`;
-- that Codex was off (the driver, version 1, builds with Claude only);
+- which tools built the phase (the report's `Builds:` line), and why a stage went to Codex or not;
 - questions, and the next phase.
 
 A phase left halted for the user is reported the same way, with the halt
