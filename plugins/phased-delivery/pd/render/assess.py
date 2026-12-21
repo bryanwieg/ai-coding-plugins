@@ -311,10 +311,11 @@ def _test_plan_line(tests):
     writers = [t["writer"] for t in tests if t["writer"]]
     reviewers = [t["reviewer"] for t in tests if t["reviewer"]]
     verdicts = sum((Counter(r["verdicts"]) for r in reviewers), Counter())
-    sums = [f"{label} {sum(x.get('calls', 1) for x in found) if label == 'writer' else len(found)} calls, "
+    counts = (sum(w.get("calls", 1) for w in writers), len(reviewers))
+    sums = [f"{label} {count} calls, "
             f"tokens {_total(found, 'tokens', '{:.0f}')}, cost "
             f"{_total(found, 'cost', '${:.2f}')}, seconds {_total(found, 'seconds', '{}')}"
-            for label, found in (("writer", writers), ("reviewer", reviewers))]
+            for label, count, found in zip(("writer", "reviewer"), counts, (writers, reviewers))]
     return (f"- Plan: {sums[0]}, written {sum(w['written'] for w in writers)}; {sums[1]}, "
             f"{_verdict_counts(verdicts)}")
 
