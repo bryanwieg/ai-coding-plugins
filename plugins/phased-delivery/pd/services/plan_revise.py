@@ -35,9 +35,10 @@ def amend_run(plan_dir: str, fields: dict) -> None:
 
 
 def call_args(ctx, a: dict) -> dict:
-    """The action args a as called: a fresh revise with no resume; a check with resume {after, pick} from its after
-    and pair when that session's transcript is in the config folder, else none, and it starts a new session."""
-    if a.get("fresh"):
+    """The action args a as called: a fresh revise's first try with no resume, its retries continuing the failed fresh
+    session; a check with resume {after, pick} from its after and pair when that session's transcript is in the config
+    folder, else none, and it starts a new session."""
+    if a.get("fresh") and not a.get("retry"):
         return {k: v for k, v in a.items() if k != "resume"}
     held = {"resume": {"after": a["after"], "pick": a["pair"]}} if a.get("step") == "check" and a.get("after") else {}
     return {**a, **held} if held and resumable(ctx.plan_dir, ctx.models.config, {**a, **held}) else a
