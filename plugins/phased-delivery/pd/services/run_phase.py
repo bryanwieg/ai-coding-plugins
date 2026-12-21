@@ -8,11 +8,12 @@ from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
 from pd.data.settings import load_settings
 from pd.effects.sessions import close_config, open_config, sweep_configs
-from pd.render.inputs import failed_patch_line, outline_lines, prompt_inputs, slice_line
+from pd.render.inputs import failed_patch_line, outline_lines, prompt_inputs, slice_line, unbuilt_lines
 from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
+from pd.rules.plan import unbuilt_writes
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
@@ -195,7 +196,9 @@ def _outline_block(ctx, sid, args):
         return []
     plan = load_json(os.path.join(ctx.plan_dir, "plan.json"))
     phase = load_json(os.path.join(ctx.pdir, "phase.json"))["brief"]
-    return [slice_line(plan, phase_number(ctx)), *outline_lines(sid, read_stages(ctx), phase)]
+    stages = read_stages(ctx)
+    return [slice_line(plan, phase_number(ctx)), *outline_lines(sid, stages, phase),
+            *unbuilt_lines(unbuilt_writes(stages, sid))]
 
 
 def _by_driver(ctx, sid, path):
@@ -396,7 +399,7 @@ def _gate(ctx, action):
     res = args["call"] if args["op"] == "record" else args["run"]["try"]
     if args["op"] == "reject":
         gated("reject", ctx.gate.reject, sid, args["why"])
-        say(f"stage {sid}: rejected: {args['why']}")
+        say(f"stage {sid}: rejected after its checks passed: {args['why']}")
         return {"run": _with_patch(ctx, args["run"], sid, res)}
     logged = record_charged(ctx, sid, res["pair"], res, res["flags"])
     code = CODES[logged["result"]]

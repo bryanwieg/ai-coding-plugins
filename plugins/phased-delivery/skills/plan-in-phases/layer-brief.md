@@ -20,6 +20,8 @@ The driver fills in these lines, in this order, each present when it applies:
 - Phase brief: the phase's brief from `phase.json` as one line of JSON
 - Other stages: one JSON bullet per other stage of the phase, with its `id`,
   `title`, `kind`, `order`, `files`, `provides` and `uses`
+- Not built yet: a path in the outline's files and the earlier uncommitted stages
+  that create or edit it, in build order; one line per path
 - Stage file: the stage's outline file, which the brief replaces
 - Conventions: the path of the repository's CONVENTIONS.md, present only when
   that file exists
@@ -62,7 +64,8 @@ term you already know. Start a new turn only for a call whose input depends on
 output you have not seen yet.
 
 1. Open every path in the stage's `files` and read whole each unit the stage
-   changes.
+   changes. For a Not built yet path, use the named earlier stages' outlines
+   for the work they will do when the file or unit does not exist yet.
 2. Open each `load` citation and the definition of each contract in `uses`.
    Where the code no longer says what the outline recorded, correct `load`.
 3. Read what the stage's own `kind` and `load` in the `- Stage outline:` line
