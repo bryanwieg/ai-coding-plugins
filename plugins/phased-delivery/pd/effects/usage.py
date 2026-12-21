@@ -1,6 +1,7 @@
 """Claude's and Codex's usage readings: keep model calls under a share of the 5-hour and weekly windows, waiting on a Clock."""
 
 import datetime
+import glob
 import json
 import os
 import subprocess
@@ -127,11 +128,94 @@ def wait_under_limit(streams: list[str], clock: Clock, say) -> None:
         streams = []  # a reset makes the old streams' readings stale; the status line or the next call reads anew
 
 
+CODEX_TIMEOUT = 20  # seconds; the app server answers at once
+CODEX_KEYS = {"primary": "five_hour", "secondary": "seven_day"}
+
+
+def _codex_run(command: list[str], text: str | None = None):
+    """The finished command, or None when it cannot be run or times out."""
+    try:
+        return subprocess.run(command, input=text, stdin=None if text else subprocess.DEVNULL, check=False,
+                              capture_output=True, text=True, timeout=CODEX_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _codex_windows(limits: dict, percent: str, resets: str) -> dict:
+    """{five_hour|seven_day: (percent used, resets_at)} from Codex's primary and secondary, keys spelled by the caller."""
+    return {name: (float(limits[key][percent]), float(limits[key][resets]))
+            for key, name in CODEX_KEYS.items() if isinstance(limits.get(key), dict)}
+
+
+def _app_server_windows() -> dict:
+    requests = [{"id": 1, "method": "initialize",
+                 "params": {"clientInfo": {"name": "pd", "version": "1"}}},
+                {"method": "initialized"},
+                {"id": 2, "method": "account/rateLimits/read"}]
+    done = _codex_run(["codex", "app-server"], "".join(json.dumps(r) + "\n" for r in requests))
+    if done is None:
+        return {}
+    for line in done.stdout.splitlines():
+        try:
+            answer = json.loads(line)
+            if answer.get("id") == 2:
+                result = answer["result"]
+                return _codex_windows(result.get("rateLimits") or result, "usedPercent", "resetsAt")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return {}
+
+
+def _log_windows() -> dict:
+    home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    pattern = os.path.join(glob.escape(home), "sessions", "**", "*.jsonl")
+    try:
+        logs = sorted(glob.glob(pattern, recursive=True), key=os.path.getmtime, reverse=True)
+    except OSError:
+        return {}
+    for path in logs[:20]:
+        windows = _log_file_windows(path)
+        if windows:
+            return windows
+    return {}
+
+
+def _log_file_windows(path: str) -> dict:
+    found = {}
+    try:
+        with open(path, encoding="utf-8") as log:
+            for line in log:
+                if '"rate_limits"' not in line:
+                    continue
+                try:
+                    limits = json.loads(line)["payload"]["rate_limits"]
+                    found = _codex_windows(limits, "used_percent", "resets_at") or found
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+    except OSError:
+        return {}
+    return found
+
+
 def codex_reading(now: float) -> tuple[str | None, dict]:
     """(the CODEX_UNAVAILABLE reason Codex cannot run, else None; {five_hour|seven_day: (percent used, resets_at)})."""
-    return None, {}
+    status = _codex_run(["codex", "login", "status"])
+    if status is None:
+        return "not-installed", {}
+    if status.returncode != 0:
+        return "signed-out", {}
+    return None, _app_server_windows() or _log_windows()
 
 
 def wait_codex_under_limit(clock: Clock, say) -> None:
     """Sleep on CLOCK until no Codex window is at or over LIMIT, saying why each time it waits."""
-    return None
+    while True:
+        now = clock.now()
+        _, windows = codex_reading(now)
+        hit = [(k, used, resets) for k, (used, resets) in windows.items() if used >= LIMIT and resets > now]
+        if not hit:
+            return
+        key, used, resets = max(hit, key=lambda h: h[2])
+        at = datetime.datetime.fromtimestamp(resets, datetime.UTC)
+        say(f"Codex's {WINDOWS[key]} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
+        clock.sleep(max(60.0, resets - clock.now() + 60))
