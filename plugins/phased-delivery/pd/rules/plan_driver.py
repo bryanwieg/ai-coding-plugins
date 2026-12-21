@@ -117,7 +117,15 @@ def _resume(state, a):
     if a["layer"] in REVIEW_KINDS or "step_up" in a or (a.get("fresh") and not a.get("retry")):
         return {}
     session = layer_session(state.planning, a["layer"], a["phase"], state.now)
+    if session and a.get("fresh") and not _after_checks(state.planning["runs"], session, a["phase"]):
+        return {}  # the failed fresh try left no session: the layer's last one is the author's, not to be called again
     return {"resume": {"after": session["folder"], "pick": session["pick"]}} if session else {}
+
+
+def _after_checks(runs, session, phase):
+    """Whether the run session is comes after the review layer's last accepted check run of phase."""
+    checks = [i for i, r in enumerate(runs) if _is_check(r, _review_layer(phase), phase)]
+    return not checks or runs.index(session) > checks[-1]
 
 
 def _last(runs, layer, phase, accepted):
