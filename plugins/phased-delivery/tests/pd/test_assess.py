@@ -186,3 +186,52 @@ def test_load_lines_read_inputs_json(tmp_path):
     assert [s.returncode for s in sheets] == [0, 0], [s.stderr for s in sheets]
     assert "; inputs 1234 characters;" in sheets[0].stdout, sheets[0].stdout
     assert "; inputs unknown; context.md read: unknown" in sheets[1].stdout, sheets[1].stdout
+
+
+def codex_log(path, meta, turns, said_text=None, start=1000):
+    """A Codex log: its session_meta, then per turn a turn_context and a token_usage_record of TURNS
+    ((turn id, model, effort, input, cached, output))."""
+    lines = [{"type": "session_meta", "timestamp": at(start, 0), "payload": meta}]
+    if said_text:
+        lines.append({"type": "response_item", "timestamp": at(start + 1, 0), "payload": {"text": said_text}})
+    for i, (turn, model, effort, inp, cached, out) in enumerate(turns):
+        lines.append({"type": "turn_context", "timestamp": at(start + 2 + i, 0),
+                      "payload": {"turn_id": turn, "model": model, "effort": effort}})
+        lines.append({"type": "token_usage_record", "timestamp": at(start + 2 + i, 5),
+                      "payload": {"response_id": f"{turn}-r", "turn_id": turn,
+                                  "usage": {"input_tokens": inp, "cached_input_tokens": cached, "output_tokens": out}}})
+    write_jsonl(path, lines)
+
+
+def test_codex_planning_sessions_counted(tmp_path):
+    """Codex logs that name the plan are planning sessions, with their subagent files and tokens; the driver's own
+    codex exec logs and logs of other plans are not."""
+    plan = tmp_path / "build-plan"
+    write_plan(plan, {"01.1": [tried("d")]})
+    logs = tmp_path / "codex" / "2026" / "12" / "01"
+    spawn = {"subagent": {"thread_spawn": {"parent_thread_id": "p1"}}}
+    codex_log(logs / "a.jsonl", {"id": "p1", "originator": "codex-tui", "source": "cli"},
+              [("t1", "gpt-x", "high", 100, 30, 20), ("t2", "gpt-x", "high", 10, 0, 5)], f"plan {plan}")
+    codex_log(logs / "sub.jsonl", {"id": "s1", "originator": "codex-tui", "source": spawn},
+              [("u1", "gpt-y", "low", 7, 2, 3)], f"plan {plan}", start=1010)
+    codex_log(logs / "exec.jsonl", {"id": "e1", "originator": "codex_exec", "source": "exec"},
+              [("x1", "gpt-z", "high", 999, 0, 1)], f"plan {plan}")
+    codex_log(logs / "other.jsonl", {"id": "o1", "originator": "codex-tui", "source": "cli"},
+              [("o1", "gpt-q", "high", 888, 0, 1)], "see /elsewhere")
+    run = pd_assess(plan, "--repo", tmp_path, "--transcripts", tmp_path / "none",
+                    "--codex-sessions", tmp_path / "codex")
+    rows = [line for line in values(run.stdout) if line.startswith(("| session", "| subagent"))]
+    assert rows == ["| session | gpt-x | high | 135 |", "| subagent sub | gpt-y | low | 10 |"]
+    assert "- Sessions: 1, subagent files: 1" in run.stdout
+
+
+def test_codex_home_default_logs(tmp_path):
+    """Without --codex-sessions the logs under $CODEX_HOME/sessions are read."""
+    plan = tmp_path / "build-plan"
+    write_plan(plan, {"01.1": [tried("d")]})
+    codex_log(tmp_path / "home" / "sessions" / "a.jsonl", {"id": "p1", "originator": "codex-tui", "source": "cli"},
+              [("t1", "gpt-x", "high", 10, 0, 5)], f"plan {plan}")
+    run = subprocess.run([sys.executable, "-m", "pd.cli.assess_run", str(plan), "--repo", str(tmp_path),
+                          "--transcripts", str(tmp_path / "none")], check=False, capture_output=True, text=True,
+                         env={**os.environ, "PYTHONPATH": str(PLUGIN), "CODEX_HOME": str(tmp_path / "home")})
+    assert "| session | gpt-x | high | 15 |" in run.stdout
