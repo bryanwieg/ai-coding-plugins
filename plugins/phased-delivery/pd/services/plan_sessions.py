@@ -27,10 +27,19 @@ def changed_input(plan_dir: str, docs: dict, a: dict) -> list[str]:
     """D4: the Changed lines of the resumed call of args a: its layer's entries and documents whose hashes differ
     from those the run of its resumed folder saw, every one when it saw none."""
     runs = [r for r in read_planning(plan_dir)["runs"] if r.get("folder") == a["resume"]["after"]]
-    keys = changed_entries((runs or [{}])[-1].get("seen") or {}, plan_hashes(plan_dir, docs))
+    return changed_since(plan_dir, docs, a["phase"], (runs or [{}])[-1].get("seen"))
+
+
+def changed_since(plan_dir: str, docs: dict, phase: str | None, seen: dict | None) -> list[str]:
+    """The Changed lines for phase's layer of the entries and documents changed_keys gives for seen."""
     plan = read_json(plan_dir, "plan.json") or EMPTY_PLAN
     named = {k: v for k, v in docs.items() if v}
-    return changed_lines(plan, _outlines(plan_dir, plan), a["phase"], keys, named)
+    return changed_lines(plan, _outlines(plan_dir, plan), phase, changed_keys(plan_dir, docs, seen), named)
+
+
+def changed_keys(plan_dir: str, docs: dict, seen: dict | None) -> list[str]:
+    """The entry and document keys whose hashes now differ from seen, a run's stamp; every one when it saw none."""
+    return changed_entries(seen or {}, plan_hashes(plan_dir, docs))
 
 
 def plan_hashes(plan_dir: str, docs: dict) -> dict:

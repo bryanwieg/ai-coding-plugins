@@ -343,7 +343,7 @@ def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
         return original(self, role, needs, request)
     with mock.patch.object(Routing, "route", record):
         plan(repo, [{"structured": {"plan": planned, "reader_answers": []}}, outline(P1)], "--size", "quick")
-    assert [n["thinking"] for r, n in routed if r == "outline"][0] == thinking
+    assert next(n["thinking"] for r, n in routed if r == "outline") == thinking
     run = next(x for x in planning(repo)["runs"] if x["layer"] == "outline")
     if thinking == 3:
         assert (run["model"], run["effort"]) == ("sonnet", "high"), run

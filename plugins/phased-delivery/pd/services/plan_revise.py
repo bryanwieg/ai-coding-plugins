@@ -9,14 +9,12 @@ from itertools import chain
 from pd.data.plan import OPTIONAL
 from pd.effects.stream_reads import tool_reads, tool_uses
 from pd.rules.plan_driver import mark_unlisted
-from pd.rules.plan_entries import changed_entries
-from pd.rules.revise_gate import revise_problems
-from pd.services.plan_sessions import changed_input, plan_hashes, read_json, read_planning, resumable
+from pd.rules.plan_entries import last_run, review_layer
+from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
+from pd.services.plan_sessions import changed_keys, changed_since, read_json, read_planning, resumable
 from pd.services.run_context import plan_rel
 from pd.services.run_phase import save_json
 
-REVIEW_OF = {"plan": "architecture", "outline": "outline-review"}  # the review whose now findings a layer revises
-FITS = {"changed": ("resolved", "not resolved"), "disputed": ("withdrawn", "upheld")}  # each answer's verdicts
 AUTHOR = ("- Revise rules: each finding is decided; change the entries so it no longer holds; open the lines it cites "
           "before answering; dispute it only with a path:line that shows it false. Answer each now finding by its id "
           "in finding_answers.")  # D13 of the spec: the author's revise, in the planning guides' words
@@ -60,8 +58,8 @@ def _bullets(title, items):
 
 def _since_review(ctx, a):
     """The Changed lines of check args a since its review's own run saw."""
-    folder = _review(ctx.plan_dir, a["layer"], a["phase"]).get("folder")
-    return changed_input(ctx.plan_dir, plan_docs(ctx), {"resume": {"after": folder}, "phase": a["phase"]})
+    seen = _review(ctx.plan_dir, a["layer"], a["phase"]).get("seen")
+    return changed_since(ctx.plan_dir, plan_docs(ctx), a["phase"], seen)
 
 
 def reviewed(ctx, a: dict, out: dict) -> dict:
@@ -84,7 +82,7 @@ def reviewed(ctx, a: dict, out: dict) -> dict:
 def _highest(runs, layer, phase):
     """The highest n of the finding ids of layer's last accepted review for phase and of the check runs after it; 0
     while the review itself is being stored."""
-    held = [r.get("findings") or [] for r in runs[max(_review_at(runs, layer, phase), 0):]
+    held = [r.get("findings") or [] for r in runs[max(last_run(runs, layer, phase, True), 0):]
             if (r["layer"], r.get("phase")) == (layer, phase)]
     ids = [f["id"] for f in chain.from_iterable(held) if f.get("id")]
     return max((int(re.search(r"(\d+)$", x)[1]) for x in ids), default=0)
@@ -93,7 +91,7 @@ def _highest(runs, layer, phase):
 def _fitted(answers, verdicts):
     """One verdict per answer, in the answers' order: the check's first for its id when it is one the answer allows,
     else the failing one the answer allows, with a reason saying so."""
-    given = {v["id"]: v for v in reversed(verdicts)}
+    given = first_verdicts(verdicts)
     return [_fit(x, given.get(x["id"])) for x in answers]
 
 
@@ -121,7 +119,7 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
 
 def _revise_record(a, after):
     session = "fresh" if a.get("fresh") else "author"
-    return {"review": REVIEW_OF[a["layer"]], "session": session, "why": _why(a, after)}
+    return {"review": review_layer(a["phase"]), "session": session, "why": _why(a, after)}
 
 
 def _why(a, after):
@@ -135,8 +133,8 @@ def _why(a, after):
 
 def _changed(ctx, a):
     """The entry keys whose hash now differs from what the review the revise of args a answers saw."""
-    seen = _review(ctx.plan_dir, REVIEW_OF[a["layer"]], a["phase"]).get("seen") or {}
-    return changed_entries(seen, plan_hashes(ctx.plan_dir, plan_docs(ctx)))
+    seen = _review(ctx.plan_dir, review_layer(a["phase"]), a["phase"]).get("seen")
+    return changed_keys(ctx.plan_dir, plan_docs(ctx), seen)
 
 
 def _required(ctx, findings):
@@ -157,12 +155,5 @@ def _opened(top, folders):
 def _review(plan_dir, layer, phase):
     """layer's last accepted review run for phase, {} when there is none."""
     runs = read_planning(plan_dir)["runs"]
-    at = _review_at(runs, layer, phase)
+    at = last_run(runs, layer, phase, True)
     return runs[at] if at >= 0 else {}
-
-
-def _review_at(runs, layer, phase):
-    """The index of layer's last accepted run for phase whose step is not check, -1 when there is none."""
-    found = [i for i, r in enumerate(runs) if (r["layer"], r.get("phase"), r["result"]) == (layer, phase, "accepted")
-             and r.get("step") != "check"]
-    return found[-1] if found else -1

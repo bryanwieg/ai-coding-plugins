@@ -6,6 +6,7 @@ import json
 import os
 
 from pd.data.plan import stage_names
+from pd.rules.plan_entries import is_check
 
 EMPTY = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
@@ -125,7 +126,7 @@ def _check_verdicts(runs, i, review):
     for r in runs[i + 1:]:
         if r.get("revise") and _of(x["layer"], x.get("phase"), r):
             return []
-        if _of(review, x.get("phase"), r) and r.get("step") == "check" and r["result"] == "accepted":
+        if is_check(r, review, x.get("phase")):
             return r.get("verdicts") or []
     return []
 

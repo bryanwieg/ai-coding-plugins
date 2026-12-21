@@ -8,13 +8,13 @@ from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
 from pd.rules.plan import brief_items
-from pd.rules.plan_entries import layer_session
+from pd.rules.plan_entries import is_check, last_run, layer_session, review_layer
+from pd.rules.revise_gate import FITS, first_verdicts
 
 # The steps an action names, in the order a plan takes them.
 KINDS = ("plan", "architecture", "revise", "check", "outline", "outline-review", "finish", "halt")
 REVIEW_KINDS = ("architecture", "outline-review")
 TRIES = 3  # D6: a layer's tries on its pick under one key; the third failure is followed by one step-up try
-PASSING = {"changed": "resolved", "disputed": "withdrawn"}  # the verdict that settles each kind of answer
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
           "outline-review": "outline-failed"}
 
@@ -138,28 +138,20 @@ def _answerable(now):
 
 def _after_checks(runs, session, phase):
     """Whether the run session is comes after the review layer's last accepted check run of phase."""
-    checks = [i for i, r in enumerate(runs) if _is_check(r, _review_layer(phase), phase)]
+    checks = [i for i, r in enumerate(runs) if is_check(r, review_layer(phase), phase)]
     return not checks or runs.index(session) > checks[-1]
-
-
-def _last(runs, layer, phase, accepted):
-    """The index of the last run of layer for phase that is no reviewer check, of an accepted one when accepted; -1
-    when there is none."""
-    found = [i for i, x in enumerate(runs) if (x["layer"], x.get("phase")) == (layer, phase)
-             and x.get("step") != "check" and (x["result"] == "accepted" or not accepted)]
-    return found[-1] if found else -1
 
 
 def _done(planning, layer, phase):
     """The last accepted run of layer for phase in planning.json, None when there is none."""
-    at = _last(planning.get("runs", []), layer, phase, True)
+    at = last_run(planning.get("runs", []), layer, phase, True)
     return planning["runs"][at] if at >= 0 else None
 
 
 def _result(planning, layer, phase):
     """The result of the last run of layer for phase in planning.json, None when there is none."""
     runs = planning.get("runs", [])
-    at = _last(runs, layer, phase, False)
+    at = last_run(runs, layer, phase, False)
     return runs[at]["result"] if at >= 0 else None
 
 
@@ -167,8 +159,8 @@ def _unrevised(planning, review, layer, phase):
     """The now findings of the last accepted review run of phase when no accepted run of layer followed it: its
     revise has not passed yet, as after a halt."""
     runs = planning.get("runs", [])
-    at = _last(runs, review, phase, True)
-    if at < 0 or _last(runs, layer, phase, True) > at:
+    at = last_run(runs, review, phase, True)
+    if at < 0 or last_run(runs, layer, phase, True) > at:
         return []
     return [f for f in runs[at].get("findings") or [] if f["when"] == "now"]
 
@@ -208,14 +200,14 @@ def _unreplanned(planning):
     """The plan findings of each accepted outline review or outline files request with no accepted plan revise after
     it."""
     runs = planning.get("runs", [])
-    return list(chain.from_iterable(map(_plan_findings, runs[_last(runs, "plan", None, True) + 1:])))
+    return list(chain.from_iterable(map(_plan_findings, runs[last_run(runs, "plan", None, True) + 1:])))
 
 
 def _moved(state, phase):
     """The plan findings the last plan revise moved into phase's files after phase was outlined: its outline takes
     them again."""
     runs = state.planning.get("runs", [])
-    outlined, revised = _last(runs, "outline", phase, True), _last(runs, "plan", None, True)
+    outlined, revised = last_run(runs, "outline", phase, True), last_run(runs, "plan", None, True)
     files = set().union(*(_files(ph) for ph in state.plan["phases"] if ph["phase"] == phase))
     between = chain.from_iterable(map(_plan_findings, runs[outlined + 1:max(revised, outlined + 1)]))
     return [f for f in between if files & set(f.get("files", []))]
@@ -241,45 +233,37 @@ def _check(state, review, phase, run, extra):
 def _unmet(answers, verdicts):
     """The verdicts that leave an answer unsettled: the first one of its id when it is not the one its kind of answer
     passes with, and a made-up one for an answer the check gave none."""
-    given = {v["id"]: v for v in reversed(verdicts)}
+    given = first_verdicts(verdicts)
     none = {"verdict": "missing", "reason": "the check gave no verdict"}
     gave = [given.get(a["id"], {"id": a["id"], **none}) for a in answers]
-    return [v for v, a in zip(gave, answers) if v["verdict"] != PASSING[a["answer"]]]
-
-
-def _review_layer(phase):
-    return "architecture" if phase is None else "outline-review"
+    return [v for v, a in zip(gave, answers) if v["verdict"] != FITS[a["answer"]][0]]
 
 
 def _answered_by(planning, phase):
     """(the revise run, the accepted check run after it or None) when an accepted run of phase's revising layer that
     holds `revise` followed the review's last accepted run; None else."""
-    runs, review = planning.get("runs", []), _review_layer(phase)
-    at, revised = _last(runs, review, phase, True), _last(runs, _layer_of("revise", phase), phase, True)
+    runs, review = planning.get("runs", []), review_layer(phase)
+    at, revised = last_run(runs, review, phase, True), last_run(runs, _layer_of("revise", phase), phase, True)
     if at < 0 or revised < at or not runs[revised].get("revise"):
         return None
-    after = [r for r in runs[revised + 1:] if _is_check(r, review, phase)]
+    after = [r for r in runs[revised + 1:] if is_check(r, review, phase)]
     return runs[revised], (after[-1] if after else None)
 
 
 def _asked(planning, phase):
     """The now findings the review's revise answers: the review's last accepted run's and those its accepted checks
     added."""
-    runs, review = planning.get("runs", []), _review_layer(phase)
-    at = _last(runs, review, phase, True)
-    new = chain.from_iterable(r.get("findings") or [] for r in runs[at + 1:] if _is_check(r, review, phase))
+    runs, review = planning.get("runs", []), review_layer(phase)
+    at = last_run(runs, review, phase, True)
+    new = chain.from_iterable(r.get("findings") or [] for r in runs[at + 1:] if is_check(r, review, phase))
     return [f for f in runs[at].get("findings") or [] if f["when"] == "now"] + list(new)
-
-
-def _is_check(r, review, phase):
-    return (r["layer"], r.get("phase"), r["result"], r.get("step")) == (review, phase, "accepted", "check")
 
 
 def _pending(state, phase, run, extra):
     """The step the last accepted review of phase still needs, None when none: the revise of its now findings (an
     outline's with the plan findings moved into it), the reviewer check of a revise that answered them, or the fresh
     revise after a check that left a verdict or a finding."""
-    review = _review_layer(phase)
+    review = review_layer(phase)
     if now := _unrevised(state.planning, review, _layer_of("revise", phase), phase):
         moved = _moved(state, phase) if phase else []
         return _revise(state, phase, now + moved, run, {**extra, **_answerable(now)})

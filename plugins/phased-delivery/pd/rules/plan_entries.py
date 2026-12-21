@@ -95,6 +95,24 @@ def changed_lines(plan: dict, outlines: dict, phase: str | None, keys: list[str]
     return ["- Changed:", *(f"  - {json.dumps(b)}" for b in bullets)] if bullets else ["- Changed:", "  none"]
 
 
+def review_layer(phase: str | None) -> str:
+    """The review layer whose now findings a revise for phase answers: the plan's or the phase's outline's."""
+    return "architecture" if phase is None else "outline-review"
+
+
+def last_run(runs: list[dict], layer: str, phase: str | None, accepted: bool) -> int:
+    """The index of the last run of layer for phase that is no reviewer check, of an accepted one when accepted; -1
+    when there is none."""
+    found = [i for i, x in enumerate(runs) if (x["layer"], x.get("phase")) == (layer, phase)
+             and x.get("step") != "check" and (x["result"] == "accepted" or not accepted)]
+    return found[-1] if found else -1
+
+
+def is_check(r: dict, review: str, phase: str | None) -> bool:
+    """Whether run r is an accepted reviewer check of the review layer for phase."""
+    return (r["layer"], r.get("phase"), r["result"], r.get("step")) == (review, phase, "accepted", "check")
+
+
 def layer_session(planning: dict, layer: str, phase: str | None, now: float) -> dict | None:
     """The last run of layer for phase that left a session, when its `ended` is under 3000 s before now."""
     found = [r for r in planning["runs"] if (r["layer"], r.get("phase")) == (layer, phase) and r.get("session")
