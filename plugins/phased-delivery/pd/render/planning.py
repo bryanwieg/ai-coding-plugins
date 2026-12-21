@@ -111,15 +111,13 @@ def _step_up_line(x):
             f"{len(x.get('failed') or [])} failed tries, {x['result']}")
 
 
-def _mine(x, y):
-    return (y["layer"], y.get("phase")) == (x["layer"], x.get("phase"))
+def _of(layer, phase, r):
+    return (r["layer"], r.get("phase")) == (layer, phase)
 
 
 def _type_of(before, found_id):
     """The type of the latest finding with found_id on the runs before, else unknown."""
-    held = []
-    for r in before:
-        held += r.get("findings") or []
+    held = list(itertools.chain.from_iterable(r.get("findings") or [] for r in before))
     return next((f.get("type", "unknown") for f in reversed(held) if f.get("id") == found_id), "unknown")
 
 
@@ -127,10 +125,9 @@ def _check_verdicts(runs, i, review):
     """The verdicts of the accepted check after revise run i and before the next revise of its layer and phase."""
     x = runs[i]
     for r in runs[i + 1:]:
-        if r.get("revise") and _mine(x, r):
+        if r.get("revise") and _of(x["layer"], x.get("phase"), r):
             return []
-        if r["layer"] == review and r.get("phase") == x.get("phase") and r.get("step") == "check" \
-                and r["result"] == "accepted":
+        if _of(review, x.get("phase"), r) and r.get("step") == "check" and r["result"] == "accepted":
             return r.get("verdicts") or []
     return []
 
@@ -140,9 +137,9 @@ def _fresh_ran(runs, i, review):
     if x["revise"].get("session") == "fresh":
         return True
     for r in runs[i + 1:]:
-        if r["layer"] == review and r.get("phase") == x.get("phase") and r.get("step") != "check":
+        if _of(review, x.get("phase"), r) and r.get("step") != "check":
             return False
-        if r.get("revise") and _mine(x, r) and r["revise"].get("session") == "fresh":
+        if r.get("revise") and _of(x["layer"], x.get("phase"), r) and r["revise"].get("session") == "fresh":
             return True
     return False
 
@@ -156,7 +153,7 @@ def _revise_line(runs, i):
         verdicts.setdefault(v.get("id"), v.get("verdict"))
     answers = x.get("answers") or []
     counts = Counter(a.get("answer") for a in answers)
-    before = [r for r in runs[:i] if r["layer"] == review and r.get("phase") == x.get("phase")]
+    before = [r for r in runs[:i] if _of(review, x.get("phase"), r)]
     shown = "; ".join(f"{a.get('id')} {_type_of(before, a.get('id'))} {verdicts.get(a.get('id'), 'unchecked')}"
                       for a in answers)
     first = runs[i - 1] if x.get("step") == "items" and i else x
