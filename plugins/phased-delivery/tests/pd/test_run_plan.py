@@ -226,17 +226,23 @@ def test_revise_answering_with_a_files_request_keeps_the_reviews_findings():
 
 
 def test_revise_after_a_review_that_ends_in_error_is_tried_again():
-    """Its failures count under the revise key, a draft's leave them whole, the third is followed by one step-up try
-    and a failed step-up try halts naming both picks."""
-    def after(tried, **more):
+    """Its failures count under the revise key (a fresh revise's under the fresh key, a draft's leave them whole), the
+    third is followed by one step-up try and a failed step-up try halts naming both picks. A first revise resumes the
+    layer's session, a fresh revise's first try and a step-up try start one, and a check that ends in error is tried
+    again as a check under its review layer's draft key."""
+    session = {"layer": "outline", "phase": "01", "result": "accepted", "session": "s", "folder": "f", "pick": "m low",
+               "ended": "2026-12-21T00:00:00Z"}
+
+    def after(tried, key="revise", runs=(), **more):
         last = {"kind": "revise", "layer": "outline", "phase": "01", "review": True, "result": "error",
                 "findings": [finding("now", "the review")], "outside": [], "up": 0, "pair": PAIR,
-                "run": {"tries": {"outline 01 draft": 2, "outline 01 revise": tried},
-                        "failed": {"outline 01 revise": [["p1"], ["p2"]][:tried]}}, **more}
-        return next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}, 0.0))
-    first, third = after(0), after(2)
+                "run": {"tries": {"outline 01 draft": 2, f"outline 01 {key}": tried},
+                        "failed": {f"outline 01 {key}": [["p1"], ["p2"]][:tried]}}, **more}
+        return next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": list(runs)}, last, "full", {}, 0.0))
+    first, third = after(0, runs=[session]), after(2)
     assert (first.kind, first.args["up"], first.args["run"]["tries"]["outline 01 revise"]) == ("revise", 0, 1)
     assert "step_up" not in first.args and first.args["retry"]
+    assert first.args["resume"] == {"after": "f", "pick": "m low"}
     assert (third.kind, third.args["up"], third.args["step_up"]["from"]) == ("revise", 1, "m high")
     assert len(third.args["step_up"]["failed"]) == 3 and "resume" not in third.args and "retry" not in third.args
     halt = after(0, step_up={"from": "m high", "failed": []}, up=1)
@@ -244,6 +250,16 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
     assert "from m high to m high" in halt.args["detail"]
     later = after(0, run={"tries": {}, "stepped": {"outline 01 revise": "a low"}}, up=1)  # after a files request
     assert (later.kind, "from a low to m high" in later.args["detail"]) == ("halt", True)
+    given = {"fresh": True, "now": [finding("now", "the review")], "verdicts": [{"id": "OR01-1"}]}
+    fresh = after(0, "fresh", runs=[session], **given)
+    assert fresh.args["run"]["tries"] == {"outline 01 draft": 2, "outline 01 fresh": 1}
+    assert {k: fresh.args[k] for k in given} == given and fresh.args["resume"]["after"] == "f"
+    assert after(2, "fresh", **given).args["step_up"]["from"] == "m high"
+    checked = {"kind": "check", "layer": "outline-review", "phase": "01", "step": "check", "result": "error", "up": 0,
+               "answered": [], "answers": [], "pair": PAIR, "outside": [], "run": {"tries": {}}}
+    again = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, checked, "full", {}, 0.0))
+    assert (again.kind, again.args["layer"], again.args["step"]) == ("check", "outline-review", "check")
+    assert again.args["run"]["tries"] == {"outline-review 01 draft": 1} and again.args["retry"]
 
 
 def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):

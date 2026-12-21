@@ -140,8 +140,29 @@ call takes a draft step, then an items step in the same session that
 answers the readers, routing candidates or items the draft raised; a draft
 with none skips the items step. A call that fails its gate is retried by
 resuming the failed session with the gate's problems, on the same model and
-effort. A revise after a review starts a new session, as does a layer called
-again after a file request or a change to `plan.json`.
+effort; the third failure is followed by one step-up try, a new session one
+model step up. Every re-entry within 50 minutes of the layer session's last
+step resumes that session, given what changed since, the revise after a
+review included: the author revises its own draft. Each finding of a review
+has an id (`AR1`, `OR02-1`), and the revise after the review answers every
+now finding by it, `changed` naming the entries it changed or `disputed`
+naming the `path:line` that shows the finding false. The driver gates the
+answers by script: a missing answer, a `changed` entry that did not change, a
+`disputed` answer with no line, or a listed repository file the revise did not
+open fails the revise like any gate problem. A revise that passes is judged
+by the reviewer check, a step of the review's own session (a new session of
+the review's agent after 50 minutes), which gives each answer a verdict
+(`resolved` or `not resolved`, `withdrawn` or `upheld`) and any new now
+finding in the changed entries. Every verdict `resolved` or `withdrawn` and no
+new finding: planning goes on. Else a fresh revise follows, a new session on
+the layer's routed pair given the findings and the verdicts, with its own
+three tries and step-up try, and the reviewer check runs once more. A revise
+for plan findings takes no answers and no check. Tries are counted apart for
+a layer's draft, its file requests, its revise after a review and its fresh
+revise; a file request the driver listed is no failed try. A call over 50
+minutes after the layer session, one whose transcript is missing, the revise
+of a step-up try and a fresh revise's first try start a new session with the
+full input.
 The session
 holds no planning context: it never writes or edits a plan file, never
 reviews, and never dispatches a planning call. The driver checks the usage
@@ -184,18 +205,23 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   phase's files (a plan revise lists it only when the plan then fails its
   check), and that phase's outline is called again, with no halt and no
   `questions.json`.
-- **`plan-failed`:** `plan.json` failed its gate in three tries, or its
-  revise after the architecture review failed it in three tries (each retry
-  is given the gate's problems, by resuming the failed session on the same
-  model and effort). Read the problems in the
-  detail, settle their cause with the user in the spec or the design, and
-  rerun.
-- **`outline-failed`:** a phase's outline failed its gate in three tries
-  (counting the `plan.json` revises its `depends` problems sent back and its
-  file requests, whose plan revise failing its gate halts `plan-failed`), or
-  its revise after the outline review failed it in three tries. Read the problems, settle
-  their cause with the user in the spec, the design or `plan.json`, and
-  rerun.
+- **`plan-failed`:** `plan.json` failed its gate in three tries and one
+  step-up try, or its revise after the architecture review did (the detail
+  names both picks of a failed step-up try), or the reviewer check of the
+  fresh revise still held a verdict `not resolved` or `upheld` or a new
+  finding: the detail names each such finding id with its verdict and reason,
+  and each new finding's id with its evidence. Read the problems or findings
+  in the detail, settle their cause with the user in the spec or the design,
+  and rerun; the rerun's tries start again.
+- **`outline-failed`:** a phase's outline failed its gate in three tries and
+  one step-up try (counting the `plan.json` revises its `depends` problems
+  sent back; its file requests, whose plan revise failing its gate halts
+  `plan-failed`, halt it after three), or its revise after the outline review
+  did, or the reviewer check of the fresh revise still held a verdict `not
+  resolved` or `upheld` or a new finding: the detail names each such finding
+  id with its verdict and reason, and each new finding's id with its
+  evidence. Read the problems or findings, settle their cause with the user
+  in the spec, the design or `plan.json`, and rerun.
 - **`models-stale`, `build-error`, `stalled`, `review-capped`:** as
   implement-in-phases' halt table says; they mean the same here.
 

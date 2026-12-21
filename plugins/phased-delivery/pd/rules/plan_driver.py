@@ -14,6 +14,7 @@ from pd.rules.plan_entries import layer_session
 KINDS = ("plan", "architecture", "revise", "check", "outline", "outline-review", "finish", "halt")
 REVIEW_KINDS = ("architecture", "outline-review")
 TRIES = 3  # D6: a layer's tries on its pick under one key; the third failure is followed by one step-up try
+PASSING = {"changed": "resolved", "disputed": "withdrawn"}  # the verdict that settles each kind of answer
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
           "outline-review": "outline-failed"}
 
@@ -23,11 +24,14 @@ PLAN_NEXT = {
     "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
                  "in the spec or the design, then rerun; the layer that asked is called again.",
     "plan-failed": "plan.json, or its revise after the architecture review, did not pass its gate in three tries "
-                   "and one step-up try: read the problems in the detail, settle their cause with the user in the "
-                   "spec or the design, then rerun.",
+                   "and one step-up try, or the reviewer's check of the fresh revise still held a verdict `not "
+                   "resolved` or `upheld` or a new finding: read the problems, or the findings with the reviewer's "
+                   "verdicts, in the detail, settle their cause with the user in the spec or the design, then rerun.",
     "outline-failed": "A phase's outline, or its revise after the outline review, did not pass its gate in three "
-                      "tries and one step-up try: read the problems in the detail, settle their cause with the user "
-                      "in the spec, the design or plan.json, then rerun.",
+                      "tries and one step-up try, or the reviewer's check of the fresh revise still held a verdict "
+                      "`not resolved` or `upheld` or a new finding: read the problems, or the findings with the "
+                      "reviewer's verdicts, in the detail, settle their cause with the user in the spec, the design "
+                      "or plan.json, then rerun.",
 }
 
 
@@ -42,7 +46,7 @@ class PlanState(NamedTuple):
     last is the previous action's args with its kind, updated by what carrying it out found: result (planner_call's,
     failed when the gate failed), problems (the gate's or the last full check's errors), findings (a review's),
     questions, outside; a halt the effects raised goes in as halt: {reason, detail}. args["run"] carries the run's
-    tries: {layer key: failed tries}; a layer key is `<layer>[ NN] draft|files|revise`.
+    tries: {layer key: failed tries}; a layer key is `<layer>[ NN] draft|files|revise|fresh`.
 
     A call's args may also hold resume {after: the layer session run's call folder, pick: its `model effort`} for a
     re-entry or retry on that session, or step_up {from: the session's pick, failed: the problem lists of the 3 failed
@@ -92,7 +96,7 @@ def _key(layer, phase):
 
 
 def _tries_key(layer, phase, kind):
-    """The run["tries"] key of a layer's draft, files or revise tries."""
+    """The run["tries"] key of a layer's draft, files, revise or fresh tries."""
     return f"{_key(layer, phase)} {kind}"
 
 
@@ -109,19 +113,18 @@ def _call(state, kind, phase, run, extra):
 
 def _resume(state, a):
     """resume {after, pick} for a plan or outline call that continues its layer's session within the hour, whatever
-    the tries hold. A review layer, a step-up try and the first revise for now findings start a new session."""
-    stepped = _tries_key(a["layer"], a["phase"], "revise") in a["run"].get("stepped", {})
-    first = a.get("review") and not a.get("retry") and not stepped and any(f["when"] == "now" for f in a["findings"])
-    if a["layer"] in REVIEW_KINDS or "step_up" in a or first:
+    the tries hold. A review layer, a step-up try and a fresh revise's first try start a new session."""
+    if a["layer"] in REVIEW_KINDS or "step_up" in a or (a.get("fresh") and not a.get("retry")):
         return {}
     session = layer_session(state.planning, a["layer"], a["phase"], state.now)
     return {"resume": {"after": session["folder"], "pick": session["pick"]}} if session else {}
 
 
 def _last(runs, layer, phase, accepted):
-    """The index of the last run of layer for phase, of an accepted one when accepted; -1 when there is none."""
+    """The index of the last run of layer for phase that is no reviewer check, of an accepted one when accepted; -1
+    when there is none."""
     found = [i for i, x in enumerate(runs) if (x["layer"], x.get("phase")) == (layer, phase)
-             and (x["result"] == "accepted" or not accepted)]
+             and x.get("step") != "check" and (x["result"] == "accepted" or not accepted)]
     return found[-1] if found else -1
 
 
@@ -174,6 +177,8 @@ def _plan_findings(r):
     """The findings an accepted outline review run r marked plan, or an outline run r's files request."""
     if (r["layer"], r["result"]) not in (("outline-review", "accepted"), ("outline", "files")) or r.get("listed"):
         return []  # a files request the driver listed itself needs no plan revise
+    if r.get("step") == "check":
+        return []  # a check's new findings go to its fresh revise
     return [f for f in r.get("findings") or [] if f["when"] == "plan"]
 
 
@@ -204,14 +209,79 @@ def _revise(state, phase, now, run, extra):
     return _call(state, "revise", phase, run, {**extra, "review": True, "findings": now})
 
 
+def _check(state, review, phase, run, extra):
+    """The reviewer check of a revise's answers, in the review's session when it left one within the hour."""
+    held = layer_session(state.planning, review, phase, state.now)
+    session = {"after": held["folder"], "pair": held["pick"]} if held and "step_up" not in extra else {}
+    return _call(state, "check", phase, run, {"layer": review, "step": "check", **session, **extra})
+
+
+def _unmet(answers, verdicts):
+    """The verdicts that leave an answer unsettled: the first one of its id when it is not the one its kind of answer
+    passes with, and a made-up one for an answer the check gave none."""
+    given = {v["id"]: v for v in reversed(verdicts)}
+    none = {"verdict": "missing", "reason": "the check gave no verdict"}
+    gave = [given.get(a["id"], {"id": a["id"], **none}) for a in answers]
+    return [v for v, a in zip(gave, answers) if v["verdict"] != PASSING[a["answer"]]]
+
+
+def _review_layer(phase):
+    return "architecture" if phase is None else "outline-review"
+
+
+def _answered_by(planning, phase):
+    """(the revise run, the accepted check run after it or None) when an accepted run of phase's revising layer that
+    holds `revise` followed the review's last accepted run; None else."""
+    runs, review = planning.get("runs", []), _review_layer(phase)
+    at, revised = _last(runs, review, phase, True), _last(runs, _layer_of("revise", phase), phase, True)
+    if at < 0 or revised < at or not runs[revised].get("revise"):
+        return None
+    after = [r for r in runs[revised + 1:] if _is_check(r, review, phase)]
+    return runs[revised], (after[-1] if after else None)
+
+
+def _asked(planning, phase):
+    """The now findings the review's revise answers: the review's last accepted run's and those its accepted checks
+    added."""
+    runs, review = planning.get("runs", []), _review_layer(phase)
+    at = _last(runs, review, phase, True)
+    new = chain.from_iterable(r.get("findings") or [] for r in runs[at + 1:] if _is_check(r, review, phase))
+    return [f for f in runs[at].get("findings") or [] if f["when"] == "now"] + list(new)
+
+
+def _is_check(r, review, phase):
+    return (r["layer"], r.get("phase"), r["result"], r.get("step")) == (review, phase, "accepted", "check")
+
+
+def _pending(state, phase, run, extra):
+    """The step the last accepted review of phase still needs, None when none: the revise of its now findings (an
+    outline's with the plan findings moved into it), the reviewer check of a revise that answered them, or the fresh
+    revise after a check that left a verdict or a finding."""
+    review = _review_layer(phase)
+    if now := _unrevised(state.planning, review, _layer_of("revise", phase), phase):
+        moved = _moved(state, phase) if phase else []
+        return _revise(state, phase, now + moved, run, {**extra, "now": now})
+    if (held := _answered_by(state.planning, phase)) is None:
+        return None
+    (revise, check), now = held, _asked(state.planning, phase)
+    if check is None:
+        ids = {a["id"] for a in revise["answers"]}
+        answered = [f for f in now if f.get("id") in ids]
+        return _check(state, review, phase, run, {"answered": answered, "answers": revise["answers"]})
+    verdicts = check.get("verdicts") or []
+    if not (_unmet(revise["answers"], verdicts) or check.get("findings")):
+        return None
+    return _revise(state, phase, now, run, {"verdicts": verdicts, **extra, "now": now, "fresh": True})
+
+
 def _forward(state, run, extra):
     """The first step not taken yet: level 1, its review and revise, then each phase's outline, its review and
     revise, then the check."""
     full, planning = state.size == "full", state.planning
     if state.plan is None:
         return _call(state, "plan", None, run, extra)
-    if now := _unrevised(planning, "architecture", "plan", None):
-        return _revise(state, None, now, run, extra)
+    if step := _pending(state, None, run, extra):
+        return step
     if replan := _unreplanned(planning):  # before the plain plan call: a revise that halted keeps its findings
         return _revise(state, None, replan, run, extra)
     if _result(planning, "plan", None) not in (None, "accepted"):  # a plan.json that failed its gate, as after a halt
@@ -220,8 +290,8 @@ def _forward(state, run, extra):
         return _call(state, "architecture", None, run, extra)
     for n in [ph["phase"] for ph in state.plan["phases"]]:
         moved = _moved(state, n)
-        if now := _unrevised(planning, "outline-review", "outline", n):
-            return _revise(state, n, now + moved, run, extra)
+        if step := _pending(state, n, run, extra):
+            return step
         if n not in state.phases or _result(planning, "outline", n) != "accepted" or moved:
             return _call(state, "outline", n, run, {**extra, "findings": _kept(planning, n) + moved})
         if full and _done(planning, "outline-review", n) is None:
@@ -231,7 +301,7 @@ def _forward(state, run, extra):
 
 def _after_call(state, last, run):
     if last["result"] == "accepted":
-        return _forward(state, run, {})
+        return _after_verdicts(state, last, run) if last["kind"] == "check" else _forward(state, run, {})
     if last["result"] == "files":
         return _after_files(state, last, run)
     layer, phase, gated = last["layer"], last["phase"], last.get("problems")
@@ -259,8 +329,9 @@ def _after_files(state, last, run):
         return _revise(state, None, last["findings"], run, {})
     asked = _moved(state, phase) + last["findings"]
     keep = {"up": last.get("up", 0)}  # a request is no failed try: the call keeps the step and, after a step-up try, its session
-    if now := _unrevised(state.planning, "outline-review", "outline", phase):
-        return _revise(state, phase, now + asked, run, keep)
+    carried = {k: last[k] for k in ("fresh", "verdicts") if k in last}  # the revise that asked is called again
+    if now := last.get("now") or _unrevised(state.planning, "outline-review", "outline", phase):
+        return _revise(state, phase, now + asked, run, {**keep, **carried, "now": now})
     return _call(state, "outline", phase, run, {"findings": _kept(state.planning, phase) + asked, **keep})
 
 
@@ -275,8 +346,23 @@ def _after_review(state, last, run):
     if replan := [f for f in findings if f["when"] == "plan"]:  # a file no phase lists: plan.json first
         return _revise(state, None, replan, run, extra)
     if now:
-        return _revise(state, last["phase"], now, run, extra)
+        return _revise(state, last["phase"], now, run, {**extra, "now": now})
     return _forward(state, run, extra)
+
+
+def _after_verdicts(state, last, run):
+    """An accepted check: planning goes on when every verdict is resolved or withdrawn and it found nothing new, else
+    the fresh revise follows, and after a fresh revise's check the halt."""
+    phase = last["phase"]
+    layer, unmet = _layer_of("revise", phase), _unmet(last["answers"], last["verdicts"])
+    if not (unmet or last["findings"]):
+        return _forward(state, run, {})
+    if ((_done(state.planning, layer, phase) or {}).get("revise") or {}).get("session") != "fresh":
+        return _forward(state, run, {"verdicts": last["verdicts"]})
+    held = [f"{v['id']} {v['verdict']}: {v['reason']}" for v in unmet]
+    held += [f"{f['id']} new finding: {f['evidence']}" for f in last["findings"]]
+    detail = f"the reviewer's check of the fresh revise of {_key(layer, phase)} found: {'; '.join(held)}"
+    return _halt(FAILED[layer], detail, layer, phase)
 
 
 def _after_check(state, last, run):
@@ -287,13 +373,13 @@ def _after_check(state, last, run):
 
 
 def _retry(state, run, target, last):
-    """The target layer again with its problems, an outline with its kept build findings too, or the revise after a
-    review again with its findings. Each failure is counted under the target's draft key, or its revise key for a
-    revise after a review; the third is followed by one step-up try, and a failed step-up try halts. last is the
-    failed step's outcome."""
+    """The target layer again with its problems, an outline with its kept build findings too, the revise after a
+    review again with its findings, or a reviewer check again with its answers. Each failure is counted under the
+    target's draft key, or its revise key for a revise after a review, its fresh key for a fresh revise; the third is
+    followed by one step-up try, and a failed step-up try halts. last is the failed step's outcome."""
     layer, phase, problems = target
     kind = last["kind"]
-    key = _tries_key(layer, phase, "revise" if last.get("review") else "draft")
+    key = _tries_key(layer, phase, _tries_kind(last))
     stepped = {**run.get("stepped", {}), **({key: last["step_up"]["from"]} if last.get("step_up") else {})}
     if key in stepped:  # the step-up try, or a try after its files request, failed
         # an outline gate's depends problem retries plan.json, but the outline is what failed: its halt allows the
@@ -307,12 +393,22 @@ def _retry(state, run, target, last):
         step = {"from": _pick_of(state, last, layer, phase), "failed": run["failed"][key][-TRIES:]}
         carry = {"up": 1, "step_up": step}
         run = {**run, "stepped": {**run.get("stepped", {}), key: step["from"]}}
+    again = {"problems": problems, **carry}
+    if kind == "check":
+        return _check(state, layer, phase, run, {"answered": last["answered"], "answers": last["answers"], **again})
     if last.get("review"):
-        return _call(state, "revise", phase, run, {"review": True, "findings": last["findings"], "problems": problems,
-                                                   **carry})
-    again = "revise" if layer == "plan" and kind != "plan" else layer
+        given = {k: last[k] for k in ("now", "fresh", "verdicts") if k in last}
+        return _call(state, "revise", phase, run, {"review": True, "findings": last["findings"], **given, **again})
+    name = "revise" if layer == "plan" and kind != "plan" else layer
     kept = {"findings": _kept(state.planning, phase)} if layer == "outline" else {}
-    return _call(state, again, phase, run, {"problems": problems, **kept, **carry})
+    return _call(state, name, phase, run, {**kept, **again})
+
+
+def _tries_kind(last):
+    """The tries key of a failed step: a fresh revise's, a revise after a review's, else its layer's draft."""
+    if last.get("fresh"):
+        return "fresh"
+    return "revise" if last.get("review") else "draft"
 
 
 def _counted(run, key, problems):
