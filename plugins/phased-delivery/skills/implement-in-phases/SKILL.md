@@ -178,6 +178,7 @@ ignores the plan directory or it is outside the repository), and give the user i
    plan: `python3 scripts/run-plan.py <plan dir> --spec <spec> --report >> work-report.md`
    (run-plan.py requires `--spec` even with `--report`).
    It lists each planning call with its pick, tokens, cost and result, the
+   revises after a review, reviewer checks and step-up tries, the
    boundary rejections, candidates, kept facts and the picks as planned.
 5. After work-report.md is written and committed, run the assess-delivery
    skill on the plan directory, before the plan's records can be deleted,

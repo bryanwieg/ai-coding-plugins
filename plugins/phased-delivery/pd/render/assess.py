@@ -4,7 +4,7 @@ from collections import Counter
 import itertools
 
 from pd.data.plan import RecordedPhase
-from pd.render.planning import driver_briefs_line, item_verdicts_line, planned_line, run_line
+from pd.render.planning import driver_briefs_line, item_verdicts_line, planned_line, revise_lines, run_line
 from pd.render.stats import TITLE
 from pd.rules.stamps import seconds_of
 
@@ -40,7 +40,7 @@ def planning_calls(planning: dict | None, phases: list[RecordedPhase], picks: di
     entries = itertools.chain.from_iterable(ph.stages.items() for ph in phases)
     driven = {sid for sid, s in entries if s.get("record", {}).get("brief_by") == "driver"}
     layers = dict.fromkeys(x["layer"] for x in runs)
-    return [*(f"- {run_line(x)}" for x in runs), *(_layer_line(layer, runs) for layer in layers),
+    return [*(f"- {run_line(x)}" for x in runs), *(f"- {line}" for line in revise_lines(runs)), *(_layer_line(layer, runs) for layer in layers),
             f"- Boundary rejections: {sum(x['result'] == 'rejected' for x in runs)}",
             f"- {item_verdicts_line(stages)}", f"- {driver_briefs_line(stages)}",
             f"- {planned_line(planning)}", _built_line(built), _writer_line(built, runs, driven, picks)]
@@ -58,7 +58,7 @@ def _first_builds(phases):
 def _layer_line(layer, runs):
     mine = [x for x in runs if x["layer"] == layer]
     steps = Counter(x.get("step", "draft") for x in mine)
-    by_step = ", ".join(f"{name} {steps[name]}" for name in ("draft", "items", "retry") if steps[name])
+    by_step = ", ".join(f"{name} {steps[name]}" for name in ("draft", "items", "retry", "check") if steps[name])
     return (f"- Layer {layer}: {len(mine)} calls ({by_step}), tokens {_total(mine, 'tokens', '{}')}, cache read "
             f"{_total(mine, 'cache_read', '{}')}, cost {_total(mine, 'cost', '${:.2f}')}, "
             f"seconds {_total(mine, 'seconds', '{}')}")

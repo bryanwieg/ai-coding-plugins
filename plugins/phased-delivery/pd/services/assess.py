@@ -200,7 +200,7 @@ def _review_lines(units, names):
 
 def _planned_reviews(runs):
     """One plan review round per architecture or outline-review call of planning.json, in call order."""
-    found = [x for x in runs if x["layer"] in REVIEWS]
+    found = [x for x in runs if x["layer"] in REVIEWS and x.get("step") != "check"]
     return ["", f"Plan reviews: {len(found)} rounds", *(f"{i}. {run_line(x)}" for i, x in enumerate(found, 1))]
 
 
