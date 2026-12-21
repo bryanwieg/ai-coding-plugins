@@ -14,11 +14,12 @@ from pd.data.agents import AGENTS
 from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
 from pd.effects.models import UNKNOWN, write_inputs
-from pd.effects.usage import rejected, wait_under_limit
+from pd.effects.usage import rejected, wait_codex_under_limit, wait_under_limit
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.rules.load import needs
+from pd.rules.split import split_line, unavailable_line
 from pd.rules.tiers import highest
 from pd.data.plan import STAGE_FILE, call_schema
 from pd.render.call_report import report_text
@@ -28,6 +29,7 @@ from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import by_driver, dimensions
 from pd.services.models import prompt_tokens, recent_streams, stage_load
+from pd.services.split import build_split
 from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
@@ -61,6 +63,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
            "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
     marked = _unmarked(ctx) if ask["kind"] in ("prepare", "revise") else {}
+    _say_split(ctx, ask["sid"], pair)
     try:
         (result, timed), before = _tries(ctx, job, present)
         records, briefs = _guard(before, ask["keep_briefs"])
@@ -90,17 +93,27 @@ def _session(ask, result, folder):
 
 
 def fork_ask(ctx, sid: str, pair: dict) -> dict:
-    """A fix's ask session (D8): a fork of the stage's last accepted build when pair's model and effort are that
-    build's and its session file is in this run's config folder, else none. The file is found by a glob over
-    projects/*, so the CLI's folder-naming rule is never copied."""
+    """A fix's ask session (D8): a fork of the stage's last accepted build when pair's tool, model and effort are that
+    build's and its session file is found, else none."""
     builds = [x for x in read_stages(ctx)[sid]["record"].get("attempts", [])
               if not x["fix"] and x["result"] == "accepted"]
     last = (builds or [{}])[-1]
-    session, config = last.get("session") or {}, ctx.models.config
-    same = (last.get("model"), last.get("effort")) == (pair["model"], pair["effort"])
-    pattern = os.path.join(glob.escape(config or ""), "projects", "*", f"{session.get('id')}.jsonl")
-    kept = config and session and glob.glob(pattern)
+    session = last.get("session") or {}
+    same = all(last.get(k) == pair[k] for k in ("tool", "model", "effort"))
+    pattern = _session_pattern(ctx, pair["tool"], session.get("id"))
+    kept = pattern and session and glob.glob(pattern)
     return {"session": {"mode": "fork", "after": session["folder"]}} if same and kept else {}
+
+
+def _session_pattern(ctx, tool, session_id):
+    """The glob of tool's session file of id: Codex's log under $CODEX_HOME/sessions/YYYY/MM/DD, whose name holds the
+    thread id; Claude's under this run's config folder's projects/*, so the CLI's folder-naming rule is never copied.
+    None with no config folder."""
+    if tool == "codex":
+        home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+        return os.path.join(glob.escape(home), "sessions", "*", "*", "*", f"*{glob.escape(str(session_id))}*.jsonl")
+    config = ctx.models.config
+    return config and os.path.join(glob.escape(config), "projects", "*", f"{glob.escape(str(session_id))}.jsonl")
 
 
 def _reported(ask, result, folder):
@@ -129,7 +142,7 @@ def _tries(ctx, job, present):
     folder = job["folder"]
     before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
     while True:
-        wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
+        _usage_wait(ctx, job["pair"])
         os.makedirs(folder)
         result, timed = _one(ctx, job)
         verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
@@ -147,6 +160,21 @@ def _tries(ctx, job, present):
         _stall_halt(job, verdict, stalls)
         stalls += 1
         os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
+
+
+def _usage_wait(ctx, pair):
+    """Waits on the windows of the pair's tool."""
+    if pair["tool"] == "codex":
+        wait_codex_under_limit(ctx.clock, say)
+    else:
+        wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
+
+
+def _say_split(ctx, sid, pair):
+    """Says the split line of a pair holding a split; a stage_pairs pin, else build_tool, is the key that overrode."""
+    if "split" in pair:
+        key = "stage_pairs" if sid in ctx.settings.get("stage_pairs", {}) else "build_tool"
+        say(split_line(sid, pair["split"], key))
 
 
 def _one(ctx, job):
@@ -240,14 +268,14 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
     report = res.get("report")
     why = _report_why(report) if report and what in RUNS else ""
     args = SimpleNamespace(  # build-check.py record's options
-        phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool="claude-code", model=pair["model"], effort=pair["effort"],
+        phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool=pair["tool"], model=pair["model"], effort=pair["effort"],
         exit_code=res["exit"], tokens=_number(res["tokens"]), cost=_number(res["cost"]),
         cap=_number(pair["cap_usd"]), tool_calls=None, premium=bool(pair["premium"]),
         fix=flags.get("fix", False), fix_tests=flags.get("fix_tests", []), live=True,
         seconds=res["seconds"], started=res["started"], feedback=res.get("feedback"), why=why or None,
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
-        if "load" in pair else None, session=res.get("session"),
+        if "load" in pair else None, session=res.get("session"), split=pair.get("split"),
         **{k: res.get(k) for k in COUNTS})
     # a build's or fix's try says when its checks start; a review, prepare or revise run has none
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
@@ -306,13 +334,24 @@ def _save_handoff(ctx, folder, kept):
         "stage": meta["stage"], "model": meta["model"], "effort": meta["effort"], "commit": meta["commit"], **kept})
 
 
-def stage_pair(ctx, stage: dict, inputs: list[str], steps: dict, found=None) -> dict:
-    """The build role's pair for the needs of the stage file's brief at the phase's start with the prompt of inputs,
-    steps up or down, with its load; a fix of found findings takes its change lines from them."""
+def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found=None) -> dict:
+    """The build role's pair for stage sid on the split's tool, for the needs of the stage file's brief at the phase's
+    start with the prompt of inputs, steps up or down, with its load and the split record when there is one; a fix of
+    found findings takes its change lines from them."""
+    tool, split, reason = build_split(ctx, sid, steps.get("pinned"))
+    _say_unavailable(ctx, reason)
     text = "\n".join(inputs)
     load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
     request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
-    return {**route(ctx, "build", load["needs"], request), "load": load}
+    return {**route(ctx, "build", load["needs"], request, tool), "load": load, **({"split": split} if split else {})}
+
+
+def _say_unavailable(ctx, reason):
+    """Says reason's unavailable line the first time in the run; off says none."""
+    said = getattr(ctx, "codex_said", frozenset())
+    if reason not in (None, "off", *said):
+        say(unavailable_line(reason))
+        ctx.codex_said = said | {reason}
 
 
 def prepare_needs(ctx) -> dict:
@@ -332,10 +371,11 @@ def premium_pair(ctx) -> dict | None:
     return None if used else pair
 
 
-def route(ctx, role: str, needs: dict, steps: dict) -> dict:
-    """The pair the routing gives role for needs, steps up or down, under the premium cap."""
+def route(ctx, role: str, needs: dict, steps: dict, tool: str = "claude-code") -> dict:
+    """The pair the routing gives role for needs among tool's rows, steps up or down, under the premium cap."""
     asked = rules.request(role, needs, steps, ctx.routing.premium_cap())
-    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked)
+    on_codex = [tool] if tool == "codex" else []  # a Claude route is asked exactly as before the split
+    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked, *on_codex)
 
 
 def _undo(ctx, before, present):

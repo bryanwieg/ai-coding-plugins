@@ -1,5 +1,6 @@
 """The driver's report and its feed lines, as run-phase.py printed them, from the phase's records."""
 
+import collections
 import itertools
 
 from pd.data.records import stage_status
@@ -19,8 +20,14 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
     return ["Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
             "Review findings:", *bullets(zip(rec.get("findings", []), found), lambda x: describe(x[1], x[0]["status"])),
             "Fix test files:", *bullets(fixed, str), *outcome_lines(rec), *halt_lines(halt), f"Prepare: {prep}",
-            "Codex: off (driver version 1)", time_line(rec, stages), reads_line(rec, stages),
+            builds_line(stages), time_line(rec, stages), reads_line(rec, stages),
             *([] if stats is None else ["", stats])]
+
+
+def builds_line(stages: dict) -> str:
+    """`Builds: claude-code N, codex M`: the stages' build and fix attempts counted by tool."""
+    tools = collections.Counter(x["tool"] for _, x in _attempts(stages))
+    return f"Builds: claude-code {tools['claude-code']}, codex {tools['codex']}"
 
 
 def outcome_lines(rec: dict) -> list[str]:

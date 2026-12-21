@@ -20,7 +20,7 @@ from pd.services.run_context import Halt, context, gated
 
 START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.UTC).timestamp()
 RESETS = START + 3600
-PAIR = {"name": "M high", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True}
+PAIR = {"name": "M high", "tool": "claude-code", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True}
 REPORT = "built\n\nProcess: the packet was long\nResult: done"
 
 

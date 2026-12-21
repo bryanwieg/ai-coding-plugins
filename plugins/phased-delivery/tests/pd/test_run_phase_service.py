@@ -77,11 +77,13 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
 
     ctx.models = SimpleNamespace(call=model_call)
     ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0, stale=lambda: None, charge=lambda *a: None, route=lambda
-                                  role, needs, asked: {"name": "M", "model": f"m{asked.get('up', 0)}", "effort": "high",
+                                  role, needs, asked: {"name": "M", "tool": "claude-code",
+                                                       "model": f"m{asked.get('up', 0)}", "effort": "high",
                                                        "cap_usd": 3.0, "premium": False})
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.planning.render_plan,
                                    relocate=ctx.planning.relocate)
     monkeypatch.setattr(calls, "call_inputs", inputs)
+    monkeypatch.setattr(calls, "build_split", lambda _ctx, sid, pinned: ("claude-code", None, None))
     monkeypatch.setattr(run_phase, "call_inputs", inputs)
     return ctx, top, plan / "01-demo", extras
 
