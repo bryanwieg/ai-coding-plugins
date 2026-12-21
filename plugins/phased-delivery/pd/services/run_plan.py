@@ -13,7 +13,7 @@ from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
 from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import derived_depends
-from pd.rules.plan_driver import PlanState, mark_unlisted, next_plan_action, unlisted_problems
+from pd.rules.plan_driver import PlanState, next_plan_action, unlisted_problems
 from pd.rules.plan_entries import NOTE
 from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
@@ -21,6 +21,7 @@ from pd.services.calls import route
 from pd.services.inputs import conventions_line
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
+from pd.services.plan_revise import amend_run, answer_lines, answered, call_args, plan_docs, reviewed
 from pd.services.plan_sessions import changed_input, phase_stages, read_json, read_planning, resumable, stamp_runs
 from pd.services.planner_call import LAYER_ROLES, planner_call
 from pd.services.readers import plan_readers
@@ -88,21 +89,21 @@ def _carry(ctx, action):
 def _call(ctx, action):
     """One planning call of action's layer, its output written and gated; its outcome for the next decision, with
     the pair it ran on. Each run it appended is stamped once the step's writes are done, a halted one's too."""
-    a, held = action.args, len(read_planning(ctx.plan_dir)["runs"])
+    a, held = call_args(ctx, action.args), len(read_planning(ctx.plan_dir)["runs"])
     pair = _pair(ctx, a)
     try:
         return {**_step(ctx, a, pair), "pair": pair}
     finally:
-        stamp_runs(ctx.plan_dir, _docs(ctx), held, a.get("step_up"))
+        stamp_runs(ctx.plan_dir, plan_docs(ctx), held, a.get("step_up"))
 
 
 def _step(ctx, a, pair):
-    """The call of action args a at pair, its output written and gated: its outcome. A retry is step retry; a call
-    resumes its layer session when the transcript is there, else starts a new one."""
+    """The call of action args a at pair, its output written and gated: its outcome. A retry is step retry, a check
+    step check; a call resumes its layer session when the transcript is there, else starts a new one."""
     layer, phase, after = a["layer"], a["phase"], resumable(ctx.plan_dir, ctx.models.config, a)
-    again = {"step": "retry"} if a.get("retry") else {}
+    step = a.get("step") or ("retry" if a.get("retry") else "draft")
     resumed = {"after": after, "resume": True} if after else {}
-    ask = {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a, after), **again, **resumed}
+    ask = {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a, after), "step": step, **resumed}
     res = planner_call(ctx, ask, pair)
     found, out = _found(res), res["output"]
     if res["result"] == "files":
@@ -110,16 +111,13 @@ def _step(ctx, a, pair):
     if res["result"] != "accepted":
         return found
     if layer in REVIEWS:
-        findings = out["findings"]
-        if layer == "outline-review":
-            findings = mark_unlisted(read_json(ctx.plan_dir, "plan.json"), findings)
-        _amend_run(ctx, {"findings": findings})
+        stored = reviewed(ctx, a, out)
         if layer == "outline-review":
             _renote(ctx, phase)
-        return {**found, "findings": findings}
+        return {**found, **stored}
     if layer == "plan":
-        return _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res)
-    return _outline_steps(ctx, {"phase": phase, "pair": pair}, res)
+        return answered(ctx, a, res, _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res))
+    return answered(ctx, a, res, _outline_steps(ctx, {"phase": phase, "pair": pair}, res))
 
 
 def _requested(ctx, phase, res):
@@ -131,7 +129,7 @@ def _requested(ctx, phase, res):
                  "evidence": x["why"], "recommendation": f"List {x['path']} in the files of phase {phase}."}
                 for x in asked]
     listed = _list_files(ctx, phase, asked)
-    _amend_run(ctx, {"findings": findings, "listed": listed})
+    amend_run(ctx.plan_dir, {"findings": findings, "listed": listed})
     return {**_found(res), "findings": findings, "listed": listed}
 
 
@@ -165,7 +163,7 @@ def _found(res):
 def _judged(ctx, found, problems):
     """found accepted or failed by the gate's problems, recorded on the last run."""
     outcome = "failed" if problems else "accepted"
-    _amend_run(ctx, {"gate": problems, "result": outcome})
+    amend_run(ctx.plan_dir, {"gate": problems, "result": outcome})
     return {**found, "result": outcome, "problems": problems}
 
 
@@ -180,7 +178,7 @@ def _plan_steps(ctx, call, res):
     asked = [r for r in readers if r["id"] not in answered]
     if not asked:
         return _judged(ctx, _found(res), _plan_errors(ctx, findings))
-    _amend_run(ctx, {"result": "drafted"})
+    amend_run(ctx.plan_dir, {"result": "drafted"})
     items = planner_call(ctx, _items_ask("plan", None, asked, res["folder"]), pair)
     if items["result"] != "accepted":
         return _found(items)
@@ -198,7 +196,7 @@ def _outline_steps(ctx, call, res):
     listed = _outline_check(ctx, phase)
     if not listed.items:
         return _judged(ctx, _found(res), _errors(listed))
-    _amend_run(ctx, {"result": "drafted"})
+    amend_run(ctx.plan_dir, {"result": "drafted"})
     items = planner_call(ctx, _items_ask("outline", phase, listed.items, res["folder"]), call["pair"])
     if items["result"] != "accepted":
         return _found(items)
@@ -268,14 +266,15 @@ def _inputs(ctx, a, after):
     """The call's input lines: its layer and phase, what changed since a resumed session's last step or else the
     plan folder and documents, and what it must address."""
     lines = [f"- Layer: {a['layer']}", *([f"- Phase: {a['phase']}"] if a["phase"] else []),
-             *(changed_input(ctx.plan_dir, _docs(ctx), a) if after else _full(ctx, a))]
-    for key, title in (("problems", "Problems"), ("findings", "Findings")):
+             *([f"- Step: {a['step']}"] if a.get("step") else []),
+             *(changed_input(ctx.plan_dir, plan_docs(ctx), a) if after else _full(ctx, a))]
+    for key, title in (("problems", "Problems"), ("verdicts", "Verdicts"), ("findings", "Findings")):
         lines += [f"- {title}:", *(f"  - {json.dumps(x)}" for x in a[key])] if a.get(key) else []
-    return lines
+    return lines + answer_lines(ctx, a, after)
 
 
 def _full(ctx, a):
-    docs = [f"- {k.capitalize()}: `{v}`" for k, v in _docs(ctx).items() if v]
+    docs = [f"- {k.capitalize()}: `{v}`" for k, v in plan_docs(ctx).items() if v]
     return [f"- Plan folder: `{ctx.plan_dir}`", *_slice(ctx, a), *docs, *conventions_line(ctx.top),
             *_self_hosted(ctx, a["layer"]), *_quick(ctx, a["layer"])]
 
@@ -319,10 +318,6 @@ def _plugin_schema(top, path):
     return isinstance(manifest, dict) and manifest.get("name") == "phased-delivery"
 
 
-def _docs(ctx):
-    return {"spec": ctx.args.spec, "design": ctx.args.design}
-
-
 def _errors(checked):
     return [p for p in checked.problems if p["level"] == "error"]
 
@@ -353,7 +348,7 @@ def _sized(plan, size):
 
 def _plan_errors(ctx, findings):
     """The errors of plan-check on the plan alone, and each path the plan findings need that no phase lists."""
-    checked = _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, _docs(ctx)))
+    checked = _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, plan_docs(ctx)))
     return checked + unlisted_problems(read_json(ctx.plan_dir, "plan.json"), findings)
 
 
@@ -385,7 +380,7 @@ def _write_outline(ctx, phase, out):
 
 def _outline_check(ctx, phase):
     """plan-check --outline-phase on phase's folder as written."""
-    return gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, _docs(ctx), phase)
+    return gated("plan-check --outline-phase", check_outline_phase, ctx.plan_dir, ctx.top, plan_docs(ctx), phase)
 
 
 def _set_depends(ctx, phase):
@@ -408,7 +403,7 @@ def _final_check(ctx):
 
 
 def _plan_check(ctx):
-    return gated("plan-check", check, ctx.plan_dir, ctx.top, _docs(ctx), False, None)
+    return gated("plan-check", check, ctx.plan_dir, ctx.top, plan_docs(ctx), False, None)
 
 
 def _drop_internal(ctx, checked):
@@ -452,10 +447,10 @@ def _renote(ctx, phase):
 
 
 def _noted(ctx, phase, brief):
-    """D6: brief with the build findings for phase of each review's last accepted run as its Review round 1, at build
-    notes, replacing those it held, so every write of phase.json keeps them."""
+    """D6: brief with the build findings for phase of each review's last accepted non-check run as its Review round
+    1, at build notes, replacing those it held, so every write of phase.json keeps them."""
     reviews = {(r["layer"], r["phase"]): r for r in read_planning(ctx.plan_dir)["runs"]
-               if r["layer"] in REVIEWS and r["result"] == "accepted"}
+               if r["layer"] in REVIEWS and r["result"] == "accepted" and r.get("step") != "check"}
     kept = [n for n in brief.get("notes", []) if not n.startswith(NOTE)]
     decisions = {d["id"]: d["text"] for d in read_json(ctx.plan_dir, "plan.json")["decisions"]}
     for run in reviews.values():
@@ -472,12 +467,6 @@ def _standalone(note, decisions):
 
 def _save_planning(ctx, doc):
     save_json(os.path.join(ctx.plan_dir, "planning.json"), doc)
-
-
-def _amend_run(ctx, fields):
-    """planning.json's last run, the call just made, with the driver's fields."""
-    doc = read_planning(ctx.plan_dir)
-    _save_planning(ctx, {**doc, "runs": [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]})
 
 
 def _save_halt(ctx, halt):
