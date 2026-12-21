@@ -108,8 +108,9 @@ that loop and the session only runs it and answers its halts.
   excerpts of the code it names, nothing of other stages or of any record.
   Its guide, stage-builder.md, comes through the system prompt
   (`--append-system-prompt-file`), where the prompt cache keeps it across calls.
-  The driver sets the 5-minute cache (`CLAUDE_CODE_PROMPT_CACHE_TTL=5m`)
-  unless the environment names one: a call's turns come seconds apart, and
+  For builders, fixers, reviews and the other non-planning calls the driver
+  sets the 5-minute cache (`CLAUDE_CODE_PROMPT_CACHE_TTL=5m`)
+  unless the environment names one (planning calls: see "2026-12-21" below): a call's turns come seconds apart, and
   the 1-hour cache a subscription defaults to bills every write at 2x the
   input rate against 1.25x, which was 18% of plan 4's API-priced cost
   (subscription quota was measured to charge both TTLs alike). It also
@@ -257,3 +258,18 @@ when the offered models changed. The model-selector plan replaced both:
   enough; a revise rewrites a brief from a failure, which needs comprehension
   and context whatever built the stage, so it no longer reads the last
   builder.
+
+## 2026-12-21: the 1-hour cache for planning calls
+
+Planning moved to the 1-hour cache (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) for the
+plan, outline, architecture and outline-review agents; an exported value still
+wins.
+
+- Measured on 11 plans: 40 re-entries cost $35.68 of the $145.22 of planning.
+  Each re-read 20 to 30 files in a new session less than an hour after the
+  layer's last step.
+- Layer re-entries now resume the layer session within 50 minutes. A resumed
+  session reads its prefix from the cache, so the 1h write (2x the input rate
+  against 1.25x) pays back where the 5m cache had expired.
+- Builders stay on 5m: their turns come seconds apart, so the cheaper write
+  is never outlived.

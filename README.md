@@ -276,7 +276,11 @@ brief gets no brief call. Each layer gets three tries; a try that fails its
 gate, gives no usable output or changes a file outside the plan folder (undone,
 recorded as rejected with the paths) is retried by resuming the failed session
 with the problems, on the same model and effort. A retry that creates new
-items is followed by an items step, and the third failed try still halts. A
+items is followed by an items step. The third failed try is followed by one
+step-up try, a new session one model step up (the top standard row takes the
+premium row when the Fable share has room, else the same pick), and a failed
+step-up try halts naming both picks. The step-up prints a labelled `step-up`
+warning line in the feed, and its session is the one later re-entries resume. A
 brief retry may return `item_answers` alone when every problem names an item:
 the driver keeps the brief that failed (`failed-brief.json` in the gated call's
 folder) and replaces those answers in it by id, with no second draft.
@@ -284,25 +288,54 @@ The items step, and a retry that keeps a brief, list with each load-fact item
 that names a file the `checks` commands covering that file (`covered_by`),
 computed by the driver, so the writer copies a command instead of judging
 coverage.
+A re-entry of a layer within 50 minutes of that layer session's last step
+resumes the session, given a `Changed` input that lists only the entries and
+documents that changed since; after 50 minutes, or with the transcript missing,
+the call starts a new session with the full input. Each finding of a review has
+an id (`AR1`, `OR02-1`). The revise after a review answers every now finding as
+`changed` or `disputed`, and the driver gates the answers by script (a missing
+answer, a `changed` entry that did not change, a `disputed` answer without
+`path:line`, or a listed repository file the revise did not open fails it). A
+passing revise is judged by the reviewer check, a step of the review's session,
+which gives each answer a verdict and may add new now findings. A `not resolved`
+or `upheld` verdict, or a new finding, gives a fresh revise (a new session with
+its own tries and step-up try) and one more check; a second failure halts
+`plan-failed` or `outline-failed`. A revise for `plan` findings, or of a review
+stored before ids, takes no answers and no check. The formats are in
+`shared-guidance/revise-answers.md`.
+
+Plan, outline, architecture and outline-review calls run with
+`CLAUDE_CODE_PROMPT_CACHE_TTL=1h` and every other call with 5m, an exported
+value winning: their re-entries come minutes apart, and resumed sessions would
+otherwise re-write the cache.
+
 Every call of a run uses the run's own `claude-config` folder, removed when the
 run ends and swept if a run crashed (a refreshed credentials file is copied
-back), so no session appears in the user's `claude --resume` list.
+back), so no session appears in the user's `claude --resume` list. The layers'
+last sessions are kept under `<plan dir>/runs/sessions` after a halt or a
+`--size quick` exit 0 (removed after a full exit 0, and when older than an hour
+at the next start) and copied into the next run's config.
 
 `planning.json` records every call (layer, role, pair, step, session, tokens,
-cost, result): each run is a draft, items or retry step, a draft or retry handed
+cost, result): each run is a draft, items, retry or check step, a draft or retry handed
 to an items step is recorded `drafted`, and each step records its own cost and
-tokens. It also records the halts and the boundary rejections, `dropped` (`{phase, name, at}`: a
+tokens. Runs also hold `revise`, `answers`, `verdicts`, `findings` with ids,
+`stepped_from`, `failed` and `seen` where they apply. It also records the halts and the boundary rejections, `dropped` (`{phase, name, at}`: a
 plan.json contract the whole-plan check reports as an `internal` problem, which the driver deletes
 from plan.json itself, without a model call), and `readers` with the `plan`
 hit rate `{total, affected}`. The accepted brief's
 `record.items` keep each item's answer with its model and effort. `run-plan.py --report` prints the
 planning report from it without planning, and `assess-run.py` prints its
-Planning calls section. The report has a `Driver briefs: N of M` line, the
+Planning calls section; both print, after the call lines, a revise line per
+revise after a review (session author or fresh and why, counts of `changed` and
+`disputed` answers, each answer's id, type and verdict, whether a fresh revise
+ran, cache read and written) and a step-up line per step-up try. The report has a `Driver briefs: N of M` line, the
 stages with a full brief that the driver wrote and whose driver mark is still
 on. The driver exits 0 when planned, 10 when halted (read
 the halt in `planning.json`; a planner that asks questions writes
-`questions.json` with options and a recommendation, and the rerun starts a
-fresh call of the same layer from the files on disk) and 2 for bad usage.
+`questions.json` with options and a recommendation, and the rerun resumes the
+asking layer's session within 50 minutes, or starts a new one from the files on
+disk) and 2 for bad usage.
 
 ### Plan checks
 
@@ -855,7 +888,8 @@ writes observed levels (`--observed` and `--table` are gone).
 The sheet covers time, tokens by role (a `fix fork` row apart from `fix`),
 failures, halts (from `record.halts`),
 revisions, a Planning calls section that counts each layer's calls by step (draft, items,
-retry), a `Driver briefs: N of M` line and an `Item verdicts:` line (answers
+retry, check; a check run is no plan review round) with a revise line per revise after a review and a
+step-up line per step-up try, a `Driver briefs: N of M` line and an `Item verdicts:` line (answers
 counted by kind, verdict, model and effort, shared with the planning report), review findings, a Tests section after them (one line per phase whose
 `record.tests` has a writer or test-reviewer call, with model, effort, tokens,
 cost, seconds, tests written, verdict counts, skipped outcomes, proposed
@@ -870,7 +904,8 @@ machine shows `unknown`. The skill adds its reading and saves the report to
 (`-2`, `-3` when the name exists), outside git, since a merged plan's
 directory and records are deleted. It never commits the report or edits the
 plan. Input sizes come from each call's `inputs.json`; a run from before it
-shows them, and the context reads, as unknown.
+shows them, and the context reads, as unknown. The Reading has a
+`### Planning revises` bullet after `### Revisions`.
 
 ### Auditing a repository
 
