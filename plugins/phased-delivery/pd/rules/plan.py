@@ -20,7 +20,7 @@ def flatten(phases: list[tuple[dict, dict | None, dict]]) -> dict:
 
 def build_positions(stages: dict) -> dict[str, int]:
     """Each stage's build position from 1; a parallel stage shares its partner's position."""
-    phases = dict.fromkeys(s["phase"] for s in stages.values())
+    phases = dict.fromkeys(s.get("phase") for s in stages.values())
     ordered = itertools.chain.from_iterable(build_order(_of_phase(stages, ph)) for ph in phases)
     pos = {}
     for sid in ordered:
@@ -30,8 +30,23 @@ def build_positions(stages: dict) -> dict[str, int]:
     return pos
 
 
+def unbuilt_writes(stages: dict, sid: str) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Files of sid written by strictly earlier uncommitted stages, in build order."""
+    order = build_order(stages)
+    pos = build_positions(stages)
+    earlier = [stage for stage in order if pos[stage] < pos[sid] and not stages[stage]["record"].get("commit")]
+    writes = [(stage, f) for stage, f in brief_items({s: stages[s] for s in earlier}, "files")
+              if f["action"] in ("create", "edit")]
+    found = []
+    for f in stages[sid]["brief"]["files"]:
+        hits = [(stage, w["action"]) for stage, w in writes if w["path"] == f["path"]]
+        if hits:
+            found.append((f["path"], hits))
+    return found
+
+
 def _of_phase(stages, ph):
-    return {sid: s for sid, s in stages.items() if s["phase"] == ph}
+    return {sid: s for sid, s in stages.items() if s.get("phase") == ph}
 
 
 def registry(stages: dict) -> list[dict]:

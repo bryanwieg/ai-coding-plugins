@@ -114,6 +114,12 @@ def _start(rows: list[dict], needs: dict, pin: dict | None) -> dict:
     return _top_row(rows) if pin["premium"] else pin
 
 
+def _pin_why(request, key):
+    return {"session": "pinned at the held session's pick",
+            "step-up": "pinned at the pick the step-up try leaves",
+            "build.json": f"pinned by build.json's {key}"}[request.get("pin_from", "build.json")]
+
+
 def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "stage_pairs") -> tuple[dict, str]:
     """The build pick; key is the build.json setting a pin in request comes from, named when it fails. A pinned
     premium row is kept only while the premium cap has room."""
@@ -123,7 +129,7 @@ def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "
     net = request["up"] - request["down"]
     steps = f"up {request['up']}, down {request['down']}"
     if pin is not None and net == 0:
-        return pin, f"pinned by build.json's {key}, {steps}"
+        return pin, f"{_pin_why(request, key)}, {steps}"
     stepped = _walk(rows, base, net)
     premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
     if stepped is None and premium is not None:
@@ -144,7 +150,7 @@ def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
     del needs, fast
     if "pinned" not in request:
         return _top_row(rows), "review: the top standard row"
-    return pinned_row(rows, request["pinned"], "review_pair"), "review: pinned by build.json's review_pair"
+    return pinned_row(rows, request["pinned"], "review_pair"), f"review: {_pin_why(request, 'review_pair')}"
 
 
 def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:

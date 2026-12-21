@@ -34,7 +34,7 @@ def request(role: str, needs: dict, steps: dict, premium_cap: float) -> dict:
     weekly Fable record."""
     routed = ROUTED_AS.get(role, role)
     return {"role": routed, "needs": needs if routed in NEEDS_ROLES else None,
-            **{k: steps.get(k, 0) for k in STEP_KEYS}, **{k: steps[k] for k in ("pinned",) if k in steps},
+            **{k: steps.get(k, 0) for k in STEP_KEYS}, **{k: steps[k] for k in ("pinned", "pin_from") if k in steps},
             "premium_cap_usd": premium_cap}
 
 

@@ -139,7 +139,8 @@ whose own `plan.json` entries (its phase entry, a decision or an outcome of
 its slice) changed after its outline was accepted is outlined again before
 its review or the final check: on a rerun with `--size full` after a quick
 plan, for one, when the architecture revise changed them. Stage
-briefs are written later, by the build driver's prepare step. A planning
+briefs are written later, by the build driver's prepare step. A phase outlined again after its review is reviewed
+again. Paths inside the plan folder never make a finding a plan finding. A planning
 call takes a draft step, then an items step in the same session that
 answers the readers, routing candidates or items the draft raised; a draft
 with none skips the items step. A call that fails its gate is retried by

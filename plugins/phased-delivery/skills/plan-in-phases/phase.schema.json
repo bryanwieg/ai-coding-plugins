@@ -77,7 +77,7 @@
               "required": ["model", "effort", "tokens", "cost", "seconds", "written", "covered", "skipped",
                            "conventions", "failing", "commit", "folder"],
               "properties": {
-                "model": {"type": "string"}, "effort": {"type": "string"},
+                "model": {"type": "string"}, "effort": {"type": "string"}, "calls": {"type": "integer", "minimum": 1},
                 "tokens": {"type": ["number", "null"]}, "cost": {"type": ["number", "null"]},
                 "seconds": {"type": "integer", "minimum": 0}, "written": {"type": "integer", "minimum": 0},
                 "covered": {"type": "array", "items": {"type": "string"}},

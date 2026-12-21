@@ -26,7 +26,7 @@ from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes,
                                        resumable, stamp_runs)
 from pd.services.planner_call import LAYER_ROLES, planner_call
 from pd.services.readers import plan_readers
-from pd.services.run_context import Halt, gated, say, utc
+from pd.services.run_context import Halt, gated, plan_rel, say, utc
 from pd.services.run_phase import configured, load_json, save_json, set_halt
 
 PLANNED, HALTED = 0, 10
@@ -231,7 +231,10 @@ def _pair(ctx, a):
     layer, phase, held = a["layer"], a["phase"], a.get("resume") or a.get("step_up") or {}
     role, needs, left = LAYER_ROLES[layer], _needs(ctx, layer, phase), held.get("from")
     pin = held.get("pick") or left or ctx.settings.get(PINS.get(layer, ""))
-    steps = {"up": 0 if "resume" in a else a["up"], **({"pinned": pin} if pin else {})}
+    source = "step-up" if left else "build.json"
+    if held.get("pick"):
+        source = "session"
+    steps = {"up": 0 if "resume" in a else a["up"], **({"pinned": pin, "pin_from": source} if pin else {})}
     pair = route(ctx, role, needs, steps)
     if left and (pair["name"] == left or route(ctx, role, needs, {"pinned": left})["premium"]):
         role, pair = "top", route(ctx, "top", None, {})
@@ -350,7 +353,7 @@ def _sized(plan, size):
 def _plan_errors(ctx, findings):
     """The errors of plan-check on the plan alone, and each path the plan findings need that no phase lists."""
     checked = _errors(gated("plan-check --plan-only", check_plan, ctx.plan_dir, ctx.top, plan_docs(ctx)))
-    return checked + unlisted_problems(read_json(ctx.plan_dir, "plan.json"), findings)
+    return checked + unlisted_problems(read_json(ctx.plan_dir, "plan.json"), findings, plan_rel(ctx))
 
 
 def _with_readers(plan, readers, affected):

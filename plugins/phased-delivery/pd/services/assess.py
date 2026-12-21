@@ -344,8 +344,10 @@ def fact_sheet(plan_dir: str, repo: str, transcripts: str, codex_sessions: str) 
 def _built_picks(plan_dir):
     """{(tool model, effort): pick name} of the rows the plan's models-available.json offers; none when it is missing
     or offers no standard row of the plugin's models.json."""
-    try:
-        rows = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
-    except ValueError:
-        return {}
+    rows = []
+    for tool in ("claude-code", "codex"):
+        try:
+            rows.extend(offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE, tool))
+        except ValueError:
+            continue
     return {(r["tool_model"], r["effort"]): pick_name(r) for r in rows}

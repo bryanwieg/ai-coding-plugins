@@ -173,13 +173,14 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
     steps = [LEVEL1, REVIEW, outline(P1), {"structured": {"findings": [finding]}},
              {"structured": {"plan": {**PLANNED["plan.json"]}, "reader_answers": []}},  # forgets the file: gated
-             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), outline("02-p/"), REVIEW]
+             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), REVIEW, outline("02-p/"), REVIEW]
     result = plan(repo, steps)
     assert result.returncode == 0, result.stderr
     runs = planning(repo)["runs"]
     assert [(x["layer"], x["result"]) for x in runs] == [
         ("plan", "accepted"), ("architecture", "accepted"), ("outline", "accepted"), ("outline-review", "accepted"),
-        ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"), ("outline", "accepted"),
+        ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"), ("outline-review", "accepted"),
+        ("outline", "accepted"),
         ("outline-review", "accepted")]
     assert runs[3]["findings"][0]["when"] == "plan"
     calls = prompts(repo)

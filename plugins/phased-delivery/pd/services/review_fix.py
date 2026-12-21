@@ -367,7 +367,7 @@ def _fix_try(ctx, fix, at):
     kept = keep_patch(ctx, res["folder"], changed(ctx)) if logged["result"] in ("accepted", "failed") else None
     if logged["result"] == "accepted":
         gated("reject", ctx.gate.reject, sid, why)
-        say(f"stage {sid}: rejected: {why}")
+        say(f"stage {sid}: rejected after its checks passed: {why}")
     restore(ctx)
     return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
                  "stopped": bool(stopped), "outside": reason.get("paths", []), "named": decision and {"decision": decision, "why": stopped}}

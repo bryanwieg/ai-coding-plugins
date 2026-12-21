@@ -110,7 +110,11 @@ def _amend(ctx, writer, verdicts, pair):
              for x in cuts]
     lint = [f"- {_report_line(x)}" for x in _lint(ctx, writer)]
     extra = [*([CUT_REQUEST, *lines] if cuts else []), *([LINT_REQUEST, *lint] if lint else [])]
-    cut = _cut(ctx, writer["folder"], extra) if extra else ""
+    resumed = _cut(ctx, writer["folder"], extra) if extra else None
+    if resumed:
+        writer.update({key: _total([writer, resumed], key) for key in ("tokens", "cost", "seconds")})
+        writer["calls"] = writer.get("calls", 1) + 1
+    cut = resumed["rejected"] if resumed else ""
     if cut:  # the resumed call's undo brought the removed tests back
         _remove(ctx, removed)
     _kept(ctx, pair, "")
@@ -118,14 +122,13 @@ def _amend(ctx, writer, verdicts, pair):
 
 
 def _cut(ctx, folder, extra):
-    """The rejection of the writer's call resumed after folder with the request lines extra, empty when accepted;
-    a rejected call is undone."""
+    """The writer's resumed call; a rejected call is undone."""
     ask = {**WRITER_ASK, "extra": extra, "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
-    rejected = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))["rejected"]
-    if rejected:
-        say(f"tests: the writer's resumed call is undone: {rejected}")
+    result = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))
+    if result["rejected"]:
+        say(f"tests: the writer's resumed call is undone: {result['rejected']}")
         restore(ctx)
-    return rejected
+    return result
 
 
 def _lint(ctx, writer):
@@ -221,7 +224,7 @@ def _record(tried, pair, kept):
     """record.tests.writer of the tried calls with kept's written, rejected, commit and folder; a rejected call's
     report lists count as empty."""
     report = {} if kept["rejected"] else tried[-1]["report"]
-    return {"model": pair["model"], "effort": pair["effort"], "tokens": _total(tried, "tokens"),
+    return {"model": pair["model"], "effort": pair["effort"], "calls": len(tried), "tokens": _total(tried, "tokens"),
             "cost": _total(tried, "cost"), "seconds": sum(x["seconds"] for x in tried),
             "covered": [x["outcome"] for x in report.get("covered", [])], "skipped": report.get("skipped", []),
             "conventions": len(report.get("conventions", [])), "failing": [x["test"] for x in report.get("failing", [])],

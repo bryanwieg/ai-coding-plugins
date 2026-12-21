@@ -33,7 +33,7 @@ def sandbox() -> str:
 
 def child_env() -> dict:
     """codex's environment: the process's, without the claude command-log wrapper."""
-    return {k: v for k, v in os.environ.items() if k not in HIDDEN_ENV}
+    return {**{k: v for k, v in os.environ.items() if k not in HIDDEN_ENV}, "PYTHONDONTWRITEBYTECODE": "1"}
 
 
 def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:

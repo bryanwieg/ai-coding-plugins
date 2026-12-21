@@ -173,7 +173,7 @@ pattern. A stage's comprehension
 counts the modules it changes, not the ones it only cites. Reports speak of
 picks: the planning report prints `Picks as planned`, the assessment
 `Picks as built` and `First-try failures by brief writer's pick`, and `models.md` has a
-`Step` column.
+`Step` column. Picks as built include Codex model rows.
 
 Each Claude call has a dollar cap: its token cap at the pair's input price, and at
 least $0.25. A build's token cap is 15 tokens per prompt token times 1 plus its
@@ -182,7 +182,7 @@ or the top pair's is 1M. A Codex call has no dollar cap; its cost is its own
 tokens at the row's list prices, cached input at `price_cached_in`. Codex
 reports a thread's running totals, so a call that resumes or forks a session
 counts what it added to those of the step it continues, and its usage is
-`unknown` when those cannot be subtracted. The driver runs calls headless through `pd`
+`unknown` when those cannot be subtracted. Every `claude -p` and `codex exec` runs with `PYTHONDONTWRITEBYTECODE=1`, overriding an inherited value. The driver runs calls headless through `pd`
 as `claude -p` or `codex exec` according to the pair's tool (build-guide.md, "Model calls"). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
@@ -277,8 +277,8 @@ driver writes the run's size into `plan.json`, so a `--size full` rerun after
 a rescore is checked, and assessed, as full. A phase whose own `plan.json`
 entries (its phase entry, a decision or an outcome of its slice) changed after
 its outline was accepted, as when that rerun's architecture revise changes
-them, is outlined again before its review. Briefs are not written by
-run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare.
+them, is outlined again before its review. In a full plan, an outline accepted after the last accepted outline review is reviewed again; a revise run or reviewer check does not trigger another review. Briefs are not written by
+run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare. A brief call gets a `Not built yet` line for each stage file created or edited by a strictly earlier uncommitted stage, naming the stage IDs and `creates` or `edits`.
 A small stage gets a brief written by the driver, with no call; when plan-check
 rejects it, the stage returns to its outline and gets the brief call (the
 `driver_briefs` setting turns this off). A prepare or revise call that
@@ -404,7 +404,7 @@ stage's files, its checks and its `unrun_tests` (a test acknowledged as naming a
 that no brief's behaviour, tests or done-when pins. It renders `plan.md`
 and each phase folder's `phase.md` for reading; `plan.md` lists the
 independent phases, pairs with no `depends_on` path between them and no file
-in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. An outline that needs a file its phase does not list returns a file request (`files_request`, each with the path, its `action`, its `lines` and why), not a question: the driver lists each requested path in that phase's files in `plan.json` itself, with no model call, and calls that phase's outline again on the same pick, with no halt and no `questions.json`; outlines of other phases are not written again. Only when the plan with the added files fails its own check does the request go to a plan revise, gated on a phase listing each requested path. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate. The `interfaces-first` rule is also checked at a phase's own outline gate: a stage providing a contract that a file of a later phase uses, in another module, needs a skeleton or interfaces level, before the later phase is outlined.
+in common. The rendered files are never edited. The architecture and outline reviewers report only a closed list of finding types, each marked `now` (fixed before another round) or `build` (left in the phase's notes for the prepare run), and each naming the `files` its fix edits. An outline review finding that names a file no phase of `plan.json` lists goes to a plan revise instead, gated on listing the file, and then to the outline of the phase that now lists it; never to notes. A finding whose only unlisted paths are inside the plan folder keeps its `when` and is not work for a plan revise; a path in a sibling folder still goes to a plan revise. An outline that needs a file its phase does not list returns a file request (`files_request`, each with the path, its `action`, its `lines` and why), not a question: the driver lists each requested path in that phase's files in `plan.json` itself, with no model call, and calls that phase's outline again on the same pick, with no halt and no `questions.json`; outlines of other phases are not written again. Only when the plan with the added files fails its own check does the request go to a plan revise, gated on a phase listing each requested path. The requests count among the outline's tries, ending in `outline-failed`, or in `plan-failed` when the revise fails its gate. The `interfaces-first` rule is also checked at a phase's own outline gate: a stage providing a contract that a file of a later phase uses, in another module, needs a skeleton or interfaces level, before the later phase is outlined.
 A work phase not yet built whose two or more stages with internals share work (one uses a contract another
 stage of the phase provides, or two list one file) and do not open with a
 `skeleton`, `interfaces` or `skeleton+interfaces` stage is an error (`layers`); a
@@ -669,7 +669,7 @@ practice) whose `files` glob matches a test file the writer created or changed,
 `.py` and `.go` included, runs on those files; with no matching entry nothing
 is linted. The `cut` verdicts and the report lines on added lines go to the
 writer's one resumed call, together or either alone, also when `test_review` is
-false. The result is committed as test files only and the reviewer is not
+false. The resumed call adds its tokens, cost and seconds to `record.tests.writer` and counts in its `calls`. The result is committed as test files only and the reviewer is not
 called again. Last the driver runs `test_command` once through `sh -c` from the
 repository root, with each new test's `file::name` id appended and
 shell-quoted, so shell syntax in it works (no new test runs when
@@ -765,7 +765,7 @@ marked `session_only`. Builds and fixes go to Claude or Codex by the usage
 split below; every other call runs on Claude.
 
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
-`feed.log` and a folder per model call. Every feed line starts with a label:
+`feed.log` and a folder per model call. A resumed or forked Claude call's `progress.log` result line shows `$<own> (session $<total>)`, or `session $<total>` when the earlier cost is unknown. A pick held at net 0 names its pin source: build.json, the held session or the step-up try. A try rejected after its checks passed prints `stage <id>: rejected after its checks passed: <why>`. Every feed line starts with a label:
 `[<job>[-<scope>]-<model>-<l|m|h>]` for a model call or
 `[<job>[-<scope>]-script]` for none, such as `[driver-script]`,
 `[check-01.1-script]` or `[build-01.1-<model>-<letter>]`. `runs/` holds its own `.gitignore`,
@@ -905,7 +905,7 @@ counted by kind, verdict, model and effort, shared with the planning report), re
 `record.tests` has a writer or test-reviewer call, with model, effort, tokens,
 cost, seconds, tests written, verdict counts, skipped outcomes, proposed
 conventions and the keep rate such as `keep rate 2/3`, then a `- Plan:` line
-with the keep rate, or `None.`), the calls' process feedback, the planning and
+with the keep rate and writer call count (summing `calls`, or 1 per record without it), or `None.`), the calls' process feedback, the planning and
 build sessions found in the Claude transcripts (`--transcripts`, default
 `~/.claude/projects`), Codex planning logs under `--codex-sessions`
 (default `$CODEX_HOME/sessions`, else `~/.codex/sessions`), and the stage-stats tables. A session counts when its

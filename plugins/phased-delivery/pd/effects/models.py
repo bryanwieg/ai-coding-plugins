@@ -109,7 +109,7 @@ class Models:
         env = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h" if agent in LONG_CACHE_AGENTS else "5m",
                **_child_env(folder, self.say, self.config)}
         watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner, _heartbeat(self.say))
-        (status, results), stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
+        (status, results), stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher, step)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
         if step.mode:
             outcome, record = _own(step, outcome, results[-1] if results and not stalled else {})
@@ -226,7 +226,7 @@ def _child_env(folder: str, say, config: str | None) -> dict:
     the caller's: a call's turns come seconds apart, and the 1-hour cache bills an API key's writes at 2x the
     input rate against 1.25x."""
     own = {"CLAUDE_CONFIG_DIR": config} if config else {}
-    base = {**os.environ, **ENTRYPOINT, **own}
+    base = {**os.environ, **ENTRYPOINT, **own, "PYTHONDONTWRITEBYTECODE": "1"}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
         say("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written")
         return {k: v for k, v in base.items() if k != "CLAUDE_BUILD_COMMANDS"}
@@ -244,12 +244,12 @@ def _heartbeat(say) -> int:
     return 30
 
 
-def _follow(proc: Proc, folder: str, watcher: Watch) -> tuple:
+def _follow(proc: Proc, folder: str, watcher: Watch, step: _Step | None = None) -> tuple:
     """((exit status, result events), (stop reason, stall.md) or None) of the call, its stream written into the
     call files as it comes and judged by watcher."""
     for name in ("stalled", "stall.md"):
         _remove(os.path.join(folder, name))
-    stream, why = _Stream(folder), None
+    stream, why = _Stream(folder, step), None
     try:
         for line in proc.lines(watcher.tick):
             event = stream.take(line) if line is not None else None
@@ -387,11 +387,15 @@ def _tool_line(block: dict) -> str:
     return f"{block.get('name')}: {short(what, 160)}"
 
 
-def progress(event: dict) -> list[str]:
+def progress(event: dict, step: _Step | None = None) -> list[str]:
     """The condensed progress.log lines for one stream event."""
     kind = event.get("type")
     if kind == "result":
         cost = event.get("total_cost_usd")
+        if step and step.mode in codex.CONTINUES and codex.number(cost):
+            own = _less(cost, step.before.get("cost"))
+            amount = f"${own:.2f} (session ${cost:.2f})" if codex.number(own) else f"session ${cost:.2f}"
+            return [f"result: {event.get('subtype')}, {amount}"]
         return [f"result: {event.get('subtype')}" + (f", ${cost:.2f}" if isinstance(cost, (int, float)) else "")]
     lines = []
     for b in blocks(event):
@@ -427,13 +431,14 @@ def live(event: dict, prefix: str) -> list[tuple]:
 class _Stream:
     """The call folder's stream files, each line written as it arrives."""
 
-    def __init__(self, folder: str):
+    def __init__(self, folder: str, step: _Step | None = None):
         # held open for the call and shut by close()
         self.files = {name: open(os.path.join(folder, name), "w", encoding="utf-8")  # noqa: SIM115
                       for name in STREAM_FILES}
         self.agents = {}  # tool_use id -> description, for the prefix of a subagent's events
         self.midline = False  # live.log ends inside a line
         self.results = []
+        self.step = step
 
     def close(self) -> None:
         for f in self.files.values():
@@ -456,7 +461,7 @@ class _Stream:
             self._put("live.log", piece)
             if piece:
                 self.midline = not piece.endswith("\n")
-        self._put("progress.log", "".join(f"{prefix}{x}\n" for x in progress(event)))
+        self._put("progress.log", "".join(f"{prefix}{x}\n" for x in progress(event, self.step)))
         self.agents.update({b.get("id"): (b.get("input") or {}).get("description", "subagent")
                             for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"})
         if event.get("type") == "result":

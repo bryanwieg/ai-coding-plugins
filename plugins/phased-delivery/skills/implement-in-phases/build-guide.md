@@ -413,6 +413,13 @@ of `pd/rules/routing.py`.
 
 ### Model calls
 
+Every `claude -p` and `codex exec` runs with `PYTHONDONTWRITEBYTECODE=1`, overriding any inherited value.
+The `progress.log` result line is `result: success, $<cost>` for a new call;
+for a resumed or forked Claude call it is `result: success, $<own> (session $<total>)`,
+or `result: success, session $<total>` when the earlier cost is unknown.
+After a try's checks pass, a later rejection is reported in the feed as
+`stage <id>: rejected after its checks passed: <why>`.
+
 The driver runs every stage, fix, review and revise call as a headless
 `claude -p` in the repository, with the phased-delivery plugin off:
 
@@ -503,6 +510,8 @@ line a linter still reports a `structure` finding of kind `lint`, in
 without a model call and the fix ladder takes. The writer is null
 and no call is made when no outcome names the phase. The steps done are kept in
 `record.tests.done` of `phase.json`.
+`record.tests.writer` sums tokens, cost and seconds over every writer call,
+including the resumed call for cuts or lint, and records their count in `calls`.
 
 ## Review and fix
 
