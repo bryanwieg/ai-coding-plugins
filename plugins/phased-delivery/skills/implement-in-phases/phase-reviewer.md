@@ -4,9 +4,8 @@ Give this file, unchanged, to a new subagent that reviews a built phase,
 followed by the inputs below. Use the pick `select-models.py route --role
 review` prints, or `--role top` when the driver's rule holds (a stage of
 the phase needs 2 on comprehension or context, and 3 or more on
-thinking), on `models-available-codex.json` when the routing rule in
-[codex.md](../plan-in-phases/codex.md) (a deprecated path) sends the review
-to Codex. It must not be an agent that built any stage of the phase.
+thinking), for the tool the router names (see
+[codex.md](../plan-in-phases/codex.md)). It must not be an agent that built any stage of the phase.
 
 Inputs the orchestrator fills in:
 

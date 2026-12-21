@@ -38,8 +38,8 @@ outcome, a `Fix test files:` section listing the test files outside their
 briefs that fixes changed (`tests_outside`), an `Outcome tests:` line and
 `Outcomes without a test:` list from the test writer's report (each outcome it
 skipped, with its reason; tell the user each one), the halt, a `Prepare:` line
-(`run`, `skipped (nothing unresolved)` or `not run (halted)`), that Codex
-is off, a `Time:` line,
+(`run`, `skipped (nothing unresolved)` or `not run (halted)`), which tools built
+(`Builds:` line), a `Time:` line,
 a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The
 `Time:` line sums the phase's records by step: builds, fixes, checks,
 prepare, revise and review, each in minutes and seconds, leaving out steps
@@ -71,10 +71,14 @@ measurer's findings.
   (`<phase dir>/NN.n.json`) and resumes from the records alone: a rerun
   clears the halt and continues with the first step not yet recorded. A
   phase already built is only reported.
-- Every model call is a headless `claude` that the driver itself starts (see
-  "Model calls"), at the model, thinking level and cost cap
-  `select-models.py route` prints. Version 1 builds with Claude only; the
-  Codex path is deprecated.
+- Every model call is a headless `claude` or `codex exec` that the driver
+  itself starts (see "Model calls"), at the model, thinking level and cost
+  cap `select-models.py route` prints. Builds and fixes go to the tool the
+  split picks; every other call runs on Claude. `build_tool`
+  (`claude-code` or `codex`), an optional key of build.json, overrides the
+  split; `AI_CODEX=off` wins over it. When Codex is chosen and cannot run,
+  the driver halts `codex-unavailable`; see
+  [codex.md](../plan-in-phases/codex.md).
 - `scripts/build-check.py` keeps the attempts, gates each build, records
   the needs each attempt was routed with and makes the commits, so nothing is counted or written by
   hand.
@@ -316,8 +320,8 @@ characters of the call's guide and inputs over 4), which raises the context
 need to at least 1 from 35000 tokens. `--premium-cap-usd` is the dollar cap
 the premium week's budget leaves (see "Limits"); `--prompt-tokens` and
 `--change-lines` size a build's token cap. `--table` defaults to the plugin's
-`models.json`. The session routes nothing itself; the driver,
-version 1, routes to Claude only, as if Codex were off. It prints one JSON
+`models.json`. The session routes nothing itself; the driver routes
+to Claude or Codex by the split (see [codex.md](../plan-in-phases/codex.md)). It prints one JSON
 line: `model`, `effort`, `name`, `premium`, `step` (null for a premium row), `levels` (the pick's ratings),
 `needs` (the needs it was routed with), `cap_tokens`, `cap_usd` and `why`
 (the rules that shaped the pick). Exit codes: 0 printed; 2 bad input (fix
@@ -401,10 +405,10 @@ of `pd/rules/routing.py`.
   review stopped at its cap is charged, then run once more on the `review`
   pick; a second stop at the cap, or a standard review's, halts
   `review-capped`.
-- **Codex runs** (a deprecated path, unused in version 1) charge nothing to
-  the premium week: Codex runs on its own quota.
-- **Codex builds** (deprecated) have no cap: `codex exec` has no budget
-  option, and Codex runs on its own quota (see "Builders in another tool" in
+- **Codex runs** charge nothing to the premium week: Codex runs on its own
+  quota and has its own usage gate.
+- **Codex builds** have no dollar cap: `codex exec` has no budget option.
+  The driver runs each Codex call under its sandbox variable (see
   [codex.md](../plan-in-phases/codex.md)).
 
 ### Model calls

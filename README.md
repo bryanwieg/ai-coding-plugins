@@ -74,28 +74,35 @@ a brief a model call wrote; empty checks do not count for a brief the driver
 wrote), with no cap for a stage of short files. A build
 call's inputs carry a `- Re-check:` line naming the concerns held at the
 phase's start commit, and no line when none holds. A brief that holds the old
-seven scores in `model_basis` and no `load` is converted when read. The planner
-lists the models and thinking levels the running tool offers in the plan's
-`models-available.json`, and `plugins/phased-delivery/scripts/select-models.py`
-writes the plan's `models.md` from `models.json`.
+seven scores in `model_basis` and no `load` is converted when read. A Claude session lists its offered models and efforts in `models-available.json`
+then runs `select-models.py available`; any other session runs that command
+alone. It creates the file if needed and adds missing tool entries while
+keeping existing entries. `select-models.py` writes `models.md` from it and
+`models.json`, with a section for each other available tool.
 
 `plugins/phased-delivery/models.json` is the routing table, kept by hand, in
-format 2: one row per model and effort (haiku high, sonnet medium and high,
-opus medium and high, fable low and medium). Each row holds its model step (0
-haiku, 1 sonnet, 2 opus, none for premium), its effort, three one-sided
+format 3: each row names its tool (`claude-code` or `codex`), model and effort.
+Claude rows are haiku high, sonnet medium and high,
+opus medium and high, and fable low and medium. Codex has seven non-premium,
+non-fast rows: gpt-6.1-terra low, medium and high (steps 0, 1, 1),
+gpt-6.2-sol medium and high (step 2), and gpt-6.3-astra medium and high
+(step 3). Each row holds its model step (none for premium), its effort, three one-sided
 ratings (`comprehension`, `context`, `thinking`, the most concerns the row
 takes; a rating meets every need at or below it), its cost and time relative
 to the cheapest and fastest row, its list prices per million tokens and a
 premium flag. Cost
 and time come from the Artificial Analysis cost and time per task; the ratings
-are ours. The router matches a row to the tool's model by name and leaves out
-a row the tool does not offer. The selector writes the table's fingerprint
+are ours. A row is offered when its tool's entry in `models-available.json` names
+its model and effort. The file has one entry per tool; the old single-entry
+shape is also accepted. `route --tool` selects a tool, defaulting to
+`claude-code` and exiting 2 if its entry is missing. The selector writes the table's fingerprint
 into `models.md` as its `Table:` line; at the start of each phase the
 implementer runs `select-models.py check` and reruns the selector only when
-the table changed. The scripts use only the Python standard library and run
+the table changed. The format change altered the fingerprint, so existing
+`models.md` files need the models step rerun. The scripts use only the Python standard library and run
 the `pd` package.
 
-Standard rows carry a model step, dearer and stronger as it rises: step 0
+Claude standard rows carry a model step, dearer and stronger as it rises: step 0
 (haiku), step 1 (sonnet) and step 2 (opus); premium rows (fable) carry none.
 A model's rows differ in effort, medium or high. The ladder moves effort
 first: a medium row steps up to its model's high row, and a high row to the
@@ -166,11 +173,12 @@ picks: the planning report prints `Picks as planned`, the assessment
 `Picks as built` and `First-try failures by brief writer's pick`, and `models.md` has a
 `Step` column.
 
-Each call has a dollar cap: its token cap at the pair's input price, and at
+Each Claude call has a dollar cap: its token cap at the pair's input price, and at
 least $0.25. A build's token cap is 15 tokens per prompt token times 1 plus its
 change lines over 50, between 150k and 1.5M; a pass's is 400k, and a review's
-or the top pair's is 1M. Claude stages and phase reviews are built headless: the driver
-runs each call as `claude -p` through `pd` (build-guide.md, "Model calls"). The first
+or the top pair's is 1M. A Codex call has no dollar cap; its cost is its
+tokens at the row's list prices. The driver runs calls headless through `pd`
+as `claude -p` or `codex exec` according to the pair's tool (build-guide.md, "Model calls"). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
 is retried on the next cheaper ladder step (`--down 1`). A stage that fails its checks
@@ -178,7 +186,7 @@ is retried one ladder step up. A review fix whose fixer stops is not retried up:
 findings go to the reviser in round 1 and are noted in round 2. The caps and
 cutoffs are not yet calibrated.
 
-Premium rows (fable) draw on a weekly budget. Fable drains the whole week's
+Claude premium rows (fable) draw on a weekly budget. Fable drains the whole week's
 usage fast, so before each call the driver reads the plan's meters from
 `claude -p /usage` (run without `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`,
 read again every 5 minutes), which count Fable used anywhere: other sessions
@@ -199,24 +207,28 @@ off, `run-phase.py` routes no premium call and says why in its feed;
 The builder may edit files and runs only the commands your project's
 permission rules allow; set `CLAUDE_BUILD_PERMISSIONS=bypassPermissions` only
 when Claude Code already runs in a sandbox container (the ai-coding sandbox
-image sets it).
+image sets it). `CODEX_BUILD_SANDBOX` selects `workspace-write` (the
+default) or `danger-full-access` for each Codex call; another value exits 2.
 
 Each call's folder holds `live.log` (`tail -f` it to watch the call as it
 runs), `progress.log` (one line per event) and `commands/` (each command's
-output). A call that makes no progress is stopped: after `CLAUDE_BUILD_STALL`
+output). Codex folders also hold `codex-events.jsonl`, `schema.json` when
+typed, and `unavailable.json` when refused (exit 9). Both tools use the same
+stall limits and exits. A call that makes no progress is stopped: after `CLAUDE_BUILD_STALL`
 seconds (default 300 s) while the model works, 600 s more while a command
 runs, or after `CLAUDE_BUILD_TASK_STALL` seconds (default 1800 s) while a
 background task is listed. A stopped call keeps `stall.md`, which says what
 stalled and what to check; [build-guide.md](plugins/phased-delivery/skills/implement-in-phases/build-guide.md)
-"When a call stalls" has the states and exits. Builders run with every
+"When a call stalls" has the states and exits. Claude builders run with every
 installed plugin off, except those named in
 `CLAUDE_BUILD_PLUGINS` (comma- or space-separated `name@marketplace`), which
 keep their `settings.json` setting; phased-delivery itself is always off.
-Before each call the driver checks Claude's usage (`scripts/usage_gate.py`,
+Before each Claude call the driver checks Claude's usage (`scripts/usage_gate.py`,
 from the status line's saved usage or the last call's rate-limit event): at
 95% or more of the 5-hour or weekly window it waits for the reset, and a call
 refused for usage is undone and rerun after it; plan-in-phases checks the same
-before each review round. Each call also gets only the built-in tools Bash, Read, Edit and Write (planning and read-only review calls get Read, Grep and Glob),
+before each review round. Before each Codex call, the driver reads its live usage windows and waits
+at 95% for the reset. Each Claude call also gets only the built-in tools Bash, Read, Edit and Write (planning and read-only review calls get Read, Grep and Glob),
 no MCP servers, and no skills or slash commands, which saves about 20k tokens
 of setup on every turn.
 Every call's system prompt is its agent's one guide followed by the
@@ -539,8 +551,7 @@ are never allowed.
 implement-in-phases does not run the phase loop itself: for every phase it
 runs `plugins/phased-delivery/scripts/run-phase.py <phase dir>`, which
 prepares the phase, routes, builds, gates and commits each stage, runs the
-review and its fixes and finishes the phase. Every step is a headless
-`claude` at the model, thinking level and cost cap the routing gives (the rules are in
+review and its fixes and finishes the phase. Every step is a headless call at the model and thinking level the routing gives (the rules are in
 [build-guide.md "Route each stage"](plugins/phased-delivery/skills/implement-in-phases/build-guide.md#route-each-stage)). The
 plan's `build.json` has four required keys, `instructions`,
 `subject_suffix`, `trailers` and `suite`, the command that runs the
@@ -550,7 +561,7 @@ the optional practice settings `helpers`, `limits`, `linters` and `premium_revis
 (a string: a command run through `sh -c`, with the new tests' `file::name`
 ids appended, each shell-quoted; unset runs no new test), `test_limit` (an integer above 0, default 3: the
 most tests the writer may add) and `test_review` (a boolean, default true;
-`false` turns the test-reviewer pass off), `driver_briefs` (a boolean, default
+`false` turns the test-reviewer pass off), `build_tool` (`claude-code` or `codex`), `driver_briefs` (a boolean, default
 true; `false` sends every stage to the brief call), `review_pair` (a string, a pinned row for the review) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the ladder
 (a premium pin applies only while the premium cap has room, else the ladder
@@ -739,8 +750,8 @@ practice revision, halts `practice-unresolved`: the session then revises
 the whole plan once for those findings and reruns, and a second such halt on
 the stage stops for you to review the run and the skill.
 The session itself builds only a stage
-marked `session_only`. Version 1 builds with Claude only: Codex building
-(below) is deprecated and unwired.
+marked `session_only`. Builds and fixes go to Claude or Codex by the usage
+split below; every other call runs on Claude.
 
 The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `feed.log` and a folder per model call. Every feed line starts with a label:
@@ -750,8 +761,9 @@ The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
 `Fix test files:` section after the review findings, a
 `Outcome tests:` line with the `Outcomes without a test:` the test writer skipped and why, a
-`Prepare:` line before the `Codex:` line (`run`, `skipped (nothing
-unresolved)` or `not run (halted)`) and a `Time:` line after it, summing the phase's seconds by step
+`Prepare:` line (`run`, `skipped (nothing unresolved)` or `not run (halted)`),
+a `Builds: claude-code N, codex M` line counting build and fix attempts,
+and a `Time:` line after it, summing the phase's seconds by step
 (builds, fixes, checks, suite, prepare, revise, review), then the model's own
 API time and its output tokens per second; entries recorded
 without times, such as those of plans built before times were kept, count as
@@ -793,38 +805,27 @@ Only mechanical stages get a cheap pick (no judgment, no dependent steps,
 checked by commands); the cheapest models copy precise changes well but
 misreport their own actions, so the implementer checks that work itself.
 
-### Building with Codex from Claude Code
+### Codex as builder
 
-This path is deprecated and unwired: the driver builds with Claude only, and
-the Codex scripts stay in the repository, unchanged, for possible later use.
-Stages could be built with `codex exec` through `scripts/codex-build.sh`, on
-your Codex plan instead of your Claude quota. Codex was used only when it is
-installed, signed in and not turned off with `AI_CODEX=off`. Codex is
-checked at most once a day: `scripts/codex-usage.py` caches the answer in
-`~/.claude/codex-availability.json`. Off (not installed, not signed in, or a
-build that cannot run: Codex's sandbox cannot start, a subscription or
-account problem, or a lapsed sign-in) lasts the rest of the day, with no
-prompt. After fixing it (for example `codex login --device-auth`), run
-`scripts/codex-usage.py --recheck` to use Codex again the same day.
-Codex also loads your installed Codex plugins, which can change how it
-builds. [codex.md](plugins/phased-delivery/skills/plan-in-phases/codex.md)
-holds Codex availability and the Codex routing rule.
+Before each build or fix, the driver compares usage pace for Claude and Codex.
+Each figure is the higher of percent used minus percent of the window elapsed
+across the five-hour and seven-day windows (zero without a reading). The lower
+figure builds; ties go to Claude. A stage keeps its last attempt's tool while
+it remains a candidate. The feed says `stage SID: build on TOOL: claude-code F,
+codex F`, using `none` for a missing reading, followed by `; override build.json
+KEY` for an override or `; kept` when applicable. The attempt's `split` record
+holds `tool`, `figures`, `override`, `kept` and `unavailable`.
 
-While Codex was on (deprecated), how much goes there depends on both tools' usage, checked
-before every stage and before the phase review:
-
-- Claude on pace (or no usage data): narrow stages only (stage weight 2 or
-  less, R = 0).
-- Claude ahead of pace: stages of weight 4 or less and R <= 1.
-- Claude nearly out: every build stage and the phase review.
-
-Until Claude is nearly out, refactors and stages that must make sense of
-large data stay in Claude. `scripts/claude-usage.py` (which runs `pd`) reads Claude's level;
-`scripts/codex-usage.py` (deprecated) reads Codex's remaining limits from its local
-session logs (as of the last Codex request). When Codex has no room, stages
-are built in Claude; when both are nearly out, the phase stops after the
-stage in progress and reports both tools' usage and reset times, so you can
-resume later.
+Set `build_tool` in `build.json` to select a tool; a `stage_pairs` pin can
+also decide it. `AI_CODEX=off` wins over a Codex override. With `build_tool` `claude-code`
+or no Codex entry in `models-available.json`, builds use Claude without a split
+record. Codex can be unavailable because it is off, not installed, signed
+out, unable to run, exhausted, at its limit, blocked by its sandbox, or has
+no row. See [codex.md](plugins/phased-delivery/skills/plan-in-phases/codex.md)
+for fixes. The feed says `codex unavailable: REASON; fix: FIX` once per run
+and reason when applicable. Except when `AI_CODEX=off`, a pin or Codex override requiring an unavailable
+Codex halts `codex-unavailable`; apply the named fix or remove `build_tool`
+and rerun. At 95% of a window Codex is unavailable until reset.
 
 Setup: Claude's usage is read from the status line's JSON, so the status
 line must save it. In `~/.claude/settings.json`, set `statusLine` to
@@ -838,8 +839,7 @@ d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; t="$d/claude-usage.json.$$"; find "$d" 
 To keep a status line of your own, run its command reading `< "$t"` right
 after `cat > "$t";`. ai-coding
 sandbox images with `AI_CODEX` support set this up themselves. The usage
-data needs a Claude Pro, Max or Ultra plan; without it, routing stays
-narrow-only. Set `CODEX_BUILD_SANDBOX=danger-full-access` only when Claude
+data needs a Claude Pro, Max or Ultra plan. Set `CODEX_BUILD_SANDBOX=danger-full-access` only when Claude
 Code itself runs in a sandbox container where Codex's own sandbox cannot
 start (the ai-coding sandbox already sets it).
 
@@ -876,7 +876,7 @@ it itself after the last phase's work report. It starts from a fact sheet
 that a script prints as Markdown on stdout, writing nothing:
 
 ```
-python3 plugins/phased-delivery/scripts/assess-run.py PLAN_DIR [--repo R] [--transcripts DIR] [--fable-rates [--plans DIR]]
+python3 plugins/phased-delivery/scripts/assess-run.py PLAN_DIR [--repo R] [--transcripts DIR] [--codex-sessions DIR] [--fable-rates [--plans DIR]]
 ```
 
 The command runs `pd` (`python3 -m pd.cli.assess_run`). `--fable-rates`
@@ -896,7 +896,8 @@ cost, seconds, tests written, verdict counts, skipped outcomes, proposed
 conventions and the keep rate such as `keep rate 2/3`, then a `- Plan:` line
 with the keep rate, or `None.`), the calls' process feedback, the planning and
 build sessions found in the Claude transcripts (`--transcripts`, default
-`~/.claude/projects`) and the stage-stats tables. A session counts when its
+`~/.claude/projects`), Codex planning logs under `--codex-sessions`
+(default `$CODEX_HOME/sessions`, else `~/.codex/sessions`), and the stage-stats tables. A session counts when its
 transcript names the plan directory; other work in the same session inside
 the plan's time windows is counted too, and a plan planned on another
 machine shows `unknown`. The skill adds its reading and saves the report to
@@ -968,6 +969,11 @@ claude plugin install phased-delivery@ai-coding-plugins
 codex plugin marketplace add bryanwieg/ai-coding-plugins
 codex plugin add phased-delivery@ai-coding-plugins
 ```
+
+A Codex session can run plan-in-phases and implement-in-phases; its models
+step needs no Claude session, and a session-only stage records tool `codex`.
+`assess-run.py` counts Codex planning sessions using `--codex-sessions DIR`
+(default `$CODEX_HOME/sessions`, else `~/.codex/sessions`).
 
 Codex lists the skills as `phased-delivery:plan-in-phases` and
 `phased-delivery:implement-in-phases`. It runs a hook only after you approve

@@ -3,7 +3,7 @@
 Usage:
   python3 -m pd.cli.build_check start PHASE_DIR [--repo DIR]
   python3 -m pd.cli.build_check can-try PHASE_DIR STAGE MODEL EFFORT
-  python3 -m pd.cli.build_check record PHASE_DIR STAGE|review|prepare|revise --tool T --model M
+  python3 -m pd.cli.build_check record PHASE_DIR STAGE|review|prepare|revise --tool claude-code|codex --model M
                                 --effort E --exit N --tokens X --cost Y [--cap USD]
                                 [--tool-calls N] [--premium] [--fix [--fix-test PATH]...] [--started ISO8601]
                                 [--seconds N] [--reuse FILE] [--repo DIR]
@@ -96,6 +96,7 @@ import sys
 
 import pd.measure
 from pd.effects.system import Git, Runner
+from pd.rules.split import TOOLS
 from pd.services.gate import Declined, Gate, Refused
 
 # record's printed result as its exit; review, prepare and revise runs exit 0
@@ -171,7 +172,8 @@ def whole(text):
 
 def record_options(sub, staged):
     s = sub.add_parser("record", parents=[staged])
-    for k in ("--tool", "--model", "--effort"):
+    s.add_argument("--tool", required=True, choices=TOOLS)
+    for k in ("--model", "--effort"):
         s.add_argument(k, required=True)
     s.add_argument("--exit", type=int, required=True, dest="exit_code")
     for k in ("--tokens", "--cost", "--cap", "--tool-calls"):
@@ -185,6 +187,8 @@ def record_options(sub, staged):
     for k in ("--started", "--reuse", "--feedback"):
         s.add_argument(k)
     s.add_argument("--routed", type=json.loads, help="the needs and dimensions the attempt was routed with")
+    s.add_argument("--split", type=json.loads, help="the split that picked the attempt's tool: {tool, figures, "
+                   "override, kept, unavailable}")
     s.add_argument("--session", type=json.loads, help="the attempt's session: {id, mode, from, folder}")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
 

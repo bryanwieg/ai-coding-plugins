@@ -20,7 +20,7 @@ from pd.services.plan_check import LAYERED, render_plan
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
-                   "routed", "session")
+                   "routed", "session", "split")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-r2.json", "review-structure-r2.json",

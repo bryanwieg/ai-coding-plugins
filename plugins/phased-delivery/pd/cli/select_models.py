@@ -3,17 +3,19 @@
 Usage:
   python3 -m pd.cli.select_models AVAILABLE.json [--out models.md] [--table models.json]
   python3 -m pd.cli.select_models check MODELS_MD [--table models.json]
+  python3 -m pd.cli.select_models available AVAILABLE.json [--table models.json]
   python3 -m pd.cli.select_models route AVAILABLE.json --role ROLE
       [--needs comprehension:N,context:N,thinking:N] [--up N | --down N]
       [--premium-cap-usd USD] [--prompt-tokens N]
-      [--change-lines N] [--table models.json]
+      [--change-lines N] [--tool claude-code|codex] [--table models.json]
 
 AVAILABLE.json is models-available.json, the models and thinking levels the
 tool offers; the table defaults to the plugin's models.json. ROLE is one of
 build, fix, pass, review, top, prepare and revise. The first form writes models.md (to stdout without
 --out); check compares a models.md's Table line with the table's fingerprint;
-route prints one JSON line with the pick: {name, model, effort, step, premium,
-levels, needs, cap_tokens, cap_usd, why}; step 0 takes its fast row while the
+available keeps the file's entries and adds one for each tool the table names that the file lacks,
+printing the tools added; route prints one JSON line with the pick: {name, tool, model, effort, step, premium,
+levels, needs, cap_tokens, cap_usd, price_in, price_out, why}; step 0 takes its fast row while the
 week's usage reading leaves room.
 Exit codes: 0 written, current or printed; 1 models.md is stale; 2 bad input;
 3 table missing.
@@ -24,15 +26,17 @@ import json
 import os
 import sys
 
+from pd.data.files import save_json
 from pd.render.models import render_models
 from pd.rules import routing
 from pd.rules.load import NEEDS, needs_arg
 from pd.rules.tiers import choose
-from pd.services.models import (MODELS_TABLE, fingerprint, load_models, offered_rows, pair_for,
-                                week_reading)
+from pd.services.models import (MODELS_TABLE, fingerprint, load_available, load_models, offered_rows,
+                                pair_for, week_reading)
 
 PROG = "python3 -m pd.cli.select_models"
-SUBCOMMANDS = ("check", "route")
+TOOLS = ("claude-code", "codex")
+SUBCOMMANDS = ("available", "check", "route")
 # the picks models.md shows: (label, role, needs); a step-0 pick is the cheaper row, as the fast one follows the week
 BUILD_SHOWN = [(f"build, needs {n}", "build", dict.fromkeys(NEEDS, n)) for n in range(3)]
 SHOWN = BUILD_SHOWN + [(role, role, None) for role in ("pass", "review", "top")]
@@ -55,6 +59,7 @@ def route_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--premium-cap-usd", type=float, default=0.0)
     p.add_argument("--prompt-tokens", type=int, default=0)
     p.add_argument("--change-lines", type=int, default=0)
+    p.add_argument("--tool", choices=TOOLS, default=TOOLS[0])
 
 
 def parser(cmd: str) -> argparse.ArgumentParser:
@@ -69,11 +74,23 @@ def parser(cmd: str) -> argparse.ArgumentParser:
     return p
 
 
+def picks_of(rows: list[dict], shown: list[tuple]) -> dict:
+    return {label: choose(rows, role, needs, routing.request(role, needs, {}, 0.0), False)
+            for label, role, needs in shown}
+
+
+def other_tools(args: argparse.Namespace) -> dict:
+    """{tool: (offered rows, build picks)} of each tool but claude-code that the file has an entry for and the
+    table names a row of."""
+    named = {r["tool"] for r in load_models(args.table)["candidates"]}
+    tools = [e["tool"] for e in load_available(args.path)["tools"] if e["tool"] in named - {TOOLS[0]}]
+    rows_of = {tool: offered_rows(args.path, args.table, tool) for tool in tools}
+    return {tool: (rows, picks_of(rows, BUILD_SHOWN)) for tool, rows in rows_of.items()}
+
+
 def write(args: argparse.Namespace) -> int:
     rows = offered_rows(args.path, args.table)
-    picks = {label: choose(rows, role, needs, routing.request(role, needs, {}, 0.0), False)
-             for label, role, needs in SHOWN}
-    text = render_models(rows, fingerprint(load_models(args.table)), picks)
+    text = render_models(rows, fingerprint(load_models(args.table)), picks_of(rows, SHOWN), other_tools(args))
     if args.out is None:
         sys.stdout.write(text)
         return 0
@@ -95,12 +112,30 @@ def check(args: argparse.Namespace) -> int:
 def route(args: argparse.Namespace) -> int:
     steps = {k: getattr(args, k) for k in routing.STEP_KEYS}
     asked = routing.request(args.role, args.needs, steps, args.premium_cap_usd)
-    rows = offered_rows(args.path, args.table)
+    rows = offered_rows(args.path, args.table, args.tool)
     print(json.dumps(pair_for(rows, asked["role"], asked["needs"], asked, week_reading([]))))
     return 0
 
 
-COMMANDS = {"": write, "check": check, "route": route}
+def tool_entry(tool: str, rows: list[dict]) -> dict:
+    models = list(dict.fromkeys(r["model"] for r in rows))
+    return {"tool": tool, "subagent_model_choice": "allowed",
+            "models": [{"id": m, "efforts": list(dict.fromkeys(r["effort"] for r in rows if r["model"] == m))}
+                       for m in models]}
+
+
+def available(args: argparse.Namespace) -> int:
+    rows = load_models(args.table)["candidates"]
+    held = load_available(args.path)["tools"] if os.path.exists(args.path) else []
+    lacking = [t for t in dict.fromkeys(r["tool"] for r in rows) if t not in {e["tool"] for e in held}]
+    if lacking:
+        added = [tool_entry(t, [r for r in rows if r["tool"] == t]) for t in lacking]
+        save_json(args.path, {"tools": held + added})
+        print("\n".join(lacking))
+    return 0
+
+
+COMMANDS = {"": write, "available": available, "check": check, "route": route}
 
 
 def main(argv: list[str]) -> int:

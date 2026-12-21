@@ -311,15 +311,20 @@ stage. Both are warnings in every check.
 
 ### 1. List what the running tool offers
 
-Write `models-available.json` in the plan directory from the tool itself,
-never from memory: the subagent tool's own parameter description, the
+A Claude session writes its own entry of `models-available.json` in the
+plan directory from the tool itself, never from memory; a session that is
+not Claude skips this step and runs `select-models.py available` alone
+(step 2). The file holds `tools`, a list of entries in the format below,
+one per tool; a file in the older one-entry shape reads as a one-entry
+list. An entry is chosen only when its `tool` equals the requested tool
+exactly. The entry is written from: the subagent tool's own parameter description, the
 tool's model list or catalog command, or the model list in the session's
 instructions. Ignore models the tool marks hidden, legacy or deprecated,
 and models the user's account cannot use: ones the user or the project
 instructions say are unavailable, or that failed when dispatched. The
 format is in the script's header:
 
-- `tool` (`claude-code`), `tool_version`, `looked_up_from`;
+- `tool` (`claude-code` or `codex`), `tool_version`, `looked_up_from`;
 - `subagent_model_choice`: `allowed`, or `user-only` when the tool lets an
   agent set a subagent's model only if the user asks. Then record
   `opted_in` and `opt_in_where`: routing may pick models only if the user
@@ -334,8 +339,13 @@ format is in the script's header:
 ### 2. Run the selector
 
 ```
+python3 scripts/select-models.py available <plan>/models-available.json
 python3 scripts/select-models.py <plan>/models-available.json --out <plan>/models.md
 ```
+
+`available` adds an entry, built from the table's rows, for each tool the
+file lacks, so Codex rows are offered without a Codex session listing
+them. A tool with no entry offers no row.
 
 What the code enforces, so the agent does not:
 
@@ -367,7 +377,8 @@ differs or is missing, and 3 when the table is missing. On exit 1 the
 driver halts `models-stale` with the check's last line. A change to
 `models.json`'s rows makes every plan's `models.md` stale at once: `check`
 exits 1 and the driver halts `models-stale` for every plan until its
-selector is rerun. The session then refreshes `models-available.json` from
+selector is rerun. The Codex rows and `tool` added to `models.json`
+cause this once for every plan made earlier. The session then refreshes `models-available.json` from
 the tool, reruns the selector, records the change in the phase's Notes and
 reruns the driver. Do the same when a dispatch fails because a model is
 unavailable. A plan built in a different tool from the one it was planned
@@ -404,9 +415,8 @@ place.
   recorded by its Earlier-Attempt trailer, which `build-check.py commit`
   writes from the stage file's record.
 
-`models.json` has no Codex rows and the Codex path stays deprecated;
-Codex builders, Codex availability and the Codex routing rule are kept in
-[codex.md](codex.md).
+Codex as session and builder, `AI_CODEX`, `build_tool` and why Codex is
+unavailable are in [codex.md](codex.md).
 
 ## Adjust while working
 

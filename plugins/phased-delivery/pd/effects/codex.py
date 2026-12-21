@@ -1,0 +1,200 @@
+"""Codex: one codex exec call's command, its events translated into claude -p's stream form as they come, its
+usage, cost and session record, and its refusal kept as unavailable.json.
+
+The translation reads only the event shapes codex-cli 0.179.0 was seen to print under --json --ignore-user-config:
+thread.started, turn.completed's usage, item.started and item.completed of agent_message, reasoning,
+command_execution and file_change items, and the error and turn.failed events' text."""
+
+import json
+import os
+import shlex
+
+from pd.data.files import json_object, save_json
+from pd.effects.system import Proc
+
+UNKNOWN = "unknown"  # as pd.effects.models holds it; that module imports this one
+SANDBOXES = ("workspace-write", "danger-full-access")
+REFUSED = 9  # the exit of a call Codex refused; no other call exit is 9
+SANDBOX_FAILS = "bwrap: No permissions to create a new namespace"
+TURN_USAGE = ("input_tokens", "cached_input_tokens", "output_tokens")
+HIDDEN_ENV = ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS")
+
+
+def sandbox() -> str:
+    """CODEX_BUILD_SANDBOX, workspace-write when unset; the caller refuses a value outside SANDBOXES."""
+    return os.environ.get("CODEX_BUILD_SANDBOX") or "workspace-write"
+
+
+def child_env() -> dict:
+    """codex's environment: the process's, without the claude command-log wrapper."""
+    return {k: v for k, v in os.environ.items() if k not in HIDDEN_ENV}
+
+
+def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
+    """The codex exec command of pair in repo, the prompt read from stdin; step is the call's session step and mode
+    its sandbox. A json_schema is written to folder/schema.json for --output-schema."""
+    trust = ["--dangerously-bypass-hook-trust"] if mode == "danger-full-access" else []
+    schema = []
+    if "json_schema" in pair:
+        schema = ["--output-schema", os.path.abspath(os.path.join(folder, "schema.json"))]
+        save_json(schema[1], pair["json_schema"])
+    # exec options go before resume and fork, which take few of their own
+    session = [step.mode, step.parent] if step.mode in ("resume", "fork") else []
+    return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", mode, "--cd", repo, *trust,
+            "-m", pair["model"], "-c", f"model_reasoning_effort={pair['effort']}", *schema,
+            *([] if step.mode else ["--ephemeral"]), *session, "-"]
+
+
+def refuse(folder: str, reason: str, message: str) -> None:
+    """folder/unavailable.json for a call Codex refused for reason, a key of pd.rules.codex.CODEX_UNAVAILABLE."""
+    save_json(os.path.join(folder, "unavailable.json"), {"reason": reason, "message": message})
+
+
+def session_record(step, outcome, thread: str | None) -> dict:
+    """session.json of a Codex session step: Codex's usage is the turn's own, so each total is the parent's plus
+    this call's, unknown where either is."""
+    own = {"tokens": outcome.tokens, "output_tokens": outcome.output_tokens, "cache_read": outcome.cache_read,
+           "cache_write": outcome.cache_write, "cost": outcome.cost, "model_seconds": outcome.model_seconds}
+    totals = {k: _plus(step.before.get(k), v) for k, v in own.items()}
+    return {"id": thread, "mode": step.mode, "from": step.parent, "steps": step.steps, "totals": totals}
+
+
+def number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _plus(before, own):
+    return before + own if number(before) and number(own) else UNKNOWN
+
+
+def _bare(command: str) -> str:
+    """command without the `<shell> -lc` or `<shell> -c` wrapper codex runs it in."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return command
+    return words[2] if len(words) == 3 and words[1] in ("-lc", "-c") else command
+
+
+def _assistant(block: dict) -> dict:
+    return {"type": "assistant", "message": {"role": "assistant", "content": [block]}, "parent_tool_use_id": None}
+
+
+def _said(kind: str, text: str) -> list[dict]:
+    """A whole text or thinking block, its text first as the delta live.log shows."""
+    delta = {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {kind: text}}}
+    stop = {"type": "stream_event", "event": {"type": "content_block_stop"}}
+    return [delta, stop, _assistant({"type": kind, kind: text})]
+
+
+def _command_started(item: dict) -> list[dict]:
+    key, text = item.get("id"), _bare(str(item.get("command") or ""))
+    return [_assistant({"type": "tool_use", "id": key, "name": "Bash", "input": {"command": text}}),
+            {"type": "system", "subtype": "task_started", "task_id": key, "tool_use_id": key, "description": text,
+             "task_type": "local_bash", "is_backgrounded": False}]
+
+
+def _command_done(item: dict) -> list[dict]:
+    key = item.get("id")
+    result = {"type": "tool_result", "tool_use_id": key, "content": str(item.get("aggregated_output") or ""),
+              "is_error": item.get("exit_code") != 0}
+    return [{"type": "user", "message": {"role": "user", "content": [result]}, "parent_tool_use_id": None},
+            {"type": "system", "subtype": "task_notification", "task_id": key, "tool_use_id": key,
+             "status": "completed"}]
+
+
+def _edited(item: dict) -> list[dict]:
+    changes = [c for c in item.get("changes") or [] if isinstance(c, dict)]
+    path = changes[0].get("path") if changes else ""
+    return [_assistant({"type": "tool_use", "id": item.get("id"), "name": "Edit", "input": {"file_path": path}})]
+
+
+class CodexProc:
+    """A spawned codex exec read as a claude -p stream: lines() gives Claude-form event lines, keeping codex's own
+    in folder/codex-events.jsonl, and a result event after the last line when a turn completed."""
+
+    def __init__(self, proc: Proc, folder: str, pair: dict):
+        self.proc, self.folder = proc, folder
+        self.typed = "json_schema" in pair
+        self.prices = (pair["price_in"], pair["price_out"])
+        self.thread = None  # the thread id of thread.started, the call's session id
+        self.final = ""  # the last agent message
+        self.usage = None  # the turns' usage summed, None until a turn completes
+        self.notes = []  # (text searched, message) of each error event and stderr line
+        self.sandboxed = ""  # a command's output line telling that the sandbox cannot start
+
+    def lines(self, tick: float):
+        with open(os.path.join(self.folder, "codex-events.jsonl"), "w", encoding="utf-8") as raw:
+            for line in self.proc.lines(tick):
+                yield from self._translated(line, raw)
+        if self.usage is not None:
+            yield json.dumps(self._result()) + "\n"
+
+    def stop_group(self) -> None:
+        self.proc.stop_group()
+
+    def wait(self) -> int:
+        return self.proc.wait()
+
+    def refusal(self) -> tuple | None:
+        """(reason, Codex's last error line) when Codex refused the call, else None."""
+        if self.sandboxed:
+            return "sandbox", self.sandboxed
+        if self.usage is not None:
+            return None
+        text = "\n".join(t for t, _ in self.notes)
+        message = next((m for _, m in reversed(self.notes) if m), "")
+        if "Not logged in" in text:
+            return "signed-out", message
+        if "hit your usage limit" in text and "Upgrade to Plus" not in text:
+            return "exhausted", message
+        return "cannot-run", message
+
+    def _translated(self, line: str | None, raw) -> list:
+        """The lines _follow reads for one line of codex's: a stderr line or a silence as it came."""
+        event = json_object(line) if line is not None else None
+        if event is None:
+            self.notes = self.notes if line is None else [*self.notes, (line, line.strip())]
+            return [line]
+        raw.write(line if line.endswith("\n") else line + "\n")
+        raw.flush()
+        return [json.dumps(x) + "\n" for x in self._claude(event)]
+
+    def _claude(self, event: dict) -> list[dict]:
+        kind = event.get("type")
+        if kind == "thread.started":
+            self.thread = event.get("thread_id")
+            return [{"type": "system", "subtype": "init", "session_id": self.thread}]
+        if kind == "turn.completed":
+            usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
+            self.usage = {k: (self.usage or {}).get(k, 0) + (usage.get(k) or 0) for k in TURN_USAGE}
+        if kind in ("error", "turn.failed"):
+            nested = event.get("error") if isinstance(event.get("error"), dict) else {}
+            self.notes = [*self.notes, (json.dumps(event), str(event.get("message") or nested.get("message") or ""))]
+        item = event.get("item") if isinstance(event.get("item"), dict) else {}
+        if kind == "item.started" and item.get("type") == "command_execution":
+            return _command_started(item)
+        return self._item(item) if kind == "item.completed" else []
+
+    def _item(self, item: dict) -> list[dict]:
+        kind = item.get("type")
+        if kind == "command_execution":
+            output = str(item.get("aggregated_output") or "")
+            self.sandboxed = self.sandboxed or (output.splitlines()[0] if output.startswith(SANDBOX_FAILS) else "")
+            return _command_done(item)
+        if kind == "agent_message":
+            self.final = str(item.get("text") or "")
+            return _said("text", self.final)
+        if kind == "reasoning":
+            return _said("thinking", str(item.get("text") or ""))
+        return _edited(item) if kind == "file_change" else []
+
+    def _result(self) -> dict:
+        """The Claude-form result event of the completed turns."""
+        given, cached, output = (self.usage[k] for k in TURN_USAGE)
+        cost = (given * self.prices[0] + output * self.prices[1]) / 1e6
+        usage = {"input_tokens": given - cached, "output_tokens": output, "cache_read_input_tokens": cached,
+                 "cache_creation_input_tokens": 0}
+        return {"type": "result", "subtype": "success", "is_error": False, "result": self.final,
+                "session_id": self.thread, "structured_output": json_object(self.final.strip()) if self.typed else None,
+                "usage": usage, "total_cost_usd": cost}

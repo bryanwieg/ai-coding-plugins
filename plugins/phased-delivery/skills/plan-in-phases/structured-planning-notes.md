@@ -289,5 +289,7 @@ see where a stage would route. Decisions:
   phase's tier mix and estimated cost, and warns `tier-near` when one need
   level keeps a stage off a cheaper tier, so a planner sizes stages for
   the cheapest tier where each stays a coherent unit (user, 2026-12-04).
-- **Codex stays deprecated.** `models.json` has no Codex rows, so plans
-  write no `models-codex.md` (the plugin-rewrite design's decision 3).
+- **Codex is a session and a builder.** `models.json` holds Codex rows and
+  `models-available.json` an entry per tool; `select-models.py available`
+  adds the entries a session did not write, and a build's tool is chosen
+  as [codex.md](codex.md) describes.

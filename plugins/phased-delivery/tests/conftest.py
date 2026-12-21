@@ -26,6 +26,15 @@ def no_usage_screen(monkeypatch):
     return real
 
 
+@pytest.fixture(autouse=True)
+def no_codex_reading(monkeypatch):
+    # no in-process test runs the real `codex`; a test of the reading takes the real one from the fixture
+    from pd.effects import usage
+    real = usage.codex_reading
+    monkeypatch.setattr(usage, "codex_reading", lambda now: (None, {}))
+    return real
+
+
 def pytest_configure(config):
     # Inside a build call the driver sets these for the builder; a stub call would see the prefix
     # as the user's and log nothing, so the suite runs as it does outside one.

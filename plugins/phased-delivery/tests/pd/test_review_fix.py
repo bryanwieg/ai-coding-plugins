@@ -59,7 +59,8 @@ def make_ctx(tmp_path, monkeypatch, script):
         finish=lambda stopped, trailers: log.finished.append((stopped, trailers)))
     monkeypatch.setattr(ctx.git, "changed_since", lambda base: [])
     ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0,
-                                  route=lambda role, needs, asked: {"model": role, "effort": "high", "premium": False})
+                                  route=lambda role, needs, asked: {"tool": "claude-code", "model": role, "effort": "high",
+                                                                    "premium": False})
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []))
     steps = list(script)
 
@@ -86,8 +87,8 @@ def make_ctx(tmp_path, monkeypatch, script):
                         lambda _c, what, pair, res, flags: {"result": res["result"], "measured": [], "outside": []})
     monkeypatch.setattr(review_fix, "call_inputs", lambda _c, sid, kind, extra: {
         "items": [{"name": "line", "source": "fake", "text": t} for t in extra], "handoffs": [], "reference": []})
-    monkeypatch.setattr(review_fix, "stage_pair", lambda _c, brief, inputs, steps, found: {
-        "model": f"m{min(steps['up'], 3)}", "effort": "high", "premium": False})
+    monkeypatch.setattr(review_fix, "stage_pair", lambda _c, sid, brief, inputs, steps, found: {
+        "tool": "claude-code", "model": f"m{min(steps['up'], 3)}", "effort": "high", "premium": False})
     monkeypatch.setattr(review_fix, "dimensions", lambda *a: {})
     monkeypatch.setattr(review_fix, "needs", lambda dims: dims)
     monkeypatch.setattr(review_fix, "is_top", lambda needs: False)
@@ -170,16 +171,16 @@ def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
     assert [a["label"] for a, _model, _folder in log.calls[2:]] == ["fix-01.2", "revise"]
 
 
-def built(phase, sid, model, folder):
-    """Stage sid's record given one accepted build at model, effort high, whose session lives in folder, its session
-    file in the claude-config folder beside it."""
+def built(phase, sid, model, folder, tool="claude-code"):
+    """Stage sid's record given one accepted build on tool at model, effort high, whose session lives in folder, its
+    session file in the claude-config folder beside it."""
     session = {"id": f"build-{sid}", "mode": "new", "from": None, "folder": str(folder)}
     folder.mkdir(parents=True)
     (folder.parent / "claude-config" / "projects" / "repo").mkdir(parents=True, exist_ok=True)
     (folder.parent / "claude-config" / "projects" / "repo" / f"build-{sid}.jsonl").write_text("")
     (folder / "session.json").write_text(json.dumps({**session, "steps": 1, "totals": {}}))
     path = phase / f"{sid}.json"
-    attempt = {"revision": 1, "n": 1, "fix": False, "model": model, "effort": "high", "result": "accepted",
+    attempt = {"revision": 1, "n": 1, "fix": False, "tool": tool, "model": model, "effort": "high", "result": "accepted",
                "session": session}
     path.write_text(json.dumps({**json.loads(path.read_text()), "record": {"attempts": [attempt]}}))
     return session
@@ -187,9 +188,10 @@ def built(phase, sid, model, folder):
 
 def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
     """A build whose session file is not in this run's config folder (an earlier run's, even in the same work
-    folder), a run with no config folder, or a build holding no session, is not forked."""
+    folder), a run with no config folder, or a build holding no session, is not forked; a Codex build is forked
+    only on a codex pair while its session log is under $CODEX_HOME/sessions."""
     ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
-    pair = {"model": "m0", "effort": "high"}
+    pair = {"tool": "claude-code", "model": "m0", "effort": "high"}
     ctx.models.config = os.path.join(ctx.work, "claude-config")
     here = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
     assert calls.fork_ask(ctx, "01.1", pair) == {"session": {"mode": "fork", "after": here["folder"]}}
@@ -203,6 +205,15 @@ def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
     del doc["record"]["attempts"][0]["session"]
     (phase / "01.1.json").write_text(json.dumps(doc))
     assert calls.fork_ask(ctx, "01.1", pair) == {}
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    codex = {**pair, "tool": "codex"}
+    thread = built(phase, "01.1", "m0", Path(ctx.work) / "01-build-01.1", "codex")
+    assert calls.fork_ask(ctx, "01.1", codex) == {}  # no session log yet
+    logs = tmp_path / "codex" / "sessions" / "2026" / "12" / "03"
+    logs.mkdir(parents=True)
+    (logs / "rollout-2026-12-03T10-00-00-build-01.1.jsonl").write_text("")
+    assert calls.fork_ask(ctx, "01.1", codex) == {"session": {"mode": "fork", "after": thread["folder"]}}
+    assert calls.fork_ask(ctx, "01.1", pair) == {}  # a Claude fix does not fork a Codex build
 
 
 @pytest.mark.parametrize("named, confirmed, halts", [

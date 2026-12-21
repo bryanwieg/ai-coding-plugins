@@ -3,9 +3,9 @@
 from pd.rules.load import NEEDS
 
 
-def render_models(rows: list[dict], fingerprint: str, picks: dict) -> str:
+def render_models(rows: list[dict], fingerprint: str, picks: dict, others: dict) -> str:
     """The models.md text of the offered rows, the picks by role ({label: (row, why)}) and the table's
-    fingerprint."""
+    fingerprint, then a section for each other tool in others ({tool: (rows, picks)})."""
     lines = [
         "# Models",
         "",
@@ -16,13 +16,30 @@ def render_models(rows: list[dict], fingerprint: str, picks: dict) -> str:
         "",
         "| Role | Model | Effort | Step | Why |",
         "| --- | --- | --- | --- | --- |",
-        *(f"| {label} | {row['tool_model']} | {row['effort']} | {step_name(row)} | {why} |"
-          for label, (row, why) in picks.items()),
+        *pick_lines(picks),
         "",
         "Rows offered (ratings; cost and time relative to the cheapest and fastest row):",
         *map(row_line, rows),
+        *others_lines(others),
     ]
     return "\n".join(lines) + "\n"
+
+
+def others_lines(others: dict) -> list[str]:
+    lines = []
+    for tool, found in others.items():
+        lines += tool_section(tool, *found)
+    return lines
+
+
+def pick_lines(picks: dict) -> list[str]:
+    return [f"| {label} | {row['tool_model']} | {row['effort']} | {step_name(row)} | {why} |"
+            for label, (row, why) in picks.items()]
+
+
+def tool_section(tool: str, rows: list[dict], picks: dict) -> list[str]:
+    return ["", f"## {tool}", "", "| Role | Model | Effort | Step | Why |", "| --- | --- | --- | --- | --- |",
+            *pick_lines(picks), "", f"Rows offered for {tool}:", *map(row_line, rows)]
 
 
 def step_name(row: dict) -> str:

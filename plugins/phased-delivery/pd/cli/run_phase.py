@@ -25,12 +25,16 @@ from pd.data.plan import stage_names
 from pd.data.records import pinned_start
 from pd.data.settings import load_settings
 from pd.effects.system import Clock, Runner, Tee
+from pd.rules.split import TOOLS
 from pd.services import run_phase
 from pd.services.run_context import context, say
 
 PROG = "python3 -m pd.cli.run_phase"
 BUILD_KEYS = {"instructions": list, "subject_suffix": str, "trailers": list, "suite": str}
-OPTIONAL_KEYS = {"review_pair": (str, "a string"), "test_command": (str, "a string"), "test_review": (bool, "a boolean")}
+OPTIONAL_KEYS = {"review_pair": (lambda v: isinstance(v, str), "a string"),
+                 "test_command": (lambda v: isinstance(v, str), "a string"),
+                 "test_review": (lambda v: isinstance(v, bool), "a boolean"),
+                 "build_tool": (lambda v: isinstance(v, str) and v in TOOLS, " or ".join(TOOLS))}
 SNAPSHOT = "PHASED_DELIVERY_SNAPSHOT"
 
 
@@ -66,8 +70,8 @@ def _read_build(path):
             raise ValueError(f"{path}: missing key {key}")
         if not isinstance(build[key], kind) or (kind is list and not all(isinstance(x, str) for x in build[key])):
             raise ValueError(f"{path}: {key} must be " + ("a list of strings" if kind is list else "a string"))
-    for key, (kind, name) in OPTIONAL_KEYS.items():
-        if key in build and not isinstance(build[key], kind):
+    for key, (valid, name) in OPTIONAL_KEYS.items():
+        if key in build and not valid(build[key]):
             raise ValueError(f"{path}: {key} must be {name}")
     pins = build.get("stage_pairs", {})
     if not isinstance(pins, dict) or not all(isinstance(v, str) for v in pins.values()):

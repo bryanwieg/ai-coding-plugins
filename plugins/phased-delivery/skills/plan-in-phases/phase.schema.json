@@ -5,7 +5,8 @@
     "halt_reason": {"enum": ["revise-failed", "escalated", "revise-capped", "builder-stopped", "brief-changed",
                              "record-changed", "models-stale", "session-only", "build-error", "stalled", "review-capped",
                              "review-invalid", "plan-gap", "question", "fix-failed", "suite-failed",
-                             "practice-unresolved", "brief-failed", "brief-questions", "dependency"]}},
+                             "practice-unresolved", "brief-failed", "brief-questions", "dependency",
+                             "codex-unavailable"]}},
   "properties": {
     "brief": {"type": "object", "additionalProperties": false,
       "required": ["role", "why", "how", "before", "after", "assumptions", "test_budget", "notes"],
@@ -26,7 +27,7 @@
                        "tool_calls", "premium", "result", "why", "commit"],
           "properties": {
             "stage": {"enum": ["review", "prepare", "revise", "test-writer", "test-reviewer"]}, "n": {"type": "integer", "minimum": 0},
-            "fix": {"type": "boolean"}, "tool": {"type": "string"}, "model": {"type": "string"},
+            "fix": {"type": "boolean"}, "tool": {"enum": ["claude-code", "codex"]}, "model": {"type": "string"},
             "effort": {"type": "string"}, "exit": {"type": "integer"},
             "tokens": {"type": ["number", "null"]}, "cost": {"type": ["number", "null"]},
             "cap": {"type": ["number", "null"]}, "tool_calls": {"type": ["number", "null"]},

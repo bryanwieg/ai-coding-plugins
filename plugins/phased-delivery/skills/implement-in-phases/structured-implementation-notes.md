@@ -77,7 +77,7 @@ dispatches, records or commits.
 ## Decisions worth keeping
 
 - A build exit other than 0 and 8 is `error`, not a try: sign-in, service
-  and Codex availability failures say nothing about the model, so they
+  and a Codex unavailability (`codex-unavailable`) failure say nothing about the model, so they
   neither block the pair nor count against it in the work report.
 - Stage commits hold only the stage's files; the plan directory (the JSON
   with its records, and the rendered files) is committed by `finish`, so
@@ -130,9 +130,9 @@ that loop and the session only runs it and answers its halts.
 - **The loop is tested offline** with a fake `claude`
   (`tests/test_run_phase.py`).
 
-Not built: Codex routing. Version 1 builds with Claude only, as if Codex
-were off, and says so in its report; the Codex rules in model-selection.md
-wait for a later plan. Stages marked parallel are built one after another.
+The driver routes each build to Claude or Codex by the split, honours
+build.json's `build_tool` and `AI_CODEX=off`, halts `codex-unavailable` when
+a chosen Codex cannot run, and reports the tools in a `Builds:` line. Stages marked parallel are built one after another.
 
 ## Measured
 

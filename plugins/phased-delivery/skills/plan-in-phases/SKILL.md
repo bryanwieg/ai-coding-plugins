@@ -58,14 +58,14 @@ named `NN-short-name`, each with `phase.json` and one `NN.n.json` per stage;
 `plan.md` and each `phase.md` are rendered from them. You write none of
 these: the driver does. You write the files it reads first:
 
-- `models-available.json`, listing the models the running tool offers now,
-  and `models.md`, generated with the plugin's `scripts/select-models.py`
+- `models-available.json`, listing the models each tool offers now, and
+  `models.md`, generated with the plugin's `scripts/select-models.py`
   from the plugin's `models.json` (see [model-selection.md](model-selection.md)).
-  Never write either from memory. `models.json` has no Codex rows and the
-  Codex path stays deprecated (the plugin-rewrite design's decision 3,
-  user, 2026-12-03), so write no `models-codex.md`, even when the session
-  could build with Codex (see "Builders in another tool" in
-  [codex.md](codex.md)).
+  Never write either from memory. A Claude session first writes its own
+  entry from its tool, then every session runs `select-models.py
+  available`, which adds an entry for each tool the file lacks; a Codex
+  session runs that command alone. Codex is a session and a builder like
+  Claude (see [codex.md](codex.md)).
 - `build.json`, from the project's instructions (CLAUDE.md, AGENTS.md and
   what they require of commits): `{"instructions": [repo-relative paths of
   the instruction files], "subject_suffix": "the required commit subject
