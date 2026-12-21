@@ -188,6 +188,24 @@ def test_load_lines_read_inputs_json(tmp_path):
     assert "; inputs unknown; context.md read: unknown" in sheets[1].stdout, sheets[1].stdout
 
 
+def test_findings_of_a_review_file_a_restart_shelved_are_counted(tmp_path):
+    """A review restart renames the review file and drops its status entries; the fact sheet still counts its
+    findings, as shelved, beside the review that replaced it."""
+    plan = tmp_path / "build-plan"
+    write_plan(plan, {"01.1": [tried("d")]})
+    found = [{"type": "duplication", "action": "refactor"}, {"type": "duplication", "action": "refactor"},
+             {"type": "dense", "action": "none"}]
+    (plan / "01-a" / "review-structure-1.json").write_text(json.dumps({"findings": found}))
+    (plan / "01-a" / "review-structure.json").write_text(json.dumps({"findings": found[2:]}))
+    (plan / "01-a" / "review-notes-1.json").write_text(json.dumps({"findings": found}))  # no review file's name
+    sheet = pd_assess(plan, "--repo", tmp_path, "--transcripts", tmp_path / "none")
+    assert sheet.returncode == 0, sheet.stderr
+    assert [line for line in sheet.stdout.splitlines() if line.startswith("- 01 structure")] == [
+        "- 01 structure round 1 dense, none, shelved: 1",
+        "- 01 structure round 1 duplication, refactor, shelved: 2",
+        "- 01 structure round 1 dense, none, unknown: 1"]
+
+
 def codex_log(path, meta, turns, said_text=None, start=1000):
     """A Codex log: its session_meta, then per turn a turn_context and a token_usage_record of TURNS
     ((turn id, model, effort, input, cached, output))."""
