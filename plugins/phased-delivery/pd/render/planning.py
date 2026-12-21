@@ -7,8 +7,6 @@ import os
 
 from pd.data.plan import stage_names
 
-REVIEW_OF = {"plan": "architecture", "outline": "outline-review"}
-
 EMPTY = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
 
@@ -147,7 +145,7 @@ def _fresh_ran(runs, i, review):
 def _revise_line(runs, i):
     x = runs[i]
     rev = x["revise"]
-    review = rev.get("review") or REVIEW_OF.get(x["layer"], "")
+    review = rev.get("review")
     verdicts = {}
     for v in _check_verdicts(runs, i, review):
         verdicts.setdefault(v.get("id"), v.get("verdict"))
@@ -159,5 +157,5 @@ def _revise_line(runs, i):
     first = runs[i - 1] if x.get("step") == "items" and i else x
     return (f"{_where(x)} revise ({rev.get('session')}, {rev.get('why')}): {counts['changed']} changed, "
             f"{counts['disputed']} disputed, answers [{shown}], fresh revise "
-            f"{'ran' if _fresh_ran(runs, i, review) else 'did not run'}, cache {_known(first.get('cache_read'))} read / "
-            f"{_known(first.get('cache_write'))} written")
+            f"{'ran' if _fresh_ran(runs, i, review) else 'did not run'}, "
+            f"cache {_known(first.get('cache_read'))} read / {_known(first.get('cache_write'))} written")

@@ -40,7 +40,8 @@ def planning_calls(planning: dict | None, phases: list[RecordedPhase], picks: di
     entries = itertools.chain.from_iterable(ph.stages.items() for ph in phases)
     driven = {sid for sid, s in entries if s.get("record", {}).get("brief_by") == "driver"}
     layers = dict.fromkeys(x["layer"] for x in runs)
-    return [*(f"- {run_line(x)}" for x in runs), *(f"- {line}" for line in revise_lines(runs)), *(_layer_line(layer, runs) for layer in layers),
+    return [*(f"- {run_line(x)}" for x in runs), *(f"- {line}" for line in revise_lines(runs)),
+            *(_layer_line(layer, runs) for layer in layers),
             f"- Boundary rejections: {sum(x['result'] == 'rejected' for x in runs)}",
             f"- {item_verdicts_line(stages)}", f"- {driver_briefs_line(stages)}",
             f"- {planned_line(planning)}", _built_line(built), _writer_line(built, runs, driven, picks)]
