@@ -5,6 +5,7 @@ CODEX_UNAVAILABLE = {
     "not-installed": "npm i -g @openai/codex",
     "signed-out": "codex login --device-auth",
     "cannot-run": "codex logout && codex login --device-auth",
+    "model-refused": "remove the model from the codex entry of models-available.json, then rerun select-models.py",
     "exhausted": "wait for the reset",
     "at-limit": "wait for the reset",
     "sandbox": "CODEX_BUILD_SANDBOX=danger-full-access",

@@ -3,6 +3,7 @@
 from pd.rules.codex import CODEX_UNAVAILABLE
 
 TOOLS = ("claude-code", "codex")
+TOOL_COMMANDS = dict(zip(TOOLS, ("claude", "codex")))  # the command that runs each tool
 LENGTHS = {"five_hour": 5 * 3600, "seven_day": 7 * 86400}
 
 

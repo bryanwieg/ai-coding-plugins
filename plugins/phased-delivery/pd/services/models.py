@@ -28,6 +28,8 @@ DEFAULT_EFFORT = "default"
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
 MODEL_ROW_KEYS = ("tool", "model", "effort", "step", "fast", "premium", "ratings", "cost", "time", "price_in", "price_out")
+# a codex row also prices its cached input: the driver computes Codex's dollars, where claude reports its own
+TOOL_ROW_KEYS = {"codex": ("price_cached_in",)}
 SCREEN_KEEP = 300  # seconds a /usage reading is used before it is read again
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
@@ -210,7 +212,8 @@ def load_models(path: str) -> dict:
     rows = table.get("candidates", []) if isinstance(table, dict) else []
     missing = [k for k in MODELS_KEYS if not isinstance(table, dict) or k not in table]
     for i, row in enumerate(rows):
-        missing += [f"candidates[{i}].{k}" for k in MODEL_ROW_KEYS if k not in row]
+        keys = (*MODEL_ROW_KEYS, *TOOL_ROW_KEYS.get(row.get("tool"), ()))
+        missing += [f"candidates[{i}].{k}" for k in keys if k not in row]
     if missing:
         raise ValueError(f"{path}: the models table has no key {missing[0]}")
     return table
@@ -272,4 +275,5 @@ def routed(pick: dict, why: str, asked: dict) -> dict:
             "step": pick["step"], "premium": pick["premium"], "levels": pick["ratings"],
             "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,
             "cap_usd": min(cap_usd, asked["premium_cap_usd"]) if pick["premium"] else cap_usd,
-            "price_in": pick["price_in"], "price_out": pick["price_out"], "why": f"role {role}; {why}"}
+            "price_in": pick["price_in"], "price_out": pick["price_out"],
+            **{k: pick[k] for k in TOOL_ROW_KEYS.get(pick["tool"], ())}, "why": f"role {role}; {why}"}
