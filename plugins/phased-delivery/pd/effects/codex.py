@@ -54,7 +54,7 @@ def session_record(step, outcome, thread: str | None) -> dict:
     """session.json of a Codex session step: Codex's usage is the turn's own, so each total is the parent's plus
     this call's, unknown where either is."""
     own = {"tokens": outcome.tokens, "output_tokens": outcome.output_tokens, "cache_read": outcome.cache_read,
-           "cost": outcome.cost, "model_seconds": outcome.model_seconds}
+           "cache_write": outcome.cache_write, "cost": outcome.cost, "model_seconds": outcome.model_seconds}
     totals = {k: _plus(step.before.get(k), v) for k, v in own.items()}
     return {"id": thread, "mode": step.mode, "from": step.parent, "steps": step.steps, "totals": totals}
 

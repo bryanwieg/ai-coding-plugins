@@ -43,5 +43,6 @@ def test_check_runs_are_not_plan_review_rounds(tmp_path):
     plan_dir = tmp_path / "plan"
     plan_dir.mkdir()
     write_jsonl(tmp_path / "t" / "s.jsonl", [said(1000, f"plan {plan_dir}"), answer(1001, "r1", "m", 10)])
-    out = planning_lines([], str(plan_dir), str(tmp_path), str(tmp_path / "t"), {"runs": planned()})
+    logs = (str(tmp_path / "t"), str(tmp_path / "c"))
+    out = planning_lines([], str(plan_dir), str(tmp_path), logs, {"runs": planned()})
     assert [x for x in out if x.startswith("Plan reviews")] == ["Plan reviews: 2 rounds"]
