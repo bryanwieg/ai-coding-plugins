@@ -1,5 +1,5 @@
-"""The assessment fact sheet of one plan: its records read as they are, its planning sessions from the transcripts and
-the work report over its commits."""
+"""The assessment fact sheet of one plan: its records read as they are, its planning sessions from the Claude
+transcripts and the Codex logs, and the work report over its commits."""
 
 from collections import Counter
 import functools
@@ -56,20 +56,21 @@ def _recorded_phase(plan_dir, entry):
                          stages, reviews)
 
 
-def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, transcripts: str,
+def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, logs: tuple[str, str],
                    planning: dict | None) -> list[str]:
-    """The Planning sessions body: the transcripts under transcripts that name plan_dir, before and during the build,
-    each session from its first mention of the plan; the plan reviews from planning, when not None, as run-plan.py's
-    reviews are headless calls no transcript holds as a subagent."""
+    """The Planning sessions body: the transcripts and Codex logs, logs = (transcripts, codex_sessions), that name
+    plan_dir, before and during the build, each session from its first mention of the plan; the plan reviews from
+    planning, when not None, as run-plan.py's reviews are headless calls no transcript holds as a subagent."""
+    transcripts, codex_sessions = logs
     absolute = os.path.abspath(plan_dir)
     paths = sorted({absolute, os.path.relpath(absolute, os.path.abspath(repo))}, key=len, reverse=True)
     names = re.compile("(?:" + "|".join(map(re.escape, paths)) + ")(?![A-Za-z0-9_-])")
     found = glob.glob(os.path.join(transcripts, "**", "*.jsonl"), recursive=True)
     sessions = sorted({_session_of(p) for p in found if names.search(_read_text(p))})
-    if not sessions:
-        return [f"unknown: no transcript under {transcripts} names {absolute}"]
+    read = [_session_files(session) for session in sessions] + _codex_reads(codex_sessions, names)
+    if not read:
+        return [f"unknown: no transcript under {transcripts} or Codex log under {codex_sessions} names {absolute}"]
     window = functools.partial(_window, *_build_span(phases))
-    read = [_session_files(session) for session in sessions]
     skipped = sum(map(_skipped, read))
     units = list(itertools.chain.from_iterable(
         _session_units(r, names, window) for r in read))
@@ -121,6 +122,63 @@ def _session_files(session):
     return {p: _read_transcript(p) for p in [session, *subs] if os.path.isfile(p)}
 
 
+def _dig(value, *keys):
+    """value[k1][k2]... through dicts, None where a step is not a dict or lacks the key."""
+    for key in keys:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def _codex_logs(directory):
+    """{path: (first line's session_meta payload or {}, text)} of every Codex log under directory."""
+    logs = {}
+    for path in sorted(glob.glob(os.path.join(directory, "**", "*.jsonl"), recursive=True)):
+        text = _read_text(path)
+        first = files.json_object(text.split("\n", 1)[0]) or {}
+        meta = first.get("payload") if first.get("type") == "session_meta" else None
+        logs[path] = (meta if isinstance(meta, dict) else {}, text)
+    return logs
+
+
+def _codex_reads(directory, names):
+    """One {path: lines} per user's Codex log under directory that names the plan, the log first, then the logs of
+    its subagents; the driver's own codex exec logs are not sessions."""
+    logs = _codex_logs(directory)
+    reads = []
+    for path, (meta, text) in logs.items():
+        if meta and meta.get("originator") != "codex_exec" and not _parent_of(meta) and names.search(text):
+            subs = [p for p, (m, _) in logs.items() if meta.get("id") and _parent_of(m) == meta["id"]]
+            reads.append({p: _read_codex(p) for p in [path, *subs]})
+    return reads
+
+
+def _parent_of(meta):
+    return _dig(meta, "source", "subagent", "thread_spawn", "parent_thread_id")
+
+
+def _read_codex(path):
+    """_read_transcript's lines of a Codex log, each token_usage_record followed by its request as a Claude assistant
+    entry, which _requests, _tokens_of and _window_lines count unchanged."""
+    lines = _read_transcript(path)
+    turns = {e["payload"].get("turn_id"): e["payload"] for _, e in lines
+             if e and e.get("type") == "turn_context" and isinstance(e.get("payload"), dict)}
+    read = []
+    for raw, e in lines:
+        read.append((raw, e))
+        if e and e.get("type") == "token_usage_record" and isinstance(e.get("payload"), dict):
+            read.append(("", _codex_request(e, turns.get(e["payload"].get("turn_id")) or {})))
+    return read
+
+
+def _codex_request(e, turn):
+    usage = _dig(e, "payload", "usage") or {}
+    cached = usage.get("cached_input_tokens") or 0
+    counts = (max((usage.get("input_tokens") or 0) - cached, 0), usage.get("output_tokens") or 0, cached,
+              usage.get("cache_write_input_tokens") or 0)
+    return {"type": "assistant", "timestamp": e.get("timestamp"), "requestId": e["payload"].get("response_id"),
+            "effort": turn.get("effort"), "message": {"model": turn.get("model"), "usage": dict(zip(USAGE_KEYS, counts))}}
+
+
 def _first_stamp(lines):
     return next((e["timestamp"] for _, e in lines if e and e.get("timestamp")), None)
 
@@ -136,9 +194,9 @@ def _session_units(read, names, window):
     if not mentions:
         return []
     first = min(mentions)
+    session = next(iter(read))
     units = []
     for path, lines in read.items():
-        session = _session_of(path)
         if path == session:
             kept = [e for e in _requests(lines) if e["timestamp"] >= first]
             units += [_Unit(w, session, None, _within(kept, w, window), lines) for w in WINDOWS]
@@ -262,12 +320,12 @@ def _latest(repo, commits):
     return r.out.strip()
 
 
-def fact_sheet(plan_dir: str, repo: str, transcripts: str) -> str:
+def fact_sheet(plan_dir: str, repo: str, transcripts: str, codex_sessions: str) -> str:
     """The whole fact sheet of the plan in plan_dir; OSError or ValueError on an unreadable plan.json."""
     plan, phases = read_recorded(plan_dir)
     planning_path = os.path.join(plan_dir, "planning.json")
     planning = files.load_json(planning_path) if os.path.isfile(planning_path) else None
-    bodies = [*record_sections(plan, phases), planning_lines(phases, plan_dir, repo, transcripts, planning),
+    bodies = [*record_sections(plan, phases), planning_lines(phases, plan_dir, repo, (transcripts, codex_sessions), planning),
               planning_calls(planning, phases, _built_picks(plan_dir)), load_lines(plan_dir, phases, repo)]
     return sheet(plan["description"], bodies, work_text(phases, repo))
 
