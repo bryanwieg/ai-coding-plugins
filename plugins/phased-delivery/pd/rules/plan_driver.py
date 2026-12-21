@@ -113,13 +113,27 @@ def _call(state, kind, phase, run, extra):
 
 def _resume(state, a):
     """resume {after, pick} for a plan or outline call that continues its layer's session within the hour, whatever
-    the tries hold. A review layer, a step-up try and a fresh revise's first try start a new session."""
-    if a["layer"] in REVIEW_KINDS or "step_up" in a or (a.get("fresh") and not a.get("retry")):
+    the tries hold. A review layer, a step-up try, a fresh revise's first try and the first revise of now findings
+    stored without ids start a new session."""
+    if a["layer"] in REVIEW_KINDS or "step_up" in a or (a.get("fresh") and not a.get("retry")) or _unanswered(a):
         return {}
     session = layer_session(state.planning, a["layer"], a["phase"], state.now)
     if session and a.get("fresh") and not _after_checks(state.planning["runs"], session, a["phase"]):
         return {}  # the failed fresh try left no session: the layer's last one is the author's, not to be called again
     return {"resume": {"after": session["folder"], "pick": session["pick"]}} if session else {}
+
+
+def _unanswered(a):
+    """Whether a is the first try of a revise of now findings that takes no answers: their review was stored without
+    ids, and it runs as it did before ids."""
+    stepped = _tries_key(a["layer"], a["phase"], "revise") in a["run"].get("stepped", {})
+    return bool(a.get("review") and "now" not in a and not a.get("retry") and not stepped
+                and any(f["when"] == "now" for f in a["findings"]))
+
+
+def _answerable(now):
+    """The `now` arg of a revise of the now findings: left out when one holds no id, as in a review stored before ids."""
+    return {"now": now} if all("id" in f for f in now) else {}
 
 
 def _after_checks(runs, session, phase):
@@ -268,7 +282,7 @@ def _pending(state, phase, run, extra):
     review = _review_layer(phase)
     if now := _unrevised(state.planning, review, _layer_of("revise", phase), phase):
         moved = _moved(state, phase) if phase else []
-        return _revise(state, phase, now + moved, run, {**extra, "now": now})
+        return _revise(state, phase, now + moved, run, {**extra, **_answerable(now)})
     if (held := _answered_by(state.planning, phase)) is None:
         return None
     (revise, check), now = held, _asked(state.planning, phase)
@@ -339,7 +353,7 @@ def _after_files(state, last, run):
     keep = {"up": last.get("up", 0)}  # a request is no failed try: the call keeps the step and, after a step-up try, its session
     carried = {k: last[k] for k in ("fresh", "verdicts") if k in last}  # the revise that asked is called again
     if now := last.get("now") or _unrevised(state.planning, "outline-review", "outline", phase):
-        return _revise(state, phase, now + asked, run, {**keep, **carried, "now": now})
+        return _revise(state, phase, now + asked, run, {**keep, **carried, **_answerable(now)})
     return _call(state, "outline", phase, run, {"findings": _kept(state.planning, phase) + asked, **keep})
 
 
@@ -354,7 +368,7 @@ def _after_review(state, last, run):
     if replan := [f for f in findings if f["when"] == "plan"]:  # a file no phase lists: plan.json first
         return _revise(state, None, replan, run, extra)
     if now:
-        return _revise(state, last["phase"], now, run, {**extra, "now": now})
+        return _revise(state, last["phase"], now, run, {**extra, **_answerable(now)})
     return _forward(state, run, extra)
 
 

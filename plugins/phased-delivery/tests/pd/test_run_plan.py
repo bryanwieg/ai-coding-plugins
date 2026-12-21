@@ -255,6 +255,9 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
     assert fresh.args["run"]["tries"] == {"outline 01 draft": 2, "outline 01 fresh": 1}
     assert {k: fresh.args[k] for k in given} == given and fresh.args["resume"]["after"] == "f"
     assert after(2, "fresh", **given).args["step_up"]["from"] == "m high"
+    old = [*REVIEWED[:2], session, ran("outline-review", "accepted", "01", [finding("now", "stored before ids")])]
+    legacy = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": old}, None, "full", {}, 0.0))
+    assert (legacy.kind, "now" in legacy.args, "resume" in legacy.args) == ("revise", False, False)
     checked = {"kind": "check", "layer": "outline-review", "phase": "01", "step": "check", "result": "error", "up": 0,
                "answered": [], "answers": [], "pair": PAIR, "outside": [], "run": {"tries": {}}}
     again = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, checked, "full", {}, 0.0))

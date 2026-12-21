@@ -157,7 +157,9 @@ finding in the changed entries. Every verdict `resolved` or `withdrawn` and no
 new finding: planning goes on. Else a fresh revise follows, a new session on
 the layer's routed pair given the findings and the verdicts, with its own
 three tries and step-up try, and the reviewer check runs once more. A revise
-for plan findings takes no answers and no check. Tries are counted apart for
+for plan findings takes no answers and no check; nor does a revise of a
+review stored before ids, whose findings hold none, which starts a new
+session. Tries are counted apart for
 a layer's draft, its file requests, its revise after a review and its fresh
 revise; a file request the driver listed is no failed try. A call over 50
 minutes after the layer session, one whose transcript is missing, the revise
