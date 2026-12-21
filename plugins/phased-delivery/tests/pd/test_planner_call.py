@@ -82,5 +82,7 @@ def test_planning_call_may_not_read_the_plan_runs_or_the_work_folder(ctx, monkey
     folders = [(Path(ctx.work).absolute(), "[0-9]*"), (Path(ctx.plan_dir).absolute() / "runs", "*/*/[0-9]*")]
     named = [f"Read(/{folder}/{glob}/**)" for folder, glob in folders]
     real = [f"Read(/{folder.resolve()}/{glob}/**)" for folder, glob in folders]
-    assert denied == list(dict.fromkeys([*named, *real]))
+    kept = Path(ctx.plan_dir).absolute() / "runs" / "sessions"
+    sessions = [f"Read(/{kept}/**)", f"Read(/{kept.resolve()}/**)"]
+    assert denied == list(dict.fromkeys([*named, *real, *sessions]))
     assert not any("claude-config" in rule or rule.endswith("/runs/**") for rule in denied)

@@ -59,3 +59,16 @@ def test_sweep_closes_unlocked_folders(tmp_path, monkeypatch):
     assert json.loads((home / ".credentials.json").read_text()) == TOKEN
     close_config(live)
     assert sweep_configs(str(tmp_path / "missing")) == []
+
+
+def test_sweep_kept_removes_files_older_than_the_limit_and_their_emptied_folders(tmp_path):
+    kept = tmp_path / "sessions"
+    (kept / "old-id").mkdir(parents=True)
+    (kept / "old-id" / "a.txt").write_text("x")
+    (kept / "new.jsonl").write_text("x")
+    (kept / "stale.jsonl").write_text("x")
+    for name, age in (("old-id/a.txt", 7200), ("stale.jsonl", 3601), ("new.jsonl", 100)):
+        os.utime(kept / name, (1e6 - age, 1e6 - age))
+    removed = sessions.sweep_kept(str(kept), 1e6, 3600)
+    assert sorted(os.path.relpath(p, kept) for p in removed) == ["old-id/a.txt", "stale.jsonl"]
+    assert sorted(os.listdir(kept)) == ["new.jsonl"]

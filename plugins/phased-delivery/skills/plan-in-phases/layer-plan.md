@@ -28,8 +28,13 @@ The driver fills in these lines, in this order, each present when it applies:
   that file exists
 - Size: on a quick run, the quick limits: at most one work phase before the
   docs phase; plan-check refuses more
+- Changed: on a resumed call, the bullets `{key, entry}` of entries changed since the last step (entry null for one
+  removed) and `{doc, path}` of a document whose text changed, or `none`; a resumed call carries no Plan slice or
+  Spec line
 - Problems: the plan-check lines of the previous answer, on a retry, each followed by one JSON bullet per item
-- Findings: on a revise, the architecture review's `now` findings, or the outline review's findings marked `plan`, or an outline's file request the driver could not list itself (type `files-request`, its `evidence` why the phase needs the path): each names in `files` a path no phase lists; add it to the `files` of the phase that edits it (the driver's gate checks it), each followed by one JSON bullet per item
+- Verdicts: on a fresh revise, the reviewer check's verdicts on the previous revise's answers, one JSON bullet
+  `{id, verdict, reason}` each; answer each finding again in `finding_answers`
+- Findings: on a revise, the architecture review's `now` findings, or the outline review's findings marked `plan`, or an outline's file request the driver could not list itself (type `files-request`, its `evidence` why the phase needs the path): each names in `files` a path no phase lists; add it to the `files` of the phase that edits it (the driver's gate checks it), each followed by one JSON bullet per item; a review's finding holds its `id`
 
 The plan call answers in two steps of one session. The draft, from the lines
 above, returns `plan`. When the driver finds readers for that draft, it marks
@@ -96,4 +101,6 @@ quick run no reviewer reads the plan after you.
 One JSON object matching the call's schema: `plan`, the whole plan.json, from
 the draft; `reader_answers`, from the items step; or
 `questions`, each with its options, a recommendation and why, when the spec
-leaves a choice open. The driver writes the files; edit no file.
+leaves a choice open. A revise for the architecture review's `now` findings also returns
+`finding_answers`, one answer per finding by its `id`, in the format of
+revise-answers.md. The driver writes the files; edit no file.

@@ -23,7 +23,8 @@ STREAM_FILES = ("stream.jsonl", "stderr.txt", "live.log", "progress.log")
 MODEL_KEYS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 BUILD_TOOLS = ("Bash", "Read", "Edit", "Write")
-SESSION_TOTALS = ("tokens", "output_tokens", "cache_read", "cost", "model_seconds")
+SESSION_TOTALS = ("tokens", "output_tokens", "cache_read", "cache_write", "cost", "model_seconds")
+LONG_CACHE_AGENTS = ("plan", "outline", "architecture", "outline-review")
 UUID_FORM = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
@@ -40,6 +41,8 @@ class CallResult(NamedTuple):
     structured: object = None  # the result event's structured_output, from a call given a --json-schema
     cache_read: int | str = UNKNOWN
     session_id: str | None = None  # the claude session of a call given pair's session key
+    cache_write: int | str = UNKNOWN  # cache creation tokens of every model
+    cache: str | None = None  # the prompt cache lifetime the call ran with
 
 
 class _Step(NamedTuple):
@@ -69,7 +72,8 @@ class Models:
         """Run one call of agent, a key of AGENTS, with its guide and shared-guidance files as the system prompt and the
         input lines, at pair's model, effort and cap_usd;
         pair's json_schema, when given, is the output's --json-schema and its tools the call's tools; pair's deny_reads,
-        when given, are absolute folder paths, glob characters allowed, that the call may not read.
+        when given, are absolute folder paths, glob characters allowed, that the call may not read; its deny_files,
+        when given, absolute file paths, glob characters allowed, that the call may not read.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
@@ -88,7 +92,8 @@ class Models:
         settings, think = self._fixed_flags()
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
-               "--max-budget-usd", step.budget, "--settings", _settings_json(settings, pair.get("deny_reads", ())),
+               "--max-budget-usd", step.budget, "--settings",
+               _settings_json(settings, pair.get("deny_reads", ()), pair.get("deny_files", ())),
                *schema,
                "--tools", ",".join(pair.get("tools", BUILD_TOOLS)), "--strict-mcp-config", "--disable-slash-commands",
                *think,
@@ -96,14 +101,16 @@ class Models:
                "--permission-mode", os.environ.get("CLAUDE_BUILD_PERMISSIONS") or "acceptEdits",
                *step.flags, "--output-format", "stream-json", "--verbose",
                "--include-partial-messages", "--forward-subagent-text"]
-        env = _child_env(folder, self.say, self.config)
+        env = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h" if agent in LONG_CACHE_AGENTS else "5m",
+               **_child_env(folder, self.say, self.config)}
         watcher = Watch(env.get("CLAUDE_BUILD_COMMANDS"), limits, self.clock, self.runner, _heartbeat(self.say))
         (status, results), stalled = _follow(self.runner.spawn(cmd, self.repo, env, given), folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
         if step.mode:
             outcome, record = _own(step, outcome, results[-1] if results and not stalled else {})
             save_json(os.path.join(folder, "session.json"), record)
-        return outcome._replace(**stream_reads.measures(self.repo, folder))
+        cache = env["CLAUDE_CODE_PROMPT_CACHE_TTL"]
+        return outcome._replace(cache=cache, **stream_reads.measures(self.repo, folder))
 
     def _fixed_flags(self) -> tuple:
         if self._fixed is None:
@@ -151,11 +158,13 @@ def _system_text(agent: str) -> str:
     return "".join(texts)
 
 
-def _settings_json(settings: dict, deny_reads) -> str:
-    """settings as --settings JSON, with a Read deny rule for each folder of deny_reads."""
-    if not deny_reads:
+def _settings_json(settings: dict, deny_reads, deny_files) -> str:
+    """settings as --settings JSON, with a Read deny rule for each folder of deny_reads, then one for each path of
+    deny_files."""
+    if not (deny_reads or deny_files):
         return json.dumps(settings)
     denied = [f"Read(//{folder.lstrip('/')}/**)" for folder in deny_reads]
+    denied += [f"Read(//{path.lstrip('/')})" for path in deny_files]
     return json.dumps({**settings, "permissions": {"deny": denied}})
 
 
@@ -178,12 +187,12 @@ def plugin_settings(say) -> dict:
 
 
 def _child_env(folder: str, say, config: str | None) -> dict:
-    """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh, and the
-    5-minute prompt cache unless the environment names a TTL: a call's turns come seconds apart, and the 1-hour
-    cache bills an API key's writes at 2x the input rate against 1.25x; the plugin's entrypoint label always;
-    CLAUDE_CONFIG_DIR at config when it is set."""
+    """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh; the
+    plugin's entrypoint label always; CLAUDE_CONFIG_DIR at config when it is set. The prompt cache lifetime is
+    the caller's: a call's turns come seconds apart, and the 1-hour cache bills an API key's writes at 2x the
+    input rate against 1.25x."""
     own = {"CLAUDE_CONFIG_DIR": config} if config else {}
-    base = {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", **os.environ, **ENTRYPOINT, **own}
+    base = {**os.environ, **ENTRYPOINT, **own}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
         say("pd.effects.models: CLAUDE_CODE_SHELL_PREFIX is already set; it is kept, so no command logs are written")
         return {k: v for k, v in base.items() if k != "CLAUDE_BUILD_COMMANDS"}
@@ -250,7 +259,8 @@ def _result(status: int, results: list, folder: str) -> CallResult:
     write(os.path.join(folder, "report.md"), report)
     return CallResult(_exit(status, results), tokens, round(cost, 2) if isinstance(cost, (int, float)) else UNKNOWN,
                       output, round(api_ms / 1000) if isinstance(api_ms, (int, float)) else UNKNOWN,
-                      UNKNOWN, UNKNOWN, report, found.get("structured_output"), _cache_read(found))
+                      UNKNOWN, UNKNOWN, report, found.get("structured_output"), _cache_read(found),
+                      cache_write=_cache_write(found))
 
 
 def _step(session: dict | None, cap: float) -> _Step | None:
@@ -280,7 +290,8 @@ def _own(step: _Step, outcome: CallResult, found: dict) -> tuple:
     totals less the previous step's, a total unknown on either side unknown (decision D3)."""
     cost = found.get("total_cost_usd")
     totals = {"tokens": outcome.tokens, "output_tokens": outcome.output_tokens, "cache_read": outcome.cache_read,
-              "cost": cost if _number(cost) else UNKNOWN, "model_seconds": outcome.model_seconds}
+              "cache_write": outcome.cache_write, "cost": cost if _number(cost) else UNKNOWN,
+              "model_seconds": outcome.model_seconds}
     reported = found.get("session_id")
     sid = reported if step.mode == "fork" and isinstance(reported, str) else step.id
     own = {k: _less(totals[k], step.before.get(k)) for k in SESSION_TOTALS if k != "cost"}
@@ -306,6 +317,11 @@ def _tokens(result: dict) -> tuple:
 def _cache_read(result: dict) -> int | str:
     """The cache read tokens of every model, counted as _tokens counts."""
     return _counted(result, ("cacheReadInputTokens",), ("cache_read_input_tokens",))
+
+
+def _cache_write(result: dict) -> int | str:
+    """The cache creation tokens of every model, counted as _tokens counts."""
+    return _counted(result, ("cacheCreationInputTokens",), ("cache_creation_input_tokens",))
 
 
 def _counted(result: dict, model_keys: tuple, usage_keys: tuple) -> int | str:

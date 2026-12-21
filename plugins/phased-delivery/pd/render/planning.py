@@ -6,6 +6,7 @@ import json
 import os
 
 from pd.data.plan import stage_names
+from pd.rules.plan_entries import is_check
 
 EMPTY = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
@@ -17,7 +18,8 @@ def planning_report(plan_dir: str) -> list[str]:
     stages = _stage_files(plan_dir, plan["phases"]) if plan else []
     runs = planning["runs"]
     rejected = [x for x in runs if x["result"] == "rejected"]
-    return (["Planning calls:", *(f"  - {run_line(x)}" for x in runs), f"Boundary rejections: {len(rejected)}",
+    return (["Planning calls:", *(f"  - {run_line(x)}" for x in runs),
+             *(f"  - {line}" for line in revise_lines(runs)), f"Boundary rejections: {len(rejected)}",
              *(f"  - {_where(x)}: {', '.join(x['outside'])}" for x in rejected), item_verdicts_line(stages),
              driver_briefs_line(stages),
              planned_line(planning), _halt_line(planning.get("halt"))])
@@ -56,7 +58,7 @@ def run_line(x: dict) -> str:
     if x.get("findings") is not None:
         outcome.append(f"{len(x['findings'])} findings")
     step = x.get("step")
-    named = f" {step}" if step in ("items", "retry") or x["result"] == "drafted" else ""
+    named = f" {step}" if step in ("items", "retry", "check") or x["result"] == "drafted" else ""
     return (f"{_where(x)}{named}: {x['role']} {x['model']} {x['effort']}, "
             f"{_known(x['tokens'])} tokens, {_known(x['cache_read'])} cache read, {_known(x['cost'], '${:.2f}')}, "
             f"{x['seconds']}s, {', '.join(outcome)}")
@@ -89,3 +91,72 @@ def planned_line(planning: dict) -> str:
 
 def _halt_line(halt):
     return "Halt: " + (f"{halt['reason']}: {halt['detail']}" if halt else "none")
+
+
+def revise_lines(runs: list[dict]) -> list[str]:
+    """One line per revise after a review and one per step-up try of runs, in call order; none for a 0.62.0 file."""
+    lines = []
+    for i, x in enumerate(runs):
+        if x.get("revise"):
+            lines.append(_revise_line(runs, i))
+        if "stepped_from" in x and x["result"] != "drafted":
+            lines.append(_step_up_line(x))
+    return lines
+
+
+def _step_up_line(x):
+    left = x["stepped_from"] or "unknown"
+    return (f"{_where(x)} step-up: ran on {x.get('pick', '?')}, left {left}, "
+            f"{len(x.get('failed') or [])} failed tries, {x['result']}")
+
+
+def _of(layer, phase, r):
+    return (r["layer"], r.get("phase")) == (layer, phase)
+
+
+def _type_of(before, found_id):
+    """The type of the latest finding with found_id on the runs before, else unknown."""
+    held = list(itertools.chain.from_iterable(r.get("findings") or [] for r in before))
+    return next((f.get("type", "unknown") for f in reversed(held) if f.get("id") == found_id), "unknown")
+
+
+def _check_verdicts(runs, i, review):
+    """The verdicts of the accepted check after revise run i and before the next revise of its layer and phase."""
+    x = runs[i]
+    for r in runs[i + 1:]:
+        if r.get("revise") and _of(x["layer"], x.get("phase"), r):
+            return []
+        if is_check(r, review, x.get("phase")):
+            return r.get("verdicts") or []
+    return []
+
+
+def _fresh_ran(runs, i, review):
+    x = runs[i]
+    if x["revise"].get("session") == "fresh":
+        return True
+    for r in runs[i + 1:]:
+        if _of(review, x.get("phase"), r) and r.get("step") != "check":
+            return False
+        if r.get("revise") and _of(x["layer"], x.get("phase"), r) and r["revise"].get("session") == "fresh":
+            return True
+    return False
+
+
+def _revise_line(runs, i):
+    x = runs[i]
+    rev = x["revise"]
+    review = rev.get("review")
+    verdicts = {}
+    for v in _check_verdicts(runs, i, review):
+        verdicts.setdefault(v.get("id"), v.get("verdict"))
+    answers = x.get("answers") or []
+    counts = Counter(a.get("answer") for a in answers)
+    before = [r for r in runs[:i] if _of(review, x.get("phase"), r)]
+    shown = "; ".join(f"{a.get('id')} {_type_of(before, a.get('id'))} {verdicts.get(a.get('id'), 'unchecked')}"
+                      for a in answers)
+    first = runs[i - 1] if x.get("step") == "items" and i else x
+    return (f"{_where(x)} revise ({rev.get('session')}, {rev.get('why')}): {counts['changed']} changed, "
+            f"{counts['disputed']} disputed, answers [{shown}], fresh revise "
+            f"{'ran' if _fresh_ran(runs, i, review) else 'did not run'}, "
+            f"cache {_known(first.get('cache_read'))} read / {_known(first.get('cache_write'))} written")

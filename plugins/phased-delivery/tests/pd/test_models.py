@@ -104,8 +104,8 @@ def test_session_stalled_writes_unknown_totals(tmp_path, mode, known):
     result, [_cmd], record = session_call(tmp_path, session, [Spawn([INIT, 400.0, RESULT], code=-15),
                                                              Completed(0, "", "")])
     assert result.exit == 7 and (tmp_path / "call" / "stalled").exists()
-    assert record["totals"] == dict.fromkeys(["tokens", "output_tokens", "cache_read", "cost", "model_seconds"],
-                                             "unknown")
+    assert record["totals"] == dict.fromkeys(
+        ["tokens", "output_tokens", "cache_read", "cache_write", "cost", "model_seconds"], "unknown")
     assert (record["mode"], record["steps"]) == (mode, 1 if mode == "new" else 2)
     assert (record["id"] is not None) == known and result.session_id == record["id"]
     assert result.cost == "unknown"
@@ -123,3 +123,21 @@ def test_system_prompt_is_the_agents_guide_then_its_shared_files_in_order(tmp_pa
     folder.mkdir()
     Models(runner, clock, str(tmp_path)).call("outline", ["- Layer: outline"], None, PAIR, str(folder), LIMITS)
     assert (folder / "system.md").read_text() == "guide\nB\nA\n"
+
+
+@pytest.mark.parametrize("agent, exported, ttl", [
+    ("plan", None, "1h"), ("outline-review", None, "1h"), ("build", None, "5m"), ("revise", None, "5m"),
+    ("plan", "5m", "5m"), ("build", "1h", "1h"),
+])
+def test_prompt_cache_lifetime_is_an_hour_for_planning_calls_unless_exported(tmp_path, monkeypatch, agent, exported, ttl):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CODE_PROMPT_CACHE_TTL", raising=False)
+    if exported:
+        monkeypatch.setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", exported)
+    clock = FakeClock(1000.0)
+    runner = FakeRunner(clock, [Spawn([INIT, RESULT]), Completed(0, "", "")])
+    folder = tmp_path / "call"
+    folder.mkdir()
+    result = Models(runner, clock, str(tmp_path)).call(agent, ["- Layer: x"], None, PAIR, str(folder), LIMITS)
+    env = next(c[2] for c in runner.calls if c[0][:2] == ["claude", "-p"])
+    assert (env["CLAUDE_CODE_PROMPT_CACHE_TTL"], result.cache) == (ttl, ttl)

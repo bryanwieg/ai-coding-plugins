@@ -65,6 +65,11 @@ rests on; where the data is too thin to judge, say so and how much there is.
   raise, and whether the records bear them out.
 - `### Revisions`: what the plan revisions and plan reviews changed and
   whether they paid off later in the build.
+- `### Planning revises`: from the Planning calls revise lines, the share of
+  author revises that passed the reviewer check, by finding type; what the
+  step-up tries show about the routed picks; and, for a finding type held by 6
+  or more revises of which a third or more went fresh, the advice to send it
+  straight to a fresh revise.
 - `### Improvements`: the few changes to the plan, guides or model choice
   the evidence above supports, each naming its evidence.
 

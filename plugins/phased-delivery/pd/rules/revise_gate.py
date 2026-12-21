@@ -1,0 +1,55 @@
+"""The gate of a revise after a review: each now finding answered by its id, by changed entries or a cited line,
+with the finding's repository files opened.
+
+FITS pairs each kind of answer with the reviewer check's verdicts for it.
+
+Pure: no file, process or clock access; pd.services reads the plan's entries and the step's tool uses.
+"""
+
+FITS = {"changed": ("resolved", "not resolved"), "disputed": ("withdrawn", "upheld")}  # (settles it, leaves it open)
+
+
+def first_verdicts(verdicts: list[dict]) -> dict:
+    """{finding id: the check's first verdict for it}."""
+    return {v["id"]: v for v in reversed(verdicts)}
+
+
+def revise_problems(findings: list[dict], answers: list[dict], changed: list[str], required: list[str],
+                    opened: list[str]) -> list[dict]:
+    """The gate's problems with answers, each naming a finding id: findings the now findings the revise answers,
+    answers its finding_answers, changed the entry keys changed since the review, required the repository files the
+    findings list, opened the files the step read."""
+    first = {}
+    for a in answers:
+        first.setdefault(a["id"], a)
+    msgs = []
+    for f in findings:
+        found = (_answer_msg(first.get(f["id"]), changed), _unopened_msg(f, required, opened))
+        msgs += [f"{f['id']}: {m}" for m in found if m]
+    known = {f["id"] for f in findings}
+    seen = set()
+    for a in answers:
+        if a["id"] not in known:
+            msgs.append(f"{a['id']}: no such finding to answer")
+        elif a["id"] in seen:
+            msgs.append(f"{a['id']}: answered twice")
+        seen.add(a["id"])
+    return [{"file": "", "where": "finding_answers", "kind": "answers", "level": "error", "msg": m} for m in msgs]
+
+
+def _unopened_msg(f, required, opened):
+    unopened = [p for p in f.get("files", []) if p in required and p not in opened]
+    return f"the step did not open {', '.join(unopened)}; read each file the finding lists" if unopened else ""
+
+
+def _answer_msg(answer, changed):
+    if answer is None:
+        return "has no answer; answer it as changed or disputed"
+    if answer["answer"] == "disputed":
+        path, _, line = answer["line"].rpartition(":")
+        ok = bool(path) and line.isdigit() and int(line) > 0
+        return "" if ok else "a disputed answer needs a path:line that shows the finding is false"
+    if not answer["entries"]:
+        return "a changed answer names no entry"
+    stale = [e for e in answer["entries"] if e not in changed]
+    return f"entries did not change: {', '.join(stale)}" if stale else ""

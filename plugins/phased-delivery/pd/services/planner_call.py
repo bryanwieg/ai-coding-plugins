@@ -3,7 +3,7 @@ on read-only tools, its repository changes outside the plan folder undone."""
 
 import os
 
-from pd.data.plan import ANSWERS, layer_schema
+from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
 from pd.effects.commands import write
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
@@ -36,9 +36,13 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
     reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
-    planning.json, its gate and findings None for the driver's gate to fill."""
+    planning.json, its gate and findings None for the driver's gate to fill.
+
+    An ask's `resume` true beside after continues that folder's session instead of forking it."""
     step = ask.get("step") or "draft"
     after = ask.get("after")
+    continued = "resume" if ask.get("resume") else "fork"
+    begun = {"mode": "new"} if after is None else {"mode": continued, "after": after}
     # each later step its own run folder after the draft's label (D2)
     label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), step != "draft" and step)
                      if x)
@@ -46,8 +50,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     job = {"ask": ask, "step": step, "label": label, "folder": folder,
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
-                    "deny_reads": _denied(ctx),
-                    "session": {"mode": "new"} if after is None else {"mode": "fork", "after": after}}}
+                    "deny_reads": _denied(ctx), **_denied_files(ctx), "session": begun}}
     result, tried = _tries(ctx, job)
     verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step, bool(ask.get("kept")))
     session = _record(ctx, job, result, {**tried, "result": verdict})
@@ -68,12 +71,23 @@ def _exchange(after):
 
 
 def _denied(ctx):
-    """The call folders a planning call may not read: this run's, in the work folder, which a --work option may put
-    outside runs/, and every run's under the plan folder's runs/, each also from its folder's realpath. The run's
+    """The folders a planning call may not read: this run's call folders, in the work folder, which a --work option
+    may put outside runs/, every run's under the plan folder's runs/, then the kept layer sessions. The run's
     claude-config, where Claude Code saves oversized tool results for the call to read, stays readable."""
-    folders = [(os.path.abspath(ctx.work), "[0-9]*"),
-               (os.path.join(os.path.abspath(ctx.plan_dir), "runs"), "*/*/[0-9]*")]
-    named = [os.path.join(folder, glob) for folder, glob in folders]
+    runs = os.path.join(ctx.plan_dir, "runs")
+    return list(dict.fromkeys([*_forms([(ctx.work, "[0-9]*"), (runs, "*/*/[0-9]*")]), *_forms([(runs, "sessions")])]))
+
+
+def _denied_files(ctx):
+    """The pair's deny_files: the transcripts in the run's config folder, none when no config is set; the
+    <session id>/ folders beside them, which hold the call's own saved tool results, stay readable."""
+    config = ctx.models.config
+    return {"deny_files": _forms([(config, os.path.join("projects", "*", "*.jsonl"))])} if config else {}
+
+
+def _forms(folders):
+    """Each (folder, glob) joined, from the folder's absolute path and then from its realpath, deduplicated."""
+    named = [os.path.join(os.path.abspath(folder), glob) for folder, glob in folders]
     real = [os.path.join(os.path.realpath(folder), glob) for folder, glob in folders]
     return list(dict.fromkeys([*named, *real]))
 
@@ -150,7 +164,7 @@ def _bytes(path):
 def _verdict(result, layer, step, kept=False):
     """error, questions, files or accepted: files for an outline's files_request; an accepted output holds every
     field of the part its step must fill, the answers part for an items step, the draft part for any other (D1);
-    with kept, the answers part alone is accepted too."""
+    with kept, the answers part alone is accepted too; a check step holds findings and verdicts."""
     out = result.structured
     if result.exit != 0 or not isinstance(out, dict):
         return "error"
@@ -158,9 +172,12 @@ def _verdict(result, layer, step, kept=False):
         return "questions"
     if "files_request" in out:
         return "files"
+    if step == "check":
+        return "accepted" if {"findings", OPTIONAL["review"]} <= set(out) else "error"
     answers = {ANSWERS.get(layer)}
-    fields = set(layer_schema(layer)["properties"]) - {"questions", "files_request"}
-    parts = [fields & answers] if step == "items" else [fields - answers, *([fields & answers] if kept else [])]
+    fields = set(layer_schema(layer)["properties"]) - {"questions", "files_request", *OPTIONAL.values()}
+    draft = [fields - answers, fields & answers] if kept else [fields - answers]
+    parts = [fields & answers] if step == "items" else draft
     return "accepted" if any(part <= set(out) for part in parts) else "error"
 
 
@@ -173,7 +190,10 @@ def _record(ctx, job, result, outcome):
            "role": LAYER_ROLES[ask["layer"]], "model": pair["model"], "effort": pair["effort"],
            "tokens": result.tokens, "cache_read": result.cache_read, "cost": result.cost,
            "seconds": outcome["seconds"], "started": outcome["started"], "result": outcome["result"], "gate": None,
-           "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session}
+           "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session,
+           "folder": os.path.relpath(job["folder"], ctx.plan_dir), "ended": utc(ctx.clock.now()),
+           "pick": pair["name"], "cache": result.cache, "cache_write": result.cache_write,
+           "mode": pair["session"]["mode"], "seen": {}}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
     save_json(path, {**doc, "runs": [*doc["runs"], run]})

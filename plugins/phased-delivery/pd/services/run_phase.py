@@ -42,14 +42,21 @@ def run(ctx) -> int:
     return configured(ctx, _loop)
 
 
-def configured(ctx, loop):
+def configured(ctx, loop, keeper=None):
     """loop(ctx) with ctx.models.config at the run's own <work>/claude-config, closed on every exit, after closing
-    the folders crashed runs left under the plan's runs/ folder."""
+    the folders crashed runs left under the plan's runs/ folder. A keeper is called as keeper(ctx, None) once the
+    config is open and as keeper(ctx, the loop's exit code) before it is removed; a loop that raises gets no
+    second call."""
     sweep_configs(os.path.join(ctx.plan_dir, "runs"))
     folder = open_config(ctx.work)
     ctx.models.config = folder
     try:
-        return loop(ctx)
+        if keeper:
+            keeper(ctx, None)
+        code = loop(ctx)
+        if keeper:
+            keeper(ctx, code)
+        return code
     finally:
         close_config(folder)
 
