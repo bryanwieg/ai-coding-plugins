@@ -817,7 +817,7 @@ KEY` for an override or `; kept` when applicable. The attempt's `split` record
 holds `tool`, `figures`, `override`, `kept` and `unavailable`.
 
 Set `build_tool` in `build.json` to select a tool; a `stage_pairs` pin can
-also decide it. `AI_CODEX=off` wins over a Codex override. With Claude forced
+also decide it. `AI_CODEX=off` wins over a Codex override. With `build_tool` `claude-code`
 or no Codex entry in `models-available.json`, builds use Claude without a split
 record. Codex can be unavailable because it is off, not installed, signed
 out, unable to run, exhausted, at its limit, blocked by its sandbox, or has
