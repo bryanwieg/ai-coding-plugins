@@ -72,8 +72,9 @@ measurer's findings.
   clears the halt and continues with the first step not yet recorded. A
   phase already built is only reported.
 - Every model call is a headless `claude` or `codex exec` that the driver
-  itself starts (see "Model calls"), by the split `select-models.py route`
-  prints, at the model, thinking level and cost cap it prints. `build_tool`
+  itself starts (see "Model calls"), at the model, thinking level and cost
+  cap `select-models.py route` prints. Builds and fixes go to the tool the
+  split picks; every other call runs on Claude. `build_tool`
   (`claude-code` or `codex`), an optional key of build.json, overrides the
   split; `AI_CODEX=off` wins over it. When Codex is chosen and cannot run,
   the driver halts `codex-unavailable`; see
