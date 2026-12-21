@@ -67,7 +67,7 @@ def reviewed(ctx, a: dict, out: dict) -> dict:
     run: its findings, an outline review's unlisted ones marked plan, numbered past those of the review it checks; a
     check's verdicts too, the outcome's one per answer."""
     given = out["findings"]
-    marked = mark_unlisted(read_json(ctx.plan_dir, "plan.json"), given) if a["layer"] == "outline-review" else given
+    marked = mark_unlisted(read_json(ctx.plan_dir, "plan.json"), given, plan_rel(ctx)) if a["layer"] == "outline-review" else given
     start = _highest(read_planning(ctx.plan_dir)["runs"], a["layer"], a["phase"])
     prefix = "AR" if a["phase"] is None else f"OR{a['phase']}-"
     findings = [{**f, "id": f"{prefix}{n}"} for n, f in enumerate(marked, start + 1)]

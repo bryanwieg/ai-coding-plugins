@@ -166,22 +166,23 @@ def _unrevised(planning, review, layer, phase):
     return [f for f in runs[at].get("findings") or [] if f["when"] == "now"]
 
 
-def mark_unlisted(plan: dict, findings: list[dict]) -> list[dict]:
+def mark_unlisted(plan: dict, findings: list[dict], plan_folder: str) -> list[dict]:
     """findings with each one whose files name a path no phase of plan lists marked when plan: its fix needs a plan
     revise first, never a phase's notes."""
-    return [{**f, "when": "plan"} if _unlisted(plan, f) else f for f in findings]
+    return [{**f, "when": "plan"} if _unlisted(plan, f, plan_folder) else f for f in findings]
 
 
-def unlisted_problems(plan: dict, findings: list[dict]) -> list[dict]:
+def unlisted_problems(plan: dict, findings: list[dict], plan_folder: str) -> list[dict]:
     """The gate problems of a plan revise after the plan findings: each path of theirs plan's phases still lack."""
-    paths = sorted(set().union(*(_unlisted(plan, f) for f in findings if f["when"] == "plan")))
+    paths = sorted(set().union(*(_unlisted(plan, f, plan_folder) for f in findings if f["when"] == "plan")))
     return [{"file": "plan.json", "where": p, "kind": "files", "level": "error",
              "msg": f"{p}: a review finding needs it, but no phase's files list it; add it to the phase that edits it"}
             for p in paths]
 
 
-def _unlisted(plan, f):
-    return set(f.get("files", [])) - set().union(*map(_files, plan["phases"]))
+def _unlisted(plan, f, plan_folder):
+    paths = {p for p in f.get("files", []) if not (p + "/").startswith(plan_folder + "/")}
+    return paths - set().union(*map(_files, plan["phases"]))
 
 
 def _files(ph):
@@ -289,6 +290,11 @@ def _stale(state, phase):
     return bool(state.hashes and seen and stale_keys(state.plan, phase, seen, state.hashes))
 
 
+def _needs_review(planning, phase):
+    runs = [r for r in planning.get("runs", []) if not r.get("revise")]
+    return last_run(runs, "outline", phase, True) > last_run(runs, "outline-review", phase, True)
+
+
 def _forward(state, run, extra):
     """The first step not taken yet: level 1, its review and revise, then each phase's outline, its review and
     revise, then the check. A phase whose plan entries changed after its outline was accepted is outlined again
@@ -310,7 +316,7 @@ def _forward(state, run, extra):
             return step
         if n not in state.phases or _result(planning, "outline", n) != "accepted" or moved or _stale(state, n):
             return _call(state, "outline", n, run, {**extra, "findings": _kept(planning, n) + moved})
-        if full and _done(planning, "outline-review", n) is None:
+        if full and (_done(planning, "outline-review", n) is None or _needs_review(planning, n)):
             return _call(state, "outline-review", n, run, extra)
     return Action("finish", None, {"step": "check", "run": run, **extra})
 
