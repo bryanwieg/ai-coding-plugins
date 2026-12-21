@@ -13,8 +13,9 @@ a reviewer returns its findings without one.
 - `OR<NN>-<n>`: a finding of phase NN's outline review, such as `OR02-1`.
 
 `n` counts from 1 over the review's findings. The new findings of a check
-continue the count of the review they check. Every Findings bullet the driver
-writes holds the finding's `id`.
+continue the count of the review they check. A Findings bullet of a
+review's finding holds its `id`; a file request's bullet (type
+`files-request`) holds none and takes no answer.
 
 ## Entry keys
 
