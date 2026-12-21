@@ -104,32 +104,32 @@ def _fit(answer, verdict):
     return {"id": answer["id"], "verdict": allowed[1], "reason": f"the check {gave}"}
 
 
-def answered(ctx, a: dict, res: dict, found: dict) -> dict:
-    """found, the outcome of the revise of action args a whose draft call was res, with its finding answers gated
-    and, with the revise record, stored on its run, when a holds now findings and the draft passed its own gate;
-    any other outcome as it is."""
+def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
+    """found, the outcome of the revise of action args a whose draft call was res, resuming the after folder or, for
+    None, a new session, with its finding answers gated and, with the revise record, stored on its run, when a holds
+    now findings and the draft passed its own gate; any other outcome as it is."""
     if not a.get("now") or found["result"] != "accepted":
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
     opened = _opened(ctx.top, [res["folder"], found["folder"]])
     problems = revise_problems(a["now"], answers, _changed(ctx, a), _required(ctx, a["now"]), opened)
     failed = {"gate": problems, "result": "failed"} if problems else {}
-    amend_run(ctx.plan_dir, {"answers": answers, "revise": _revise_record(ctx, a), **failed})
+    amend_run(ctx.plan_dir, {"answers": answers, "revise": _revise_record(a, after), **failed})
     return {**found, "result": "failed" if problems else "accepted", "problems": problems, "answers": answers}
 
 
-def _revise_record(ctx, a):
+def _revise_record(a, after):
     session = "fresh" if a.get("fresh") else "author"
-    return {"review": REVIEW_OF[a["layer"]], "session": session, "why": _why(ctx, a)}
+    return {"review": REVIEW_OF[a["layer"]], "session": session, "why": _why(a, after)}
 
 
-def _why(ctx, a):
-    """Why the revise of args a ran in the session it did."""
+def _why(a, after):
+    """Why the revise of args a, resuming the after folder or None, ran in the session it did."""
     if a.get("fresh"):
         return "check failed"
     if "resume" not in a:
         return "over 50 minutes"
-    return "within the hour" if resumable(ctx.plan_dir, ctx.models.config, a) else "transcript missing"
+    return "within the hour" if after else "transcript missing"
 
 
 def _changed(ctx, a):

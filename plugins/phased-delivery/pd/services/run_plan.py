@@ -116,8 +116,8 @@ def _step(ctx, a, pair):
             _renote(ctx, phase)
         return {**found, **stored}
     if layer == "plan":
-        return answered(ctx, a, res, _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res))
-    return answered(ctx, a, res, _outline_steps(ctx, {"phase": phase, "pair": pair}, res))
+        return answered(ctx, a, after, res, _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res))
+    return answered(ctx, a, after, res, _outline_steps(ctx, {"phase": phase, "pair": pair}, res))
 
 
 def _requested(ctx, phase, res):
