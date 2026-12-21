@@ -35,9 +35,7 @@ The driver fills in these lines, in this order, each present when it applies:
 - Changed: on a resumed call, the bullets `{key, entry}` of entries changed since the last step (entry null for one
   removed) and `{doc, path}` of a document whose text changed, or `none`; a resumed call carries no Plan slice or
   Spec line
-- Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item; each bullet holds the finding's `id`
-- Verdicts: on a fresh revise, the reviewer check's verdicts on the previous revise's answers, one JSON bullet
-  `{id, verdict, reason}` each; answer each finding again in `finding_answers`
+- Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
 - Findings: the architecture review's `build` findings for this phase, on every outline call, the outline review's `now` findings on a revise, and the outline review findings marked `plan` and this outline's own file requests (type `files-request`) whose `files` a plan revise moved into this phase: give each such path to the stage that edits it, each followed by one JSON bullet per item; each bullet holds the finding's `id`
 - Verdicts: on a fresh revise, the reviewer check's verdicts on the previous revise's answers, one JSON bullet
   `{id, verdict, reason}` each; answer each finding again in `finding_answers`

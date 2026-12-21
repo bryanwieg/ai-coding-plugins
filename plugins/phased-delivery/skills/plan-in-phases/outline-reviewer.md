@@ -106,9 +106,9 @@ Mark each finding with when it must be dealt with:
 - `now`: the outline's shape is wrong, or level 3 would build on the mistake:
   a stage split or merge, a stage kind or order, a contract in `provides` or
   `uses`, a `keep` the code contradicts, an outcome no stage
-  delivers. The planner revises once and the outline is not reviewed
-  again; a revise that fails its gate is retried with the gate's problems
-  and halts the plan after three tries.
+  delivers. The planner revises and answers each finding; you then check
+  those answers in a check step, and a failed check sends the outline to one
+  fresh revise, which you check once more.
 - `build`: the mistake stays inside one stage and level 3 settles it against
   the code: a `load` fact that is wrong without changing the
   stage's step. The driver records it in the phase's `notes`.
