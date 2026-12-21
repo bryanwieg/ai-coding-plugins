@@ -89,7 +89,8 @@ gpt-6.2-sol medium and high (step 2), and gpt-6.3-astra medium and high
 (step 3). Each row holds its model step (none for premium), its effort, three one-sided
 ratings (`comprehension`, `context`, `thinking`, the most concerns the row
 takes; a rating meets every need at or below it), its cost and time relative
-to the cheapest and fastest row, its list prices per million tokens and a
+to the cheapest and fastest row, its list prices per million tokens (a Codex
+row also `price_cached_in`, the price of cached input) and a
 premium flag. Cost
 and time come from the Artificial Analysis cost and time per task; the ratings
 are ours. A row is offered when its tool's entry in `models-available.json` names
@@ -121,7 +122,8 @@ the tool offers:
 - `top` (the premium reviser and the review of a phase with a demanding stage,
   one with comprehension or context 2 and thinking 3 or more)
   takes the highest-rated premium row while the premium budget has room, else
-  the review pick.
+  the review pick. The `top` row of `models.md` shows the premium row and names
+  the review pick in its Why, as the selector reads no plan's budget.
 - `test-writer` (the phase's test writer) takes the row sonnet medium and
   `test-reviewer` (its reviewer) the row opus medium, each the pass or review
   pick when the tool does not offer that row.
@@ -176,8 +178,11 @@ picks: the planning report prints `Picks as planned`, the assessment
 Each Claude call has a dollar cap: its token cap at the pair's input price, and at
 least $0.25. A build's token cap is 15 tokens per prompt token times 1 plus its
 change lines over 50, between 150k and 1.5M; a pass's is 400k, and a review's
-or the top pair's is 1M. A Codex call has no dollar cap; its cost is its
-tokens at the row's list prices. The driver runs calls headless through `pd`
+or the top pair's is 1M. A Codex call has no dollar cap; its cost is its own
+tokens at the row's list prices, cached input at `price_cached_in`. Codex
+reports a thread's running totals, so a call that resumes or forks a session
+counts what it added to those of the step it continues, and its usage is
+`unknown` when those cannot be subtracted. The driver runs calls headless through `pd`
 as `claude -p` or `codex exec` according to the pair's tool (build-guide.md, "Model calls"). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
@@ -213,7 +218,8 @@ default) or `danger-full-access` for each Codex call; another value exits 2.
 Each call's folder holds `live.log` (`tail -f` it to watch the call as it
 runs), `progress.log` (one line per event) and `commands/` (each command's
 output). Codex folders also hold `codex-events.jsonl`, `schema.json` when
-typed, and `unavailable.json` when refused (exit 9). Both tools use the same
+typed, and `unavailable.json` when refused (exit 9), with the reason
+(`model-refused` for a model the account does not offer). Both tools use the same
 stall limits and exits. A call that makes no progress is stopped: after `CLAUDE_BUILD_STALL`
 seconds (default 300 s) while the model works, 600 s more while a command
 runs, or after `CLAUDE_BUILD_TASK_STALL` seconds (default 1800 s) while a
@@ -268,7 +274,10 @@ architecture review of the plan with its revise, and an outline review of each
 phase; `--size quick` makes no review calls, tells the plan and outline calls
 the quick limits (one work phase of at most 3 stages) and gates them. The
 driver writes the run's size into `plan.json`, so a `--size full` rerun after
-a rescore is checked, and assessed, as full. Briefs are not written by
+a rescore is checked, and assessed, as full. A phase whose own `plan.json`
+entries (its phase entry, a decision or an outcome of its slice) changed after
+its outline was accepted, as when that rerun's architecture revise changes
+them, is outlined again before its review. Briefs are not written by
 run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare.
 A small stage gets a brief written by the driver, with no call; when plan-check
 rejects it, the stage returns to its outline and gets the brief call (the
@@ -307,7 +316,8 @@ the call starts a new session with the full input. Each finding of a review has
 an id (`AR1`, `OR02-1`). The revise after a review answers every now finding as
 `changed` or `disputed`, and the driver gates the answers by script (a missing
 answer, a `changed` entry that did not change, a `disputed` answer without
-`path:line`, or a listed repository file the revise did not open fails it). A
+`path:line`, or a listed repository file that no try of the revise's session
+opened since the review fails it). A
 passing revise is judged by the reviewer check, a step of the review's session,
 which gives each answer a verdict and may add new now findings. A `not resolved`
 or `upheld` verdict, or a new finding, gives a fresh revise (a new session with
@@ -341,7 +351,8 @@ planning report from it without planning, and `assess-run.py` prints its
 Planning calls section; both print, after the call lines, a revise line per
 revise after a review (session author or fresh and why, counts of `changed` and
 `disputed` answers, each answer's id, type and verdict, whether a fresh revise
-ran, cache read and written) and a step-up line per step-up try. The report has a `Driver briefs: N of M` line, the
+ran, cache read and written; a revise that failed its gate shows `gate failed`
+with its problem count and no verdict) and a step-up line per step-up try. The report has a `Driver briefs: N of M` line, the
 stages with a full brief that the driver wrote and whose driver mark is still
 on. The driver exits 0 when planned, 10 when halted (read
 the halt in `planning.json`; a planner that asks questions writes

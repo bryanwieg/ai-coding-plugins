@@ -454,7 +454,7 @@ builder's last output and what to check.
 
 | State | Exit | Means | Check first |
 |---|---|---|---|
-| The model works | 7 | No output for `CLAUDE_BUILD_STALL` seconds (default 300): the model or the service hung. | That `claude` works (sign-in, service status). |
+| The model works | 7 | No output for `CLAUDE_BUILD_STALL` seconds (default 300): the model or the service hung. | That the call's tool, `claude` or `codex`, works (sign-in, service status); `stall.md` names it. |
 | A foreground command runs | 7 | No output for `CLAUDE_BUILD_STALL` + 600 seconds while a command ran. | The command's log under `commands/`: what it last printed. |
 | A background task is listed | 10 | No progress for `CLAUDE_BUILD_TASK_STALL` seconds (default 1800) while a task was open. | The open task in `stall.md` and its log under `commands/`. |
 

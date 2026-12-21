@@ -5,7 +5,7 @@ import itertools
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import files
 
@@ -57,7 +57,8 @@ class Plan:
 
 @dataclass(frozen=True)
 class RecordedPhase:
-    """One phase of plan.json with its records as they are, unchecked; reviews keyed by (pass, round)."""
+    """One phase of plan.json with its records as they are, unchecked; reviews keyed by (pass, round), and
+    shelved, the review files a review restart put aside, by (pass, round, the restart's number)."""
 
     id: str
     name: str
@@ -66,6 +67,7 @@ class RecordedPhase:
     notes: list[str]
     stages: dict[str, dict]
     reviews: dict[tuple, dict]
+    shelved: dict[tuple, dict] = field(default_factory=dict)
 
 
 def is_test(path: str) -> bool:

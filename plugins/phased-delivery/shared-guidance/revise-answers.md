@@ -41,9 +41,11 @@ and no other. Each item is `{id, answer, entries, line}`:
 
 The driver's gate fails the revise, with a problem naming the finding's id,
 when a `now` finding has no item, when an entry of a `changed` answer is not
-a changed entry, when a `disputed` answer has no `line`, or when the revise's
-own step did not open, with the Read tool, a repository file outside the plan
-folder that the finding lists in `files`.
+a changed entry, when a `disputed` answer has no `line`, or when no step of
+the revise's session since the review opened, with the Read tool, a
+repository file outside the plan folder that the finding lists in `files`. A
+retry that resumes the session need not read again a file an earlier try of
+that session read; a new session reads each listed file itself.
 
 A revise for findings marked `plan`, or for file requests the driver could
 not list, returns no `finding_answers`.

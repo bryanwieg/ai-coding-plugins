@@ -189,7 +189,9 @@ the matching need; no need is capped.
 - **`top`**: the premium reviser, and the review of a phase holding a stage
   with comprehension or context 2 and thinking 3 or more:
   the highest-rated premium row when the weekly premium budget has room,
-  else the `review` pick.
+  else the `review` pick. The selector reads no plan's budget, so the `top`
+  row of `models.md` shows the premium row and names the review pick in its
+  Why; with no premium row offered it shows the review pick.
 - **`prepare`**: the prepare review: the `build` pick for the highest of
   each need across the phase's stages, one `--down` step lower, never
   below the high row of model step 1 (sonnet high); `--up` steps from
@@ -229,8 +231,10 @@ model can be strong at one level and weak at another, so rows are
 compared as pairs.
 
 The plugin's `models.json` holds one row per pair: the model and effort,
-its model `step`, a `fast` flag, a `premium` flag, list prices, and cost
-and time relative to the cheapest and fastest row. Each row has three
+its model `step`, a `fast` flag, a `premium` flag, list prices per million
+tokens (`price_in` and `price_out`; a `codex` row also `price_cached_in`,
+the price of cached input, and a table whose `codex` row lacks it is
+refused), and cost and time relative to the cheapest and fastest row. Each row has three
 one-sided ratings, `comprehension` and `context`, 0 to 2, and `thinking`,
 the most concerns the row takes; a rating meets every need at or below
 it, so a row rated 1 serves needs 0 and 1. The ratings are set by hand from
@@ -345,7 +349,9 @@ python3 scripts/select-models.py <plan>/models-available.json --out <plan>/model
 
 `available` adds an entry, built from the table's rows, for each tool the
 file lacks, so Codex rows are offered without a Codex session listing
-them. A tool with no entry offers no row.
+them. Its `tool_version` is what the tool's `--version` prints (`unknown`
+when the tool cannot run) and its `looked_up_from` names the table. A tool
+with no entry offers no row.
 
 What the code enforces, so the agent does not:
 

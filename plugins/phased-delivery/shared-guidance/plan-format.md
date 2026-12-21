@@ -23,6 +23,9 @@ Settle each field in the order below, from the spec and the code you read.
   one address within 60 s get HTTP 429 on the sixth", checked by a test client
   posting six times. Bad: "rate limiting works well". An outcome you cannot
   write a check for means the goal is not understood: ask under Output.
+  What the documentation says is no outcome, even when the spec lists it as
+  one: write none for it and name no outcome's `phase` as the docs phase.
+  The docs phase covers documentation without an outcome.
 - `decisions`, `id` D1.. in order: `text`, `reason` and `phases` (numbers or
   `all`) for each decision that spans phases. A departure from the spec or
   design adds `departs_from` (`doc`, `section`, `quote`) and `user_answer`:

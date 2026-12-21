@@ -9,7 +9,7 @@ from itertools import chain
 from pd.data.plan import OPTIONAL
 from pd.effects.stream_reads import tool_reads, tool_uses
 from pd.rules.plan_driver import mark_unlisted
-from pd.rules.plan_entries import last_run, review_layer
+from pd.rules.plan_entries import last_run, review_layer, session_tries
 from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
 from pd.services.plan_sessions import changed_keys, changed_since, read_json, read_planning, resumable
 from pd.services.run_context import plan_rel
@@ -110,7 +110,7 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
     if not a.get("now") or found["result"] != "accepted":
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
-    opened = _opened(ctx.top, [res["folder"], found["folder"]])
+    opened = _opened(ctx.top, [*_earlier_tries(ctx, a), res["folder"], found["folder"]])
     problems = revise_problems(a["now"], answers, _changed(ctx, a), _required(ctx, a["now"]), opened)
     failed = {"gate": problems, "result": "failed"} if problems else {}
     amend_run(ctx.plan_dir, {"answers": answers, "revise": _revise_record(a, after), **failed})
@@ -142,6 +142,12 @@ def _required(ctx, findings):
     inside = plan_rel(ctx) + "/"
     paths = dict.fromkeys(chain.from_iterable(f.get("files", []) for f in findings))
     return [p for p in paths if not p.startswith(inside) and os.path.isfile(os.path.join(ctx.top, p))]
+
+
+def _earlier_tries(ctx, a):
+    """The call folders of the tries of the revise of args a that ran in its last run's session."""
+    runs = read_planning(ctx.plan_dir)["runs"]
+    return [os.path.join(ctx.plan_dir, f) for f in session_tries(runs, a["layer"], a["phase"])]
 
 
 def _opened(top, folders):

@@ -3,7 +3,11 @@ usage, cost and session record, and its refusal kept as unavailable.json.
 
 The translation reads only the event shapes codex-cli 0.179.0 was seen to print under --json --ignore-user-config:
 thread.started, turn.completed's usage, item.started and item.completed of agent_message, reasoning,
-command_execution and file_change items, and the error and turn.failed events' text."""
+command_execution and file_change items, and the error and turn.failed events' text.
+
+turn.completed's usage is the thread's running total: three turns of one thread printed input 13243, 26564, 39955
+and output 19, 42, 68, and a fork's first turn went on from its parent's totals. A call that resumes or forks
+therefore takes the totals of the step it continues off what Codex reports."""
 
 import json
 import os
@@ -16,7 +20,9 @@ UNKNOWN = "unknown"  # as pd.effects.models holds it; that module imports this o
 SANDBOXES = ("workspace-write", "danger-full-access")
 REFUSED = 9  # the exit of a call Codex refused; no other call exit is 9
 SANDBOX_FAILS = "bwrap: No permissions to create a new namespace"
+MODEL_REFUSED = "model is not supported"  # in Codex's error for a model the account does not offer
 TURN_USAGE = ("input_tokens", "cached_input_tokens", "output_tokens")
+CONTINUES = ("resume", "fork")  # the session modes whose thread holds earlier steps' usage
 HIDDEN_ENV = ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS")
 
 
@@ -50,13 +56,30 @@ def refuse(folder: str, reason: str, message: str) -> None:
     save_json(os.path.join(folder, "unavailable.json"), {"reason": reason, "message": message})
 
 
-def session_record(step, outcome, thread: str | None) -> dict:
-    """session.json of a Codex session step: Codex's usage is the turn's own, so each total is the parent's plus
-    this call's, unknown where either is."""
-    own = {"tokens": outcome.tokens, "output_tokens": outcome.output_tokens, "cache_read": outcome.cache_read,
-           "cache_write": outcome.cache_write, "cost": outcome.cost, "model_seconds": outcome.model_seconds}
-    totals = {k: _plus(step.before.get(k), v) for k, v in own.items()}
-    return {"id": thread, "mode": step.mode, "from": step.parent, "steps": step.steps, "totals": totals}
+def session_record(step, outcome, proc) -> dict:
+    """session.json of a Codex session step run by proc: the token totals are the thread's as Codex reported them,
+    unknown when no turn completed; cost, cache writes and model seconds, which Codex does not report, are the
+    parent's plus this call's, unknown where either is."""
+    counted = dict.fromkeys(("tokens", "output_tokens", "cache_read"), UNKNOWN)
+    if proc.usage is not None:
+        given, cached, output = (proc.usage[k] for k in TURN_USAGE)
+        counted = {"tokens": given + output, "output_tokens": output, "cache_read": cached}
+    spent = UNKNOWN if proc.spent is None else proc.spent
+    added = {"cache_write": outcome.cache_write, "cost": spent, "model_seconds": outcome.model_seconds}
+    totals = {**counted, **{k: _plus(step.before.get(k), v) for k, v in added.items()}}
+    return {"id": proc.thread, "mode": step.mode, "from": step.parent, "steps": step.steps, "totals": totals}
+
+
+def earlier_usage(step) -> tuple | None:
+    """(input, cached input, output) tokens the thread held before step's call: zeros for a call that continues no
+    session, None when the continued step's session.json lacks one of its token totals."""
+    if step.mode not in CONTINUES:
+        return 0, 0, 0
+    held = [step.before.get(k) for k in ("tokens", "cache_read", "output_tokens")]
+    if not all(number(v) for v in held):
+        return None
+    tokens, cached, output = held
+    return tokens - output, cached, output
 
 
 def number(value) -> bool:
@@ -113,13 +136,16 @@ class CodexProc:
     """A spawned codex exec read as a claude -p stream: lines() gives Claude-form event lines, keeping codex's own
     in folder/codex-events.jsonl, and a result event after the last line when a turn completed."""
 
-    def __init__(self, proc: Proc, folder: str, pair: dict):
+    def __init__(self, proc: Proc, folder: str, pair: dict, earlier: tuple | None = (0, 0, 0)):
+        """earlier is earlier_usage of the call's step."""
         self.proc, self.folder = proc, folder
         self.typed = "json_schema" in pair
-        self.prices = (pair["price_in"], pair["price_out"])
+        self.prices = (pair["price_in"], pair["price_cached_in"], pair["price_out"])
+        self.earlier = earlier
         self.thread = None  # the thread id of thread.started, the call's session id
         self.final = ""  # the last agent message
-        self.usage = None  # the turns' usage summed, None until a turn completes
+        self.usage = None  # the thread's running usage of the last completed turn, None until a turn completes
+        self.spent = None  # the call's own dollars, None until a turn completes or when its own usage is unknown
         self.notes = []  # (text searched, message) of each error event and stderr line
         self.sandboxed = ""  # a command's output line telling that the sandbox cannot start
 
@@ -144,6 +170,8 @@ class CodexProc:
             return None
         text = "\n".join(t for t, _ in self.notes)
         message = next((m for _, m in reversed(self.notes) if m), "")
+        if MODEL_REFUSED in text:
+            return "model-refused", message
         if "Not logged in" in text:
             return "signed-out", message
         if "hit your usage limit" in text and "Upgrade to Plus" not in text:
@@ -167,7 +195,7 @@ class CodexProc:
             return [{"type": "system", "subtype": "init", "session_id": self.thread}]
         if kind == "turn.completed":
             usage = event.get("usage") if isinstance(event.get("usage"), dict) else {}
-            self.usage = {k: (self.usage or {}).get(k, 0) + (usage.get(k) or 0) for k in TURN_USAGE}
+            self.usage = {k: usage.get(k) or 0 for k in TURN_USAGE}  # running totals: the last turn's stand
         if kind in ("error", "turn.failed"):
             nested = event.get("error") if isinstance(event.get("error"), dict) else {}
             self.notes = [*self.notes, (json.dumps(event), str(event.get("message") or nested.get("message") or ""))]
@@ -190,11 +218,24 @@ class CodexProc:
         return _edited(item) if kind == "file_change" else []
 
     def _result(self) -> dict:
-        """The Claude-form result event of the completed turns."""
-        given, cached, output = (self.usage[k] for k in TURN_USAGE)
-        cost = (given * self.prices[0] + output * self.prices[1]) / 1e6
+        """The Claude-form result event of the completed turns, with the call's own usage and cost; neither when
+        its own usage is unknown."""
+        event = {"type": "result", "subtype": "success", "is_error": False, "result": self.final,
+                 "session_id": self.thread, "structured_output": json_object(self.final.strip()) if self.typed else None}
+        own = self._own()
+        if own is None:
+            return event
+        given, cached, output = own
+        price_in, price_cached, price_out = self.prices
+        self.spent = ((given - cached) * price_in + cached * price_cached + output * price_out) / 1e6
         usage = {"input_tokens": given - cached, "output_tokens": output, "cache_read_input_tokens": cached,
                  "cache_creation_input_tokens": 0}
-        return {"type": "result", "subtype": "success", "is_error": False, "result": self.final,
-                "session_id": self.thread, "structured_output": json_object(self.final.strip()) if self.typed else None,
-                "usage": usage, "total_cost_usd": cost}
+        return {**event, "usage": usage, "total_cost_usd": self.spent}
+
+    def _own(self) -> tuple | None:
+        """(input, cached input, output) tokens of this call alone: the running totals less the earlier steps';
+        None when those are unknown or exceed the totals, as a session.json written before 0.65.0 can."""
+        if self.earlier is None:
+            return None
+        own = tuple(self.usage[k] - e for k, e in zip(TURN_USAGE, self.earlier))
+        return own if min(own) >= 0 else None

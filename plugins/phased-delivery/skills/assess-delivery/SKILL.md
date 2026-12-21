@@ -35,7 +35,10 @@ unreadable: stop and tell the user.
 Read every section: Plan, Time, Tokens by role, Failures, Halts, Revisions,
 Review findings, Tests, Process feedback, Planning sessions, Planning calls,
 Work by model. A section with nothing says `None.`; a value not recorded says
-`unknown`.
+`unknown`. In Review findings, a line whose status is `shelved` counts the
+findings of a review file that a review restart put aside (`review-N.json`,
+`review-structure-N.json`): the restart dropped their status, and the review
+that replaced the file has its own lines.
 
 ## 2. Read behind the facts
 

@@ -52,8 +52,10 @@ class Watch:
     """The watchdog applied to one call: the state verdict judges, kept from the stream and the command logs,
     and the command lines of progress.log and live.log, a waiting line for each open task every `every` seconds."""
 
-    def __init__(self, commands: str | None, limits: dict, clock: Clock, runner: Runner, every: int):
-        self.commands, self.limits, self.clock, self.runner = commands, limits, clock, runner
+    def __init__(self, commands: str | None, limits: dict, clock: Clock, runner: Runner, every: int,
+                 tool: str = "claude-code"):
+        """tool is the tool the call runs on, which stall.md names."""
+        self.commands, self.limits, self.clock, self.runner, self.tool = commands, limits, clock, runner, tool
         self.began, self.now, self.every, self.beat = clock.monotonic(), 0.0, every, 0.0
         self.tick = min(1, min(limits.values()) / 4)  # checks often enough for the short limits tests use
         self.followed = float("-inf")  # seconds into the call of the last follow of the command logs
@@ -120,7 +122,7 @@ class Watch:
         """stall.md for the call stopped now for why."""
         logs = [(self._task_of(n), self._name(n), os.path.join(self.commands, f"{n}.log"),
                  self.logs[n].tool is not None, self.logs[n].tail) for n in self.opened]
-        return stall_text(why, self.state, self.now, self.limits, logs)
+        return stall_text(why, self.state, self.now, self.limits, logs, self.tool)
 
     def _name(self, number: str) -> str:
         """A command's name: its Bash call's description when one took its log, else its text."""

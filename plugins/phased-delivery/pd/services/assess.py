@@ -19,7 +19,7 @@ from pd.rules.pushback import pick_name
 from pd.rules.stamps import seconds_of
 from pd.services.assess_load import load_lines
 from pd.services.models import MODELS_TABLE, offered_rows
-from pd.services.review_fix import NAMES
+from pd.services.review_fix import NAMES, REVIEW_FILE
 from pd.services.run_plan import REVIEWS
 from pd.services.stats import work_report
 
@@ -53,7 +53,18 @@ def _recorded_phase(plan_dir, entry):
     reviews = {key: files.load_json(os.path.join(pdir, n)) for key, n in NAMES.items()
                if os.path.isfile(os.path.join(pdir, n))}
     return RecordedPhase(entry["phase"], entry["name"], entry["dir"], pj["record"], pj["brief"].get("notes", []),
-                         stages, reviews)
+                         stages, reviews, _shelved(pdir))
+
+
+def _shelved(pdir):
+    """{(pass, round, n): review file} of the review files the phase's restart n shelved, as shelve names them."""
+    found = {}
+    for name in sorted(os.listdir(pdir)) if os.path.isdir(pdir) else []:
+        numbered = REVIEW_FILE.fullmatch(name)
+        key = numbered and next((k for k, n in NAMES.items() if name == f"{n[:-5]}-{numbered.group(1)}.json"), None)
+        if key:
+            found[(*key, int(numbered.group(1)))] = files.load_json(os.path.join(pdir, name))
+    return found
 
 
 def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, logs: tuple[str, str],

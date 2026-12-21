@@ -76,7 +76,8 @@ class Models:
         when given, are absolute folder paths, glob characters allowed, that the call may not read; its deny_files,
         when given, absolute file paths, glob characters allowed, that the call may not read.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
-        pair's tool "codex" runs codex exec instead, at pair's prices and with no dollar cap.
+        pair's tool "codex" runs codex exec instead, at pair's prices (price_in, price_cached_in, price_out) and
+        with no dollar cap; a resumed or forked codex call's usage is its own, less the continued step's totals.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
         limits maps each watchdog state and "hung" to its seconds without progress (pd.rules.watchdog).
@@ -132,8 +133,8 @@ class Models:
         except FileNotFoundError as error:
             codex.refuse(folder, "not-installed", str(error))
             return CallResult(codex.REFUSED, *(UNKNOWN,) * 6, "")
-        proc = codex.CodexProc(spawned, folder, pair)
-        watcher = Watch(None, limits, self.clock, self.runner, _heartbeat(self.say))
+        proc = codex.CodexProc(spawned, folder, pair, codex.earlier_usage(step))
+        watcher = Watch(None, limits, self.clock, self.runner, _heartbeat(self.say), pair["tool"])
         (status, results), stalled = _follow(proc, folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
         refusal = None if stalled else proc.refusal()
@@ -141,7 +142,7 @@ class Models:
             codex.refuse(folder, *refusal)
             outcome = outcome._replace(exit=codex.REFUSED)
         if step.mode:
-            save_json(os.path.join(folder, "session.json"), codex.session_record(step, outcome, proc.thread))
+            save_json(os.path.join(folder, "session.json"), codex.session_record(step, outcome, proc))
             outcome = outcome._replace(session_id=proc.thread)
         return outcome._replace(**stream_reads.measures(self.repo, folder))
 

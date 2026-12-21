@@ -1,9 +1,13 @@
 """The gate of a revise's finding answers and the step that follows a reviewer's check of them."""
+import json
+from types import SimpleNamespace
+
 import pytest
 from test_run_plan import PLANNED, finding, ran
 
 from pd.rules.plan_driver import PlanState, next_plan_action
 from pd.rules.revise_gate import revise_problems
+from pd.services.plan_revise import answered
 
 NOW = {**finding("now", "the review"), "id": "AR1", "files": ["app/views.py", "app/other.py"]}
 
@@ -68,3 +72,32 @@ def test_check_verdicts_let_planning_go_on_or_send_the_revise_to_a_fresh_one_or_
         assert [v["verdict"] for v in act.args["verdicts"]] == [verdict]
     if act.kind == "halt":
         assert (act.args["reason"], "AR1 upheld" in act.args["detail"]) == ("plan-failed", True)
+
+
+def read_event(path):
+    use = {"type": "tool_use", "name": "Read", "input": {"file_path": path, "offset": 1, "limit": 5}}
+    return json.dumps({"type": "assistant", "message": {"content": [use]}}) + "\n"
+
+
+@pytest.mark.parametrize("first_session, problems", [
+    ("author", []),  # the retry resumed the first try's session, which read the other file
+    ("another", ["AR1: the step did not open app/views.py"]),
+])
+def test_answer_gate_counts_the_files_every_try_of_the_session_opened(tmp_path, first_session, problems):
+    plan_dir = tmp_path / "plan"
+    for name in ("app/views.py", "app/other.py"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("x = 1\n")
+    for folder, path in (("try-1", "app/views.py"), ("try-2", "app/other.py")):
+        (plan_dir / folder).mkdir(parents=True)
+        (plan_dir / folder / "stream.jsonl").write_text(read_event(str(tmp_path / path)))
+    runs = [ran("architecture", "accepted", findings=[NOW], seen={}),
+            ran("plan", "failed", session=first_session, folder="try-1"),
+            ran("plan", "accepted", session="author", folder="try-2")]
+    (plan_dir / "planning.json").write_text(json.dumps({"runs": runs}))
+    ctx = SimpleNamespace(top=str(tmp_path), plan_dir=str(plan_dir), args=SimpleNamespace(spec=None, design=None))
+    last = str(plan_dir / "try-2")
+    res = {"output": {"finding_answers": [answer("disputed", line="app/views.py:1")]}, "folder": last}
+    got = answered(ctx, {"layer": "plan", "phase": None, "now": [NOW]}, None, res, {"result": "accepted", "folder": last})
+    assert [p["msg"][:len(want)] for p, want in zip(got["problems"], problems)] == problems
+    assert got["result"] == ("failed" if problems else "accepted")

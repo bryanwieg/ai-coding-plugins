@@ -8,6 +8,8 @@ stop ends the call ("hung").
 
 from typing import NamedTuple
 
+from pd.rules.split import TOOL_COMMANDS, TOOLS
+
 
 class Task(NamedTuple):  # an open task of the call
     where: str        # "foreground" or "background"
@@ -22,7 +24,10 @@ class Row(NamedTuple):
     limit: tuple       # variables whose seconds add up to the time allowed without progress; the last is the user's
     exit: int
     doing: str         # the verdict's "while ..."
-    check: str
+    check: str         # stall.md's "What to check"; {product} and {cli} are the call's tool's name and command
+
+
+PRODUCTS = dict(zip(TOOLS, ("Claude Code", "Codex")))  # the name stall.md gives each tool
 
 
 # A command's log growing is progress in the command and background states.
@@ -33,9 +38,9 @@ WATCHDOG = {
     # Claude Code moves a foreground command to the background at its Bash timeout, 600 s at most
     "command": Row("foreground", "stream line or command output", ("CLAUDE_BUILD_BASH_MAX", "CLAUDE_BUILD_STALL"), 7,
                    "running the command",
-                   "Claude Code itself hung: its own command timeout did not fire. Run the build again."),
+                   "{product} itself hung: its own command timeout did not fire. Run the build again."),
     "model": Row(None, "stream line", ("CLAUDE_BUILD_STALL",), 7, "the model was working",
-                 "Check the claude sign-in and the service status."),
+                 "Check the {cli} sign-in and the service status."),
     # Not a state (model always applies before it): the per-command rule.
     "hung": Row("log", "output of the command", ("CLAUDE_BUILD_TASK_STALL",), 10, "running the third hung command",
                 "Commands keep hanging. Run the last one by hand and see where it stops."),
@@ -90,8 +95,8 @@ def verdict(state: dict, now: float, limits: dict) -> str | None:
     return "hung" if len(state["stops"]) + len(hung(state, now, limits)) > 2 else None
 
 
-def stall_text(why: str, state: dict, now: float, limits: dict, logs: list) -> str:
-    """stall.md for a call stopped NOW by WATCHDOG[why]; its first line is the verdict.
+def stall_text(why: str, state: dict, now: float, limits: dict, logs: list, tool: str = "claude-code") -> str:
+    """stall.md for a call of tool, one of TOOLS, stopped NOW by WATCHDOG[why]; its first line is the verdict.
 
     state is verdict's, with "changes", the (seconds, state entered) of the call, "said", the builder's last
     text, and "stops" as (seconds, name, seconds of its last output), the call's last after a "hung" stop.
@@ -111,7 +116,11 @@ def stall_text(why: str, state: dict, now: float, limits: dict, logs: list) -> s
     return "\n".join([first, "", "## Timeline", "", *_timeline(why, state),
                       f"- {heard:.0f} s: last {row.progress}", f"- {now:.0f} s: stopped", "", "## Open tasks", "",
                       *(opened + loose or ["None."]), "", "## Last output", "", *tails,
-                      state["said"].strip() or "None.", "", "## What to check", "", row.check, ""])
+                      state["said"].strip() or "None.", "", "## What to check", "", _check(row, tool), ""])
+
+
+def _check(row: Row, tool: str) -> str:
+    return row.check.format(product=PRODUCTS[tool], cli=TOOL_COMMANDS[tool])
 
 
 def _timeline(why: str, state: dict) -> list[str]:

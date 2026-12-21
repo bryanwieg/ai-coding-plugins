@@ -45,6 +45,7 @@ show the figures.
 | `not-installed` | npm i -g @openai/codex |
 | `signed-out` | codex login --device-auth |
 | `cannot-run` | codex logout && codex login --device-auth |
+| `model-refused` | remove the model from the codex entry of models-available.json, then rerun select-models.py |
 | `exhausted` | wait for the reset |
 | `at-limit` | wait for the reset |
 | `sandbox` | CODEX_BUILD_SANDBOX=danger-full-access |
@@ -54,6 +55,21 @@ show the figures.
 again at 95 percent used or less. The driver then builds on `claude-code`
 and writes one `codex unavailable: REASON; fix: FIX` feed line per run and
 reason.
+
+A call that Codex refuses exits 9 and keeps `unavailable.json` in its call
+folder, with one of these reasons and Codex's message. `model-refused` comes
+only from a call: Codex answered that the signed-in account does not offer
+the row's model.
+
+## What a Codex call costs
+
+A Codex row holds three list prices per million tokens: `price_in`,
+`price_cached_in` for cached input and `price_out`. Codex reports a thread's
+running token totals, so a call that resumes or forks a session is charged
+for what it added to them: the totals less those of the step it continues,
+kept in that step's `session.json`. When those cannot be subtracted (a
+`session.json` written before 0.65.0), the call's tokens and cost are
+`unknown`.
 
 When `build_tool` is `codex` and Codex is no candidate for a reason other
 than `off`, the driver halts `codex-unavailable`. Its detail names the

@@ -263,9 +263,18 @@ def _pass_counts(ph, key, review):
     return [f"- {ph.id} {key[0]} round {key[1]} {t}, {a}, {s}: {n}" for (t, a, s), n in sorted(counts.items())]
 
 
+def _shelved_counts(ph, key, review):
+    """'- 03 structure round 1 type, action, shelved: N' lines of a review file a review restart shelved; the restart
+    dropped its findings' status entries, so `shelved` stands where a status does."""
+    counts = Counter((f["type"], f["action"]) for f in review["findings"])
+    return [f"- {ph.id} {key[0]} round {key[1]} {t}, {a}, shelved: {n}" for (t, a), n in sorted(counts.items())]
+
+
 def _finding_lines(phases):
     lines = []
     for ph in phases:
+        for key, review in ph.shelved.items():
+            lines += _shelved_counts(ph, key, review)
         for key, review in ph.reviews.items():
             lines += _pass_counts(ph, key, review)
         for sid, s in ph.stages.items():
