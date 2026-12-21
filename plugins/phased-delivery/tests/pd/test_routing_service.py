@@ -50,6 +50,20 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().err == f"[driver-script] Fable off: Fable week {rules.FABLE_METER_LIMIT:g}% used\n"
 
 
+@pytest.mark.parametrize("offered, pick, why", [
+    (AVAILABLE["models"], "claude-fable-5-2", "has room, else the review pick, opus high"),
+    (AVAILABLE["models"][1:], "claude-opus-5-5", "no premium row is offered, the review pick"),
+])
+def test_models_md_top_row_names_the_premium_pick_and_the_review_pick(tmp_path, offered, pick, why):
+    # the selector reads no plan's premium room, so the row never says there is none
+    p = plan(tmp_path)
+    (p / "models-available.json").write_text(json.dumps({**AVAILABLE, "models": offered}))
+    assert select_models.main([str(p / "models-available.json"), "--out", str(p / "models.md"), "--table", str(TABLE)]) == 0
+    row = next(line for line in (p / "models.md").read_text().splitlines() if line.startswith("| top "))
+    cells = [c.strip() for c in row.strip("|").split("|")]
+    assert cells[1] == pick and why in cells[-1] and "no premium room" not in row
+
+
 @pytest.mark.parametrize("role, needs, name", [
     ("brief", "2", "sonnet high"),
     ("build", "2", "opus medium"),
