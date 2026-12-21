@@ -4,7 +4,9 @@ import datetime
 import glob
 import json
 import os
+import select
 import subprocess
+import time
 
 from pd.effects.system import ENTRYPOINT, Clock
 from pd.rules.usage import usage_screen
@@ -132,11 +134,13 @@ CODEX_TIMEOUT = 20  # seconds; the app server answers at once
 CODEX_KEYS = {"primary": "five_hour", "secondary": "seven_day"}
 
 
-def _codex_run(command: list[str], text: str | None = None):
-    """The finished command, or None when it cannot be run or times out."""
+def _login_status():
+    """The finished `codex login status`; None when it timed out or could not run; FileNotFoundError when codex is missing."""
     try:
-        return subprocess.run(command, input=text, stdin=None if text else subprocess.DEVNULL, check=False,
+        return subprocess.run(["codex", "login", "status"], stdin=subprocess.DEVNULL, check=False,
                               capture_output=True, text=True, timeout=CODEX_TIMEOUT)
+    except FileNotFoundError:
+        raise
     except (OSError, subprocess.TimeoutExpired):
         return None
 
@@ -147,22 +151,44 @@ def _codex_windows(limits: dict, percent: str, resets: str) -> dict:
             for key, name in CODEX_KEYS.items() if isinstance(limits.get(key), dict)}
 
 
+def _answer_windows(line: str) -> dict | None:
+    """The windows of the id 2 answer in this line of the app server's output; None for any other line."""
+    try:
+        answer = json.loads(line)
+        if answer.get("id") != 2:
+            return None
+        result = answer["result"]
+        return _codex_windows(result.get("rateLimits") or result, "usedPercent", "resetsAt")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def _app_server_windows() -> dict:
-    requests = [{"id": 1, "method": "initialize",
-                 "params": {"clientInfo": {"name": "pd", "version": "1"}}},
+    """Codex's windows from the app server, which answers only while its stdin stays open; {} on any failure."""
+    requests = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "pd", "version": "1"}}},
                 {"method": "initialized"},
                 {"id": 2, "method": "account/rateLimits/read"}]
-    done = _codex_run(["codex", "app-server"], "".join(json.dumps(r) + "\n" for r in requests))
-    if done is None:
+    try:
+        proc = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True)
+    except OSError:
         return {}
-    for line in done.stdout.splitlines():
-        try:
-            answer = json.loads(line)
-            if answer.get("id") == 2:
-                result = answer["result"]
-                return _codex_windows(result.get("rateLimits") or result, "usedPercent", "resetsAt")
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
+    deadline = time.monotonic() + CODEX_TIMEOUT
+    try:
+        proc.stdin.write("".join(json.dumps(r) + "\n" for r in requests))
+        proc.stdin.flush()
+        while select.select([proc.stdout], [], [], max(0.0, deadline - time.monotonic()))[0]:
+            line = proc.stdout.readline()
+            if not line:
+                break
+            windows = _answer_windows(line)
+            if windows is not None:
+                return windows
+    except OSError:
+        pass
+    finally:
+        proc.kill()
+        proc.wait()
     return {}
 
 
@@ -199,9 +225,12 @@ def _log_file_windows(path: str) -> dict:
 
 def codex_reading(now: float) -> tuple[str | None, dict]:
     """(the CODEX_UNAVAILABLE reason Codex cannot run, else None; {five_hour|seven_day: (percent used, resets_at)})."""
-    status = _codex_run(["codex", "login", "status"])
-    if status is None:
+    try:
+        status = _login_status()
+    except FileNotFoundError:
         return "not-installed", {}
+    if status is None:
+        return None, {}
     if status.returncode != 0:
         return "signed-out", {}
     return None, _app_server_windows() or _log_windows()
