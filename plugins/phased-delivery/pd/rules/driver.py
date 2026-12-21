@@ -99,6 +99,9 @@ brief-questions: A brief call asked the questions in questions.json: answer them
 
 dependency: A stage the detail names builds on, or is ordered after, a stage that is not committed: build and
   commit that stage first, or correct the builds_on or order by revising.md, then rerun.
+
+codex-unavailable: build.json's build_tool is codex but Codex cannot run: apply the fix the detail names, or
+  remove build_tool so the split picks each stage's tool, then rerun.
 """
 NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))}
 

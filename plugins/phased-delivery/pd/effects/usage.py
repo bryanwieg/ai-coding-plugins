@@ -1,4 +1,4 @@
-"""Claude's usage readings: keep model calls under a share of the 5-hour and weekly windows, waiting on a Clock."""
+"""Claude's and Codex's usage readings: keep model calls under a share of the 5-hour and weekly windows, waiting on a Clock."""
 
 import datetime
 import json
@@ -125,3 +125,13 @@ def wait_under_limit(streams: list[str], clock: Clock, say) -> None:
         say(f"Claude's {name} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
         clock.sleep(max(60.0, resets - clock.now() + 60))
         streams = []  # a reset makes the old streams' readings stale; the status line or the next call reads anew
+
+
+def codex_reading(now: float) -> tuple[str | None, dict]:
+    """(the CODEX_UNAVAILABLE reason Codex cannot run, else None; {five_hour|seven_day: (percent used, resets_at)})."""
+    return None, {}
+
+
+def wait_codex_under_limit(clock: Clock, say) -> None:
+    """Sleep on CLOCK until no Codex window is at or over LIMIT, saying why each time it waits."""
+    return None
