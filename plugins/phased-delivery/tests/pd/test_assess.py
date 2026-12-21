@@ -225,13 +225,12 @@ def test_codex_planning_sessions_counted(tmp_path):
     assert "- Sessions: 1, subagent files: 1" in run.stdout
 
 
-def test_codex_home_default_logs(tmp_path):
+def test_codex_home_default_logs(tmp_path, monkeypatch):
     """Without --codex-sessions the logs under $CODEX_HOME/sessions are read."""
     plan = tmp_path / "build-plan"
     write_plan(plan, {"01.1": [tried("d")]})
     codex_log(tmp_path / "home" / "sessions" / "a.jsonl", {"id": "p1", "originator": "codex-tui", "source": "cli"},
               [("t1", "gpt-x", "high", 10, 0, 5)], f"plan {plan}")
-    run = subprocess.run([sys.executable, "-m", "pd.cli.assess_run", str(plan), "--repo", str(tmp_path),
-                          "--transcripts", str(tmp_path / "none")], check=False, capture_output=True, text=True,
-                         env={**os.environ, "PYTHONPATH": str(PLUGIN), "CODEX_HOME": str(tmp_path / "home")})
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home"))
+    run = pd_assess(plan, "--repo", tmp_path, "--transcripts", tmp_path / "none")
     assert "| session | gpt-x | high | 15 |" in run.stdout

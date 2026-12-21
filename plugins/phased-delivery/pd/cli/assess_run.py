@@ -31,7 +31,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("plan_dir")
     p.add_argument("--repo", default=".")
     p.add_argument("--transcripts", default=os.path.expanduser("~/.claude/projects"))
-    p.add_argument("--codex-sessions", default=os.path.join(os.environ.get("CODEX_HOME") or "~/.codex", "sessions"))
+    codex_home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    p.add_argument("--codex-sessions", default=os.path.join(codex_home, "sessions"))
     p.add_argument("--fable-rates", action="store_true")
     p.add_argument("--plans")
     args = p.parse_args(argv)
@@ -41,8 +42,7 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError) as e:
         print(f"{prog}: cannot read {plan_path}: {e}", file=sys.stderr)
         return 2
-    sys.stdout.write(fact_sheet(args.plan_dir, args.repo, args.transcripts,
-                                 os.path.expanduser(args.codex_sessions)))
+    sys.stdout.write(fact_sheet(args.plan_dir, args.repo, args.transcripts, args.codex_sessions))
     if args.fable_rates:
         top = args.plans or os.path.dirname(os.path.abspath(args.plan_dir))
         relearn_rates(sorted(os.path.dirname(path) for path in glob.glob(os.path.join(top, "*", "plan.json"))))
