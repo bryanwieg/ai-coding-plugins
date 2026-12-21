@@ -3,7 +3,7 @@ on read-only tools, its repository changes outside the plan folder undone."""
 
 import os
 
-from pd.data.plan import ANSWERS, layer_schema
+from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
 from pd.effects.commands import write
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
@@ -164,7 +164,7 @@ def _bytes(path):
 def _verdict(result, layer, step, kept=False):
     """error, questions, files or accepted: files for an outline's files_request; an accepted output holds every
     field of the part its step must fill, the answers part for an items step, the draft part for any other (D1);
-    with kept, the answers part alone is accepted too."""
+    with kept, the answers part alone is accepted too; a check step holds findings and verdicts."""
     out = result.structured
     if result.exit != 0 or not isinstance(out, dict):
         return "error"
@@ -172,9 +172,12 @@ def _verdict(result, layer, step, kept=False):
         return "questions"
     if "files_request" in out:
         return "files"
+    if step == "check":
+        return "accepted" if {"findings", OPTIONAL["review"]} <= set(out) else "error"
     answers = {ANSWERS.get(layer)}
-    fields = set(layer_schema(layer)["properties"]) - {"questions", "files_request"}
-    parts = [fields & answers] if step == "items" else [fields - answers, *([fields & answers] if kept else [])]
+    fields = set(layer_schema(layer)["properties"]) - {"questions", "files_request", *OPTIONAL.values()}
+    draft = [fields - answers, fields & answers] if kept else [fields - answers]
+    parts = [fields & answers] if step == "items" else draft
     return "accepted" if any(part <= set(out) for part in parts) else "error"
 
 

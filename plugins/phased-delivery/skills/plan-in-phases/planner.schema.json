@@ -15,6 +15,19 @@
         "phase": {"type": "string", "pattern": "^\\d\\d$"},
         "stage": {"type": ["string", "null"], "pattern": "^\\d\\d\\.\\d+$"},
         "files": {"type": "array", "items": {"type": "string"}},
-        "evidence": {"type": "string"}, "recommendation": {"type": "string"}}}}
+        "evidence": {"type": "string"}, "recommendation": {"type": "string"}}}},
+    "finding_id": {"type": "string", "pattern": "^(AR\\d+|OR\\d\\d-\\d+)$"},
+    "finding_answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "answer", "entries", "line"],
+      "properties": {"id": {"$ref": "#/definitions/finding_id"}, "answer": {"enum": ["changed", "disputed"]},
+        "entries": {"type": "array", "items": {"type": "string",
+          "pattern": "^(phase \\d\\d|outline \\d\\d|D\\d+|O\\d+|\\d\\d\\.\\d+|spec|design)$"}},
+        "line": {"type": "string", "pattern": "^(.+:\\d+)?$",
+          "description": "Free text: a file path and line, `path:line`, for a disputed answer; empty for changed"}}}},
+    "verdicts": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "verdict", "reason"],
+      "properties": {"id": {"$ref": "#/definitions/finding_id"},
+        "verdict": {"enum": ["resolved", "not resolved", "withdrawn", "upheld"]},
+        "reason": {"type": "string", "description": "Free text: prose the driver's halt detail shows a person"}}}}
   }
 }

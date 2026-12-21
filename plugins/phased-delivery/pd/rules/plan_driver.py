@@ -11,7 +11,7 @@ from pd.rules.plan import brief_items
 from pd.rules.plan_entries import layer_session
 
 # The steps an action names, in the order a plan takes them.
-KINDS = ("plan", "architecture", "revise", "outline", "outline-review", "finish", "halt")
+KINDS = ("plan", "architecture", "revise", "check", "outline", "outline-review", "finish", "halt")
 REVIEW_KINDS = ("architecture", "outline-review")
 TRIES = 3  # D6: a layer's tries on its pick under one key; the third failure is followed by one step-up try
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
@@ -47,6 +47,12 @@ class PlanState(NamedTuple):
     A call's args may also hold resume {after: the layer session run's call folder, pick: its `model effort`} for a
     re-entry or retry on that session, or step_up {from: the session's pick, failed: the problem lists of the 3 failed
     tries} for the one try after them, which holds no resume.
+
+    A revise's args also hold review (true on every revise after a review), findings (all it addresses), now (the
+    review's now findings it must answer, absent on a plan-findings revise), fresh (true for the fresh revise) and
+    verdicts (the check's, given to a fresh revise); its outcome adds answers (its finding_answers). A check's args
+    are layer (the review's), phase, step `check`, up, run, answered (the now findings the revise answered), answers
+    and, to resume the review's session, after and pair; its outcome adds verdicts and findings (the new ones).
     """
     plan: dict | None
     phases: dict

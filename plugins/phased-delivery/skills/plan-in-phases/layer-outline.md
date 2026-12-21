@@ -35,8 +35,12 @@ The driver fills in these lines, in this order, each present when it applies:
 - Changed: on a resumed call, the bullets `{key, entry}` of entries changed since the last step (entry null for one
   removed) and `{doc, path}` of a document whose text changed, or `none`; a resumed call carries no Plan slice or
   Spec line
-- Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item
-- Findings: the architecture review's `build` findings for this phase, on every outline call, the outline review's `now` findings on a revise, and the outline review findings marked `plan` and this outline's own file requests (type `files-request`) whose `files` a plan revise moved into this phase: give each such path to the stage that edits it, each followed by one JSON bullet per item
+- Problems: the outline check's lines of the previous answer, on a retry, each followed by one JSON bullet per item; each bullet holds the finding's `id`
+- Verdicts: on a fresh revise, the reviewer check's verdicts on the previous revise's answers, one JSON bullet
+  `{id, verdict, reason}` each; answer each finding again in `finding_answers`
+- Findings: the architecture review's `build` findings for this phase, on every outline call, the outline review's `now` findings on a revise, and the outline review findings marked `plan` and this outline's own file requests (type `files-request`) whose `files` a plan revise moved into this phase: give each such path to the stage that edits it, each followed by one JSON bullet per item; each bullet holds the finding's `id`
+- Verdicts: on a fresh revise, the reviewer check's verdicts on the previous revise's answers, one JSON bullet
+  `{id, verdict, reason}` each; answer each finding again in `finding_answers`
 
 The outline call answers in two steps of one session. The draft, from the
 lines above, returns `phase` and `stages`. When the routing candidates that
@@ -102,7 +106,9 @@ quick run no reviewer reads the outline after you.
 One JSON object matching the call's schema: `phase`, the phase brief, and
 `stages`, each an `id` (NN.n) and its outline brief, from the draft;
 `answers`, from the items step; or `questions`, each
-with its options, a recommendation and why. The driver writes the files; edit
+with its options, a recommendation and why. A revise for the outline review's
+`now` findings also returns `finding_answers`, one answer per finding by its
+`id`, in the format of revise-answers.md. The driver writes the files; edit
 no file.
 
 When the phase needs a file its `files` in plan.json do not list, return

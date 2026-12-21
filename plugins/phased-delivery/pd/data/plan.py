@@ -18,6 +18,8 @@ OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
 # each planning layer's answers part, beside its draft part in one schema for every step of a session (D1)
 ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
+# the optional parts only a revise after a review (draft) or a reviewer check (review) fills
+OPTIONAL = {"draft": "finding_answers", "review": "verdicts"}
 # the driver calls with a report
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer")
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
@@ -145,10 +147,18 @@ def layer_schema(layer: str) -> dict:
     defs = schema("plan")["definitions"] | schema("phase")["definitions"] | schema("planner")["definitions"]
     root = {"type": "object", "additionalProperties": False, "definitions": defs}
     if layer in ("architecture", "outline-review"):
-        return {**root, "required": ["findings"], "properties": {"findings": {"$ref": "#/definitions/findings"}}}
+        return {**root, "required": ["findings"],
+                "properties": {"findings": {"$ref": "#/definitions/findings"}, **_ref(OPTIONAL["review"])}}
     # the API refuses a top-level anyOf, so "the answer or questions" is checked by planner_call's verdict
     request = {"files_request": {"$ref": "#/definitions/files_request"}} if layer == "outline" else {}
-    return {**root, "properties": {**_answers()[layer], **request, "questions": {"$ref": "#/definitions/questions"}}}
+    revise = _ref(OPTIONAL["draft"]) if layer in ("plan", "outline") else {}
+    return {**root, "properties": {**_answers()[layer], **request, **revise,
+                                   "questions": {"$ref": "#/definitions/questions"}}}
+
+
+def _ref(name):
+    """A schema property holding planner.schema.json's definition of the same name."""
+    return {name: {"$ref": f"#/definitions/{name}"}}
 
 
 def call_schema(kind: str) -> dict:

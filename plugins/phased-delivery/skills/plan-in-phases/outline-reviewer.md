@@ -69,6 +69,13 @@ The driver fills in these lines, in this order, each present when it applies:
   that file exists
 - Problems: the previous try's problems, on a retry; fix them, editing no
   file, and answer in the schema
+- Step: `check`, on the reviewer check after a revise of your review's `now`
+  findings, after the layer line
+- Changed: on a check, the bullets `{key, entry}` of the entries the revise
+  changed since your review (entry null for one removed) and `{doc, path}` of a
+  document whose text changed, or `none`
+- Answers: on a check, the revise's `finding_answers`, one JSON bullet per
+  answer
 
 ## Finding types
 
@@ -118,3 +125,8 @@ when none), evidence and recommendation; an empty list when there is none.
 Edit no file. A finding whose `files` hold a path no phase of `plan.json`
 lists goes to a plan revise, whatever its when, and then to the outline of the
 phase that lists the path: name every such path.
+
+On a check, return `verdicts`, one per answer, and `findings`, only the new
+`now` findings in the changed entries, both in the format of
+revise-answers.md; an empty list for either when there is none. Read each
+changed entry and each disputed answer's `line` before giving its verdict.
