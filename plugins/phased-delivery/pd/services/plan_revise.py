@@ -12,7 +12,9 @@ from pd.rules.plan_driver import mark_unlisted
 from pd.rules.plan_entries import last_run, review_layer, session_tries
 from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
 from pd.rules.split import run_tool
+from pd.services.calls import route
 from pd.services.plan_sessions import changed_keys, changed_since, read_json, read_planning, resumable
+from pd.services.planner_call import planner_call
 from pd.services.run_context import plan_rel
 from pd.services.run_phase import save_json
 
@@ -31,6 +33,23 @@ def amend_run(plan_dir: str, fields: dict) -> None:
     doc = read_planning(plan_dir)
     runs = [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]
     save_json(os.path.join(plan_dir, "planning.json"), {**doc, "runs": runs})
+
+
+def items_call(ctx, call: dict, items: list, after: str) -> tuple[dict | None, dict]:
+    """Fork the draft for its items, or return the new route for a fresh draft."""
+    draft, layer, phase = call["pair"], call["layer"], call["phase"]
+    amend_run(ctx.plan_dir, {"result": "drafted"})
+    steps = {"up": 0, "pinned": draft["name"], "pin_from": "session"}
+    asked = draft["asked"]
+    pair = route(ctx, asked["role"], asked["needs"], steps, held=draft["tool"])
+    if pair["tool"] != draft["tool"]:
+        return None, pair
+    # The router's top role can change picks as the premium cap falls.
+    pick = {key: value for key, value in draft.items() if key != "split"}
+    continued = {**pick, "split": pair["split"]} if "split" in pair else pick
+    lines = [f"- Layer: {layer}", "- Step: items", *_bullets("Items", items)]
+    ask = {"layer": layer, "phase": phase, "stage": None, "inputs": lines, "step": "items", "after": after}
+    return planner_call(ctx, ask, continued), continued
 
 
 def call_args(ctx, a: dict) -> dict:

@@ -22,7 +22,7 @@ from pd.services.calls import route
 from pd.services.inputs import conventions_line
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
-from pd.services.plan_revise import amend_run, answer_lines, answered, call_args, plan_docs, reviewed
+from pd.services.plan_revise import amend_run, answer_lines, answered, call_args, items_call, plan_docs, reviewed
 from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
                                        resumable, stamp_runs)
 from pd.services.planner_call import LAYER_ROLES, planner_call
@@ -89,21 +89,23 @@ def _carry(ctx, action):
 
 
 def _call(ctx, action):
-    """One planning call of action's layer, its output written and gated; its outcome for the next decision, with
-    the pair it ran on. Each run it appended is stamped once the step's writes are done, a halted one's too."""
+    """Carry out a planning action and stamp its runs after the last write."""
     a, held = call_args(ctx, action.args), len(read_planning(ctx.plan_dir)["runs"])
     pair = _pair(ctx, a)
     try:
-        return {**_step(ctx, a, pair), "pair": pair}
+        while True:
+            found = _step(ctx, a, pair)
+            if "restart" not in found:
+                return {"pair": pair, **found}
+            pair, a = found["restart"], {**a, "restart_draft": True}
     finally:
         stamp_runs(ctx.plan_dir, plan_docs(ctx), held, a.get("step_up"))
 
 
 def _step(ctx, a, pair):
-    """The call of action args a at pair, its output written and gated: its outcome. A retry is step retry, a check
-    step check; a call resumes its layer session when the transcript is there, else starts a new one."""
+    """Run the layer's step with the input for its session and gate the result."""
     layer, phase = a["layer"], a["phase"]
-    other_tool = "resume" in a and run_tool(a["resume"]) != pair["tool"]
+    other_tool = a.get("restart_draft") or ("resume" in a and run_tool(a["resume"]) != pair["tool"])
     after = None if other_tool else resumable(ctx.plan_dir, ctx.models.config, a)
     step = a.get("step") or ("retry" if a.get("retry") else "draft")
     resumed = {"after": after, "resume": True} if after else {}
@@ -119,10 +121,11 @@ def _step(ctx, a, pair):
         if layer == "outline-review":
             _renote(ctx, phase)
         return {**found, **stored}
-    a = {**a, "other_tool": other_tool}
-    if layer == "plan":
-        return answered(ctx, a, after, res, _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res))
-    return answered(ctx, a, after, res, _outline_steps(ctx, {"phase": phase, "pair": pair}, res))
+    finish = _plan_steps if layer == "plan" else _outline_steps
+    outcome = finish(ctx, {**a, "pair": pair}, res)
+    if "restart" in outcome:
+        return outcome
+    return answered(ctx, {**a, "other_tool": other_tool}, after, res, outcome)
 
 
 def _requested(ctx, phase, res):
@@ -173,47 +176,41 @@ def _judged(ctx, found, problems):
 
 
 def _plan_steps(ctx, call, res):
-    """D5: write the plan draft and its readers; with readers unanswered, mark the draft drafted and fork an items
-    step listing them, whose answers (and plan, when it returns one) are written. Then gate the plan once, a revise
-    after call's plan findings also on listing each path they need."""
-    pair, findings, out = call["pair"], call["findings"], res["output"]
+    """Gate the plan once its readers are answered and its findings addressed."""
+    findings, out = call.get("findings") or [], res["output"]
     answers = out.get("reader_answers", [])
     readers = _write_plan(ctx, out["plan"], answers)
     answered = {x["id"] for x in answers}
     asked = [r for r in readers if r["id"] not in answered]
     if not asked:
         return _judged(ctx, _found(res), _plan_errors(ctx, findings))
-    amend_run(ctx.plan_dir, {"result": "drafted"})
-    items = planner_call(ctx, _items_ask("plan", None, asked, res["folder"]), pair)
+    items, pair = items_call(ctx, call, asked, res["folder"])
+    if items is None:
+        return {"restart": pair}
+    found = {**_found(items), "pair": pair}
     if items["result"] != "accepted":
-        return _found(items)
+        return found
     given = items["output"]
     _write_plan(ctx, given.get("plan", out["plan"]), [*answers, *given["reader_answers"]])
-    return _judged(ctx, _found(items), _plan_errors(ctx, findings))
+    return _judged(ctx, found, _plan_errors(ctx, findings))
 
 
 def _outline_steps(ctx, call, res):
-    """D5: write the outline draft of call's phase ungated; with routing candidates it leaves open, mark the draft
-    drafted and fork an items step at call's pair listing them, then write its outline, when it returns one, with its
-    answers. Then gate the outline once."""
+    """Gate the outline once its routing candidates are answered."""
     phase, out = call["phase"], res["output"]
     _write_outline(ctx, phase, out)
     listed = _outline_check(ctx, phase)
     if not listed.items:
         return _judged(ctx, _found(res), _errors(listed))
-    amend_run(ctx.plan_dir, {"result": "drafted"})
-    items = planner_call(ctx, _items_ask("outline", phase, listed.items, res["folder"]), call["pair"])
+    items, pair = items_call(ctx, call, listed.items, res["folder"])
+    if items is None:
+        return {"restart": pair}
+    found = {**_found(items), "pair": pair}
     if items["result"] != "accepted":
-        return _found(items)
+        return found
     given = items["output"]
     _write_outline(ctx, phase, _with_answers({**out, **given}, given["answers"], listed.items))
-    return _judged(ctx, _found(items), _errors(_outline_check(ctx, phase)))
-
-
-def _items_ask(layer, phase, items, after):
-    """The ask of layer's items step listing items, forked from the after folder's step."""
-    lines = [f"- Layer: {layer}", "- Step: items", "- Items:", *(f"  - {json.dumps(x)}" for x in items)]
-    return {"layer": layer, "phase": phase, "stage": None, "inputs": lines, "step": "items", "after": after}
+    return _judged(ctx, found, _errors(_outline_check(ctx, phase)))
 
 
 def _with_answers(out, answers, items):
