@@ -17,6 +17,7 @@ from pd.rules.plan import unbuilt_writes
 from pd.rules.plan_entries import rejected_paths
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
+from pd.rules.split import run_tool
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
                                stage_pair)
 from pd.services.gate import Refused
@@ -173,7 +174,10 @@ def _brief(ctx, action):
     items = _list_items(ctx, path, dims)
     if not args["tries"] and _by_driver(ctx, sid, path):
         return {"problems": []}
-    pair = args.get("pair") or route(ctx, "brief", needs(dims), {"up": args["up"]})
+    previous = args.get("pair")
+    pair = route(ctx, "brief", needs(dims), {"up": args["up"]}, held=run_tool(previous)) if previous else route(
+        ctx, "brief", needs(dims), {"up": args["up"]})
+    args = {**args, "after": args.get("after") if not previous or run_tool(previous) == pair["tool"] else None}
     say(f"brief {sid}: role brief, up {args['up']}, {pair['name']}: {pair['why']}")
     kept = _kept(args.get("after")) if args["tries"] else None
     items = with_cover(items, kept["checks"]) if kept else items  # the outline has no checks to cover with yet

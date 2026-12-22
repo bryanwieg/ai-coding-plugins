@@ -12,6 +12,7 @@ from pd.measure import test_assertions
 from pd.measure.lint import lint_findings
 from pd.rules.gate import scope
 from pd.rules.phase_tests import drop_test, reviewer_verdicts, stage_tests, writer_problems
+from pd.rules.split import run_tool
 from pd.services.calls import call, record_charged, route
 from pd.services.review_fix import NAMES, file_owners, table_action
 from pd.services.review_report import write_review
@@ -57,7 +58,7 @@ def _review(ctx, tests):
         return None
     if not ctx.settings.get("test_review", True):
         say("tests: test_review is false; no test-reviewer call")
-        _amend(ctx, writer, ([], []), route(ctx, "test-writer", {}, {}))
+        _amend(ctx, writer, ([], []), writer)
         return None
     pair = {**route(ctx, "test-reviewer", {}, {}), "tools": READ_TOOLS}
     ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
@@ -111,7 +112,7 @@ def _amend(ctx, writer, verdicts, pair):
              for x in cuts]
     lint = [f"- {_report_line(x)}" for x in _lint(ctx, writer)]
     extra = [*([CUT_REQUEST, *lines] if cuts else []), *([LINT_REQUEST, *lint] if lint else [])]
-    resumed = _cut(ctx, writer["folder"], extra) if extra else None
+    resumed = _cut(ctx, writer, extra) if extra else None
     if resumed:
         writer.update({key: _total([writer, resumed], key) for key in ("tokens", "cost", "seconds")})
         writer["calls"] = writer.get("calls", 1) + 1
@@ -122,10 +123,14 @@ def _amend(ctx, writer, verdicts, pair):
     return cut
 
 
-def _cut(ctx, folder, extra):
-    """The writer's resumed call; a rejected call is undone."""
-    ask = {**WRITER_ASK, "extra": extra, "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
-    result = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))
+def _cut(ctx, writer, extra):
+    """The writer's later call; a rejected call is undone."""
+    runs = [r for r in phase_record(ctx)["runs"] if r["stage"] == "test-writer"
+            and r["model"] == writer["model"] and r["effort"] == writer["effort"]]
+    held = run_tool(runs[-1])
+    pair = route(ctx, "test-writer", {}, {}, held=held)
+    session = {"mode": "resume", "after": os.path.join(ctx.plan_dir, writer["folder"])} if pair["tool"] == held else {"mode": "new"}
+    result = _writer_call(ctx, {**WRITER_ASK, "extra": extra, "session": session}, pair)
     if result["rejected"]:
         say(f"tests: the writer's resumed call is undone: {result['rejected']}")
         restore(ctx)
@@ -165,8 +170,10 @@ def _write(ctx):
     problems = _checked(ctx, first, outcomes)
     if problems:
         say(f"tests: the writer's report fails its check; sent back: {'; '.join(problems)}")
-    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"],
-             "session": {"mode": "resume", "after": first["folder"]}}
+    held = pair["tool"]
+    pair = route(ctx, "test-writer", {}, {}, held=held) if problems else pair
+    session = {"mode": "resume", "after": first["folder"]} if pair["tool"] == held else {"mode": "new"}
+    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"], "session": session}
     tried = [first, *([_writer_call(ctx, again, pair)] if problems else [])]
     still = _checked(ctx, tried[-1], outcomes) if problems else []
     failed = f"the report fails its check again: {'; '.join(still)}" if still else ""

@@ -74,7 +74,7 @@ def _review(ctx, rnd, passes):
     return {"found": found}
 
 
-def _pass(ctx, stages, kind, rnd, standard=False):
+def _pass(ctx, stages, kind, rnd, standard=None):
     """One review pass, whose report the driver writes as its review file; a premium one stopped at its cap reruns once on the standard
     review pick. A practice round 2 calls no model: the file has no findings, _review adds the
     driver's; the tests pass calls none either, its file written by the tests action's run step."""
@@ -85,21 +85,21 @@ def _pass(ctx, stages, kind, rnd, standard=False):
         return None
     lines, routed = (_conformance(ctx, stages) if kind == "conformance"
                      else _practice(ctx, stages, rnd))
-    pair = route(ctx, "review", {}, {}) if standard else routed
-    # the conformance file's label stays "review", by which handoffs find a phase's review
+    pair = route(ctx, "review", {}, {}, held=standard) if standard else routed
     ask = {**_ask(LABELS.get(kind, name[:-5]), kind, None, lines, "review"), "file": name}
     res = _review_call(ctx, ask, pair)
     invalid = "" if res["exit"] else report_problems(path)
     if invalid:
         say(f"{name[:-5]}: invalid report; again, told its problems")
         os.remove(path)
+        pair = route(ctx, **pair["asked"], held=pair["tool"])
         res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]}, pair)
         again = "" if res["exit"] else report_problems(path)
         if again:
             raise Halt("review-invalid", again)
     if res["exit"] == 8 and pair["premium"] and not standard:
         say(f"{name[:-5]}: the premium call reached its cost cap; again on the standard review pick")
-        return _pass(ctx, stages, kind, rnd, True)
+        return _pass(ctx, stages, kind, rnd, pair["tool"])
     if res["exit"] == 8:
         raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
     return None

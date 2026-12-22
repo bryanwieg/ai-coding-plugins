@@ -2,7 +2,6 @@
 reruns with their undo, the plan-files guard after it, and the record, patch and handoff kept of a try."""
 
 import contextlib
-import glob
 import os
 import re
 import sys
@@ -14,6 +13,7 @@ from pd.data.agents import AGENTS
 from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
 from pd.effects.models import UNKNOWN, write_inputs
+from pd.effects.sessions import session_log
 from pd.effects.usage import rejected, wait_codex_under_limit, wait_under_limit
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
@@ -101,20 +101,8 @@ def fork_ask(ctx, sid: str, pair: dict) -> dict:
     last = (builds or [{}])[-1]
     session = last.get("session") or {}
     same = all(last.get(k) == pair[k] for k in ("tool", "model", "effort"))
-    pattern = _session_pattern(ctx, pair["tool"], session.get("id"))
-    kept = pattern and session and glob.glob(pattern)
+    kept = session.get("id") and session_log(ctx.models.config, pair["tool"], session["id"])
     return {"session": {"mode": "fork", "after": session["folder"]}} if same and kept else {}
-
-
-def _session_pattern(ctx, tool, session_id):
-    """The glob of tool's session file of id: Codex's log under $CODEX_HOME/sessions/YYYY/MM/DD, whose name holds the
-    thread id; Claude's under this run's config folder's projects/*, so the CLI's folder-naming rule is never copied.
-    None with no config folder."""
-    if tool == "codex":
-        home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
-        return os.path.join(glob.escape(home), "sessions", "*", "*", "*", f"*{glob.escape(str(session_id))}*.jsonl")
-    config = ctx.models.config
-    return config and os.path.join(glob.escape(config), "projects", "*", f"{glob.escape(str(session_id))}.jsonl")
 
 
 def _reported(ask, result, folder):
