@@ -115,6 +115,26 @@ def over(streams, limit: float, now: float):
 
 def tool_refusal(tool: str, exit: int, folder: str) -> dict | None:
     """Return a refused call’s reason (an UNAVAILABLE key), resets_at and message, or None."""
+    if exit == 0:
+        return None
+    if tool == "claude-code":
+        refusal = rejected(os.path.join(folder, "stream.jsonl"))
+        if refusal is not None:
+            return {"reason": "exhausted", "resets_at": refusal["resets_at"], "message": "Claude usage limit rejected the call"}
+        if claude_sign_in() == "signed-out":
+            return {"reason": "signed-out", "resets_at": None, "message": "Claude is signed out"}
+        return None
+    if tool == "codex" and exit == 9:
+        with open(os.path.join(folder, "unavailable.json"), encoding="utf-8") as f:
+            refusal = json.load(f)
+        reason = refusal["reason"]
+        resets = None
+        if reason == "exhausted":
+            hit = _codex_over(time.time())
+            resets = hit[2] if hit else None
+        elif reason == "signed-out" and codex_reading(time.time())[0] is None:
+            reason = "cannot-run"
+        return {"reason": reason, "resets_at": resets, "message": refusal["message"]}
     return None
 
 
