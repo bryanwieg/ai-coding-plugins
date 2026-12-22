@@ -39,7 +39,8 @@ briefs that fixes changed (`tests_outside`), an `Outcome tests:` line and
 `Outcomes without a test:` list from the test writer's report (each outcome it
 skipped, with its reason; tell the user each one), the halt, a `Prepare:` line
 (`run`, `skipped (nothing unresolved)` or `not run (halted)`), which tools built
-(`Builds:` line), a `Time:` line,
+(`Builds:` line), how many recorded calls each tool ran (`Calls:` line), a
+`Time:` line,
 a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The
 `Time:` line sums the phase's records by step: builds, fixes, checks,
 prepare, revise and review, each in minutes and seconds, leaving out steps
@@ -73,12 +74,17 @@ measurer's findings.
   phase already built is only reported.
 - Every model call is a headless `claude` or `codex exec` that the driver
   itself starts (see "Model calls"), at the model, thinking level and cost
-  cap `select-models.py route` prints. Builds and fixes go to the tool the
-  split picks; every other call runs on Claude. `build_tool`
-  (`claude-code` or `codex`), an optional key of build.json, overrides the
-  split; `AI_CODEX=off` wins over it. When Codex is chosen and cannot run,
-  the driver halts `codex-unavailable`; see
-  [codex.md](../plan-in-phases/codex.md).
+  cap `select-models.py route` prints. Every call goes to the tool the
+  choice gives, among the tools that are not out: the tool of a pinned row,
+  then of `build_tool`; else the tool the exchange already uses; else the one
+  with the lower usage figure, then the less used fullest window, then the
+  cheaper offered row. A pin or `build_tool` (`claude-code` or `codex`, an
+  optional key of build.json, for builds and fixes) is a preference: while
+  its tool is out, the other one takes the call. `AI_CLAUDE=off` and
+  `AI_CODEX=off` put a tool out. A call a tool refuses is undone, recorded as
+  `moved`, counted as no try and run again on the other tool. With both tools
+  out the driver waits for the first to return, and halts `no-tool` when
+  neither has a return time. See [codex.md](../plan-in-phases/codex.md).
 - `scripts/build-check.py` keeps the attempts, gates each build, records
   the needs each attempt was routed with and makes the commits, so nothing is counted or written by
   hand.
@@ -130,7 +136,7 @@ driver then prepares it:
    hints: plan-check finds it by its shows words, so code that moved
    since planning does not fail it, and only words found nowhere do;
 3. otherwise gives [revise-guide.md](revise-guide.md) to a headless reviser at the
-   `prepare` pick (`route --role prepare`, one ladder step below the build pick for
+   `prepare` pick (`route --tool <tool> --role prepare`, one ladder step below the build pick for
    the highest of each need across the phase's stages), with "none" as the problem and the
    context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report whose `result` is `escalate`, or none, halts
@@ -150,7 +156,7 @@ and `record.brief_by` `driver`, printing `brief NN.n: written by the
 driver`. When it cannot answer an item, or the written brief fails
 `plan-check.py`, it puts the outline back, prints `brief NN.n: driver
 brief failed plan-check, brief call` and makes the brief call. A brief
-call is routed as role `brief` (`route --role brief`) and its feed line
+call is routed as role `brief` (`route --tool <tool> --role brief`) and its feed line
 reads `brief NN.n: role brief, up N, <pair>: <why>`.
 Each call is given the stage's outline, the plan and the code as it is now,
 and its answer is gated with `plan-check.py`; a failed gate gives its
@@ -171,7 +177,7 @@ parallel. For each:
 
 1. A `session_only` stage halts `session-only`: the session builds it
    (SKILL.md, "A session-only stage").
-2. **Route.** `route --role build` with the stage's needs (computed from
+2. **Route.** `route --tool <tool> --role build` with the stage's needs (computed from
    its brief at the phase's `start_commit` and the prompt estimate), its
    change lines and the prompt tokens, moved `--up` one ladder step per failed or
    rejected attempt at the brief's current revision, or `--down` one step
@@ -203,7 +209,7 @@ parallel. For each:
    the end of its output. A fix of a review finding gets the same packet
    and pack.
    A revise run after a stage failed gets that stage's packet and pack, and
-   runs on `route --role revise`, the cheapest standard row rated comprehension 2
+   runs on `route --tool <tool> --role revise`, the cheapest standard row rated comprehension 2
    and context 2, whatever built the stage.
    A reopened stage (committed, then its
    brief's revision raised) is rebuilt the same way as a fix, with its
@@ -310,7 +316,7 @@ The driver, `scripts/run-phase.py`, is the one that routes: before every
 stage build, fix, revision, structure pass and review it runs
 
 ```
-python3 scripts/select-models.py route <plan>/models-available.json --role build|fix|pass|review|top|prepare|revise|test-writer|test-reviewer [--needs comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
+python3 scripts/select-models.py route <plan>/models-available.json --tool claude-code|codex --role build|fix|pass|review|top|prepare|revise|test-writer|test-reviewer [--needs comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
 ```
 
 `--needs` is the stage's three needs (see "Needs" in
@@ -321,7 +327,8 @@ need to at least 1 from 35000 tokens. `--premium-cap-usd` is the dollar cap
 the premium week's budget leaves (see "Limits"); `--prompt-tokens` and
 `--change-lines` size a build's token cap. `--table` defaults to the plugin's
 `models.json`. The session routes nothing itself; the driver routes
-to Claude or Codex by the split (see [codex.md](../plan-in-phases/codex.md)). It prints one JSON
+each call to Claude or Codex by the choice (see
+[codex.md](../plan-in-phases/codex.md)) and names that tool in `--tool`. It prints one JSON
 line: `model`, `effort`, `name`, `premium`, `step` (null for a premium row), `levels` (the pick's ratings),
 `needs` (the needs it was routed with), `cap_tokens`, `cap_usd` and `why`
 (the rules that shaped the pick). Exit codes: 0 printed; 2 bad input (fix
@@ -381,7 +388,7 @@ of `pd/rules/routing.py`.
   revision step down once more without the reviser (see "Build each stage" above).
 - **Weekly premium budget:** the premium model drains the whole week fast, so it runs only
   while the week is on pace: before each call the driver reads `claude -p
-  /usage` (every 5 minutes, without `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`;
+  /usage` again when its newest reading is older than 300 seconds (without `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`;
   the status line or the build streams when it gives no reading), and the premium model's
   room is at most the share of the week elapsed plus 5 points, minus the
   week's percent used. The premium model is off once the premium week itself, used anywhere,
@@ -400,13 +407,13 @@ of `pd/rules/routing.py`.
   <reason>`.
   After that the premium model is off for the rest of the week unless the user runs
   `run-phase.py --allow-fable`, which lifts the checks for that run.
-- **Reviews** use `route --role review`, or `--role top` for a phase whose
+- **Reviews** use `route --tool <tool> --role review`, or `--role top` for a phase whose
   stage needs meet the `top` rule above, never a step down. A premium
   review stopped at its cap is charged, then run once more on the `review`
   pick; a second stop at the cap, or a standard review's, halts
   `review-capped`.
 - **Codex runs** charge nothing to the premium week: Codex runs on its own
-  quota and has its own usage gate.
+  quota, which the driver reads from Codex's app server at each choice.
 - **Codex builds** have no dollar cap: `codex exec` has no budget option.
   The driver runs each Codex call under its sandbox variable (see
   [codex.md](../plan-in-phases/codex.md)).
@@ -544,7 +551,7 @@ function):
   whole context pack and no handoffs, reporting the same way for
   `review-structure.json`.
 
-The code-reviewer runs on the `pass` pick (`route --role pass`)
+The code-reviewer runs on the `pass` pick (`route --tool <tool> --role pass`)
 and gets the `Measured input`: the phase's files measured
 from `start_commit`, as a bullet per finding of the pass's kinds, or
 `none`, and the files not measured. The reviewer adds the findings the

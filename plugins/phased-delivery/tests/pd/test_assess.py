@@ -17,6 +17,7 @@ PLUGIN = Path(__file__).resolve().parents[2]
 SHEETS = (
     [
         "- 01 Demo: not built",
+        "- Calls: claude-code 0, codex 0",
         "- Description: Demo",
         "- From <time> to <time>",
         "- Phases built: 0 of 1",
@@ -35,6 +36,7 @@ SHEETS = (
         ("- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
          "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
+        "- Calls: claude-code 2, codex 0",
         "- Description: Demo",
         "- Fable weekly percent, phase 01: 0.00 of its share 4.08",
         "- Fable weekly percent, plan: 0.00 of its share 4.08",
@@ -66,6 +68,7 @@ SHEETS = (
         ("- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
          "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
+        "- Calls: claude-code 6, codex 0",
         "- Description: Demo",
         "- Fable weekly percent, phase 01: 0.00 of its share 4.08",
         "- Fable weekly percent, plan: 0.00 of its share 4.08",

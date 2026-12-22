@@ -336,18 +336,21 @@ def fact_sheet(plan_dir: str, repo: str, transcripts: str, codex_sessions: str) 
     plan, phases = read_recorded(plan_dir)
     planning_path = os.path.join(plan_dir, "planning.json")
     planning = files.load_json(planning_path) if os.path.isfile(planning_path) else None
-    bodies = [*record_sections(plan, phases), planning_lines(phases, plan_dir, repo, (transcripts, codex_sessions), planning),
+    planned = planning["runs"] if planning else []
+    bodies = [*record_sections(plan, phases, planned),
+              planning_lines(phases, plan_dir, repo, (transcripts, codex_sessions), planning),
               planning_calls(planning, phases, _built_picks(plan_dir)), load_lines(plan_dir, phases, repo)]
     return sheet(plan["description"], bodies, work_text(phases, repo))
 
 
 def _built_picks(plan_dir):
-    """{(tool model, effort): pick name} of the rows the plan's models-available.json offers; none when it is missing
+    """{(tool, tool model, effort): pick name} of the rows the plan's models-available.json offers; none when it is missing
     or offers no standard row of the plugin's models.json."""
     rows = []
     for tool in ("claude-code", "codex"):
         try:
-            rows.extend(offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE, tool))
+            found = offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE, tool)
+            rows.extend((tool, r) for r in found)
         except ValueError:
             continue
-    return {(r["tool_model"], r["effort"]): pick_name(r) for r in rows}
+    return {(tool, r["tool_model"], r["effort"]): pick_name(r) for tool, r in rows}
