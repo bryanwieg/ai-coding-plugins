@@ -235,3 +235,7 @@ def last_ids(plan_dir: str, runs: list[dict]) -> list[str]:
         if sid:
             found[(run["layer"], run.get("phase"))] = sid
     return list(found.values())
+
+
+def session_log(config: str | None, tool: str, session_id: str) -> str | None:
+    raise NotImplementedError

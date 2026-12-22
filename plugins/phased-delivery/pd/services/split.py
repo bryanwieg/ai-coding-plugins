@@ -75,3 +75,7 @@ def _kept(ctx, sid):
     attempts = read_stages(ctx)[sid]["record"].get("attempts", [])
     tool = attempts[-1].get("tool") if attempts else None
     return tool if tool in TOOLS else None
+
+
+def choose_tool(ctx, role: str, pinned: str | None, held: str | None) -> tuple[str, dict]:
+    raise NotImplementedError

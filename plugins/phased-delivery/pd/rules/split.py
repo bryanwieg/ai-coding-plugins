@@ -43,3 +43,7 @@ def unavailable_line(tool: str, reason: str, until: float | None) -> str:
     if until is not None:
         line += f"; returns {datetime.datetime.fromtimestamp(until, datetime.UTC):%Y-%m-%d %H:%M} UTC"
     return f"{line}; fix: {UNAVAILABLE[tool][reason].fix}"
+
+
+def run_tool(run: dict) -> str:
+    return run.get("tool", "claude-code")

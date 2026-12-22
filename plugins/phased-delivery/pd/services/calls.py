@@ -344,7 +344,7 @@ def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found
     text = "\n".join(inputs)
     load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
     request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
-    return {**route(ctx, "build", load["needs"], request, tool), "load": load, **({"split": split} if split else {})}
+    return {**_route_tool(ctx, "build", load["needs"], request, tool), "load": load, **({"split": split} if split else {})}
 
 
 def _say_unavailable(ctx, reason):
@@ -372,11 +372,15 @@ def premium_pair(ctx) -> dict | None:
     return None if used else pair
 
 
-def route(ctx, role: str, needs: dict, steps: dict, tool: str = "claude-code") -> dict:
-    """The pair the routing gives role for needs among tool's rows, steps up or down, under the premium cap."""
+def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> dict:
+    return _route_tool(ctx, role, needs, steps, "claude-code")
+
+
+def _route_tool(ctx, role: str, needs: dict, steps: dict, tool: str) -> dict:
     asked = rules.request(role, needs, steps, ctx.routing.premium_cap())
-    on_codex = [tool] if tool == "codex" else []  # a Claude route is asked exactly as before the split
-    return gated("route", ctx.routing.route, asked["role"], asked["needs"], asked, *on_codex)
+    on_codex = [tool] if tool == "codex" else []
+    pair = gated("route", ctx.routing.route, asked["role"], asked["needs"], asked, *on_codex)
+    return {**pair, "asked": {"role": role, "needs": needs, "steps": steps}}
 
 
 def _undo(ctx, before, present):
