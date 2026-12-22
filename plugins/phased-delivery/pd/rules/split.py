@@ -1,6 +1,6 @@
 """The split rule: which tool, Claude Code or Codex, builds a stage, and the feed lines that say why."""
 
-import time
+import datetime
 
 from pd.rules.availability import UNAVAILABLE
 
@@ -41,5 +41,5 @@ def split_line(sid: str, split: dict, key: str | None) -> str:
 def unavailable_line(tool: str, reason: str, until: float | None) -> str:
     line = f"{tool} unavailable: {reason}"
     if until is not None:
-        line += time.strftime("; returns %Y-%m-%d %H:%M UTC", time.gmtime(until))
+        line += f"; returns {datetime.datetime.fromtimestamp(until, datetime.UTC):%Y-%m-%d %H:%M} UTC"
     return f"{line}; fix: {UNAVAILABLE[tool][reason].fix}"
