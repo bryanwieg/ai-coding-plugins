@@ -93,8 +93,8 @@ def shown(answer):
     ({"claude_used": 96, "reading": (None, 96), "codex_reset": NOW + 8000},
      (CODEX, None, ({CLAUDE: pytest.approx(1.55), CODEX: 0.0}, False, False, {CLAUDE: "at-limit"}))),
     ({"claude_off": True, "reading": ("signed-out", None)},
-     ("no-tool", "claude-code unavailable: off; fix: unset AI_CLAUDE | "
-                 "codex unavailable: signed-out; fix: codex login --device-auth")),
+     ("no-tool", ("claude-code unavailable: off; fix: unset AI_CLAUDE | "
+                  "codex unavailable: signed-out; fix: codex login --device-auth"))),
 ])
 def test_build_split_picks_tool(monkeypatch, capsys, kwargs, expected):
     try:
@@ -132,8 +132,8 @@ def test_feed_says_unavailable_once_and_the_split_line_names_its_key(monkeypatch
                           routing=SimpleNamespace(route=lambda *args: routed.append(args) or {"tool": args[-1]}))
     pairs = [calls.stage_pair(ctx, "01.1", {}, [], {"pinned": "gpt low"} if i < 4 else {}) for i in range(5)]
     assert said == ["codex unavailable: signed-out; fix: codex login --device-auth",
-                    "codex unavailable: cannot-run; returns 1970-01-12 13:46 UTC; "
-                    "fix: codex logout && codex login --device-auth"]
+                    ("codex unavailable: cannot-run; returns 1970-01-12 13:46 UTC; "
+                     "fix: codex logout && codex login --device-auth")]
     assert [args[-1] for args in routed] == [CLAUDE] * 4 + [CODEX]
     assert all("pinned" not in args[2] for args in routed)
     assert all(p["split"]["tool"] == p["tool"] and p["load"]["dims"]["change_lines"] == 1 for p in pairs)

@@ -13,12 +13,12 @@ RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["c
 
 SEARCH_VALUES = {
     "rg": ("ABCEGMTdefgjmrt",
-           "after-context before-context context encoding max-columns type-not max-depth regexp file glob threads "
-           "max-count replace type color colors sort sortr engine pre pre-glob type-add type-clear ignore-file "
-           "max-filesize iglob in in0 field-match-separator field-context-separator path-separator context-separator "
-           "dfa-size-limit regex-size-limit max-bytes glob-not generate hostname-bin hyperlink-format"),
-    "grep": ("ABCDdefm", "after-context before-context context devices directories regexp file max-count label "
-             "binary-files include exclude exclude-from exclude-dir group-separator"),
+           ("after-context before-context context encoding max-columns type-not max-depth regexp file glob threads "
+            "max-count replace type color colors sort sortr engine pre pre-glob type-add type-clear ignore-file "
+            "max-filesize iglob in in0 field-match-separator field-context-separator path-separator context-separator "
+            "dfa-size-limit regex-size-limit max-bytes glob-not generate hostname-bin hyperlink-format")),
+    "grep": ("ABCDdefm", ("after-context before-context context devices directories regexp file max-count label "
+                          "binary-files include exclude exclude-from exclude-dir group-separator")),
     "git-grep": ("ABCefm", "after-context before-context context regexp file max-count max-depth threads"),
 }
 

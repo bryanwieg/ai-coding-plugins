@@ -4,7 +4,7 @@ import math
 import os
 from typing import NamedTuple
 
-import pd.effects.usage as usage
+from pd.effects import usage
 from pd.effects.system import Clock
 from pd.rules.availability import UNAVAILABLE
 from pd.rules.split import TOOLS

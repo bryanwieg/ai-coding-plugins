@@ -17,7 +17,7 @@ OFFERED = {"tool": "claude-code", "subagent_model_choice": "allowed",
 
 
 def utc(day, hour, minute=0):
-    return datetime.datetime(2026, 12, day, hour, minute, tzinfo=datetime.timezone.utc).timestamp()
+    return datetime.datetime(2026, 12, day, hour, minute, tzinfo=datetime.UTC).timestamp()
 
 
 NOW = utc(21, 23)
@@ -71,7 +71,7 @@ def test_a_window_the_newest_reading_lacks_comes_from_an_older_one(tmp_path, run
     stream.parent.mkdir(parents=True)
     stream.write_text(json.dumps({
         "type": "rate_limit_event",
-        "written_at": datetime.datetime.fromtimestamp(NOW - 10, datetime.timezone.utc).isoformat(),
+        "written_at": datetime.datetime.fromtimestamp(NOW - 10, datetime.UTC).isoformat(),
         "rate_limit_info": {"unifiedWindows": {"five_hour": {"utilization": 0.1, "resetsAt": utc(22, 2)}}}}) + "\n")
     claude = run_tools.status()["claude-code"]
     assert claude.windows.get("five_hour") == (10.0, utc(22, 2))

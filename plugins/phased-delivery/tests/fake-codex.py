@@ -8,7 +8,8 @@ import sys
 import uuid
 
 FAKE_CLAUDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake-claude.sh")
-done = subprocess.run(["sh", FAKE_CLAUDE], input=sys.stdin.read(), capture_output=True, text=True)
+done = subprocess.run(["sh", FAKE_CLAUDE], input=sys.stdin.read(), capture_output=True, text=True,
+                      check=False)
 sys.stderr.write(done.stderr)
 if done.returncode:
     sys.exit(done.returncode)
