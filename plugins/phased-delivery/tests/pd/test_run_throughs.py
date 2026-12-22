@@ -227,3 +227,13 @@ def test_attempt_adding_a_test_fails(tmp_path):
     drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, adds])
     assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
         ("failed", "adds tests: tests/test_one.py::test_a")], fix_attempts(repo)
+
+
+def test_a_phase_runs_to_its_end_on_codex_when_claude_cannot_take_calls(tmp_path, only_codex):
+    repo = make_repo(tmp_path)
+    result = drive(repo, HAPPY, table=only_codex(repo, repo / PLAN_DIR, TABLE))
+    assert result.returncode == 0, result.stdout + result.stderr
+    records = [read(repo, f"{sid}.json")["record"]["attempts"] for sid in STAGES]
+    assert [x["tool"] for attempts in records for x in attempts] == ["codex", "codex"]
+    assert {x["tool"] for x in read(repo, "phase.json")["record"]["runs"]} == {"codex"}
+    assert not (tmp_path / "claude.log").exists()

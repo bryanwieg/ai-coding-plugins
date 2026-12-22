@@ -1,5 +1,12 @@
+import contextlib
+import io
+import json
 import os
+import shlex
+import subprocess
+import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -42,6 +49,51 @@ def no_codex_reading(monkeypatch):
     real = usage.codex_reading
     monkeypatch.setattr(usage, "codex_reading", lambda now: (None, {}))
     return real
+
+
+@pytest.fixture(params=["at-limit", "off"])
+def only_codex(request, monkeypatch, tmp_path, no_usage_screen, no_claude_sign_in):
+    """Claude is at its limit or switched off, and a fake codex is on PATH. Call the result with a repository and its
+    plan folder to offer both tools there; it returns the models table of table's rows and the plugin's Codex rows."""
+    from pd.cli import select_models
+    from pd.effects import usage
+    monkeypatch.delenv("AI_CODEX", raising=False)
+    monkeypatch.delenv("AI_CLAUDE", raising=False)
+    monkeypatch.delenv("CODEX_BUILD_SANDBOX", raising=False)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
+    if request.param == "off":
+        monkeypatch.setenv("AI_CLAUDE", "off")
+        # the real readings, so that one taken of claude reaches the stub on PATH and is logged
+        monkeypatch.setattr(usage, "screen_reading", no_usage_screen)
+        monkeypatch.setattr(usage, "claude_sign_in", no_claude_sign_in)
+    else:
+        # so near its reset that Claude is under its pace: only the limit takes it out
+        monkeypatch.setattr(usage, "screen_reading", lambda now: {"five_hour": (96.0, time.time() + 600)})
+
+    def offer(repo, plan_dir, claude_table):
+        stub = repo.parent / "bin" / "codex"
+        stub.parent.mkdir(exist_ok=True)
+        fake = Path(__file__).parent / "fake-codex.py"
+        stub.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(fake))} "$@"\n')
+        stub.chmod(0o755)
+        available = plan_dir / "models-available.json"
+        codex = {"tool": "codex", "subagent_model_choice": "allowed",
+                 "models": [{"id": f"gpt-{m}", "efforts": ["low", "medium", "high"]}
+                            for m in ("6.1-terra", "6.2-sol", "6.3-astra")]}
+        available.write_text(json.dumps({"tools": [json.loads(available.read_text()), codex]}))
+        rows = json.loads(claude_table.read_text())
+        codex_rows = json.loads((Path(__file__).parents[1] / "models.json").read_text())["candidates"]
+        rows["candidates"] = [*(r for r in rows["candidates"] if r["tool"] != "codex"),
+                              *(r for r in codex_rows if r["tool"] == "codex")]
+        table = repo.parent / "models-both.json"
+        table.write_text(json.dumps(rows))
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert select_models.main([str(available), "--table", str(table), "--out", str(plan_dir / "models.md")]) == 0
+        author = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "-C", str(repo), *author, "commit", "-q", "-am", "offer codex"], check=True)
+        return table
+
+    return offer
 
 
 def pytest_configure(config):
