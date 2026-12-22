@@ -1,20 +1,25 @@
-"""The repository audit: every listed non-test file measured as new, its hotspots ranked and, with a pair,
-reviewed by the structure pass."""
+"""The repository audit: every listed non-test file measured as new, its hotspots ranked and, with the
+offered models, reviewed by the structure pass."""
 
 import itertools
 import os
 import shutil
 import tempfile
+from types import SimpleNamespace
 
 from pd.data.files import validate
 from pd.data.plan import call_schema, is_test
-from pd.effects.models import Models
+from pd.effects.models import CallResult, Models
 from pd.effects.system import Clock, Runner
+from pd.effects.usage import tool_refusal
 from pd.measure import git, measure
 from pd.measure.helper_candidates import helper_candidates
 from pd.measure.lint import linted_by
 from pd.render.audit import finding_line
-from pd.services.calls import call_limits
+from pd.services.calls import call_folder, call_limits, reroute, route
+from pd.services.models import Routing
+from pd.services.run_context import Halt
+from pd.services.tools import RunTools
 
 WEIGHTS = {"low": 1, "medium": 3, "high": 9}
 # Every first import of a third-party package would be an outside_import: nothing is added in an audit.
@@ -22,9 +27,9 @@ DROPPED_METRICS = {"outside_import"}
 KIND = "structure"  # the one reviewer pass of an audit
 
 
-def audit(top: str, settings: dict, hotspots: int, pair: dict | None) -> dict:
-    """{findings, not_measured, hotspots, reviews, candidates}: reviews only with a pair, one list of lines per
-    hotspot."""
+def audit(top: str, settings: dict, hotspots: int, offered: tuple[str, str] | None) -> dict:
+    """{findings, not_measured, hotspots, reviews, candidates}: reviews only with offered, the paths of the
+    available file and the models table, one list of lines per hotspot."""
     listed = _listed(top)
     # a file only a linters glob matches is measured too, so measure() lints it
     paths = [p for p in listed if not is_test(p) and (p.endswith((".py", ".go")) or linted_by(p, settings["linters"]))]
@@ -33,7 +38,7 @@ def audit(top: str, settings: dict, hotspots: int, pair: dict | None) -> dict:
     result = measure(top, empty, paths, settings, {"allow": [], "contract_paths": []})
     findings = [f for f in result["findings"] if f["metric"] not in DROPPED_METRICS]
     spots = _ranked(findings)
-    reviews = _review(top, spots[:hotspots], pair) if pair else []
+    reviews = _review(top, spots[:hotspots], offered) if offered else []
     return {"findings": findings, "not_measured": result["not_measured"], "hotspots": spots, "reviews": reviews,
             "candidates": helper_candidates(top, listed, settings)}
 
@@ -56,21 +61,49 @@ def _ranked(findings: list[dict]) -> list[dict]:
     return sorted(spots, key=lambda s: (-s["score"], s["file"], s["name"]))
 
 
-def _review(top: str, spots: list[dict], pair: dict) -> list[list[str]]:
-    """Per hotspot, the lines of its structure pass, run in one temporary copy of top's listed files."""
+def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[str]]:
+    """Per hotspot, the lines of its structure pass, run in one temporary copy of top's listed files, a git repository;
+    once no tool is left and none has a time it returns at, the lines of the hotspots left say so."""
     with tempfile.TemporaryDirectory(prefix="audit-") as tmp:
         copy = os.path.join(tmp, "repo")
+        git(tmp, "init", "-q", copy)  # codex exec refuses a folder outside a git repository
         _copied(top, copy)
-        clock = Clock()
-        models = Models(Runner(clock), clock, copy)
+        ctx = _context(tmp, copy, offered)
         reviews = []
-        for i, spot in enumerate(spots, 1):
-            out = os.path.join(tmp, "calls", f"{i:02d}-{KIND}")
-            os.makedirs(out)
-            result = models.call(KIND, _pass_inputs(spot), None, {**pair, "json_schema": call_schema(KIND)},
-                                 out, call_limits())
-            reviews.append(_pass_lines(result))
+        try:
+            for spot in spots:
+                reviews.append(_pass_lines(_reviewed(ctx, spot)))
+        except Halt as halt:
+            if halt.reason != "no-tool":
+                raise
+            reviews += [[f"- {KIND}: not reviewed ({halt})"]] * (len(spots) - len(reviews))
         return reviews
+
+
+def _context(tmp: str, copy: str, offered: tuple[str, str]) -> SimpleNamespace:
+    """What route, reroute and the calls read of a run's context, for reviews of copy with their files in tmp."""
+    available, table = offered
+    held = os.path.join(tmp, "models-available.json")  # the name route reads in the plan folder
+    shutil.copyfile(available, held)
+    work = os.path.join(tmp, "calls")
+    os.makedirs(work)
+    clock = Clock()
+    tools = RunTools(held, table, work, clock)
+    return SimpleNamespace(plan_dir=tmp, work=work, clock=clock, models=Models(Runner(clock), clock, copy), tools=tools,
+                           routing=Routing(tmp, tmp, table, False, work, tools))
+
+
+def _reviewed(ctx, spot: dict) -> CallResult:
+    """The result of spot's structure pass, run again on the tool the choice gives after each refusal."""
+    pair = {**route(ctx, "pass", {}, {}), "json_schema": call_schema(KIND)}
+    while True:
+        folder = call_folder(ctx.work, KIND)
+        os.makedirs(folder)
+        result = ctx.models.call(KIND, _pass_inputs(spot), None, pair, folder, call_limits())
+        refusal = tool_refusal(pair["tool"], result.exit, folder)
+        if refusal is None:
+            return result
+        pair = reroute(ctx, f"{KIND} {spot['file']}:{spot['line']}", pair, refusal)
 
 
 def _copied(top: str, copy: str) -> None:

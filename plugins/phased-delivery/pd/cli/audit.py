@@ -10,11 +10,15 @@ file is measured as new, so no finding compares with a base. --no-lint starts
 no command of the registry's linters and leaves out the files only a linters
 glob would add. A score sums 1 per low, 3 per medium
 and 9 per high finding. --out also writes the report to PATH, which must be
-outside DIR. --review runs the structure reviewer guide headless,
-on the pass role's pick of the models table (--table, default the plugin's
-models.json) for the --available models, on each of the top N hotspots, in a
-temporary copy of DIR's listed files, and adds their findings under each
-hotspot as refactor suggestions; a pass that exits non-zero or gives no
+outside DIR. --review runs the structure reviewer guide headless on each of
+the top N hotspots, in a temporary copy of DIR's listed files, and adds their
+findings under each hotspot as refactor suggestions. Each review runs on
+claude-code or codex, whichever of the tools in the --available file the
+drivers' choice by quota gives, with the pass role's pick of the models table
+(--table, default the plugin's models.json). A review its tool refuses runs
+again on the other tool. While every tool is out and one has a time it returns
+at, the audit waits for it; when none has, the hotspots left are noted as not
+reviewed, with each tool's reason. A pass that exits non-zero or gives no
 valid structured report is noted as not reviewed. Settings come from DIR's
 .phased-delivery/helpers.json. Never writes in DIR. Exit 2 on an invalid
 settings file, an --out inside DIR, a DIR not in a git repository or
@@ -28,9 +32,8 @@ import sys
 from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
 from pd.render.audit import audit_report
-from pd.rules import routing
 from pd.services.audit import audit
-from pd.services.models import MODELS_TABLE, offered_rows, pair_for, week_reading
+from pd.services.models import MODELS_TABLE
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -46,12 +49,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     if a.review and not a.available:
         p.error("--review needs --available")
     return a
-
-
-def pass_pair(available: str, table: str) -> dict:
-    """The pass role's pair of the models table for the available models, as select_models route picks it."""
-    asked = routing.request("pass", None, {}, 0.0)
-    return pair_for(offered_rows(available, table), asked["role"], asked["needs"], asked, week_reading([]))
 
 
 def main(argv: list[str]) -> int:
@@ -74,7 +71,7 @@ def main(argv: list[str]) -> int:
         print(f"{prog}: {e}", file=sys.stderr)
         return 2
     audited = {**settings, "linters": []} if a.no_lint else settings
-    text = audit_report(audit(top, audited, a.hotspots, pass_pair(a.available, a.table) if a.review else None),
+    text = audit_report(audit(top, audited, a.hotspots, (a.available, a.table) if a.review else None),
                         a.hotspots)
     print(text, end="")
     if a.out:
