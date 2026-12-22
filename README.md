@@ -191,7 +191,7 @@ or the top pair's is 1M. A Codex call has no dollar cap; its cost is its own
 tokens at the row's list prices, cached input at `price_cached_in`. Codex
 reports a thread's running totals, so a call that resumes or forks a session
 counts what it added to those of the step it continues, and its usage is
-`unknown` when those cannot be subtracted. Every `claude -p` and `codex exec` runs with `PYTHONDONTWRITEBYTECODE=1`, overriding an inherited value. The driver runs calls headless through `pd`
+`unknown` when those cannot be subtracted. Every `claude -p` and `codex exec` runs with `PYTHONDONTWRITEBYTECODE=1`, overriding an inherited value. No call can start a subagent: Claude's tool list has none, and a new Codex thread gets `--no-subagents`. The driver runs calls headless through `pd`
 as `claude -p` or `codex exec` according to the pair's tool (build-guide.md, "Model calls"). The first
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,

@@ -95,6 +95,13 @@ from `claude auth status`. A Codex refusal exits 9 and leaves
   container. Claude's calls take `CLAUDE_BUILD_PERMISSIONS` instead (see
   "The parts" in [build-guide.md](../implement-in-phases/build-guide.md)).
 
+## No call starts another
+
+Every call does its own work on the model the router chose. Claude's calls
+get a fixed list of tools without the one for agents; a new Codex thread is
+started with `--no-subagents` (codex-cli 0.179.0 has it), which its resumed
+and forked steps keep.
+
 ## What a call costs
 
 Each row of `models.json` holds list prices per million tokens: `price_in`

@@ -1,4 +1,5 @@
-"""The AGENTS table: one guide per agent, every shared-guidance file shared, no planning agent naming another guide."""
+"""The AGENTS table: one guide per agent, every shared-guidance file shared, no planning agent naming another guide,
+no guide written for whoever dispatches the call."""
 import os
 
 from pd.data.agents import AGENTS
@@ -40,4 +41,13 @@ def test_planning_agent_files_name_no_other_guide():
         for path in (guide, *shared):
             text = read(path)
             found = sorted(name for name in others if name in text)
+            assert not found, (kind, os.path.basename(path), found)
+
+
+def test_what_an_agent_is_given_never_tells_it_to_pass_the_work_on():
+    # Codex reviewers followed "Give this file to a new subagent" and routed and started a reviewer of their own
+    for kind, (guide, shared) in AGENTS.items():
+        for path in (guide, *shared):
+            text = read(path).lower()
+            found = [words for words in ("give this file", "subagent", "select-models.py") if words in text]
             assert not found, (kind, os.path.basename(path), found)

@@ -1,11 +1,13 @@
 """Models.call on a codex pair: the typed answer and usage of a finished turn, the own usage of a resumed or
-forked step, the watchdog's stop, a refusal, a failed command's feed line."""
+forked step, no subagents, the watchdog's stop, a refusal, a failed command's feed line."""
 
 import json
 import shlex
+from types import SimpleNamespace
 
 import pytest
 
+from pd.effects import codex
 from pd.effects.fakes import FakeClock, FakeRunner, Spawn
 from pd.effects.models import Models
 from pd.effects.system import Completed
@@ -87,6 +89,13 @@ def test_step_after_totals_it_cannot_subtract_has_unknown_usage(tmp_path):
     result, totals = step(tmp_path, "2", {"mode": "resume", "after": str(tmp_path / "1")}, (26564, 13240, 42))
     assert (result.exit, result.tokens, result.cost) == (0, "unknown", "unknown")
     assert (totals["tokens"], totals["cost"]) == (26606, "unknown")
+
+
+@pytest.mark.parametrize("mode, given", [(None, 1), ("new", 1), ("resume", 0), ("fork", 0)])
+def test_a_new_codex_thread_gets_no_subagents(tmp_path, mode, given):
+    # codex-cli 0.179.0 keeps the choice for a thread's later steps, and exits 1 when they are given the option
+    cmd = codex.command(PAIR, SimpleNamespace(mode=mode, parent=THREAD), "workspace-write", str(tmp_path), str(tmp_path))
+    assert cmd.count("--no-subagents") == given
 
 
 def test_stalled_codex_call_ends_with_the_watchdog_exit(tmp_path):

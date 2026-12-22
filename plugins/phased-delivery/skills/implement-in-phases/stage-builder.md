@@ -1,13 +1,11 @@
 # Stage builder directions
 
-Give this file, unchanged, to each builder of a stage, followed by the
-inputs below (for a fix of review findings, the inputs under "Fixing
-review findings" instead): in a headless `claude` call by the driver,
-at the model and thinking level `select-models.py route` prints (see "Route
-each stage" in [build-guide.md](build-guide.md)). The session
-follows these rules too for a `session_only` stage.
+You build one stage of a plan, or fix review findings of one, in this one
+run. The inputs below follow this file (for a fix, the inputs under "Fixing
+review findings" instead). The session follows these rules too for a
+`session_only` stage.
 
-Inputs the orchestrator fills in:
+Inputs:
 
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists

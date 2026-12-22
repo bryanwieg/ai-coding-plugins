@@ -45,7 +45,8 @@ def child_env() -> dict:
 def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
     """The codex exec command of pair in repo, the prompt read from stdin; step is the call's session step and mode
     its sandbox, read-only in place of workspace-write when pair's tools hold neither Edit nor Write. A json_schema is
-    written in its strict form to folder/schema.json for --output-schema."""
+    written in its strict form to folder/schema.json for --output-schema. A new thread gets no subagent tools, and
+    its resumed and forked steps keep that; codex refuses the option for them."""
     trust = ["--dangerously-bypass-hook-trust"] if mode == "danger-full-access" else []
     schema = []
     if "json_schema" in pair:
@@ -57,7 +58,7 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
     return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", "read-only" if reads_only else mode,
             "--cd", repo, *trust,
             "-m", pair["model"], "-c", f"model_reasoning_effort={pair['effort']}", *schema,
-            *([] if step.mode else ["--ephemeral"]), *session, "-"]
+            *([] if step.mode else ["--ephemeral"]), *([] if session else ["--no-subagents"]), *session, "-"]
 
 
 def denied_note(pair: dict) -> str:
