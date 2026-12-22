@@ -100,14 +100,31 @@ def file_read(top, args):
 
 def bash_reads(top, command):
     """([(path, first, last)] of lines a shell command printed, tests it ran); a 'cd' moves where paths start."""
-    here, reads, runs = top, [], 0
+    here, reads, runs, piped = top, [], 0, []
     for words, out_on, _ in commands(command):
+        words = bare(words)
+        if not words:
+            continue
         if words[0] == "cd" and len(words) > 1:
             here = os.path.join(here, words[1])
         runs += tested(words)
-        for path, a, z in [] if out_on else read_by(words):
-            reads += span(top, os.path.join(here, path), a, z)
+        found = read_by(words, piped) if not out_on else []
+        piped = read_by(words) if out_on == "pipe" and not piped and words[0] in ("cat", "nl") else []
+        for path, a, z in found:
+            reads += _read_span(top, os.path.join(here, path), (a, z))
     return reads, runs
+
+
+def _read_span(top, path, bounds):
+    a, z = bounds
+    if z in ("head", "tail"):
+        size = length(path)
+        if size is None:
+            return []
+        n = int(a)
+        first = n if a.startswith("+") else max(1, size - n + 1)
+        a, z = (1, n) if z == "head" else (first, size)
+    return span(top, path, a, z)
 
 
 def outside(read, excerpts):
@@ -146,7 +163,8 @@ def span(top, path, first, last):
     key = full if rel == ".." or rel.startswith("../") else rel
     if size is None:
         return [] if last is None else [(key, first, last)]
-    return [(key, first, size if last is None else min(last, size))]
+    end = size if last is None else min(last, size)
+    return [(key, first, end)] if first <= end else []
 
 
 def commands(text):
@@ -193,12 +211,36 @@ def tested(words):
     return int(name in ("pytest", "py.test", "phpunit") or [name, *rest[:1]] in RUNS or [name, *rest[:2]] == ["npm", "run", "test"])
 
 
-def read_by(words):
+def read_by(words, piped=()):
     """(path, first, last or None for the file's last line) of each file a 'sed -n' range or a plain 'cat' prints."""
-    if words[0] == "sed" and len(words) > 3 and words[1] == "-n":
+    if piped and (len(piped) != 1 or words[0] not in ("sed", "head", "tail")):
+        return []
+    if words[0] == "sed" and len(words) > 2 and words[1] == "-n":
         m = re.fullmatch(r"(\d+)(?:,(\d+|\$))?p", words[2])
         last = None if not m or m.group(2) == "$" else int(m.group(2) or m.group(1))
-        return [(p, int(m.group(1)), last) for p in words[3:]] if m else []
-    if words[0] == "cat" and not any(w.startswith("-") for w in words[1:]):
+        paths = words[3:] if not piped else []
+        if piped and len(words) == 3:
+            paths = [p[0] for p in piped]
+        return [(p, int(m.group(1)), last) for p in paths] if m else []
+    if words[0] in ("head", "tail"):
+        return _ends(words, piped)
+    if words[0] == "nl" and words[1:2] == ["-ba"]:
+        words = ["nl", *words[2:]]
+    if words[0] in ("cat", "nl") and not any(w.startswith("-") for w in words[1:]):
         return [(p, 1, None) for p in words[1:]]
     return []
+
+
+def _ends(words, piped):
+    args, count = words[1:], "10"
+    if args and args[0] == "-n":
+        if len(args) < 2:
+            return []
+        count, args = args[1], args[2:]
+    elif args and args[0].startswith("-"):
+        count, args = args[0][2:] if args[0].startswith("-n") else args[0][1:], args[1:]
+    if not re.fullmatch(r"\+?\d+", count) or any(p.startswith("-") for p in args):
+        return []
+    if piped:
+        args = [piped[0][0]] if not args else []
+    return [(p, count, words[0]) for p in args]
