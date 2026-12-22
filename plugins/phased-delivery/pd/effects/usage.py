@@ -1,4 +1,4 @@
-"""Claude's and Codex's usage readings: keep model calls under a share of the 5-hour and weekly windows, waiting on a Clock."""
+"""Claude's and Codex's usage readings: the 5-hour and weekly windows, and why a tool refused a call."""
 
 import datetime
 import glob
@@ -8,7 +8,7 @@ import select
 import subprocess
 import time
 
-from pd.effects.system import ENTRYPOINT, Clock
+from pd.effects.system import ENTRYPOINT
 from pd.rules.usage import usage_screen
 
 LIMIT = 95.0
@@ -156,21 +156,6 @@ def rejected(stream: str) -> dict | None:
     key = max(windows, key=lambda k: windows[k][0])
     used, resets = windows[key]
     return {"window": WINDOWS[key], "used": used, "resets_at": resets}
-
-
-def wait_under_limit(tool: str, streams: list[str], clock: Clock, say) -> None:
-    """Wait for the refused call's tool to be below LIMIT before trying it again."""
-    name = "Codex" if tool == "codex" else "Claude"
-    while True:
-        now = clock.now()
-        hit = _codex_over(now) if tool == "codex" else over(streams, LIMIT, now)
-        if not hit:
-            return
-        window, used, resets = hit
-        at = datetime.datetime.fromtimestamp(resets, datetime.UTC)
-        say(f"{name}'s {window} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
-        clock.sleep(max(60.0, resets - clock.now() + 60))
-        streams = []  # a reset makes the old streams' readings stale; the status line or the next call reads anew
 
 
 CODEX_TIMEOUT = 20  # seconds; the app server answers at once
