@@ -267,7 +267,8 @@ parallel. For each:
      `CLAUDE_BUILD_STALL` seconds while the model worked or a command ran):
      the call's folder is kept as `NN-label.stalled-K`, its edits are
      undone and it runs once more in a new folder, not as a try of the
-     pair; a second stall halts `stalled`. Exit 10 (no
+     pair; a second stall moves the call to the other tool, as a refusal
+     does, and halts `stalled` when that tool is out. Exit 10 (no
      progress for `CLAUDE_BUILD_TASK_STALL` seconds while a background task
      was listed, or the call's third hung command) halts `stalled` at once,
      with the verdict and the `stall.md` path. This exit 10 is

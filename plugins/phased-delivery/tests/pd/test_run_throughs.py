@@ -242,12 +242,15 @@ def test_a_phase_runs_to_its_end_on_codex_when_claude_cannot_take_calls(tmp_path
 
 
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_a_refused_build_moves_to_codex_without_counting_an_attempt(tmp_path, claude_first):
+@pytest.mark.parametrize("ends, exit, attempts", [
+    ([refused_for_usage()], 1, [("codex", "accepted")]),
+    ([{"exit": 7}, {"exit": 7}], 7, [("claude-code", "error"), ("codex", "accepted")]),
+], ids=["out-of-quota", "stalled-twice"])
+def test_a_build_its_tool_cannot_finish_moves_to_codex(tmp_path, claude_first, ends, exit, attempts):
     repo = make_repo(tmp_path)
     table = claude_first(repo, repo / PLAN_DIR, TABLE)
-    result = drive(repo, [HAPPY[0], refused_for_usage(), *HAPPY[1:]], table=table)
+    result = drive(repo, [HAPPY[0], *ends, *HAPPY[1:]], table=table)
     assert result.returncode == 0, result.stdout + result.stderr
-    attempts = read(repo, "01.1.json")["record"]["attempts"]
-    assert [x["tool"] for x in attempts] == ["codex"]
+    assert [(x["tool"], x["result"]) for x in read(repo, "01.1.json")["record"]["attempts"]] == attempts
     runs = read(repo, "phase.json")["record"]["runs"]
-    assert [(x["tool"], x["exit"]) for x in runs if x["result"] == "moved"] == [("claude-code", 1)]
+    assert [(x["tool"], x["exit"]) for x in runs if x["result"] == "moved"] == [("claude-code", exit)]

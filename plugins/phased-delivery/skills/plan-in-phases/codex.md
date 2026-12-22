@@ -55,6 +55,7 @@ choice, or from its newest session log when the server gives none.
 | `model-refused` | the account does not offer the row's model | with the run | remove the model from the claude-code entry of models-available.json, then rerun select-models.py | remove the model from the codex entry of models-available.json, then rerun select-models.py |
 | `exhausted` | a call was refused for usage | at the window's reset | wait for the reset | wait for the reset |
 | `at-limit` | a window is 95 percent used or more | at the window's reset | wait for the reset | wait for the reset |
+| `stalled` | a call stalled twice and the other tool was not out | after 15 minutes | read the call's stall.md | read the call's stall.md |
 | `no-row` | `models-available.json` offers no standard row of the tool | at a later reading | none | none |
 | `sandbox` | Codex's own sandbox cannot start | with the run | does not occur | CODEX_BUILD_SANDBOX=danger-full-access |
 

@@ -48,6 +48,15 @@ def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
     return pair | routed
 
 
+def refused(ctx, tool: str, exit: int, folder: str, stalls: int) -> dict | None:
+    """tool_refusal's answer; a stall after stalls earlier ones is a refusal too while the other tool is not out."""
+    refusal = tool_refusal(tool, exit, folder)
+    if refusal or exit != 7 or not stalls:
+        return refusal
+    free = [name for name, status in ctx.tools.status().items() if name != tool and status.reason is None]
+    return {"reason": "stalled", "resets_at": None, "message": "the call stalled twice"} if free else None
+
+
 def call_folder(work: str, label: str) -> str:
     """The next call folder in work: numbered by the entries named NN-..., so the run's claude-config shifts no
     number."""
@@ -63,8 +72,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     edited, folder, started, seconds, session (the attempt session, None with no session), denied (the denied paths
     it reached), pair (the pair that ran), ...counts}.
 
-    A first stall is undone, recorded as what with flags, and rerun. A refusal is undone and rerouted, starting a
-    new session if one was requested.
+    A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
+    tool is not out, is undone and rerouted, starting a new session if one was requested.
     Raises Halt stalled, no-tool, or record-changed when the call changed a record."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
@@ -143,17 +152,18 @@ def _tries(ctx, job, present):
     """((result, timing, job), the guard's baseline) of the call's last try."""
     folder = job["folder"]
     before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
+    earlier = 0  # the stalls on the tools the call has left
     while True:
         os.makedirs(folder)
         result, timed = _one(ctx, job)
         pair = job["pair"]
-        refusal = tool_refusal(pair["tool"], result.exit, folder)
-        verdict = call_verdict(result.exit, stalls, result.exit == 10, refusal)
+        refusal = refused(ctx, pair["tool"], result.exit, folder, stalls - earlier)
+        verdict = call_verdict(result.exit, stalls - earlier, result.exit == 10, refusal)
         if verdict == "done":
             return (result, timed, job), before
         _undo(ctx, before, present)
         if verdict == "moved":
-            refusals += 1
+            refusals, earlier = refusals + 1, stalls
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
             why = f"{job['label']}: {pair['tool']} {refusal['reason']}"
             record_charged(ctx, "moved", pair, {"exit": result.exit, "tokens": result.tokens, "cost": result.cost,
@@ -165,7 +175,7 @@ def _tries(ctx, job, present):
         record_charged(ctx, job["what"], job["pair"], {"exit": result.exit, "tokens": UNKNOWN, "cost": UNKNOWN,
                                                        **timed, **_counts(result)}, job["flags"])
         before = _plan_docs(ctx.plan_dir)  # the guard's baseline now holds that record
-        _stall_halt(job, verdict, stalls)
+        _stall_halt(job, verdict, stalls - earlier)
         stalls += 1
         os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
 

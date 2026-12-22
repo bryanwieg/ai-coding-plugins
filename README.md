@@ -867,6 +867,7 @@ one's fix for both tools:
 | `model-refused` | the account does not offer the row's model | with the run |
 | `exhausted` | a call was refused for usage | at the window's reset |
 | `at-limit` | a window is 95 percent used or more | at the window's reset |
+| `stalled` | a call stalled twice and the other tool was not out | after 15 minutes |
 | `no-row` | `models-available.json` offers no standard row of the tool | at a later reading |
 | `sandbox` | Codex's own sandbox cannot start | with the run |
 
@@ -874,7 +875,8 @@ one's fix for both tools:
 The feed says `TOOL unavailable: REASON; returns TIME; fix: FIX` once per tool
 and reason, without `returns` when no time is known, and nothing for `off`.
 
-When a tool refuses a call, the driver undoes what the call changed, marks the
+When a tool refuses a call, or a call stalls twice on it while the other tool is
+not out, the driver undoes what the call changed, marks the
 tool out and runs the work again as a new session with the full input on the
 tool the choice then gives. The feed says `LABEL moved: TOOL REASON, returns
 TIME; again on TOOL MODEL EFFORT`. The refused call is recorded as `moved` with

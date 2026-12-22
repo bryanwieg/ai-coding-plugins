@@ -130,8 +130,8 @@
                 "unavailable": {"anyOf": [
                   {"enum": [null, "off", "not-installed", "signed-out", "cannot-run", "exhausted", "at-limit", "sandbox", "no-row"]},
                   {"type": "object", "additionalProperties": false, "properties": {
-                    "claude-code": {"enum": ["off", "not-installed", "signed-out", "cannot-run", "exhausted", "at-limit", "no-row", "model-refused"]},
-                    "codex": {"enum": ["off", "not-installed", "signed-out", "cannot-run", "exhausted", "at-limit", "no-row", "model-refused", "sandbox"]}}}]}}},
+                    "claude-code": {"enum": ["off", "not-installed", "signed-out", "cannot-run", "exhausted", "at-limit", "no-row", "model-refused", "stalled"]},
+                    "codex": {"enum": ["off", "not-installed", "signed-out", "cannot-run", "exhausted", "at-limit", "no-row", "model-refused", "stalled", "sandbox"]}}}]}}},
             "routed": {"type": "object", "additionalProperties": false, "required": ["name", "needs", "dims"],
               "properties": {"name": {"type": "string"},
                 "needs": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0},

@@ -253,3 +253,26 @@ def test_revise_clears_the_driver_mark_of_a_changed_brief(tmp_path, monkeypatch)
     calls.call(ctx, ask(kind="revise", label="revise-01", sid=None, keep_briefs=False), PAIR)
     records = [json.loads((phase / f"{n}.json").read_text())["record"] for n in ("01.1", "01.2")]
     assert seen == [False, False] and records == [{}, {"brief_by": "driver"}]
+
+
+@pytest.mark.parametrize("exit, stalls, codex, reason", [
+    (7, 1, None, "stalled"), (7, 0, None, None), (7, 1, "at-limit", None), (10, 1, None, None)],
+    ids=["second-stall", "first-stall", "other-tool-out", "background-task"])
+def test_a_second_stall_is_a_refusal_while_the_other_tool_can_take_the_call(tmp_path, exit, stalls, codex, reason):
+    (tmp_path / "stream.jsonl").write_text("")
+    status = {"claude-code": SimpleNamespace(reason=None), "codex": SimpleNamespace(reason=codex)}
+    ctx = SimpleNamespace(tools=SimpleNamespace(status=lambda: status))
+    refusal = calls.refused(ctx, "claude-code", exit, str(tmp_path), stalls)
+    assert (refusal and refusal["reason"]) == reason
+
+
+def test_a_call_moved_after_two_stalls_is_rerun_after_a_first_stall_on_the_new_tool(tmp_path, monkeypatch):
+    ctx, *_ = make_ctx(tmp_path, monkeypatch, [lambda folder: (7, "")] * 3 + [done])
+    status = {tool: SimpleNamespace(reason=None, until=None) for tool in ("claude-code", "codex")}
+    ctx.tools = SimpleNamespace(status=lambda: status, mark_out=lambda *a: None)
+    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held: ("codex", {**PAIR["split"], "tool": "codex"}))
+    ctx.routing = SimpleNamespace(route=lambda role, needs, steps, tool: {**PAIR, "tool": tool}, charge=lambda *a: None)
+    assert calls.call(ctx, ask(), PAIR)["exit"] == 0
+    assert [pair["tool"] for pair in ctx.models.pairs] == ["claude-code"] * 2 + ["codex"] * 2
+    kept = sorted(p.name.partition("build-01.1")[2] for p in Path(ctx.work).glob("*-build-01.1*"))
+    assert kept == ["", ".rejected-1", ".stalled-1", ".stalled-2"]

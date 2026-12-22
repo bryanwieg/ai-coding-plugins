@@ -407,10 +407,13 @@ def test_brief_call_prompt_carries_the_plan_slice_and_the_phase_stages(repo):
 
 
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_a_refused_outline_call_is_drafted_again_on_codex(repo, claude_first):
+@pytest.mark.parametrize("ends, earlier", [
+    ([refused_for_usage()], []), ([{"exit": 7}, {"exit": 7}], [("claude-code", "stalled", "draft")]),
+], ids=["out-of-quota", "stalled-twice"])
+def test_an_outline_call_its_tool_cannot_finish_is_drafted_again_on_codex(repo, claude_first, ends, earlier):
     table = claude_first(repo, repo / "plan", TABLE)
-    steps = [LEVEL1, refused_for_usage(), outline(P1), outline("02-p/")]
+    steps = [LEVEL1, *ends, outline(P1), outline("02-p/")]
     plan(repo, steps, "--size", "quick", "--table", str(table))
     runs = [r for r in planning(repo)["runs"] if (r["layer"], r["phase"]) == ("outline", "01")]
     assert [(r["tool"], r["result"], r["step"]) for r in runs] == [
-        ("claude-code", "moved", "draft"), ("codex", "accepted", "draft")]
+        *earlier, ("claude-code", "moved", "draft"), ("codex", "accepted", "draft")]

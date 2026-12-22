@@ -5,12 +5,11 @@ import os
 
 from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
 from pd.effects.commands import write
-from pd.effects.usage import tool_refusal
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.rules.split import choice_line
 from pd.render.feed import feed_label
-from pd.services.calls import call_folder, call_limits, following
+from pd.services.calls import call_folder, call_limits, following, refused
 from pd.services.run_context import Halt, plan_rel, restore, say, utc
 from pd.services.run_phase import load_json, save_json
 
@@ -35,8 +34,8 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     none, which a retry must not resume.
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it, as does each denied
-    path a codex call reached; outside holds both, denied the latter. A first stall reruns, a second stall raises
-    Halt stalled. Each try is appended to planning.json, its gate and findings None for the driver's gate to fill.
+    path a codex call reached; outside holds both, denied the latter. A first stall reruns; a second is a
+    refusal while the other tool is not out, else it raises Halt stalled. Each try is appended to planning.json, its gate and findings None for the driver's gate to fill.
 
     A call its tool refused is not rerun: its folder is kept as <folder>.rejected-1, its changes undone without
     rejecting it, and its result `moved` comes with label (the call's label) and refusal (tool_refusal's answer).
@@ -113,7 +112,7 @@ def _tries(ctx, job):
         os.makedirs(folder)
         result, timed = _one(ctx, job)
         outside = _undo(ctx, before)
-        refusal = tool_refusal(job["pair"]["tool"], result.exit, folder)
+        refusal = refused(ctx, job["pair"]["tool"], result.exit, folder, stalls)
         verdict = call_verdict(result.exit, stalls, result.exit == 10, refusal)
         if verdict == "done":
             return result, {**timed, "outside": outside, "folder": folder, "refusal": None}
