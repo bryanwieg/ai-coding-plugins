@@ -115,7 +115,8 @@ the tool offers:
 
 - `build` (a stage's build and its fixes) takes the cheapest standard row
   meeting every need, or the top standard row when none does. `--up N` and
-  `--down N` move that many ladder steps; a second step up past opus high
+  `--down N` move that many ladder steps; a second step up
+  past the tool's top standard row (opus high on Claude)
   takes the cheapest premium row meeting the needs, when the weekly premium
   budget has room.
 - `review` (the phase review) takes the cheapest standard row rated
@@ -139,15 +140,17 @@ the tool offers:
   table's `plan_pair` and `outline_pair` in `build.json` pin their rows. Their
   calls have a 1M token cap.
 - `prepare` (the phase prepare review) takes the build pick for the highest of
-  each need across the phase's stages one ladder step down, never below sonnet
-  high; `brief` (a stage's brief call, see Planning by layers) takes the build
-  pick on that stage's own needs when it is at step 0, else sonnet high;
+  each need across the phase's stages one ladder step down, never below
+  step 1's high row (sonnet high on Claude); `brief` (a stage's brief call, see Planning by layers) takes the build
+  pick on that stage's own needs when it is at step 0, else step 1's high
+  row (sonnet high on Claude);
   `revise` takes the cheapest standard row rated comprehension 2
   and context 2, whatever built the stage.
 
 A step-0 pick takes the fast row (sonnet medium) while the week's usage leaves
 room, else haiku high: the weekly percent left, from the newest usage reading
-(the status line's `claude-usage.json` or a recent call's rate-limit event),
+(the newest of `claude -p /usage`, the status line's `claude-usage.json` and
+a recent call's rate-limit event),
 must be at least 40 times the part of the week still to run, so the room asked
 for falls to 0 at the reset. With no reading it takes the cheap row. The fast row follows Claude's week
 and Claude's readings; Codex has no fast row.
