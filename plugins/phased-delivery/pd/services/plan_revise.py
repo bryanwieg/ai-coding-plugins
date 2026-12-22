@@ -45,8 +45,7 @@ def items_call(ctx, call: dict, items: list, after: str) -> tuple[dict | None, d
     if pair["tool"] != draft["tool"]:
         return None, pair
     # The router's top role can change picks as the premium cap falls.
-    pick = {key: value for key, value in draft.items() if key != "split"}
-    continued = {**pick, "split": pair["split"]} if "split" in pair else pick
+    continued = {**draft, "split": pair["split"]}
     lines = [f"- Layer: {layer}", "- Step: items", *_bullets("Items", items)]
     ask = {"layer": layer, "phase": phase, "stage": None, "inputs": lines, "step": "items", "after": after}
     return planner_call(ctx, ask, continued), continued
