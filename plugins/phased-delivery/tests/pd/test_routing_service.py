@@ -27,7 +27,7 @@ def plan(tmp_path):
 
 def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     """The /usage week meters gate Fable: the whole week ahead of pace, or the Fable week at its limit, turns it off;
-    a reading is kept SCREEN_KEEP seconds."""
+    the run's tools keep a reading SCREEN_KEEP seconds."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     now = [1000.0]

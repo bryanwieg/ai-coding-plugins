@@ -7,7 +7,7 @@ import pytest
 from pd.effects import usage
 from pd.effects.fakes import FakeClock
 from pd.render.report import builds_line
-from pd.services import calls, split
+from pd.services import calls, split, tools
 from pd.services.run_context import Halt
 
 NOW = 1_000_000.0
@@ -21,17 +21,20 @@ def run_split(monkeypatch, *, env=None, build_tool=None, entry=True, reading=(No
     """build_split's answer, or the Halt it raises, for Claude at 60% used with half its window left, Codex's reading
     (reason, used percent) and the stage's last attempt tool."""
     monkeypatch.delenv("AI_CODEX", raising=False)
+    monkeypatch.delenv("AI_CLAUDE", raising=False)
     if env:
         monkeypatch.setenv("AI_CODEX", env)
     reason, used = reading
     monkeypatch.setattr(split, "_codex_entry", lambda ctx: entry)
     monkeypatch.setattr(split, "_rows", lambda ctx, tool: ROWS[tool])
-    monkeypatch.setattr(usage, "newest", lambda streams: (None, {"five_hour": (60, HALF)}))
+    monkeypatch.setattr(tools, "offered_rows", lambda available, table, tool: ROWS[tool])
+    monkeypatch.setattr(usage, "status_line_reading", lambda: (NOW, {"five_hour": (60, HALF)}))
     monkeypatch.setattr(usage, "codex_reading", lambda now: (reason, {} if used is None else {"five_hour": (used, HALF)}))
     attempts = [] if last is None else [{"tool": last}]
     monkeypatch.setattr(split, "read_stages", lambda ctx: {"01.1": {"record": {"attempts": attempts}}})
-    ctx = SimpleNamespace(settings={"build_tool": build_tool} if build_tool else {}, clock=FakeClock(NOW), work="w",
-                          plan_dir="p", routing=SimpleNamespace(table="t"))
+    ctx = SimpleNamespace(settings={"build_tool": build_tool} if build_tool else {}, clock=FakeClock(NOW),
+                          plan_dir="p", routing=SimpleNamespace(table="t"),
+                          tools=tools.RunTools("a", "t", "w", FakeClock(NOW)))
     return split.build_split(ctx, "01.1", pinned)
 
 
@@ -81,11 +84,14 @@ def test_feed_says_unavailable_once_and_the_split_line_names_its_key(monkeypatch
     monkeypatch.setattr(calls, "stage_load", lambda *a: {"needs": {}, "dims": {"change_lines": 1}})
     monkeypatch.setattr(calls, "phase_record", lambda ctx: {"start_commit": "c"})
     monkeypatch.setattr(calls, "prompt_tokens", lambda text: 1)
-    ctx = SimpleNamespace(git=None, routing=SimpleNamespace(
+    untils = iter([None, NOW])
+    run_tools = SimpleNamespace(status=lambda: {CODEX: tools.ToolStatus(None, next(untils), {})})
+    ctx = SimpleNamespace(git=None, tools=run_tools, routing=SimpleNamespace(
         premium_cap=lambda: 1.0, route=lambda *args: routed.append(args) or {"tool": args[-1] if len(args) > 3 else CLAUDE}))
     pairs = [calls.stage_pair(ctx, "01.1", {}, [], {}) for _ in range(5)]
     assert said == ["codex unavailable: signed-out; fix: codex login --device-auth",
-                    "codex unavailable: cannot-run; fix: codex logout && codex login --device-auth"]
+                    "codex unavailable: cannot-run; returns 1970-01-12 13:46 UTC; "
+                    "fix: codex logout && codex login --device-auth"]
     assert [len(args) for args in routed] == [3, 3, 3, 3, 4]
     assert [("split" in p) for p in pairs] == [False, False, False, False, True]
 

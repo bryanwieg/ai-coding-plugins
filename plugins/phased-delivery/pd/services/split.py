@@ -2,9 +2,8 @@
 
 import os
 
-import pd.effects.usage as usage
 from pd.rules.split import TOOLS, figure, split_tool, unavailable_line
-from pd.services.models import load_available, offered_rows, recent_streams
+from pd.services.models import load_available, offered_rows
 from pd.services.run_context import Halt, read_stages
 
 CLAUDE, CODEX = TOOLS
@@ -25,12 +24,13 @@ def build_split(ctx, sid: str, pinned: str | None) -> tuple[str, dict | None, st
     forced, key = _forced(pin_rows, pinned, build_tool)
     if not off and not entry and forced != CODEX:
         return CLAUDE, None, None
-    now = ctx.clock.now()
-    reason, windows = ("off", {}) if off else _candidacy(entry, codex_rows, now)
-    _halt_forced(reason, forced, key)
+    status = ctx.tools.status()
+    reason = status[CODEX].reason
+    _halt_forced(status[CODEX], forced, key)
     if reason not in (None, *WEIGHED):
         return CLAUDE, None, reason
-    figures = {CLAUDE: _claude_figure(ctx, now), CODEX: None if off else figure(windows, now)}
+    now = ctx.clock.now()
+    figures = {CLAUDE: figure(status[CLAUDE].windows, now), CODEX: None if off else figure(status[CODEX].windows, now)}
     candidates = [CLAUDE] if reason else list(TOOLS)
     kept = _kept(ctx, sid)
     tool = split_tool(figures, candidates, forced if forced in candidates else None, kept)
@@ -39,15 +39,11 @@ def build_split(ctx, sid: str, pinned: str | None) -> tuple[str, dict | None, st
     return tool, record, reason
 
 
-def _halt_forced(reason, forced, key):
+def _halt_forced(codex, forced, key):
     """Halts codex-unavailable when key forces Codex and Codex is no candidate for a reason other than off."""
-    if reason and reason != "off" and forced == CODEX:
-        raise Halt("codex-unavailable", f"build.json {key} requires codex; {unavailable_line(CODEX, reason, None)}")
-
-
-def _claude_figure(ctx, now):
-    reading = usage.newest(recent_streams(ctx.work))
-    return figure(reading[1] if reading else {}, now)
+    if codex.reason and codex.reason != "off" and forced == CODEX:
+        line = unavailable_line(CODEX, codex.reason, codex.until)
+        raise Halt("codex-unavailable", f"build.json {key} requires codex; {line}")
 
 
 def _codex_entry(ctx) -> bool:
@@ -79,12 +75,3 @@ def _kept(ctx, sid):
     attempts = read_stages(ctx)[sid]["record"].get("attempts", [])
     tool = attempts[-1].get("tool") if attempts else None
     return tool if tool in TOOLS else None
-
-
-def _candidacy(entry, codex_rows, now):
-    """(the reason Codex is no candidate, else None; Codex's windows)."""
-    if not entry:
-        return "no-row", {}
-    reason, windows = usage.codex_reading(now)
-    at_limit = any(used >= usage.LIMIT and resets > now for used, resets in windows.values())
-    return reason or (not codex_rows and "no-row") or (at_limit and "at-limit") or None, windows

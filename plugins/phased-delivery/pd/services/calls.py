@@ -350,7 +350,7 @@ def _say_unavailable(ctx, reason):
     """Says reason's unavailable line the first time in the run; off says none."""
     said = getattr(ctx, "codex_said", frozenset())
     if reason not in (None, "off", *said):
-        say(unavailable_line(CODEX, reason, None))
+        say(unavailable_line(CODEX, reason, ctx.tools.status()[CODEX].until))
         ctx.codex_said = said | {reason}
 
 

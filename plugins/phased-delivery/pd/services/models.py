@@ -49,7 +49,6 @@ class Routing:
         self.allow_fable = allow_fable
         self.work = work
         self.tools = tools
-        self.screen = (-math.inf, {})  # (read at, the /usage reading)
 
     def stale(self) -> str | None:
         """Why models.md no longer matches the table's fingerprint, or None when it does."""
@@ -69,7 +68,7 @@ class Routing:
         if self.allow_fable:
             return math.inf
         now = Clock().now()
-        used, resets_at, fable = self.week(now)
+        used, resets_at, fable = self.tools.week()
         record = load_week(fable_path(), resets_at)
         phases = 1 if self._planning() else len(load_json(os.path.join(self.plan_dir, "plan.json"))["phases"])
         here = self._where()
@@ -80,20 +79,10 @@ class Routing:
             print(f"{feed_label('driver')} {why}", file=sys.stderr, flush=True)
         return cap
 
-    def week(self, now: float) -> tuple[float | None, float | None, float | None]:
-        """(the whole week's percent used, its reset time, the Fable week's percent used), the one reading both the
-        Fable gate and a step-0 pick's fast row route on: /usage, read again once SCREEN_KEEP seconds old, which counts use
-        by any session or tool; else the newest status line or stream reading, with no Fable figure."""
-        if now - self.screen[0] >= SCREEN_KEEP:
-            self.screen = (now, usage.screen_reading(now))
-        screen = self.screen[1]
-        used, resets_at = screen.get("seven_day") or week_reading(recent_streams(self.work))
-        return used, resets_at, screen.get("fable_week", (None, None))[0]
-
     def route(self, role: str, needs: dict, request: dict, tool: str = "claude-code") -> dict:
         """The pair for role with needs and request among tool's rows, as pd.cli.select_models route prints it."""
         rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table, tool)
-        return pair_for(rows, role, needs, request, self.week(Clock().now())[:2])
+        return pair_for(rows, role, needs, request, self.tools.week()[:2])
 
     def charge(self, pair: dict, cost: float | None, stage: str) -> None:
         """Charges a premium pair's cost for stage to the weekly Fable record; a cost unknown (None, a stall) is
