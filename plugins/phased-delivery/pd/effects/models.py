@@ -44,6 +44,7 @@ class CallResult(NamedTuple):
     session_id: str | None = None  # the claude session of a call given pair's session key
     cache_write: int | str = UNKNOWN  # cache creation tokens of every model
     cache: str | None = None  # the prompt cache lifetime the call ran with
+    denied: tuple[str, ...] = ()
 
 
 class _Step(NamedTuple):

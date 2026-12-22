@@ -11,6 +11,10 @@ OPS = set(";&|<>()\n")
 RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
 
 
+def opened_files(top: str, use: dict) -> list[str]:
+    raise NotImplementedError
+
+
 def measures(top, out):
     """{beyond_pack, test_runs} of the call whose folder is OUT, from its stream.jsonl; {} without one."""
     stream = os.path.join(out, "stream.jsonl")
