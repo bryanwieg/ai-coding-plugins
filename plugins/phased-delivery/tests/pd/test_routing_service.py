@@ -54,8 +54,8 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("offered, pick, why", [
-    (AVAILABLE["models"], "claude-fable-5-2", "has room, else the review pick, opus high"),
-    (AVAILABLE["models"][1:], "claude-opus-5-5", "no premium row is offered, the review pick"),
+    (AVAILABLE["models"], "claude-fable-5-2", "has room, else the top standard row, opus high"),
+    (AVAILABLE["models"][1:], "claude-opus-5-5", "no premium row is offered, the top standard row"),
 ])
 def test_models_md_top_row_names_the_premium_pick_and_the_review_pick(tmp_path, offered, pick, why):
     # the selector reads no plan's premium room, so the row never says there is none
@@ -76,7 +76,7 @@ def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name
     p = plan(tmp_path)
     kinds = ("comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", role,
-            "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
+            "--tool", "claude-code", "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
     select_models.main(argv)
     assert json.loads(capsys.readouterr().out)["name"] == name
 
@@ -91,7 +91,7 @@ def test_top_review_needs_wide_reading_and_three_concerns(comprehension, context
 def test_route_refuses_a_coding_need(tmp_path, capsys):
     p = plan(tmp_path)
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
-            "--needs", "coding:0,comprehension:0,context:0,thinking:0"]
+            "--tool", "claude-code", "--needs", "coding:0,comprehension:0,context:0,thinking:0"]
     with pytest.raises(SystemExit) as stopped:
         select_models.main(argv)
     assert stopped.value.code == 2
@@ -101,7 +101,7 @@ def route_build(tmp_path, capsys, needs, *more):
     p = plan(tmp_path)
     kinds = ("comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
-            "--needs", ",".join(f"{k}:{v}" for k, v in zip(kinds, needs)), *more]
+            "--tool", "claude-code", "--needs", ",".join(f"{k}:{v}" for k, v in zip(kinds, needs)), *more]
     select_models.main(argv)
     return json.loads(capsys.readouterr().out)
 

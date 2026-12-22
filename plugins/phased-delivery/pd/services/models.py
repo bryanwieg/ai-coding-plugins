@@ -216,7 +216,7 @@ def load_models(path: str) -> dict:
     return table
 
 
-def offered_rows(available_path: str, table_path: str, tool: str = "claude-code") -> list[dict]:
+def offered_rows(available_path: str, table_path: str, tool: str) -> list[dict]:
     """The table rows tool's entry offers, each with the tool's model name as tool_model."""
     available = next((e for e in load_available(available_path)["tools"] if e["tool"] == tool), None)
     if available is None:

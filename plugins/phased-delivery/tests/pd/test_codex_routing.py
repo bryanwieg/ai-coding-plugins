@@ -82,8 +82,9 @@ def test_models_md_adds_a_section_for_another_tool_the_file_offers(tmp_path, cap
     out = tmp_path / "models.md"
     run(capsys, "available", path, "--table", TABLE)
     select_models.main([path, "--out", str(out), "--table", TABLE])
-    assert [l for l in out.read_text().splitlines() if l.startswith("## ")] == ["## codex"]
-    section = out.read_text().split("\n## codex\n")[1]
+    assert [l for l in out.read_text().splitlines() if l.startswith("## ")] == ["## claude-code", "## codex"]
+    head, claude, section = out.read_text().split("\n## ")
+    assert "| Role |" not in head and "\nRows offered for claude-code:\n" in claude
     cells = [[c.strip() for c in line.strip("|").split("|")] for line in section.splitlines() if line.startswith("| build")]
     assert [c[:4] for c in cells] == [["build, needs 0", "gpt-6.1-terra", "low", "0"],
                                       ["build, needs 1", "gpt-6.1-terra", "medium", "1"],

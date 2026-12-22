@@ -1,11 +1,12 @@
 # Phase reviewer directions
 
 Give this file, unchanged, to a new subagent that reviews a built phase,
-followed by the inputs below. Use the pick `select-models.py route --role
-review` prints, or `--role top` when the driver's rule holds (a stage of
+followed by the inputs below. Use the pick `select-models.py route
+<plan>/models-available.json --tool <tool> --role review` prints, or the
+same command's with `--role top` when the driver's rule holds (a stage of
 the phase needs 2 on comprehension or context, and 3 or more on
-thinking), for the tool the router names (see
-[codex.md](../plan-in-phases/codex.md)). It must not be an agent that built any stage of the phase.
+thinking). `<tool>` is the tool the subagent runs on, `claude-code` or
+`codex` (see [codex.md](../plan-in-phases/codex.md)). It must not be an agent that built any stage of the phase.
 
 Inputs the orchestrator fills in:
 
