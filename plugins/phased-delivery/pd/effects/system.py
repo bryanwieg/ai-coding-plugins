@@ -133,16 +133,38 @@ class Git:
         self.top = os.path.abspath(top)
         self.runner = runner
 
-    def _git(self, *args: str) -> str:
+    def output(self, *args: str, stdin: str | None = None) -> str:
         """Git's output for args; a failure raises naming the command and git's message."""
-        r = self.runner.run(["git", "-C", self.top, *args], self.top)
+        r = self.runner.run(["git", "-C", self.top, *args], self.top, stdin=stdin)
         if r.code:
             raise RuntimeError(f"git {' '.join(args)}: {(r.err + r.out).strip()}")
         return r.out
 
     def head(self) -> str:
         """The commit HEAD names."""
-        return self._git("rev-parse", "HEAD").strip()
+        return self.output("rev-parse", "HEAD").strip()
+
+    def head_state(self) -> tuple[str, ...]:
+        """The branch HEAD is on and its commit, a part empty when there is none, as before a first commit."""
+        asked = (["symbolic-ref", "-q", "HEAD"], ["rev-parse", "-q", "--verify", "HEAD"])
+        return tuple(self.runner.run(["git", "-C", self.top, *args], self.top).out.strip() for args in asked)
+
+    def common_dir(self) -> str:
+        """The git directory that the repository's worktrees share."""
+        return os.path.join(self.top, self.output("rev-parse", "--git-common-dir").strip())
+
+    def index_file(self) -> str:
+        """The index file of this worktree."""
+        return os.path.join(self.top, self.output("rev-parse", "--git-path", "index").strip())
+
+    def untracked(self, *options: str) -> list[str]:
+        """The untracked paths, the ignored ones left out; with --ignored, those alone. A folder git cannot open
+        raises."""
+        args = ["ls-files", "-z", "--others", "--exclude-standard", *options]
+        r = self.runner.run(["git", "-C", self.top, *args], self.top)
+        if r.code or "could not open directory" in r.err:
+            raise RuntimeError(f"git ls-files: {r.err.strip()}")
+        return [p.rstrip("/") for p in r.out.split("\0") if p]
 
     def show(self, rev: str, path: str) -> str | None:
         """The file at path, relative to top, as rev has it; None when git fails or top is outside a repository."""
@@ -167,7 +189,7 @@ class Git:
 
     def changed_paths(self) -> list[str]:
         """The paths changed or untracked against HEAD, relative to top; ignored files left out."""
-        entries = iter(self._git("status", "--porcelain", "-z", "--untracked-files=all").split("\0"))
+        entries = iter(self.output("status", "--porcelain", "-z", "--untracked-files=all").split("\0"))
         found = []
         for entry in entries:
             if entry:
@@ -178,12 +200,12 @@ class Git:
 
     def diff(self, base: str, paths: list[str]) -> str:
         """The diff of paths from base to the working tree."""
-        return self._git("diff", base, "--", *paths)
+        return self.output("diff", base, "--", *paths)
 
     def patch(self, base: str, paths: list[str], options: tuple[str, ...] = ()) -> str:
         """The diff of paths from base to the working tree, each untracked path as a new file; options, such as
         --function-context, go before base. A failure raises `git diff BASE: <git's message>`."""
-        untracked = set(self._git("ls-files", "-z", "--others", "--exclude-standard", "--", *paths).split("\0"))
+        untracked = set(self.output("ls-files", "-z", "--others", "--exclude-standard", "--", *paths).split("\0"))
         # an untracked pathspec adds nothing to `git diff BASE`, and diffing every path makes a bad base fail
         diffs = [(["diff", *options, base, "--", *paths], 0)] if paths else []
         # --no-index exits 1 when the files differ
@@ -213,8 +235,9 @@ class Git:
         top = os.path.realpath(self.top)
         return where != top and os.path.commonpath([top, where]) == top
 
-    def _clear(self, path: str) -> None:
-        """Remove a path HEAD lacks: a registered worktree through git, so that git forgets it, then any leftover."""
+    def clear(self, path: str) -> None:
+        """Remove a path, a link not followed: a registered worktree through git, so that git forgets it, then any
+        leftover."""
         full = os.path.join(self.top, path)
         if os.path.isdir(full) and not os.path.islink(full):
             self.runner.run(["git", "-C", self.top, "worktree", "remove", "--force", "--", path], self.top)  # fails on a plain folder
@@ -232,37 +255,36 @@ class Git:
             if not self._inside(p):
                 failures.append(f"{given}: outside the repository")
             elif self.runner.run(["git", "-C", self.top, "cat-file", "-e", f"HEAD:{p}"], self.top).code == 0:
-                self._git("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
+                self.output("restore", "--source=HEAD", "--staged", "--worktree", "--", p)
             else:
-                self._git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)  # -f: staged by git mv, then edited
-                self._clear(p)
+                self.output("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)  # -f: staged by git mv, then edited
+                self.clear(p)
         return failures
 
     @contextmanager
     def worktree(self, commit: str) -> Iterator[str]:
         """A detached worktree of commit in a new folder under the git common dir, removed on leaving."""
         # not /tmp, which may forbid running programs, nor the working tree, where it would show as a change
-        self._git("worktree", "prune")  # an interrupted run's leftover would block the add
-        common = os.path.join(self.top, self._git("rev-parse", "--git-common-dir").strip())
-        where = tempfile.mkdtemp(prefix="pd-wt-", dir=common)
-        self._git("worktree", "add", "-q", "--detach", where, commit)
+        self.output("worktree", "prune")  # an interrupted run's leftover would block the add
+        where = tempfile.mkdtemp(prefix="pd-wt-", dir=self.common_dir())
+        self.output("worktree", "add", "-q", "--detach", where, commit)
         try:
             yield where
         finally:
-            self._git("worktree", "remove", "--force", where)
+            self.output("worktree", "remove", "--force", where)
 
     def commit(self, paths: list[str], message: str) -> str:
         """Commit paths with message; the new commit, short. With no paths, an empty commit of HEAD's tree."""
         if not paths:
             # made from HEAD's tree, so that paths staged by someone else stay out of it
-            self._git("update-ref", "HEAD", self._git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", message).strip())
-            return self._git("rev-parse", "--short", "HEAD").strip()
+            self.output("update-ref", "HEAD", self.output("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", message).strip())
+            return self.output("rev-parse", "--short", "HEAD").strip()
         # a deletion is left to commit's pathspec: git add fails on one already staged (git rm)
         present = [p for p in paths if os.path.lexists(os.path.join(self.top, p))]
         if present:
-            self._git("add", "-A", "--", *present)
-        self._git("commit", "-q", "-m", message, "--", *paths)
-        return self._git("rev-parse", "--short", "HEAD").strip()
+            self.output("add", "-A", "--", *present)
+        self.output("commit", "-q", "-m", message, "--", *paths)
+        return self.output("rev-parse", "--short", "HEAD").strip()
 
 
 class Tee:
