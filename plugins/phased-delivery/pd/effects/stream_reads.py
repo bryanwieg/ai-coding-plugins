@@ -12,7 +12,59 @@ RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["c
 
 
 def opened_files(top: str, use: dict) -> list[str]:
-    raise NotImplementedError
+    args = use.get("input") or {}
+    if use.get("name") == "Read":
+        paths = [args.get("file_path", "")]
+        return _existing(top, top, paths)
+    if use.get("name") != "Bash":
+        return []
+    here, found = top, []
+    for words, _, inputs in commands(args.get("command", "")):
+        run = bare(words)
+        if run and run[0] == "cd" and len(run) > 1:
+            here = os.path.join(here, run[1])
+        found.extend(_existing(top, here, [*_operands(run), *inputs]))
+    return list(dict.fromkeys(found))
+
+
+def _existing(top, here, paths):
+    found = [os.path.normpath(os.path.join(here, p)) for p in paths if p]
+    rel = [os.path.relpath(p, top) for p in found if os.path.isfile(p)]
+    return [p for p in rel if p != ".." and not p.startswith("../")]
+
+
+def _operands(words):
+    if not words:
+        return []
+    name = os.path.basename(words[0])
+    if name == "git" and words[1:2] == ["grep"]:
+        name, words = "grep", words[1:]
+    if name not in ("rg", "grep"):
+        return [w for w in words[1:] if not w.startswith("-")]
+    return _search_operands(name, words[1:])
+
+
+def _search_operands(name, words):
+    values = {"-e", "-f", "--regexp", "--file", "-A", "-B", "-C", "--after-context", "--before-context", "--context", "-m", "--max-count", "--glob", "-g", "--type", "-t", "--type-not", "-T", "--exclude", "--include", "--exclude-dir"}
+    if name == "rg":
+        values |= {"-r", "--replace", "--max-depth", "--iglob"}
+    operands, pattern, skip, ended = [], False, False, False
+    for word in words:
+        if skip:
+            skip = False
+        elif word == "--" and not ended:
+            ended = True
+        elif not ended and word.startswith("-") and word != "-":
+            key = word.split("=", 1)[0]
+            short = next(("-" + c for c in word[1:] if "-" + c in values), "") if not word.startswith("--") else ""
+            option = key if key in values else short
+            pattern |= option in ("-e", "-f", "--regexp", "--file") or word == "--files"
+            skip = bool(option and "=" not in word and (word == option or short and word.endswith(short[1])))
+        elif not pattern and not ended:
+            pattern = True
+        else:
+            operands.append(word)
+    return operands
 
 
 def measures(top, out):
@@ -49,7 +101,7 @@ def file_read(top, args):
 def bash_reads(top, command):
     """([(path, first, last)] of lines a shell command printed, tests it ran); a 'cd' moves where paths start."""
     here, reads, runs = top, [], 0
-    for words, out_on in commands(command):
+    for words, out_on, _ in commands(command):
         if words[0] == "cd" and len(words) > 1:
             here = os.path.join(here, words[1])
         runs += tested(words)
@@ -107,17 +159,19 @@ def commands(text):
         tokens = list(lex)
     except ValueError:
         return []
-    found, words, out_on, target = [], [], False, False
+    found, words, out_on, target, inputs = [], [], "", "", []
     for tok in tokens + [";"]:
         if set(tok) <= OPS and ("<" in tok or ">" in tok):
             fd = words.pop() if ">" in tok and words and words[-1].isdigit() else "1"
-            out_on, target = out_on or (">" in tok and fd == "1"), True
+            out_on, target = out_on or ("redirect" if ">" in tok and fd == "1" else ""), tok
         elif set(tok) <= OPS:
             if words:
-                found.append((words, out_on or tok in ("|", "|&")))
-            words, out_on, target = [], False, False
+                found.append((words, out_on or ("pipe" if tok.rstrip("\n") in ("|", "|&") else ""), inputs))
+            words, out_on, target, inputs = [], "", "", []
         elif target:
-            target = False
+            if "<" in target:
+                inputs.append(tok)
+            target = ""
         else:
             words = words + [tok]
     return found

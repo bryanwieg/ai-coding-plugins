@@ -7,7 +7,7 @@ import re
 from itertools import chain
 
 from pd.data.plan import OPTIONAL
-from pd.effects.stream_reads import tool_reads, tool_uses
+from pd.effects.stream_reads import opened_files, tool_uses
 from pd.rules.plan_driver import mark_unlisted
 from pd.rules.plan_entries import last_run, review_layer, session_tries
 from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
@@ -155,8 +155,8 @@ def _opened(top, folders):
     """The repository paths the Read tool uses in the folders' stream.jsonl read, a subagent's too."""
     streams = [os.path.join(f, "stream.jsonl") for f in dict.fromkeys(folders)]
     uses = chain.from_iterable(tool_uses(s) for s in streams if os.path.isfile(s))
-    reads = chain.from_iterable(tool_reads(top, b)[0] for b in uses)
-    return sorted({path for path, _, _ in reads})
+    reads = chain.from_iterable(opened_files(top, b) for b in uses)
+    return sorted(set(reads))
 
 
 def _review(plan_dir, layer, phase):
