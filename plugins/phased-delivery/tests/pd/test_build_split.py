@@ -7,6 +7,7 @@ import pytest
 from pd.effects import usage
 from pd.effects.fakes import FakeClock
 from pd.render.report import builds_line
+from pd.rules.split import choice_line
 from pd.services import calls, split, tools
 from pd.services.run_context import Halt
 
@@ -38,26 +39,21 @@ def run_split(monkeypatch, *, env=None, claude_off=False, claude_used=60, build_
     monkeypatch.setattr(usage, "status_line_reading", lambda: (NOW, {"five_hour": (claude_used, HALF)}))
     windows = {} if used is None else {"five_hour": (used, codex_reset)}
     monkeypatch.setattr(usage, "codex_reading", lambda now: (reason, windows))
-    attempts = [] if last is None else [{"tool": last}]
-    monkeypatch.setattr(split, "read_stages", lambda ctx: {"01.1": {"record": {"attempts": attempts}}})
     clock = FakeClock(NOW)
     ctx = SimpleNamespace(settings={"build_tool": build_tool} if build_tool else {}, clock=clock,
                           plan_dir="p", routing=SimpleNamespace(table="t"),
                           tools=tools.RunTools("a", "t", "w", clock))
-    if role != "build":
-        tool, record = split.choose_tool(ctx, role, pinned, last)
-        return tool, record, None
-    return split.build_split(ctx, "01.1", pinned)
+    return split.choose_tool(ctx, role, pinned, last)
 
 
 def shown(answer):
     """The tool, Codex's reason and the split's deciding fields, or the halt reason and detail."""
     if isinstance(answer, Halt):
         return answer.reason, answer.detail
-    tool, record, reason = answer
+    tool, record = answer
     assert record["tool"] == tool
     fields = record["figures"], record["override"], record["kept"], record["unavailable"]
-    return tool, reason, fields
+    return tool, (record["unavailable"] or {}).get(CODEX), fields
 
 
 @pytest.mark.parametrize("kwargs, expected", [
@@ -108,40 +104,43 @@ def test_build_split_picks_tool(monkeypatch, capsys, kwargs, expected):
     assert shown(answer) == expected
     feed = capsys.readouterr().err.splitlines()
     if kwargs.get("claude_used") == 96 and kwargs["reading"] == (None, 96):
-        assert len(feed) == 1
+        assert len(feed) == 2
         assert "claude-code unavailable: at-limit; returns" in feed[0]
         assert "codex unavailable: at-limit; returns" in feed[0]
+    elif not isinstance(answer, Halt):
+        assert len(feed) == sum(reason != "off" for reason in (answer[1]["unavailable"] or {}).values())
     else:
         assert not feed
 
 
 def test_feed_says_unavailable_once_and_the_split_line_names_its_key(monkeypatch):
     said, routed = [], []
-    answers = iter([(CLAUDE, None, "signed-out"), (CLAUDE, None, "signed-out"), (CLAUDE, None, "cannot-run"),
-                    (CLAUDE, None, "off"), (CODEX, {"tool": CODEX}, None)])
-    monkeypatch.setattr(calls, "build_split", lambda ctx, sid, pinned: next(answers))
-    monkeypatch.setattr(calls, "say", said.append)
+    answers = iter([("signed-out", None), ("signed-out", None), ("cannot-run", NOW), ("off", None), (None, None)])
+    monkeypatch.setattr(split, "say", said.append)
+    monkeypatch.setattr(split, "tool_rows", lambda ctx: {
+        CLAUDE: [{"model": "opus", "effort": "high", "cost": 22}],
+        CODEX: [{"model": "gpt", "effort": "low", "cost": 1}],
+    })
+    monkeypatch.setattr(calls, "tool_rows", split.tool_rows)
+    monkeypatch.setattr(calls, "read_stages", lambda ctx: {"01.1": {"record": {"attempts": [{"tool": CLAUDE}]}}})
     monkeypatch.setattr(calls, "stage_load", lambda *a: {"needs": {}, "dims": {"change_lines": 1}})
     monkeypatch.setattr(calls, "phase_record", lambda ctx: {"start_commit": "c"})
     monkeypatch.setattr(calls, "prompt_tokens", lambda text: 1)
-    untils = iter([None, NOW])
-    run_tools = SimpleNamespace(status=lambda: {CODEX: tools.ToolStatus(None, next(untils), {})})
-    ctx = SimpleNamespace(git=None, tools=run_tools, routing=SimpleNamespace(
-        premium_cap=lambda: 1.0, route=lambda *args: routed.append(args) or {"tool": args[-1] if len(args) > 3 else CLAUDE}))
-    pairs = [calls.stage_pair(ctx, "01.1", {}, [], {}) for _ in range(5)]
+    run_tools = SimpleNamespace(status=lambda: {
+        CLAUDE: tools.ToolStatus(None, None, {}), CODEX: tools.ToolStatus(*next(answers), {})})
+    ctx = SimpleNamespace(git=None, tools=run_tools, clock=FakeClock(NOW), settings={"build_tool": CODEX},
+                          routing=SimpleNamespace(route=lambda *args: routed.append(args) or {"tool": args[-1]}))
+    pairs = [calls.stage_pair(ctx, "01.1", {}, [], {"pinned": "gpt low"} if i < 4 else {}) for i in range(5)]
     assert said == ["codex unavailable: signed-out; fix: codex login --device-auth",
                     "codex unavailable: cannot-run; returns 1970-01-12 13:46 UTC; "
                     "fix: codex logout && codex login --device-auth"]
-    assert [len(args) for args in routed] == [3, 3, 3, 3, 4]
-    assert [("split" in p) for p in pairs] == [False, False, False, False, True]
-
-
-    for pins, key in [({"stage_pairs": {"01.1": "gpt low"}, "build_tool": CODEX}, "stage_pairs"),
-                      ({"build_tool": CODEX}, "build_tool")]:
-        said.clear()
-        pair = {"split": {"tool": CODEX, "figures": {CLAUDE: 10.0, CODEX: None}, "override": True, "kept": False}}
-        calls._say_split(SimpleNamespace(settings=pins), "01.1", pair)
-        assert said == [f"stage 01.1: build on codex: claude-code 10, codex none; override build.json {key}"]
+    assert [args[-1] for args in routed] == [CLAUDE] * 4 + [CODEX]
+    assert all("pinned" not in args[2] for args in routed)
+    assert all(p["split"]["tool"] == p["tool"] and p["load"]["dims"]["change_lines"] == 1 for p in pairs)
+    lines = [choice_line("build-01.1", p["split"], p["preference"]) for p in pairs]
+    assert lines[0] == ("build-01.1 on claude-code: claude-code none, codex none; "
+                        "build.json stage_pairs passed over: codex signed-out")
+    assert lines[-1] == "build-01.1 on codex: claude-code none, codex none; override build.json build_tool"
 
 
 def test_report_counts_builds_and_fixes_by_tool():

@@ -14,12 +14,12 @@ from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
 from pd.effects.models import UNKNOWN, write_inputs
 from pd.effects.sessions import session_log
-from pd.effects.usage import rejected, wait_codex_under_limit, wait_under_limit
+from pd.effects.usage import rejected, wait_under_limit
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.rules.load import needs
-from pd.rules.split import split_line, unavailable_line
+from pd.rules.split import choice_line, run_tool
 from pd.rules.tiers import highest
 from pd.data.plan import STAGE_FILE, call_schema
 from pd.render.call_report import report_text
@@ -29,10 +29,11 @@ from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import by_driver, dimensions
 from pd.services.models import prompt_tokens, recent_streams, stage_load
-from pd.services.split import CODEX, build_split
+from pd.services.split import choose_tool, pin_tool, tool_rows
 from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
+PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
                           "test-reviewer"})
@@ -64,7 +65,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
            "record": record, "handoffs": handoffs}
     present = _plan_files(ctx.plan_dir)
     marked = _unmarked(ctx) if ask["kind"] in ("prepare", "revise") else {}
-    _say_split(ctx, ask["sid"], pair)
+    say(choice_line(ask["label"], pair["split"], pair.get("preference")))
     try:
         (result, timed), before = _tries(ctx, job, present)
         records, briefs = _guard(before, ask["keep_briefs"])
@@ -131,7 +132,6 @@ def _tries(ctx, job, present):
     folder = job["folder"]
     before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
     while True:
-        _usage_wait(ctx, job["pair"])
         os.makedirs(folder)
         result, timed = _one(ctx, job)
         verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
@@ -141,6 +141,7 @@ def _tries(ctx, job, present):
         if verdict == "wait":
             refusals += 1
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
+            wait_under_limit(job["pair"]["tool"], recent_streams(ctx.work), ctx.clock, say)
             continue
         # recorded after the undo, which puts the plan's files back as they were
         record_charged(ctx, job["what"], job["pair"], {"exit": result.exit, "tokens": UNKNOWN, "cost": UNKNOWN,
@@ -149,21 +150,6 @@ def _tries(ctx, job, present):
         _stall_halt(job, verdict, stalls)
         stalls += 1
         os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
-
-
-def _usage_wait(ctx, pair):
-    """Waits on the windows of the pair's tool."""
-    if pair["tool"] == "codex":
-        wait_codex_under_limit(ctx.clock, say)
-    else:
-        wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
-
-
-def _say_split(ctx, sid, pair):
-    """Says the split line of a pair holding a split; a stage_pairs pin, else build_tool, is the key that overrode."""
-    if "split" in pair:
-        key = "stage_pairs" if sid in ctx.settings.get("stage_pairs", {}) else "build_tool"
-        say(split_line(sid, pair["split"], key))
 
 
 def _one(ctx, job):
@@ -324,23 +310,13 @@ def _save_handoff(ctx, folder, kept):
 
 
 def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found=None) -> dict:
-    """The build role's pair for stage sid on the split's tool, for the needs of the stage file's brief at the phase's
-    start with the prompt of inputs, steps up or down, with its load and the split record when there is one; a fix of
-    found findings takes its change lines from them."""
-    tool, split, reason = build_split(ctx, sid, steps.get("pinned"))
-    _say_unavailable(ctx, reason)
+    """Route the stage's build or fix and keep the load computed from its brief and inputs."""
+    attempts = read_stages(ctx)[sid]["record"].get("attempts", [])
+    held = run_tool(attempts[-1]) if attempts else None
     text = "\n".join(inputs)
     load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
     request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
-    return {**_route_tool(ctx, "build", load["needs"], request, tool), "load": load, **({"split": split} if split else {})}
-
-
-def _say_unavailable(ctx, reason):
-    """Says reason's unavailable line the first time in the run; off says none."""
-    said = getattr(ctx, "codex_said", frozenset())
-    if reason not in (None, "off", *said):
-        say(unavailable_line(CODEX, reason, ctx.tools.status()[CODEX].until))
-        ctx.codex_said = said | {reason}
+    return {**route(ctx, "build", load["needs"], request, held=held), "load": load}
 
 
 def prepare_needs(ctx) -> dict:
@@ -361,14 +337,29 @@ def premium_pair(ctx) -> dict | None:
 
 
 def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> dict:
-    return _route_tool(ctx, role, needs, steps, "claude-code")
+    """Choose the call's tool and route its work, keeping the original request for rerouting."""
+    routed_role = rules.ROUTED_AS.get(role, role)
+    pin = steps.get("pinned")
+    configured = pin if steps.get("pin_from", "build.json") == "build.json" else None
+    preference = _preference(ctx, routed_role, configured)
+    tool, split = choose_tool(ctx, routed_role, configured, held)
+    pin_on = preference[1] if configured else held
+    routed_steps = steps
+    if pin and tool != pin_on:
+        routed_steps = {k: v for k, v in steps.items() if k not in ("pinned", "pin_from")}
+    pair = gated("route", ctx.routing.route, routed_role, needs, routed_steps, tool)
+    return {**pair, "asked": {"role": role, "needs": needs, "steps": steps}, "split": split, "preference": preference}
 
 
-def _route_tool(ctx, role: str, needs: dict, steps: dict, tool: str) -> dict:
-    asked = rules.request(role, needs, steps, ctx.routing.premium_cap())
-    on_codex = [tool] if tool == "codex" else []
-    pair = gated("route", ctx.routing.route, asked["role"], asked["needs"], asked, *on_codex)
-    return {**pair, "asked": {"role": role, "needs": needs, "steps": steps}}
+def _preference(ctx, role, pin):
+    if pin is not None:
+        key = PIN_KEYS[role]
+        tool = pin_tool(tool_rows(ctx), pin)
+        if tool is None:
+            raise Halt("build-error", f"route: {key} {pin!r} is not an offered row")
+        return key, tool
+    tool = ctx.settings.get("build_tool") if role == "build" else None
+    return ("build_tool", tool) if tool else None
 
 
 def _undo(ctx, before, present):

@@ -76,14 +76,16 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
         return {"items": [{"name": "line", "source": "fake", "text": t} for t in lines], "handoffs": [], "reference": []}
 
     ctx.models = SimpleNamespace(call=model_call)
-    ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0, stale=lambda: None, charge=lambda *a: None, route=lambda
-                                  role, needs, asked: {"name": "M", "tool": "claude-code",
+    ctx.routing = SimpleNamespace(stale=lambda: None, charge=lambda *a: None, route=lambda
+                                  role, needs, asked, tool: {"name": "M", "tool": tool,
                                                        "model": f"m{asked.get('up', 0)}", "effort": "high",
                                                        "cap_usd": 3.0, "premium": False})
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.planning.render_plan,
                                    relocate=ctx.planning.relocate)
     monkeypatch.setattr(calls, "call_inputs", inputs)
-    monkeypatch.setattr(calls, "build_split", lambda _ctx, sid, pinned: ("claude-code", None, None))
+    monkeypatch.setattr(calls, "choose_tool", lambda _ctx, role, pin, held: ("claude-code", {
+        "tool": "claude-code", "figures": {"claude-code": None, "codex": None},
+        "override": False, "kept": False, "unavailable": None}))
     monkeypatch.setattr(run_phase, "call_inputs", inputs)
     return ctx, top, plan / "01-demo", extras
 

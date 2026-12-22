@@ -58,9 +58,11 @@ def make_ctx(tmp_path, monkeypatch, script):
         commit=lambda sid, suffix, trailers: git(top, "commit", "-q", "--allow-empty", "-am", sid) or "abc123",
         finish=lambda stopped, trailers: log.finished.append((stopped, trailers)))
     monkeypatch.setattr(ctx.git, "changed_since", lambda base: [])
-    ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0,
-                                  route=lambda role, needs, asked: {"tool": "claude-code", "model": role, "effort": "high",
-                                                                    "premium": False})
+    ctx.routing = SimpleNamespace(route=lambda role, needs, asked, tool: {
+        "tool": tool, "model": role, "effort": "high", "premium": False})
+    monkeypatch.setattr(calls, "choose_tool", lambda _ctx, role, pin, held: ("claude-code", {
+        "tool": "claude-code", "figures": {"claude-code": None, "codex": None},
+        "override": False, "kept": False, "unavailable": None}))
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []))
     steps = list(script)
 

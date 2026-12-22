@@ -42,13 +42,16 @@ def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float], preferr
     return min(candidates, key=rank, default=None)
 
 
-def split_line(sid: str, split: dict, key: str | None) -> str:
-    """The stage's split feed line; key names the build.json key that overrode, None when none did."""
+def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> str:
+    """The call's choice line, with the build.json preference when it applied."""
     shown = {t: "none" if split["figures"].get(t) is None else f"{split['figures'][t]:g}" for t in TOOLS}
-    line = f"stage {sid}: build on {split['tool']}: claude-code {shown['claude-code']}, codex {shown['codex']}"
-    if split["override"] and key:
-        line += f"; override build.json {key}"
-    return line + ("; kept" if split["kept"] else "")
+    line = f"{label} on {split['tool']}: claude-code {shown['claude-code']}, codex {shown['codex']}"
+    if split["override"] and preference:
+        key, tool = preference
+        if tool == split["tool"]:
+            return f"{line}; override build.json {key}"
+        return f"{line}; build.json {key} passed over: {tool} {split['unavailable'][tool]}"
+    return f"{line}; kept" if split["kept"] else line
 
 
 def unavailable_line(tool: str, reason: str, until: float | None) -> str:

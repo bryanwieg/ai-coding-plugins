@@ -8,6 +8,7 @@ from pd.effects.commands import write
 from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
+from pd.rules.split import choice_line
 from pd.render.feed import feed_label
 from pd.services.calls import call_folder, call_limits, following
 from pd.services.models import recent_streams
@@ -52,6 +53,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
                     "deny_reads": _denied(ctx), **_denied_files(ctx), "session": begun}}
+    say(choice_line(label, pair["split"], pair.get("preference")))
     result, tried = _tries(ctx, job)
     outside = sorted([*tried["outside"], *result.denied])
     verdict = "rejected" if outside else _verdict(result, ask["layer"], step, bool(ask.get("kept")))
@@ -100,7 +102,6 @@ def _tries(ctx, job):
     folder = job["folder"]
     stalls, refusals = 0, 0
     while True:
-        wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
         before = set(ctx.git.changed_paths()), _plan_files(ctx.plan_dir)
         os.makedirs(folder)
         result, timed = _one(ctx, job)
@@ -111,6 +112,7 @@ def _tries(ctx, job):
         if verdict == "wait":
             refusals += 1
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
+            wait_under_limit(job["pair"]["tool"], recent_streams(ctx.work), ctx.clock, say)
             continue
         _record(ctx, job, result, {**timed, "result": "stalled", "outside": outside})
         if verdict != "rerun":
@@ -196,8 +198,7 @@ def _record(ctx, job, result, outcome):
            "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session,
            "folder": os.path.relpath(job["folder"], ctx.plan_dir), "ended": utc(ctx.clock.now()),
            "pick": pair["name"], "cache": result.cache, "cache_write": result.cache_write,
-           "mode": pair["session"]["mode"], "seen": {}, "tool": pair["tool"],
-           **({"split": pair["split"]} if "split" in pair else {})}
+           "mode": pair["session"]["mode"], "seen": {}, "tool": pair["tool"], "split": pair["split"]}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
     save_json(path, {**doc, "runs": [*doc["runs"], run]})

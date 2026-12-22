@@ -79,15 +79,16 @@ def test_no_call_is_routed_above_high(tmp_path, routing, effort):
     (tmp_path / "plan" / "models-available.json").write_text(json.dumps(offered))
     routing.table = str(tmp_path / "above.json")
     with pytest.raises(ValueError):
-        routing.route("build", TOP_NEEDS, rules.request("build", TOP_NEEDS, {"up": 2}, 5.0))
+        routing.route("build", TOP_NEEDS, {"up": 2}, "claude-code")
 
 
-def test_premium_only_on_the_second_step_up_within_its_cap_and_counted(routing):
+def test_premium_only_on_the_second_step_up_within_its_cap_and_counted(routing, monkeypatch):
     """Guard for `premium-rationed`: a build takes a premium pair only two steps up the ladder and only while the
     premium cap has room, its dollar cap stays within that cap, and its cost is added to the week's premium spend.
     Blocks a route that reaches the premium model earlier, past the cap or uncounted."""
     def pair(up, cap):
-        return routing.route("build", TOP_NEEDS, rules.request("build", TOP_NEEDS, {"up": up}, cap))
+        monkeypatch.setattr(routing, "premium_cap", lambda: cap)
+        return routing.route("build", TOP_NEEDS, {"up": up}, "claude-code")
 
     assert [pair(up, 5.0)["premium"] for up in (0, 1, 2)] == [False, False, True]
     assert not pair(2, 0.0)["premium"]

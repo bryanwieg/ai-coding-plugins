@@ -17,7 +17,9 @@ from pd.services.tools import RunTools
 
 TABLE = Path(__file__).resolve().parents[2] / "models.json"
 PAIR = {"name": "opus high", "model": "opus", "effort": "high", "step": 2, "premium": False, "cap_usd": 5.0,
-        "tool": "claude-code"}
+        "tool": "claude-code",
+        "split": {"tool": "claude-code", "figures": {"claude-code": None, "codex": None},
+                  "override": False, "kept": False, "unavailable": None}}
 PLAN = {"phases": []}
 
 
@@ -96,7 +98,7 @@ def test_planning_call_may_not_read_the_plan_runs_or_the_work_folder(ctx, monkey
 
 
 CODEX = {**PAIR, "name": "gpt-6.2-sol medium", "tool": "codex", "model": "gpt-6.2-sol", "effort": "medium",
-         "price_in": 2.0, "price_cached_in": 0.1, "price_out": 10.0}
+         "price_in": 2.0, "price_cached_in": 0.1, "price_out": 10.0, "split": {**PAIR["split"], "tool": "codex"}}
 
 
 def codex_call(ctx, monkeypatch, layer, answer, commands=(), act=""):

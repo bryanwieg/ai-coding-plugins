@@ -133,15 +133,17 @@ def rejected(stream: str) -> dict | None:
     return {"window": WINDOWS[key], "used": used, "resets_at": resets}
 
 
-def wait_under_limit(streams: list[str], clock: Clock, say) -> None:
-    """Sleep on CLOCK until no window is at or over LIMIT, saying why each time it waits."""
+def wait_under_limit(tool: str, streams: list[str], clock: Clock, say) -> None:
+    """Wait for the refused call's tool to be below LIMIT before trying it again."""
+    name = "Codex" if tool == "codex" else "Claude"
     while True:
-        hit = over(streams, LIMIT, clock.now())
+        now = clock.now()
+        hit = _codex_over(now) if tool == "codex" else over(streams, LIMIT, now)
         if not hit:
             return
-        name, used, resets = hit
+        window, used, resets = hit
         at = datetime.datetime.fromtimestamp(resets, datetime.UTC)
-        say(f"Claude's {name} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
+        say(f"{name}'s {window} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
         clock.sleep(max(60.0, resets - clock.now() + 60))
         streams = []  # a reset makes the old streams' readings stale; the status line or the next call reads anew
 
@@ -252,15 +254,7 @@ def codex_reading(now: float) -> tuple[str | None, dict]:
     return None, _app_server_windows() or _log_windows()
 
 
-def wait_codex_under_limit(clock: Clock, say) -> None:
-    """Sleep on CLOCK until no Codex window is at or over LIMIT, saying why each time it waits."""
-    while True:
-        now = clock.now()
-        _, windows = codex_reading(now)
-        hit = [(k, used, resets) for k, (used, resets) in windows.items() if used >= LIMIT and resets > now]
-        if not hit:
-            return
-        key, used, resets = max(hit, key=lambda h: h[2])
-        at = datetime.datetime.fromtimestamp(resets, datetime.UTC)
-        say(f"Codex's {WINDOWS[key]} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
-        clock.sleep(max(60.0, resets - clock.now() + 60))
+def _codex_over(now: float):
+    _, windows = codex_reading(now)
+    hits = [(WINDOWS[k], used, resets) for k, (used, resets) in windows.items() if used >= LIMIT and resets > now]
+    return max(hits, key=lambda hit: hit[2], default=None)

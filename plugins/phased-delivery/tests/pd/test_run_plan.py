@@ -376,9 +376,9 @@ def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
     routed = []
     original = Routing.route
 
-    def record(self, role, needs, request):
+    def record(self, role, needs, steps, tool):
         routed.append((role, needs))
-        return original(self, role, needs, request)
+        return original(self, role, needs, steps, tool)
     with mock.patch.object(Routing, "route", record):
         plan(repo, [{"structured": {"plan": planned, "reader_answers": []}}, outline(P1)], "--size", "quick")
     assert next(n["thinking"] for r, n in routed if r == "outline") == thinking

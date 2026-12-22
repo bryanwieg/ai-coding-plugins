@@ -20,7 +20,9 @@ from pd.services.run_context import Halt, context, gated
 
 START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.UTC).timestamp()
 RESETS = START + 3600
-PAIR = {"name": "M high", "tool": "claude-code", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True}
+PAIR = {"name": "M high", "tool": "claude-code", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True,
+        "split": {"tool": "claude-code", "figures": {"claude-code": None, "codex": None},
+                  "override": False, "kept": False, "unavailable": None}}
 REPORT = "built\n\nProcess: the packet was long\nResult: done"
 
 
@@ -185,15 +187,18 @@ def test_report_text():
     assert all(part in review for part in ("not-ready", "high bug in 01.1 at a.py:3: fix it", "it breaks", "- h2", "p"))
 
 
-def test_call_writes_inputs_json(tmp_path, monkeypatch):
+def test_call_writes_inputs_json(tmp_path, monkeypatch, capsys):
     ctx, top, _, _ = make_ctx(tmp_path, monkeypatch, [refused, done])
     res = calls.call(ctx, ask(), PAIR)
+    feed = capsys.readouterr().err
+    assert feed.count("build-01.1 on claude-code: claude-code none, codex none") == 1
+    assert feed.count("Claude's 5h window is 100% used") == 1
     head = subprocess.run(["git", "-C", str(top), "rev-parse", "HEAD"], check=True, capture_output=True,
                           text=True).stdout.strip()
     record = calls.call_inputs(ctx, "01.1", "build", [])
     final, rejected = Path(res["folder"]), Path(res["folder"] + ".rejected-1")
     starts = [json.loads((f / "inputs.json").read_text())["call"]["started"] for f in (rejected, final)]
-    assert starts == ["2026-12-03T10:00:00Z", res["started"]] and starts[0] != starts[1]
+    assert starts == ["2026-12-03T10:00:00Z", "2026-12-03T11:01:00Z"] and res["started"] == starts[1]
     for folder, started in zip((rejected, final), starts):
         written = json.loads((folder / "inputs.json").read_text())
         assert written["call"] == {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": "m",

@@ -79,10 +79,13 @@ class Routing:
             print(f"{feed_label('driver')} {why}", file=sys.stderr, flush=True)
         return cap
 
-    def route(self, role: str, needs: dict, request: dict, tool: str = "claude-code") -> dict:
-        """The pair for role with needs and request among tool's rows, as pd.cli.select_models route prints it."""
+    def route(self, role: str, needs: dict, steps: dict, tool: str) -> dict:
+        """The pair for role with needs and steps among tool's offered rows."""
         rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table, tool)
-        return pair_for(rows, role, needs, request, self.tools.week()[:2])
+        cap = self.premium_cap() if any(row["premium"] for row in rows) else 0.0
+        week = self.tools.week()[:2] if any(row["fast"] for row in rows) else (None, None)
+        asked = rules.request(role, needs, steps, cap)
+        return pair_for(rows, asked["role"], asked["needs"], asked, week)
 
     def charge(self, pair: dict, cost: float | None, stage: str) -> None:
         """Charges a premium pair's cost for stage to the weekly Fable record; a cost unknown (None, a stall) is
