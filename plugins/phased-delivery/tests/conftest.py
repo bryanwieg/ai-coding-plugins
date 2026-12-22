@@ -96,6 +96,21 @@ def only_codex(request, monkeypatch, tmp_path, no_usage_screen, no_claude_sign_i
     return offer
 
 
+@pytest.fixture
+def claude_first(monkeypatch, only_codex):
+    """only_codex's offer of both tools, with Claude under its limit and ahead of Codex, so a run starts on Claude."""
+    from pd.effects import usage
+    monkeypatch.setattr(usage, "screen_reading", lambda now: {})
+    monkeypatch.setattr(usage, "codex_reading", lambda now: (None, {"five_hour": (50.0, time.time() + 18000)}))
+    return only_codex
+
+
+def refused_for_usage(**step):
+    """A fake claude step of a call Claude refuses for usage, its window resetting in an hour."""
+    info = {"status": "rejected", "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": time.time() + 3600}}}
+    return {**step, "exit": 1, "events": [{"type": "rate_limit_event", "rate_limit_info": info}]}
+
+
 def pytest_configure(config):
     # Inside a build call the driver sets these for the builder; a stub call would see the prefix
     # as the user's and log nothing, so the suite runs as it does outside one.

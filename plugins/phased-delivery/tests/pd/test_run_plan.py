@@ -10,6 +10,7 @@ import subprocess
 from unittest import mock
 
 import pytest
+from conftest import refused_for_usage
 from test_layered_plan import LOAD, OUTLINE_KEYS, layered, outlined
 from test_pd_plan_check import P1, SPEC, changed, write
 from test_run_throughs import BUILD, call_labels, fake_env, git
@@ -403,3 +404,13 @@ def test_brief_call_prompt_carries_the_plan_slice_and_the_phase_stages(repo):
     others = [json.loads(x.strip()[2:]) for x in prompt.split("- Other stages:\n")[1].splitlines()
               if x.startswith("  - ")]
     assert [o["id"] for o in others] == [i for i in stages if i != "01.1"]
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_a_refused_outline_call_is_drafted_again_on_codex(repo, claude_first):
+    table = claude_first(repo, repo / "plan", TABLE)
+    steps = [LEVEL1, refused_for_usage(), outline(P1), outline("02-p/")]
+    plan(repo, steps, "--size", "quick", "--table", str(table))
+    runs = [r for r in planning(repo)["runs"] if (r["layer"], r["phase"]) == ("outline", "01")]
+    assert [(r["tool"], r["result"], r["step"]) for r in runs] == [
+        ("claude-code", "moved", "draft"), ("codex", "accepted", "draft")]

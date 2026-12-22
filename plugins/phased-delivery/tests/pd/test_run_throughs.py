@@ -8,7 +8,9 @@ from pathlib import Path
 import subprocess
 from unittest import mock
 
+import pytest
 
+from conftest import refused_for_usage
 from pd.cli import plan_check, run_phase, select_models
 from test_gate import strict_problems
 
@@ -237,3 +239,15 @@ def test_a_phase_runs_to_its_end_on_codex_when_claude_cannot_take_calls(tmp_path
     assert [x["tool"] for attempts in records for x in attempts] == ["codex", "codex"]
     assert {x["tool"] for x in read(repo, "phase.json")["record"]["runs"]} == {"codex"}
     assert not (tmp_path / "claude.log").exists()
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_a_refused_build_moves_to_codex_without_counting_an_attempt(tmp_path, claude_first):
+    repo = make_repo(tmp_path)
+    table = claude_first(repo, repo / PLAN_DIR, TABLE)
+    result = drive(repo, [HAPPY[0], refused_for_usage(), *HAPPY[1:]], table=table)
+    assert result.returncode == 0, result.stdout + result.stderr
+    attempts = read(repo, "01.1.json")["record"]["attempts"]
+    assert [x["tool"] for x in attempts] == ["codex"]
+    runs = read(repo, "phase.json")["record"]["runs"]
+    assert [(x["tool"], x["exit"]) for x in runs if x["result"] == "moved"] == [("claude-code", 1)]
