@@ -122,7 +122,8 @@ def _printed(line: str, place: str, barred: tuple) -> list[str]:
 
 
 def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
-    """The barred paths, absolute, that a command item names or that a line of its output begins with."""
+    """The barred paths, absolute, that a command item names or that a line of its output begins with;
+    from a folder it moves to, only those that exist, as any word or line would make a path there."""
     # shortcut: a folder reached by two cd's in a row, or given to codex as the command's working folder, which its
     # events do not show, is not followed; follow it when codex reports it
     command = _bare(str(item.get("command") or ""))
@@ -135,7 +136,7 @@ def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
     for place in places:
         named = [p for p in _named(words, place) if _is_barred(p, barred) or _is_barred(os.path.realpath(p), barred)]
         printed = chain.from_iterable(_printed(line, place, barred) for line in lines)
-        found = [*found, *named, *printed]
+        found = [*found, *(p for p in (*named, *printed) if place == top or os.path.lexists(p))]
     return found
 
 
