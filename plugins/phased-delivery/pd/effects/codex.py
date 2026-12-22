@@ -14,6 +14,7 @@ import os
 import shlex
 
 from pd.data.files import json_object, save_json
+from pd.data.strict import strict_schema, without_added_nulls
 from pd.effects.system import Proc
 
 UNKNOWN = "unknown"  # as pd.effects.models holds it; that module imports this one
@@ -38,12 +39,13 @@ def child_env() -> dict:
 
 def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
     """The codex exec command of pair in repo, the prompt read from stdin; step is the call's session step and mode
-    its sandbox. A json_schema is written to folder/schema.json for --output-schema."""
+    its sandbox. A json_schema is written in its strict form to folder/schema.json
+    for --output-schema."""
     trust = ["--dangerously-bypass-hook-trust"] if mode == "danger-full-access" else []
     schema = []
     if "json_schema" in pair:
         schema = ["--output-schema", os.path.abspath(os.path.join(folder, "schema.json"))]
-        save_json(schema[1], pair["json_schema"])
+        save_json(schema[1], strict_schema(pair["json_schema"]))
     # exec options go before resume and fork, which take few of their own
     session = [step.mode, step.parent] if step.mode in ("resume", "fork") else []
     return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", mode, "--cd", repo, *trust,
@@ -139,7 +141,7 @@ class CodexProc:
     def __init__(self, proc: Proc, folder: str, pair: dict, earlier: tuple | None = (0, 0, 0)):
         """earlier is earlier_usage of the call's step."""
         self.proc, self.folder = proc, folder
-        self.typed = "json_schema" in pair
+        self.schema = pair.get("json_schema")
         self.prices = (pair["price_in"], pair["price_cached_in"], pair["price_out"])
         self.earlier = earlier
         self.thread = None  # the thread id of thread.started, the call's session id
@@ -220,8 +222,11 @@ class CodexProc:
     def _result(self) -> dict:
         """The Claude-form result event of the completed turns, with the call's own usage and cost; neither when
         its own usage is unknown."""
+        answer = None
+        if self.schema is not None:
+            answer = without_added_nulls(json_object(self.final.strip()), self.schema)
         event = {"type": "result", "subtype": "success", "is_error": False, "result": self.final,
-                 "session_id": self.thread, "structured_output": json_object(self.final.strip()) if self.typed else None}
+                 "session_id": self.thread, "structured_output": answer}
         own = self._own()
         if own is None:
             return event
