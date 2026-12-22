@@ -283,7 +283,7 @@ def _drafted(ctx, job, res):
     if choice["tool"] != pair["tool"]:
         save_json(job["path"], job["outline"])
         return _brief(ctx, job["action"], choice)
-    job = {**job, "pair": {**pair, **({"split": choice["split"]} if "split" in choice else {})}}
+    job = {**job, "pair": {**pair, "split": choice["split"]}}
     listed = with_cover(items, draft.get("checks", []))
     ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", listed)], "step": "items",
            "after": res["folder"]}
