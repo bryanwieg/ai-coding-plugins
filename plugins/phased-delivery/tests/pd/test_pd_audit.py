@@ -6,6 +6,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+from conftest import refused_for_usage
+import pytest
+
+from pd.cli import audit
 from pd.measure.helper_candidates import helper_candidates
 
 TESTS = Path(__file__).resolve().parents[1]
@@ -164,3 +168,32 @@ def test_matches_audit(tmp_path, monkeypatch):
         code, report = pd_audit("--repo", str(repo), *args)
         assert (code, values(report)) == (expected[0], values(expected[1])), args
     assert git(repo, "status", "--porcelain", "--ignored") == status
+
+
+def reviewed_on(tmp_path, monkeypatch, capsys, offer, steps):
+    """The report of an audit whose reviews of the top two hotspots take steps, and the tool of each call."""
+    repo = tmp_path / "r"
+    claude = {"tool": "claude-code", "subagent_model_choice": "allowed",
+              "models": [{"id": "gpt-9-sol", "efforts": ["high"], "match": "Model C"}]}
+    committed(repo, {**FILES, **MANY, "plan/models-available.json": json.dumps(claude)})
+    fake_claude(tmp_path, monkeypatch)
+    table = offer(repo, repo / "plan", TESTS / "fixtures" / "models.json")
+    (tmp_path / "steps.json").write_text(json.dumps(steps))
+    assert audit.main(["--repo", str(repo), "--hotspots", "2", "--review", "--table", str(table),
+                       "--available", str(repo / "plan" / "models-available.json")]) == 0
+    calls = map(json.loads, (tmp_path / "steps.json.calls").read_text().splitlines())
+    return capsys.readouterr().out, ["claude-code" if "-p" in call else "codex" for call in calls]
+
+
+def test_audit_reviews_on_codex_when_claude_cannot_take_calls(tmp_path, monkeypatch, capsys, only_codex):
+    report, tools = reviewed_on(tmp_path, monkeypatch, capsys, only_codex, [{"structured": REVIEW}] * 2)
+    assert tools == ["codex", "codex"]
+    assert report.count("structure suggestion: split line 4") == 2
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_a_refused_audit_review_runs_again_on_the_other_tool(tmp_path, monkeypatch, capsys, claude_first):
+    steps = [refused_for_usage(), {"structured": REVIEW}, {"structured": REVIEW}]
+    report, tools = reviewed_on(tmp_path, monkeypatch, capsys, claude_first, steps)
+    assert tools == ["claude-code", "codex", "codex"]
+    assert report.count("structure suggestion: split line 4") == 2 and "not reviewed" not in report

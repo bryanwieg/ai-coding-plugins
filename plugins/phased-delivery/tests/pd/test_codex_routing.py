@@ -94,6 +94,21 @@ def test_models_md_adds_a_section_for_another_tool_the_file_offers(tmp_path, cap
                                       ["build, needs 2", "gpt-6.2-sol", "medium", "2"]]
 
 
+def test_models_md_and_route_put_neither_tool_first(tmp_path, capsys):
+    path = Path(old_shape_file(tmp_path))
+    run(capsys, "available", str(path), "--table", TABLE)
+    entries = json.loads(path.read_text())["tools"]
+    sections = []
+    for tools in (entries, entries[::-1]):
+        path.write_text(json.dumps({"tools": tools}))
+        sections.append(run(capsys, str(path), "--table", TABLE)[1].split("\n## ")[1:])
+    assert [[s.splitlines()[0] for s in found] for found in sections] == [["claude-code", "codex"], ["codex", "claude-code"]]
+    assert [s.strip() for s in sections[0]] == [s.strip() for s in sections[1][::-1]]
+    with pytest.raises(SystemExit) as stopped:
+        run(capsys, "route", str(path), "--role", "build", "--table", TABLE)
+    assert stopped.value.code == 2
+
+
 def test_equal_needs_take_equal_model_steps_on_both_tools():
     rows = json.loads(Path(TABLE).read_text())["candidates"]
     offered = {tool: [row for row in rows if row["tool"] == tool]
