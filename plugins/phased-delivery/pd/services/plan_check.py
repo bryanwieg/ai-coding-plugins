@@ -18,15 +18,14 @@ from pd.render.plan import render_overview, render_phase
 from pd.rules.citations import WHERE, norm
 from pd.rules.items import LETTERS, item_problems, older_items, stage_items
 from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_problems
-from pd.rules.load import needs
 from pd.rules.plan import brief_items, flatten
 from pd.rules.plan_checks import plan_problems
-from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems, routed
+from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
-from pd.rules.tiers import choose
+from pd.rules.tiers import stage_tiers
 from pd.services.load import by_driver, dimensions
-from pd.services.models import MODELS_TABLE, offered_rows
+from pd.services.models import MODELS_TABLE, load_available, offered_rows
 from pd.services.script_tests import script_tests
 from pd.services.sources import over_limit_problems, relocated, unlisted_types
 
@@ -34,8 +33,6 @@ LAYERED = 3  # a layered plan, which must answer its stages' load facts and rout
 FORMATS = (2, LAYERED)
 FIXTURE = re.compile(r"(?:[\w.-]+/)*fixtures/[\w-]+(?:[./][\w-]+)*")  # a path under a fixtures folder
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
-# the Pick column is the build rule's pick with no steps and no premium room, so it reads no usage
-STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 class Checked(NamedTuple):
@@ -86,13 +83,13 @@ def _checked(plan_dir, repo, docs, mode):
 
 def _open_items(stages):
     """D5: the routed stages' held routing candidates that answer_problems finds open, as c items with their stage."""
-    picked = [(sid, s) for sid, s in stages.items() if "pick" in s]
+    picked = [(sid, s) for sid, s in stages.items() if "step" in s]
     entries = itertools.chain.from_iterable(_open_candidates(sid, s) for sid, s in picked)
     return [{"id": f"{LETTERS['candidate']}{n}", "kind": "candidate", **e} for n, e in enumerate(entries, 1)]
 
 
 def _open_candidates(sid, s):
-    return [{"evidence": held_evidence(c, s["pick"]["step"]), "rule": c, "file": "", "stage": sid}
+    return [{"evidence": held_evidence(c, s["step"]), "rule": c, "file": "", "stage": sid}
             for c in s["held"] if answer_problems(sid, {**s, "held": [c]})]
 
 
@@ -444,36 +441,35 @@ def _with_dims(git, base, found):
 
 
 def with_tiers(plan_dir: str, phases: list) -> list:
-    """The phases, each stage with dims given its tier row, load facts and routing candidates, when the plan folder's
-    models-available.json offers a standard row of the plugin's models.json; else the phases as they are."""
+    """The phases with picks per offered tool and each routed stage's load facts and candidates."""
     rows = _offered(plan_dir)
     if not rows:
-        return phases  # no models to route to: phase.md shows no tiers
-    return [(ph, pj, _stage_tiers(rows, found)) for ph, pj, found in phases]
+        return phases
+    return [(ph, pj, stage_tiers(rows, found)) for ph, pj, found in phases]
 
 
 def _offered(plan_dir):
-    """The plugin's models.json rows the plan folder's models-available.json offers, none without a standard row."""
+    """Rows by tool, in available-file order, for tools offering a standard row."""
+    path = os.path.join(plan_dir, "models-available.json")
     try:
-        return offered_rows(os.path.join(plan_dir, "models-available.json"), MODELS_TABLE)
+        entries = load_available(path)["tools"]
     except ValueError:
-        return []
+        return {}
+    rows = {}
+    for entry in entries:
+        tool = entry["tool"]
+        try:
+            rows[tool] = offered_rows(path, MODELS_TABLE, tool)
+        except ValueError:
+            continue
+    return rows
 
 
 def listed_items(plan_dir: str, brief: dict, dims: dict, rules: list[dict]) -> list[dict]:
     """The items of a stage with brief and dims on the rows with_tiers routes on, with the check rules; no k or c item
     when the plan folder offers no standard row."""
-    return stage_items(_offered(plan_dir), brief, dims, rules)
-
-
-def _stage_tiers(rows, found):
-    return {sid: _tiered(rows, s) if "dims" in s else s for sid, s in found.items()}
-
-
-def _tiered(rows, s):
-    pick, _ = choose(rows, "build", needs(s["dims"]), STILL, False)
-    brief_pick, _ = choose(rows, "brief", needs(s["dims"]), STILL, False)
-    return {**s, "pick": pick, "brief_pick": brief_pick, **routed(s["brief"], s["dims"], pick["step"])}
+    rows = next(iter(_offered(plan_dir).values()), [])
+    return stage_items(rows, brief, dims, rules)
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:

@@ -285,11 +285,10 @@ see where a stage would route. Decisions:
 - **A table of tiers.** The plugin's `models.json` holds a few rows, each
   with four one-sided ratings and a tier; a stage takes the lowest tier
   meeting its needs, and each role's pick is a tier rule.
-- **Planners see the tier.** plan-check shows each stage's tier, each
-  phase's tier mix and estimated cost, and warns `tier-near` when one need
-  level keeps a stage off a cheaper tier, so a planner sizes stages for
-  the cheapest tier where each stays a coherent unit (user, 2026-12-04).
-- **Codex is a session and a builder.** `models.json` holds Codex rows and
+- **Planners see picks by tool.** Plan-check shows each stage's pick,
+  each phase's pick mix and estimated build cost per offered tool.
+  Routing candidates depend on the model step alone.
+- **Both tools support sessions and every role.** `models.json` holds rows for both tools and
   `models-available.json` an entry per tool; `select-models.py available`
-  adds the entries a session did not write, and a build's tool is chosen
+  adds the entries a session did not write. The driver chooses a tool
   as [codex.md](codex.md) describes.

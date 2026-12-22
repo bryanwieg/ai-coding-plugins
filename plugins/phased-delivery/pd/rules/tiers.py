@@ -4,14 +4,15 @@ the row each call takes, whether a haiku-high pick takes the fast row, and the h
 Pure: no file, process or clock access. A row's ratings meet a need at or below them.
 """
 
-from pd.rules.load import NEEDS
-from pd.rules.pushback import pick_name
+from pd.rules.load import NEEDS, needs
+from pd.rules.pushback import pick_name, routed
 
 WEEK = 7 * 86400
 FAST_ROOM = 40  # the weekly percent left that the fast row needs at the week's start, falling to 0 at its end
 REVISE_NEEDS = {"comprehension": 2, "context": 2, "thinking": 0}
 PASS_NEEDS = {"comprehension": 1, "context": 1, "thinking": 3}
 PLAN_NEEDS = {"comprehension": 2, "context": 2, "thinking": 3}
+STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 def meets(row: dict, needs: dict) -> bool:
@@ -219,6 +220,20 @@ def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast:
     """The row role takes for needs and request among the offered rows, the fast row for a step-0 pick when fast,
     and why."""
     return ROLE_RULES[role](rows, needs, request, fast)
+
+
+def stage_tiers(rows: dict, found: dict) -> dict:
+    """Route stages with dimensions on every offered tool."""
+    return {sid: _tiered(rows, s) if "dims" in s else s for sid, s in found.items()}
+
+
+def _tiered(rows, s):
+    level = needs(s["dims"])
+    picks = {tool: choose(offers, "build", level, STILL, False)[0] for tool, offers in rows.items()}
+    brief_picks = {tool: choose(offers, "brief", level, STILL, False)[0] for tool, offers in rows.items()}
+    # Equal needs route to the same model step on either tool when the same steps are offered.
+    step = next(iter(picks.values()))["step"]
+    return {**s, "picks": picks, "brief_picks": brief_picks, "step": step, **routed(s["brief"], s["dims"], step)}
 
 
 def week_left(resets_at: float, now: float) -> float:

@@ -80,12 +80,16 @@ def render_stage(sid: str, s: dict, plan: dict, stages: dict, proves: dict) -> l
             + ["", _load_line(s)])
 
 
+def _pick_text(picks):
+    return ", ".join(f"{tool} {pick_name(row)}" for tool, row in picks.items())
+
+
 def _outline_lines(sid, s, contracts):
     """An outline stage's section: its outline, needs, build pick and the brief call's pick; prepare writes the rest of its
     brief."""
     b = s["brief"]
-    build = [f"Pick: {pick_name(s['pick'])}"] if "pick" in s else []
-    brief = pick_name(s["brief_pick"]) if "brief_pick" in s else "written at prepare"
+    build = [f"Pick: {_pick_text(s['picks'])}"] if "picks" in s else []
+    brief = _pick_text(s.get("brief_picks", {})) or "written at prepare"
     return (["", f"## {sid} {b['title']}".rstrip(), "", f"Kind: {b.get('kind', '-')}", f"Order: {b['order']}",
              "", "Contracts:"] + contracts
             + ["", "Files:"] + bullets(b["files"], _file_line)
@@ -102,9 +106,9 @@ def _decision_note(x):
     return f"{x['id']}: {tag}, departs from the {src['doc']} ({src['section']}: \"{src['quote']}\"): {line}"
 
 
-def _stage_row(sid, s):
+def _stage_row(sid, s, show_picks):
     b = s["brief"]
-    pick = f" {pick_name(s['pick'])} |" if "pick" in s else ""
+    pick = f" {_pick_text(s.get('picks', {}))} |" if show_picks else ""
     return (f"| {sid} | {b.get('goal', '-')} | {_needs_cell(s)} |{pick} {b['order']} | {stage_status(s)} | "
             f"{b.get('kind', '-')} |")
 
@@ -114,14 +118,17 @@ def _stage_table(found):
     mix = pick_mix(found)
     cols = ["Stage", "Goal", "Needs"] + (["Pick"] if mix else []) + ["Order", "Status", "Kind"]
     table = ["", "## Stages", "", f"| {' | '.join(cols)} |", "| --- " * len(cols) + "|"]
-    return table + [_stage_row(sid, s) for sid, s in found.items()] + _picks_line(mix)
+    return table + [_stage_row(sid, s, bool(mix)) for sid, s in found.items()] + _picks_line(mix)
 
 
 def _picks_line(mix):
     """The pick mix line, none when no stage has a pick."""
-    counts = ", ".join(f"{t}: {m['stages']}" for t, m in mix.items())
-    cost = sum(m["cost"] for m in mix.values())
-    return ["", f"Picks: {counts}; estimated build cost: {cost:g}"] if mix else []
+    entries = []
+    for tool, picks in mix.items():
+        counts = ", ".join(f"{name}: {pick['stages']}" for name, pick in picks.items())
+        cost = sum(pick["cost"] for pick in picks.values())
+        entries.append(f"{tool}: {counts} (estimated build cost: {cost:g})")
+    return ["", "Picks: " + "; ".join(entries)] if entries else []
 
 
 def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> str:
