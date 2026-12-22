@@ -72,10 +72,15 @@ class RunTools:
             return ToolStatus(reason, None, {})
         measured = _window_status(readings, now)
         held = self._held.get(tool)
-        if held and (held.until is None or held.until > now):
-            return held._replace(windows=measured.windows)
-        self._held.pop(tool, None)
-        return measured
+        if held is None:
+            return measured
+        if held.until is not None:
+            if held.until <= now:
+                del self._held[tool]
+                return measured
+            if measured.until is not None and measured.until > held.until:
+                return measured
+        return held._replace(windows=measured.windows)
 
     def _sign_in_reason(self, tool: str, now: float) -> str | None:
         if tool == CLAUDE:
