@@ -18,7 +18,7 @@ from pd.rules.plan_entries import NOTE
 from pd.rules.split import run_tool
 from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
-from pd.services.calls import route
+from pd.services.calls import reroute, route
 from pd.services.inputs import conventions_line
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
@@ -56,7 +56,8 @@ def _keeper(ctx, code):
         return
     remove_kept(kept)
     if code == HALTED or ctx.args.size == "quick":
-        copy_out(ctx.models.config, kept, last_ids(ctx.plan_dir, read_planning(ctx.plan_dir)["runs"]))
+        ran = [r for r in read_planning(ctx.plan_dir)["runs"] if r["result"] != "moved"]
+        copy_out(ctx.models.config, kept, last_ids(ctx.plan_dir, ran))
 
 
 def _loop(ctx):
@@ -95,9 +96,10 @@ def _call(ctx, action):
     try:
         while True:
             found = _step(ctx, a, pair)
-            if "restart" not in found:
+            if "restart" not in found and found.get("result") != "moved":
                 return {"pair": pair, **found}
-            pair, a = found["restart"], {**a, "restart_draft": True}
+            again = found.get("restart") or reroute(ctx, found["label"], found.get("pair", pair), found["refusal"])
+            pair, a = again, {**a, "restart_draft": True}
     finally:
         stamp_runs(ctx.plan_dir, plan_docs(ctx), held, a.get("step_up"))
 
@@ -162,8 +164,9 @@ def _with_asked(ph, asked):
 
 def _found(res):
     """A call's outcome for the next decision: its result, its outside and denied paths, its folder and its own
-    session id, which a retry resumes, and, when it asked, its questions."""
+    session id, which a retry resumes, and, when it asked, its questions; when it moved, its label and refusal."""
     asked = {"questions": res["output"]["questions"]} if res["result"] == "questions" else {}
+    asked |= {k: res[k] for k in ("label", "refusal") if k in res}
     return {"result": res["result"], "outside": res["outside"], "denied": res["denied"],
             "folder": res["folder"], "session": res["own_session"], **asked}
 
