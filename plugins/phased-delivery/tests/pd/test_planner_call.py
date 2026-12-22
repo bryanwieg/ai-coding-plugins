@@ -1,5 +1,7 @@
-"""planner_call against the fake claude in a temporary repository: the session a stalled draft's rerun takes."""
+"""planner_call against a fake claude or codex in a temporary repository: the session a stalled draft's rerun takes,
+a codex call's schema and answer, the calls it rejects and the files its commands open."""
 import json
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +11,7 @@ from test_run_throughs import fake_env, git
 from pd.effects.models import Models
 from pd.effects.system import Clock, Git, Runner
 from pd.services.models import Routing
+from pd.services.plan_revise import answered
 from pd.services.planner_call import planner_call
 from pd.services.tools import RunTools
 
@@ -89,3 +92,101 @@ def test_planning_call_may_not_read_the_plan_runs_or_the_work_folder(ctx, monkey
     sessions = [f"Read(/{kept}/**)", f"Read(/{kept.resolve()}/**)"]
     assert denied == list(dict.fromkeys([*named, *real, *sessions]))
     assert not any("claude-config" in rule or rule.endswith("/runs/**") for rule in denied)
+
+
+CODEX = {**PAIR, "name": "gpt-6.2-sol medium", "tool": "codex", "model": "gpt-6.2-sol", "effort": "medium",
+         "price_in": 2.0, "price_cached_in": 0.1, "price_out": 10.0}
+
+
+def codex_call(ctx, monkeypatch, layer, answer, commands=(), act=""):
+    """planner_call of layer's draft with a fake codex that runs the shell line act, reports each (command, output)
+    of commands as run and answers answer."""
+    top = Path(ctx.top)
+    ran_ = [{"id": f"c{n}", "type": "command_execution", "command": command, "aggregated_output": output,
+             "exit_code": 0} for n, (command, output) in enumerate(commands)]
+    said = {"id": "m", "type": "agent_message", "text": json.dumps(answer), "phase": "final_answer"}
+    usage = {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1}
+    events = [{"type": "thread.started", "thread_id": "4bae852f-0855-43b9-96a3-b4eeb566ff5c"},
+              *({"type": kind, "item": item} for item in ran_ for kind in ("item.started", "item.completed")),
+              {"type": "item.completed", "item": said}, {"type": "turn.completed", "usage": usage}]
+    bin_dir = top.parent / "bin"
+    bin_dir.mkdir()
+    (top.parent / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (bin_dir / "codex").write_text(f"#!/bin/sh\ncat >/dev/null\n{act}\ncat {shlex.quote(str(top.parent / 'events.jsonl'))}\n")
+    (bin_dir / "codex").chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
+    monkeypatch.setenv("CODEX_HOME", str(top.parent / "codex-home"))
+    monkeypatch.setenv("CODEX_BUILD_SANDBOX", "workspace-write")
+    ask = {"layer": layer, "phase": None, "stage": None, "inputs": [f"- Layer: {layer}"], "step": "draft"}
+    return planner_call(ctx, ask, CODEX)
+
+
+def not_required(rule):
+    """The names of the properties, at any depth of the schema rule, that their object does not require."""
+    if isinstance(rule, list):
+        return [name for item in rule for name in not_required(item)]
+    if not isinstance(rule, dict):
+        return []
+    here = [name for name in rule.get("properties", {}) if name not in rule.get("required", [])]
+    return here + not_required(list(rule.values()))
+
+
+STAGE = {"id": "01.1", "brief": {"title": "t", "tests": [{"test": "t", "why_unit": None}]}}
+ANSWERED = [  # layer, codex's answer with null for what it leaves out, the answer as accepted
+    ("plan", {"plan": {"goal": "g", "outcomes": [{"id": "O1", "phase": None}], "docs": None}, "reader_answers": None,
+              "finding_answers": None, "questions": None},
+     {"plan": {"goal": "g", "outcomes": [{"id": "O1"}]}}),
+    ("outline", {"phase": {"role": "r"}, "stages": [STAGE], "answers": None, "files_request": None,
+                 "finding_answers": None, "questions": None},
+     {"phase": {"role": "r"}, "stages": [{"id": "01.1", "brief": {"title": "t", "tests": [{"test": "t"}]}}]}),
+    ("brief", {"brief": {"title": "t", "kind": None, "model_basis": None}, "item_answers": None, "questions": None},
+     {"brief": {"title": "t"}}),
+    ("architecture", {"findings": [], "verdicts": None}, {"findings": []}),
+    ("outline-review", {"findings": [], "verdicts": None}, {"findings": []}),
+]
+
+
+@pytest.mark.parametrize("layer, given, accepted", ANSWERED, ids=[r[0] for r in ANSWERED])
+def test_codex_answers_a_strict_schema_and_its_added_nulls_are_dropped(ctx, monkeypatch, layer, given, accepted):
+    found = codex_call(ctx, monkeypatch, layer, given)
+    assert not_required(json.loads((Path(found["folder"]) / "schema.json").read_text())) == []
+    assert (found["result"], found["output"]) == ("accepted", accepted)
+
+
+BROKEN = [  # case, what codex's shell does, its command, the command's output, the path the call is rejected for
+    ("writes a file", "echo changed >> app/views.py", "true", "", "app/views.py"),
+    ("names another call's file", "", "cat {other}", "", "{other}"),
+    ("prints another call's file", "", "rg login {above}", "{other}:1:login\n", "{other}"),
+]
+
+
+@pytest.mark.parametrize("act, command, output, path", [r[1:] for r in BROKEN], ids=[r[0] for r in BROKEN])
+def test_codex_planning_call_that_breaks_its_restrictions_is_rejected(ctx, monkeypatch, act, command, output, path):
+    names = {"other": f"{ctx.work}/07-build/stream.jsonl", "above": str(Path(ctx.work).parent)}
+    Path(names["other"]).parent.mkdir()
+    Path(names["other"]).write_text("login\n")
+    before = (Path(ctx.top) / "app" / "views.py").read_text()
+    codex_call(ctx, monkeypatch, "architecture", {"findings": []},
+               [(command.format(**names), output.format(**names))], act)
+    [run_] = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
+    assert (run_["result"], run_["outside"]) == ("rejected", [path.format(**names)])
+    assert (Path(ctx.top) / "app" / "views.py").read_text() == before
+
+
+NUMBERED = "nl -ba app/views.py | sed -n '1,80p'"
+
+
+@pytest.mark.parametrize("commands, unopened", [
+    ([NUMBERED, "rg render app/other.py"], []),
+    ([NUMBERED], [("AR1:", ["app/other.py"])]),
+])
+def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch, commands, unopened):
+    (Path(ctx.top) / "app" / "other.py").write_text("def render():\n    pass\n")
+    given = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
+                                                "line": "app/views.py:1", "why": "w"}]}
+    found = codex_call(ctx, monkeypatch, "plan", given, [(c, "") for c in commands])
+    now = [{"id": "AR1", "files": ["app/views.py", "app/other.py"]}]
+    ctx.args = SimpleNamespace(spec=None, design=None)
+    got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
+    named = [p["msg"].split(";")[0].split() for p in got["problems"]]
+    assert [(words[0], [w.rstrip(",") for w in words[1:] if "/" in w]) for words in named] == unopened
