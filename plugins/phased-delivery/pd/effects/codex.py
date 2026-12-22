@@ -9,9 +9,13 @@ turn.completed's usage is the thread's running total: three turns of one thread 
 and output 19, 42, 68, and a fork's first turn went on from its parent's totals. A call that resumes or forks
 therefore takes the totals of the step it continues off what Codex reports."""
 
+import glob
 import json
 import os
+import re
 import shlex
+from fnmatch import fnmatchcase
+from itertools import chain
 
 from pd.data.files import json_object, save_json
 from pd.data.strict import strict_schema, without_added_nulls
@@ -39,8 +43,8 @@ def child_env() -> dict:
 
 def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
     """The codex exec command of pair in repo, the prompt read from stdin; step is the call's session step and mode
-    its sandbox. A json_schema is written in its strict form to folder/schema.json
-    for --output-schema."""
+    its sandbox, read-only in place of workspace-write when pair's tools hold neither Edit nor Write. A json_schema is
+    written in its strict form to folder/schema.json for --output-schema."""
     trust = ["--dangerously-bypass-hook-trust"] if mode == "danger-full-access" else []
     schema = []
     if "json_schema" in pair:
@@ -48,9 +52,91 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
         save_json(schema[1], strict_schema(pair["json_schema"]))
     # exec options go before resume and fork, which take few of their own
     session = [step.mode, step.parent] if step.mode in ("resume", "fork") else []
-    return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", mode, "--cd", repo, *trust,
+    reads_only = mode == "workspace-write" and "tools" in pair and not {"Edit", "Write"} & set(pair["tools"])
+    return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", "read-only" if reads_only else mode,
+            "--cd", repo, *trust,
             "-m", pair["model"], "-c", f"model_reasoning_effort={pair['effort']}", *schema,
             *([] if step.mode else ["--ephemeral"]), *session, "-"]
+
+
+def denied_note(pair: dict) -> str:
+    """What the prompt says of the paths a call of pair may not read; empty when there are none."""
+    folders, files = _barred(pair)
+    if not folders:
+        return ""
+    paths = [*(f"- {x} and everything under it" for x in folders), *(f"- {x}" for x in files)]
+    rule = ("You may not read these paths, `*` standing for any name. A command that names one, or prints a line that "
+            "begins with one, as a search of a folder above it does, rejects this call:")
+    return "\n".join(["", rule, *paths, ""])
+
+
+def _barred(pair: dict) -> tuple[list[str], list[str]]:
+    """(folder globs, file globs) a call of pair may not read, Codex's session logs among the folders; both empty for
+    a pair that denies nothing."""
+    folders, files = pair.get("deny_reads") or (), pair.get("deny_files") or ()
+    if not (folders or files):
+        return [], []
+    home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    logs = [os.path.join(glob.escape(form(home)), "sessions") for form in (os.path.abspath, os.path.realpath)]
+    return [*folders, *dict.fromkeys(logs)], [*files]
+
+
+def _is_barred(path: str, barred: tuple) -> bool:
+    folders, files = barred
+    parts = path.split("/")
+    return any(_fits(parts, x.split("/")) for x in folders) or any(
+        _fits(parts, x.split("/")) for x in files if x.count("/") == len(parts) - 1)
+
+
+def _fits(parts: list[str], wanted: list[str]) -> bool:
+    """Whether the path of parts is the glob of wanted or under it; matched by part, so no `*` crosses a `/`."""
+    return len(parts) >= len(wanted) and all(map(fnmatchcase, parts, wanted))
+
+
+def _words(command: str) -> list[str]:
+    """The pieces of a shell command between blanks, quotes and operators, so that the path in `sh -c "cat x"`, `<x`
+    or `--file=x` is one, and its quoted words that hold a blank; ~ and variables expanded."""
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split, lex.commenters = True, ""
+    try:
+        whole = [w for w in lex if re.search(r"\s", w)]
+    except ValueError:  # an open quote: the pieces alone
+        whole = []
+    pieces = re.findall(r"[^\s'\"`;&|<>(),=:]+", command)
+    return [os.path.expanduser(os.path.expandvars(w)) for w in dict.fromkeys([*whole, *pieces])]
+
+
+def _named(words: list[str], place: str) -> list[str]:
+    """The path each word is from place, and each path a glob among them finds."""
+    found = chain.from_iterable(glob.glob(w, root_dir=place) or [w] for w in words)
+    return [os.path.normpath(os.path.join(place, x)) for x in found]
+
+
+def _printed(line: str, place: str, barred: tuple) -> list[str]:
+    """The barred path line begins with, from place, else none: the line up to its first blank, `:` or `-<line
+    number>-`, where a search ends the path, or all of it. A path that exists is taken first, then the shortest."""
+    cuts = [re.split(end, line, maxsplit=1)[0] for end in (r"\s", ":", r"-\d+-")]
+    paths = [os.path.normpath(os.path.join(place, x)) for x in (*cuts, line)]
+    hits = [p for p in paths if _is_barred(p, barred)]
+    return sorted(hits, key=lambda p: (not os.path.lexists(p), len(p)))[:1]
+
+
+def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
+    """The barred paths, absolute, that a command item names or that a line of its output begins with."""
+    # shortcut: a folder reached by two cd's in a row, or given to codex as the command's working folder, which its
+    # events do not show, is not followed; follow it when codex reports it
+    command = _bare(str(item.get("command") or ""))
+    words = _words(command)
+    moves = re.findall(r"\bcd\s+['\"]?([^\s'\";&|()]+)", command)
+    top = os.path.abspath(repo)
+    places = [top, *(os.path.join(top, os.path.expanduser(os.path.expandvars(x))) for x in moves)]
+    lines = dict.fromkeys(str(item.get("aggregated_output") or "").splitlines())
+    found = []
+    for place in places:
+        named = [p for p in _named(words, place) if _is_barred(p, barred) or _is_barred(os.path.realpath(p), barred)]
+        printed = chain.from_iterable(_printed(line, place, barred) for line in lines)
+        found = [*found, *named, *printed]
+    return found
 
 
 def refuse(folder: str, reason: str, message: str) -> None:
@@ -138,9 +224,11 @@ class CodexProc:
     """A spawned codex exec read as a claude -p stream: lines() gives Claude-form event lines, keeping codex's own
     in folder/codex-events.jsonl, and a result event after the last line when a turn completed."""
 
-    def __init__(self, proc: Proc, folder: str, pair: dict, earlier: tuple | None = (0, 0, 0)):
-        """earlier is earlier_usage of the call's step."""
-        self.proc, self.folder = proc, folder
+    def __init__(self, proc: Proc, folder: str, pair: dict, repo: str, earlier: tuple | None = (0, 0, 0)):
+        """repo is where the call runs; earlier is earlier_usage of the call's step."""
+        self.proc, self.folder, self.repo = proc, folder, repo
+        self.barred = _barred(pair)
+        self.denied = ()  # the paths of barred its commands named or printed, absolute, each once
         self.schema = pair.get("json_schema")
         self.prices = (pair["price_in"], pair["price_cached_in"], pair["price_out"])
         self.earlier = earlier
@@ -202,6 +290,8 @@ class CodexProc:
             nested = event.get("error") if isinstance(event.get("error"), dict) else {}
             self.notes = [*self.notes, (json.dumps(event), str(event.get("message") or nested.get("message") or ""))]
         item = event.get("item") if isinstance(event.get("item"), dict) else {}
+        if item.get("type") == "command_execution" and any(self.barred):
+            self.denied = tuple(dict.fromkeys([*self.denied, *_reached(item, self.repo, self.barred)]))
         if kind == "item.started" and item.get("type") == "command_execution":
             return _command_started(item)
         return self._item(item) if kind == "item.completed" else []

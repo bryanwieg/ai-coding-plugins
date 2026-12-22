@@ -111,6 +111,15 @@ def review_layer(phase: str | None) -> str:
     return "architecture" if phase is None else "outline-review"
 
 
+def rejected_paths(outside: list[str], denied: tuple[str, ...]) -> str:
+    """The end of a rejected planning try's problem: the paths of outside it changed, then the denied ones it read;
+    empty when outside is."""
+    changed = [p for p in outside if p not in denied]
+    said = [f"it changed {', '.join(changed)}, and planning calls change nothing"] if changed else []
+    said += [f"it read {', '.join(denied)}, which planning calls may not read"] if denied else []
+    return f": {'; '.join(said)}" if said else ""
+
+
 def last_run(runs: list[dict], layer: str, phase: str | None, accepted: bool) -> int:
     """The index of the last run of layer for phase that is no reviewer check, of an accepted one when accepted; -1
     when there is none."""

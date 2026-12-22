@@ -14,6 +14,7 @@ from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
 from pd.rules.plan import unbuilt_writes
+from pd.rules.plan_entries import rejected_paths
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
@@ -256,8 +257,8 @@ def _ended(ctx, ask, res):
                                                                  "questions": res["output"]["questions"]})
         return {"questions": True}
     if res["result"] != "accepted":
-        outside = f", changed {', '.join(res['outside'])}" if res["outside"] else ""
-        return {"problems": [{"file": "", "where": ask["stage"], "msg": f"the brief call ended {res['result']}{outside}"}]}
+        msg = f"the brief call ended {res['result']}{rejected_paths(res['outside'], res['denied'])}"
+        return {"problems": [{"file": "", "where": ask["stage"], "msg": msg}]}
     return None
 
 

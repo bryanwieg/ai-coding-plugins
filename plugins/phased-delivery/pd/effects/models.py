@@ -44,7 +44,7 @@ class CallResult(NamedTuple):
     session_id: str | None = None  # the claude session of a call given pair's session key
     cache_write: int | str = UNKNOWN  # cache creation tokens of every model
     cache: str | None = None  # the prompt cache lifetime the call ran with
-    denied: tuple[str, ...] = ()
+    denied: tuple[str, ...] = ()  # the denied paths a codex call's commands named or printed
 
 
 class _Step(NamedTuple):
@@ -78,7 +78,8 @@ class Models:
         when given, absolute file paths, glob characters allowed, that the call may not read.
         pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
         pair's tool "codex" runs codex exec instead, at pair's prices (price_in, price_cached_in, price_out) and
-        with no dollar cap; a resumed or forked codex call's usage is its own, less the continued step's totals.
+        with no dollar cap, the denied paths said in its prompt and those it reached in its result; a resumed or
+        forked codex call's usage is its own, less the continued step's totals.
 
         folder exists and receives today's call files; reference, when given, is kept there as context.md.
         limits maps each watchdog state and "hung" to its seconds without progress (pd.rules.watchdog).
@@ -127,14 +128,14 @@ class Models:
                      f"{mode!r}; the call is refused")
             return CallResult(2, *(UNKNOWN,) * 6, "")
         with open(os.path.join(folder, "prompt.md"), encoding="utf-8") as f:
-            prompt = f.read()
+            prompt = f.read() + codex.denied_note(pair)
         try:
             spawned = self.runner.spawn(codex.command(pair, step, mode, self.repo, folder), self.repo,
                                         codex.child_env(), prompt)
         except FileNotFoundError as error:
             codex.refuse(folder, "not-installed", str(error))
             return CallResult(codex.REFUSED, *(UNKNOWN,) * 6, "")
-        proc = codex.CodexProc(spawned, folder, pair, codex.earlier_usage(step))
+        proc = codex.CodexProc(spawned, folder, pair, self.repo, codex.earlier_usage(step))
         watcher = Watch(None, limits, self.clock, self.runner, _heartbeat(self.say), pair["tool"])
         (status, results), stalled = _follow(proc, folder, watcher)
         outcome = _stalled(folder, *stalled) if stalled else _result(status, results, folder)
@@ -145,7 +146,7 @@ class Models:
         if step.mode:
             save_json(os.path.join(folder, "session.json"), codex.session_record(step, outcome, proc))
             outcome = outcome._replace(session_id=proc.thread)
-        return outcome._replace(**stream_reads.measures(self.repo, folder))
+        return outcome._replace(denied=proc.denied, **stream_reads.measures(self.repo, folder))
 
     def _fixed_flags(self) -> tuple:
         if self._fixed is None:

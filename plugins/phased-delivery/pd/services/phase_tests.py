@@ -75,14 +75,15 @@ def _review(ctx, tests):
 
 
 def _reviewer_call(ctx, ask, pair):
-    """The test-reviewer call, charged, with `rejected` naming the cost cap or the first path it changed, every such
-    path restored at once; a call that failed to run halts."""
+    """The test-reviewer call, charged, with `rejected` naming the cost cap, the first path it changed or the first
+    denied path it read, every changed path restored at once; a call that failed to run halts."""
     res = _charged(ctx, ask, pair)
     paths = _written(ctx)
     if paths:
         restore(ctx, paths)
     capped = "the test-reviewer call reached its cost cap" if res["exit"] else ""
-    rejected = capped or (f"it changed a path: {paths[0]}" if paths else "")
+    broke = [*(f"it changed a path: {p}" for p in paths), *(f"it read a denied path: {p}" for p in res["denied"])]
+    rejected = capped or (broke[0] if broke else "")
     if rejected:
         say(f"tests: the test-reviewer call is rejected: {rejected}")
     return {**res, "rejected": rejected}

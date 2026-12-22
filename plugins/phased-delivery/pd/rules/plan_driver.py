@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
 from pd.rules.plan import brief_items
-from pd.rules.plan_entries import is_check, last_run, layer_session, review_layer, stale_keys
+from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_paths, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
 
 # The steps an action names, in the order a plan takes them.
@@ -458,11 +458,10 @@ def _pick_of(state, last, layer, phase):
 
 
 def _try_problem(last):
-    """A failed try with no gate problems as one: rejected for its changes, or a call that gave no usable output."""
-    outside = last.get("outside") or []
-    changed = f": it changed {', '.join(outside)}, and planning calls change nothing" if outside else ""
+    """A failed try with no gate problems as one: rejected for its paths, or a call that gave no usable output."""
+    paths = rejected_paths(last.get("outside") or [], last.get("denied") or ())
     return {"file": "", "where": _key(last["layer"], last["phase"]), "kind": last["result"],
-            "msg": f"the last try was {last['result']}{changed}"}
+            "msg": f"the last try was {last['result']}{paths}"}
 
 
 def _text(problems):

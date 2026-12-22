@@ -49,7 +49,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
     Models.call, and prepared: call_inputs' result when the caller built it to route the call) on pair: {exit, tokens,
     cost, report (the checked report.json, None for a kind given no schema or a call cut short), feedback?, stderr,
-    edited, folder, started, seconds, session (the attempt session, None with no session), ...counts}.
+    edited, folder, started, seconds, session (the attempt session, None with no session), denied (the denied paths
+    it reached), ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
@@ -78,7 +79,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
             "edited": briefs or bool(added), "folder": folder, "session": _session(ask, result, folder), **timed,
-            **_counts(result),
+            "denied": result.denied, **_counts(result),
             **_reported(ask, result, folder)}
 
 

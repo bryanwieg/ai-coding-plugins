@@ -154,11 +154,11 @@ def _with_asked(ph, asked):
 
 
 def _found(res):
-    """A call's outcome for the next decision: its result, the paths it changed, its folder and its own session id,
-    which a retry resumes, and, when it asked, its questions."""
+    """A call's outcome for the next decision: its result, its outside and denied paths, its folder and its own
+    session id, which a retry resumes, and, when it asked, its questions."""
     asked = {"questions": res["output"]["questions"]} if res["result"] == "questions" else {}
-    return {"result": res["result"], "outside": res["outside"], "folder": res["folder"],
-            "session": res["own_session"], **asked}
+    return {"result": res["result"], "outside": res["outside"], "denied": res["denied"],
+            "folder": res["folder"], "session": res["own_session"], **asked}
 
 
 def _judged(ctx, found, problems):
