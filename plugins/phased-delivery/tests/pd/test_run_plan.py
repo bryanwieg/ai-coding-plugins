@@ -226,7 +226,7 @@ def ran(layer, result, phase=None, findings=None, **more):
     return {"layer": layer, "phase": phase, "result": result, "findings": findings, **more}
 
 
-PAIR = {"model": "m", "effort": "high", "name": "m high"}
+PAIR = {"model": "m", "effort": "high", "name": "m high", "tool": "codex"}
 
 
 def finding(when, text):
@@ -279,8 +279,9 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
     first, third = after(0, runs=[session]), after(2)
     assert (first.kind, first.args["up"], first.args["run"]["tries"]["outline 01 revise"]) == ("revise", 0, 1)
     assert "step_up" not in first.args and first.args["retry"]
-    assert first.args["resume"] == {"after": "f", "pick": "m low"}
+    assert first.args["resume"] == {"after": "f", "pick": "m low", "tool": "claude-code"}
     assert (third.kind, third.args["up"], third.args["step_up"]["from"]) == ("revise", 1, "m high")
+    assert third.args["step_up"]["tool"] == "codex"
     assert len(third.args["step_up"]["failed"]) == 3 and "resume" not in third.args and "retry" not in third.args
     halt = after(0, step_up={"from": "m high", "failed": []}, up=1)
     assert (halt.kind, halt.args["reason"]) == ("halt", "outline-failed")

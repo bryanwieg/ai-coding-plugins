@@ -10,6 +10,7 @@ from pd.rules.driver import NEXT, Action
 from pd.rules.plan import brief_items
 from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_paths, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
+from pd.rules.split import run_tool
 
 # The steps an action names, in the order a plan takes them.
 KINDS = ("plan", "architecture", "revise", "check", "outline", "outline-review", "finish", "halt")
@@ -113,15 +114,13 @@ def _call(state, kind, phase, run, extra):
 
 
 def _resume(state, a):
-    """resume {after, pick} for a plan or outline call that continues its layer's session within the hour, whatever
-    the tries hold. A review layer, a step-up try, a fresh revise's first try and the first revise of now findings
-    stored without ids start a new session."""
+    """The recent session of a plan or outline call eligible to resume."""
     if a["layer"] in REVIEW_KINDS or "step_up" in a or (a.get("fresh") and not a.get("retry")) or _unanswered(a):
         return {}
     session = layer_session(state.planning, a["layer"], a["phase"], state.now)
     if session and a.get("fresh") and not _after_checks(state.planning["runs"], session, a["phase"]):
         return {}  # the failed fresh try left no session: the layer's last one is the author's, not to be called again
-    return {"resume": {"after": session["folder"], "pick": session["pick"]}} if session else {}
+    return {"resume": {"after": session["folder"], "pick": session["pick"], "tool": run_tool(session)}} if session else {}
 
 
 def _unanswered(a):
@@ -228,7 +227,8 @@ def _revise(state, phase, now, run, extra):
 def _check(state, review, phase, run, extra):
     """The reviewer check of a revise's answers, in the review's session when it left one within the hour."""
     held = layer_session(state.planning, review, phase, state.now)
-    session = {"after": held["folder"], "pair": held["pick"]} if held and "step_up" not in extra else {}
+    session = ({"after": held["folder"], "pair": held["pick"], "tool": run_tool(held)}
+               if held and "step_up" not in extra else {})
     return _call(state, "check", phase, run, {"layer": review, "step": "check", **session, **extra})
 
 
@@ -406,13 +406,14 @@ def _retry(state, run, target, last):
     if key in stepped:  # the step-up try, or a try after its files request, failed
         # an outline gate's depends problem retries plan.json, but the outline is what failed: its halt allows the
         # plan.json change
-        ran = _pick_of(state, last, layer, phase)
+        ran, _ = _pick_and_tool(state, last, layer, phase)
         detail = f"{key} failed at its step-up, from {stepped[key]} to {ran}: {_text(problems)}"
         return _halt(FAILED["outline" if kind == "outline" else layer], detail, layer, phase)
     run = _counted(run, key, problems)
     carry = _again(last, (layer, phase))
     if run["tries"][key] >= TRIES:  # the third failure: one step up from the failed try's pick, a new session
-        step = {"from": _pick_of(state, last, layer, phase), "failed": run["failed"][key][-TRIES:]}
+        pick, tool = _pick_and_tool(state, last, layer, phase)
+        step = {"from": pick, "tool": tool, "failed": run["failed"][key][-TRIES:]}
         carry = {"up": 1, "step_up": step}
         run = {**run, "stepped": {**run.get("stepped", {}), key: step["from"]}}
     again = {"problems": problems, **carry}
@@ -446,15 +447,14 @@ def _again(last, target):
     return {"retry": True, "up": last.get("up", 0) if same else 0}
 
 
-def _pick_of(state, last, layer, phase):
-    """The `model effort` the last try of layer for phase ran on: last's pair when last is that layer's, else the
-    layer's last run in planning.json."""
+def _pick_and_tool(state, last, layer, phase):
+    """The pick and tool of the last try of the layer for the phase."""
     pair = last.get("pair") if (last.get("layer"), last.get("phase")) == (layer, phase) else None
     if pair:
-        return pair["name"]
-    picks = [r["pick"] for r in state.planning.get("runs", []) if (r["layer"], r.get("phase")) == (layer, phase)
-             and r.get("pick")]
-    return picks[-1] if picks else None
+        return pair["name"], run_tool(pair)
+    runs = [r for r in state.planning.get("runs", []) if (r["layer"], r.get("phase")) == (layer, phase)
+            and r.get("pick")]
+    return (runs[-1]["pick"], run_tool(runs[-1])) if runs else (None, None)
 
 
 def _try_problem(last):

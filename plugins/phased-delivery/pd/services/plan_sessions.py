@@ -1,13 +1,13 @@
-"""The plan driver's layer sessions: whether a resume's transcript is in the run's config folder, a resumed call's
+"""The plan driver's layer sessions: whether a resume's transcript exists, a resumed call's
 Changed input, the plan folder's entry hashes and the stamping of the runs a call appended."""
 
-import glob
 import os
 from pathlib import Path
 
 from pd.data.plan import stage_names
-from pd.effects.sessions import last_ids
+from pd.effects.sessions import last_ids, session_log
 from pd.rules.plan_entries import changed_entries, changed_lines, entry_hashes
+from pd.rules.split import run_tool
 from pd.services.planner_call import EMPTY_PLANNING
 from pd.services.run_phase import load_json, save_json
 
@@ -15,11 +15,10 @@ EMPTY_PLAN = {"phases": [], "decisions": [], "outcomes": []}  # the entries befo
 
 
 def resumable(plan_dir: str, config: str | None, a: dict) -> str | None:
-    """D5: the absolute folder the resume of call args a continues, when its session.json id names a transcript in
-    the config folder, found by a glob over projects/*; None otherwise, and the call starts a new session."""
+    """The absolute folder of the resumed call when its tool has the transcript."""
     held = a.get("resume")
-    ids = last_ids(plan_dir, [{"layer": a["layer"], "folder": held["after"]}]) if held and config else []
-    found = ids and glob.glob(os.path.join(glob.escape(config), "projects", "*", f"{ids[0]}.jsonl"))
+    ids = last_ids(plan_dir, [{"layer": a["layer"], "folder": held["after"]}]) if held else []
+    found = ids and session_log(config, run_tool(held), ids[0])
     return os.path.join(plan_dir, held["after"]) if found else None
 
 

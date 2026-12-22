@@ -16,7 +16,8 @@ from pd.services.planner_call import planner_call
 from pd.services.tools import RunTools
 
 TABLE = Path(__file__).resolve().parents[2] / "models.json"
-PAIR = {"name": "opus high", "model": "opus", "effort": "high", "step": 2, "premium": False, "cap_usd": 5.0}
+PAIR = {"name": "opus high", "model": "opus", "effort": "high", "step": 2, "premium": False, "cap_usd": 5.0,
+        "tool": "claude-code"}
 PLAN = {"phases": []}
 
 

@@ -15,6 +15,7 @@ from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import derived_depends
 from pd.rules.plan_driver import PlanState, next_plan_action, unlisted_problems
 from pd.rules.plan_entries import NOTE
+from pd.rules.split import run_tool
 from pd.rules.stage_checks import PLAN_IDS
 from pd.rules.tiers import PLAN_NEEDS
 from pd.services.calls import route
@@ -101,7 +102,9 @@ def _call(ctx, action):
 def _step(ctx, a, pair):
     """The call of action args a at pair, its output written and gated: its outcome. A retry is step retry, a check
     step check; a call resumes its layer session when the transcript is there, else starts a new one."""
-    layer, phase, after = a["layer"], a["phase"], resumable(ctx.plan_dir, ctx.models.config, a)
+    layer, phase = a["layer"], a["phase"]
+    other_tool = "resume" in a and run_tool(a["resume"]) != pair["tool"]
+    after = None if other_tool else resumable(ctx.plan_dir, ctx.models.config, a)
     step = a.get("step") or ("retry" if a.get("retry") else "draft")
     resumed = {"after": after, "resume": True} if after else {}
     ask = {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a, after), "step": step, **resumed}
@@ -116,6 +119,7 @@ def _step(ctx, a, pair):
         if layer == "outline-review":
             _renote(ctx, phase)
         return {**found, **stored}
+    a = {**a, "other_tool": other_tool}
     if layer == "plan":
         return answered(ctx, a, after, res, _plan_steps(ctx, {"pair": pair, "findings": a.get("findings") or []}, res))
     return answered(ctx, a, after, res, _outline_steps(ctx, {"phase": phase, "pair": pair}, res))
@@ -235,9 +239,12 @@ def _pair(ctx, a):
     if held.get("pick"):
         source = "session"
     steps = {"up": 0 if "resume" in a else a["up"], **({"pinned": pin, "pin_from": source} if pin else {})}
-    pair = route(ctx, role, needs, steps)
-    if left and (pair["name"] == left or route(ctx, role, needs, {"pinned": left})["premium"]):
-        role, pair = "top", route(ctx, "top", None, {})
+    tool = held.get("tool")
+    pair = route(ctx, role, needs, steps, held=tool)
+    if left and pair["tool"] == tool and (
+        pair["name"] == left or route(ctx, role, needs, {"pinned": left}, held=tool)["premium"]
+    ):
+        role, pair = "top", route(ctx, "top", None, {}, held=tool)
     say(f"{' '.join(x for x in (layer, phase) if x)}: role {role}, up {steps['up']}, {pair['name']}: {pair['why']}")
     if "step_up" in a:
         label = feed_label("-".join(x for x in (layer, phase) if x), None, pair["model"], pair["effort"])

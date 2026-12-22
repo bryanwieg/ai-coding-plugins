@@ -2,6 +2,7 @@
 
 import errno
 import fcntl
+import glob
 import os
 import shutil
 import stat
@@ -238,4 +239,13 @@ def last_ids(plan_dir: str, runs: list[dict]) -> list[str]:
 
 
 def session_log(config: str | None, tool: str, session_id: str) -> str | None:
-    raise NotImplementedError
+    """The tool's transcript for the session id, if it exists."""
+    escaped = glob.escape(session_id)
+    if tool == "codex":
+        home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+        pattern = os.path.join(glob.escape(home), "sessions", "*", "*", "*", f"*{escaped}*.jsonl")
+    elif config:
+        pattern = os.path.join(glob.escape(config), "projects", "*", f"{escaped}.jsonl")
+    else:
+        return None
+    return next((path for path in glob.iglob(pattern) if os.path.isfile(path)), None)

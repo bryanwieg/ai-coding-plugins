@@ -11,6 +11,7 @@ from pd.effects.stream_reads import opened_files, tool_uses
 from pd.rules.plan_driver import mark_unlisted
 from pd.rules.plan_entries import last_run, review_layer, session_tries
 from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
+from pd.rules.split import run_tool
 from pd.services.plan_sessions import changed_keys, changed_since, read_json, read_planning, resumable
 from pd.services.run_context import plan_rel
 from pd.services.run_phase import save_json
@@ -34,12 +35,13 @@ def amend_run(plan_dir: str, fields: dict) -> None:
 
 def call_args(ctx, a: dict) -> dict:
     """The action args a as called: a fresh revise's first try with no resume, its retries continuing the failed fresh
-    session; a check with resume {after, pick} from its after and pair when that session's transcript is in the config
-    folder, else none, and it starts a new session."""
+    session; a check resumes when its tool has the review session's transcript."""
     if a.get("fresh") and not a.get("retry"):
         return {k: v for k, v in a.items() if k != "resume"}
-    held = {"resume": {"after": a["after"], "pick": a["pair"]}} if a.get("step") == "check" and a.get("after") else {}
-    return {**a, **held} if held and resumable(ctx.plan_dir, ctx.models.config, {**a, **held}) else a
+    if a.get("step") != "check" or not a.get("after"):
+        return a
+    held = {**a, "resume": {"after": a["after"], "pick": a["pair"], "tool": run_tool(a)}}
+    return held if resumable(ctx.plan_dir, ctx.models.config, held) else a
 
 
 def answer_lines(ctx, a: dict, after: str | None) -> list[str]:
@@ -125,6 +127,8 @@ def _revise_record(a, after):
 
 def _why(a, after):
     """Why the revise of args a, resuming the after folder or None, ran in the session it did."""
+    if a.get("other_tool"):
+        return "other tool"
     if a.get("fresh"):
         return "check failed"
     if "resume" not in a:

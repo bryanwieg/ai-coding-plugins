@@ -196,7 +196,8 @@ def _record(ctx, job, result, outcome):
            "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session,
            "folder": os.path.relpath(job["folder"], ctx.plan_dir), "ended": utc(ctx.clock.now()),
            "pick": pair["name"], "cache": result.cache, "cache_write": result.cache_write,
-           "mode": pair["session"]["mode"], "seen": {}}
+           "mode": pair["session"]["mode"], "seen": {}, "tool": pair["tool"],
+           **({"split": pair["split"]} if "split" in pair else {})}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
     save_json(path, {**doc, "runs": [*doc["runs"], run]})
