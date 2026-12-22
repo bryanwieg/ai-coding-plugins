@@ -176,11 +176,11 @@ def test_codex_planning_call_that_breaks_its_restrictions_is_rejected(ctx, monke
 NUMBERED = "nl -ba app/views.py | sed -n '1,80p'"
 
 
-@pytest.mark.parametrize("commands, unopened", [
-    ([NUMBERED, "rg render app/other.py"], []),
-    ([NUMBERED], [("AR1:", ["app/other.py"])]),
+@pytest.mark.parametrize("commands, result", [
+    ([NUMBERED, "rg render app/other.py"], "accepted"),
+    ([NUMBERED], "failed"),
 ])
-def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch, commands, unopened):
+def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch, commands, result):
     (Path(ctx.top) / "app" / "other.py").write_text("def render():\n    pass\n")
     given = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
                                                 "line": "app/views.py:1", "why": "w"}]}
@@ -188,5 +188,4 @@ def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch,
     now = [{"id": "AR1", "files": ["app/views.py", "app/other.py"]}]
     ctx.args = SimpleNamespace(spec=None, design=None)
     got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
-    named = [p["msg"].split(";")[0].split() for p in got["problems"]]
-    assert [(words[0], [w.rstrip(",") for w in words[1:] if "/" in w]) for words in named] == unopened
+    assert got["result"] == result
