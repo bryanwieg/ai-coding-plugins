@@ -4,20 +4,21 @@ Usage:
   python3 -m pd.cli.select_models AVAILABLE.json [--out models.md] [--table models.json]
   python3 -m pd.cli.select_models check MODELS_MD [--table models.json]
   python3 -m pd.cli.select_models available AVAILABLE.json [--table models.json]
-  python3 -m pd.cli.select_models route AVAILABLE.json --role ROLE
+  python3 -m pd.cli.select_models route AVAILABLE.json --role ROLE --tool claude-code|codex
       [--needs comprehension:N,context:N,thinking:N] [--up N | --down N]
       [--premium-cap-usd USD] [--prompt-tokens N]
-      [--change-lines N] [--tool claude-code|codex] [--table models.json]
+      [--change-lines N] [--table models.json]
 
-AVAILABLE.json is models-available.json, the models and thinking levels the
+AVAILABLE.json is models-available.json, the models and thinking levels each
 tool offers; the table defaults to the plugin's models.json. ROLE is one of
-build, fix, pass, review, top, prepare and revise. The first form writes models.md (to stdout without
---out); check compares a models.md's Table line with the table's fingerprint;
+build, fix, review, top, pass, prepare, brief, revise, plan, outline, test-writer and test-reviewer. The first form
+writes models.md (to stdout without --out), a section per tool of AVAILABLE.json in its order;
+check compares a models.md's Table line with the table's fingerprint;
 available keeps the file's entries and adds one for each tool the table names that the file lacks,
 printing the tools added; route prints one JSON line with the pick: {name, tool, model, effort, step, premium,
 levels, needs, cap_tokens, cap_usd, price_in, price_out, why}, a codex pick also with price_cached_in; step 0
-takes its fast row while the week's usage reading leaves room. models.md's top row shows the premium row and
-names the review pick the driver takes without premium room, as the selector reads no plan's room.
+takes its fast row while the week's usage reading leaves room. models.md's top row shows the premium row a
+tool offers and names the top standard row the driver takes without premium room, as the selector reads no plan's room.
 Exit codes: 0 written, current or printed; 1 models.md is stale; 2 bad input;
 3 table missing.
 """
@@ -41,9 +42,7 @@ from pd.services.models import (MODELS_TABLE, fingerprint, load_available, load_
 PROG = "python3 -m pd.cli.select_models"
 VERSION_TIMEOUT = 20  # seconds a tool's --version may take
 SUBCOMMANDS = ("available", "check", "route")
-# the picks models.md shows: (label, role, needs); a step-0 pick is the cheaper row, as the fast one follows the week
-BUILD_SHOWN = [(f"build, needs {n}", "build", dict.fromkeys(NEEDS, n)) for n in range(3)]
-SHOWN = BUILD_SHOWN + [(role, role, None) for role in ("pass", "review", "top")]
+NEEDS_SHOWN = range(3)  # models.md shows a role routed by its needs with every need at each of these
 
 
 def needs_value(text: str) -> dict:
@@ -63,7 +62,7 @@ def route_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--premium-cap-usd", type=float, default=0.0)
     p.add_argument("--prompt-tokens", type=int, default=0)
     p.add_argument("--change-lines", type=int, default=0)
-    p.add_argument("--tool", choices=TOOLS, default=TOOLS[0])
+    p.add_argument("--tool", required=True, choices=TOOLS)
 
 
 def parser(cmd: str) -> argparse.ArgumentParser:
@@ -78,36 +77,53 @@ def parser(cmd: str) -> argparse.ArgumentParser:
     return p
 
 
-def picks_of(rows: list[dict], shown: list[tuple]) -> dict:
-    return {label: top_pick(rows) if role == "top" else choose(rows, role, needs,
-                                                               routing.request(role, needs, {}, 0.0), False)
-            for label, role, needs in shown}
+def picks_of(rows: list[dict]) -> dict:
+    """models.md's picks of every role among one tool's offered rows: {label: (row, why)}."""
+    picks = {}
+    for role in routing.ROLES:
+        picks |= role_picks(rows, role)
+    return picks
+
+
+def role_picks(rows: list[dict], role: str) -> dict:
+    if role == "top":
+        return {role: top_pick(rows)}
+    if routing.ROUTED_AS.get(role, role) not in routing.NEEDS_ROLES:
+        return {role: shown_pick(rows, role, routing.NO_NEEDS)}
+    return {f"{role}, needs {n}": shown_pick(rows, role, dict.fromkeys(NEEDS, n)) for n in NEEDS_SHOWN}
+
+
+def shown_pick(rows: list[dict], role: str, needs: dict) -> tuple[dict, str]:
+    asked = routing.request(role, needs, {}, 0.0)
+    # a step-0 pick is shown as the cheaper row, as the fast one follows the week
+    return choose(rows, asked["role"], asked["needs"], asked, False)
 
 
 def top_pick(rows: list[dict]) -> tuple[dict, str]:
     """models.md's top row: the premium row the driver takes while the plan's weekly premium share has room, its
-    why naming the review pick the driver takes otherwise; the review pick alone when no premium row is offered.
+    why naming the top standard row the driver takes otherwise; that row alone when no premium row is offered.
     The selector reads no plan's room, so the row does not say whether there is any."""
     spare, _ = choose(rows, "top", None, routing.request("top", None, {}, 0.0), False)
     premium, _ = choose(rows, "top", None, routing.request("top", None, {}, 1.0), False)
     if not premium["premium"]:
-        return spare, "top: no premium row is offered, the review pick"
+        return spare, "top: no premium row is offered, the top standard row"
     return premium, ("top: the highest-rated premium row while the plan's weekly premium share has room, else the "
-                     f"review pick, {spare['model']} {spare['effort']}")
+                     f"top standard row, {spare['model']} {spare['effort']}")
 
 
-def other_tools(args: argparse.Namespace) -> dict:
-    """{tool: (offered rows, build picks)} of each tool but claude-code that the file has an entry for and the
-    table names a row of."""
+def offered_tools(args: argparse.Namespace) -> dict:
+    """{tool: (offered rows, picks)} of each tool the file has an entry for and the table names a row of, in the
+    file's order; ValueError when there is none."""
     named = {r["tool"] for r in load_models(args.table)["candidates"]}
-    tools = [e["tool"] for e in load_available(args.path)["tools"] if e["tool"] in named - {TOOLS[0]}]
+    tools = [e["tool"] for e in load_available(args.path)["tools"] if e["tool"] in named]
+    if not tools:
+        raise ValueError(f"{args.path}: no entry for a tool of {args.table}")
     rows_of = {tool: offered_rows(args.path, args.table, tool) for tool in tools}
-    return {tool: (rows, picks_of(rows, BUILD_SHOWN)) for tool, rows in rows_of.items()}
+    return {tool: (rows, picks_of(rows)) for tool, rows in rows_of.items()}
 
 
 def write(args: argparse.Namespace) -> int:
-    rows = offered_rows(args.path, args.table)
-    text = render_models(rows, fingerprint(load_models(args.table)), picks_of(rows, SHOWN), other_tools(args))
+    text = render_models(fingerprint(load_models(args.table)), offered_tools(args))
     if args.out is None:
         sys.stdout.write(text)
         return 0

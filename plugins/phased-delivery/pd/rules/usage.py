@@ -11,9 +11,10 @@ FIVE_HOUR_AHEAD = 80.0
 # rate_limits key: name, in the line's order
 WINDOWS = {"five_hour": "5h window", "seven_day": "weekly"}
 STATUS = ("on pace", "ahead of pace", "nearly out")
-# `claude -p /usage` lines: "Current week (all models): 36% used · resets Dec 10, 12pm (UTC)"
-SCREEN_LINE = re.compile(r"^Current week \((all models|Fable)\): (\d+(?:\.\d+)?)% used(?: · resets (.+) \(UTC\))?$")
-SCREEN_KEYS = {"all models": "seven_day", "Fable": "fable_week"}
+# `claude -p /usage` lines: "Current week (all models): 36% used · day 5 of 7 · resets Dec 10, 12pm (UTC)"
+SCREEN_LINE = re.compile(r"^Current (session|week \(all models\)|week \(Fable\)): (\d+(?:\.\d+)?)% used"
+                         r"(?: · [^·]*)*?(?: · resets (.+) \(UTC\))?$")
+SCREEN_KEYS = {"session": "five_hour", "week (all models)": "seven_day", "week (Fable)": "fable_week"}
 
 
 def _utc(stamp: float) -> str:
@@ -72,8 +73,8 @@ def _reset_time(text: str, now: float) -> float | None:
 
 
 def usage_screen(text: str, now: float) -> dict:
-    """{'seven_day' and/or 'fable_week': (percent used, resets_at or None)} from `claude -p /usage`'s text; {} when it
-    holds no week line (an old CLI, nonessential traffic off, a failed load)."""
+    """{five_hour|seven_day|fable_week: (percent used, resets_at or None)} from `claude -p /usage`'s text; {} when it
+    holds none of those lines (an old CLI, nonessential traffic off, a failed load)."""
     found = {}
     for line in text.splitlines():
         match = SCREEN_LINE.match(line.strip())

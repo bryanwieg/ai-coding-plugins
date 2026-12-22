@@ -6,7 +6,9 @@ import json
 import os
 
 from pd.data.plan import stage_names
+from pd.render.report import calls_line
 from pd.rules.plan_entries import is_check
+from pd.rules.split import run_tool
 
 EMPTY = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
@@ -19,7 +21,7 @@ def planning_report(plan_dir: str) -> list[str]:
     runs = planning["runs"]
     rejected = [x for x in runs if x["result"] == "rejected"]
     return (["Planning calls:", *(f"  - {run_line(x)}" for x in runs),
-             *(f"  - {line}" for line in revise_lines(runs)), f"Boundary rejections: {len(rejected)}",
+             *(f"  - {line}" for line in revise_lines(runs)), calls_line(runs), f"Boundary rejections: {len(rejected)}",
              *(f"  - {_where(x)}: {', '.join(x['outside'])}" for x in rejected), item_verdicts_line(stages),
              driver_briefs_line(stages),
              planned_line(planning), _halt_line(planning.get("halt"))])
@@ -51,7 +53,8 @@ def _known(value, fmt="{}"):
 
 
 def run_line(x: dict) -> str:
-    """One call: layer and phase, its step when it is not a plain draft, role, model and effort, tokens, cache read, cost, seconds and result."""
+    """One call: layer and phase, its step when it is not a plain draft, role, tool, model and effort, tokens,
+    cache read, cost, seconds and result."""
     outcome = [x["result"]]
     if x.get("gate"):
         outcome.append(f"gate {len(x['gate'])} problems")
@@ -59,7 +62,7 @@ def run_line(x: dict) -> str:
         outcome.append(f"{len(x['findings'])} findings")
     step = x.get("step")
     named = f" {step}" if step in ("items", "retry", "check") or x["result"] == "drafted" else ""
-    return (f"{_where(x)}{named}: {x['role']} {x['model']} {x['effort']}, "
+    return (f"{_where(x)}{named}: {x['role']} {run_tool(x)} {x['model']} {x['effort']}, "
             f"{_known(x['tokens'])} tokens, {_known(x['cache_read'])} cache read, {_known(x['cost'], '${:.2f}')}, "
             f"{x['seconds']}s, {', '.join(outcome)}")
 
@@ -79,14 +82,24 @@ def driver_briefs_line(stages: list[dict]) -> str:
 
 
 def planned_line(planning: dict) -> str:
-    """The Picks as planned line, or the Tiers as planned line of an older planning.json holding only planned_tiers."""
+    """The Picks as planned line, per tool or in the flat form written before, or the Tiers as planned line of an older
+    planning.json holding only planned_tiers."""
     old = "planned_picks" not in planning and "planned_tiers" in planning
     title = "Tiers" if old else "Picks"
     mix = planning.get("planned_tiers" if old else "planned_picks") or {}
-    if not mix:
-        return f"{title} as planned: none"
-    counts = ", ".join(f"{t}: {m['stages']}" for t, m in mix.items())
-    return f"{title} as planned: {counts}; estimated build cost: {sum(m['cost'] for m in mix.values()):g}"
+    if set(mix) <= {"claude-code", "codex"}:
+        found = "; ".join(f"{tool}: {_counts(m)} (estimated build cost: {_cost(m)})" for tool, m in mix.items() if m)
+    else:
+        found = f"{_counts(mix)}; estimated build cost: {_cost(mix)}"
+    return f"{title} as planned: {found or 'none'}"
+
+
+def _counts(mix):
+    return ", ".join(f"{t}: {m['stages']}" for t, m in mix.items())
+
+
+def _cost(mix):
+    return f"{sum(m['cost'] for m in mix.values()):g}"
 
 
 def _halt_line(halt):

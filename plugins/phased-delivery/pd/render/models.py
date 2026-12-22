@@ -1,11 +1,11 @@
-"""models.md: the table rows the tool offers, the pick of each role, and the table's fingerprint."""
+"""models.md: the table's fingerprint, then for each tool the pick of each role and the table rows it offers."""
 
 from pd.rules.load import NEEDS
 
 
-def render_models(rows: list[dict], fingerprint: str, picks: dict, others: dict) -> str:
-    """The models.md text of the offered rows, the picks by role ({label: (row, why)}) and the table's
-    fingerprint, then a section for each other tool in others ({tool: (rows, picks)})."""
+def render_models(fingerprint: str, tools: dict) -> str:
+    """The models.md text: the head with the table's fingerprint, then a section for each tool in tools
+    ({tool: (its offered rows, its picks by role {label: (row, why)})})."""
     lines = [
         "# Models",
         "",
@@ -14,22 +14,12 @@ def render_models(rows: list[dict], fingerprint: str, picks: dict, others: dict)
         "",
         f"Table: {fingerprint}",
         "",
-        "| Role | Model | Effort | Step | Why |",
-        "| --- | --- | --- | --- | --- |",
-        *pick_lines(picks),
-        "",
-        "Rows offered (ratings; cost and time relative to the cheapest and fastest row):",
-        *map(row_line, rows),
-        *others_lines(others),
+        "A pick at `needs N` is the role's pick with every need at N. A row's cost and time are relative to the",
+        "cheapest and fastest row.",
     ]
+    for tool, (rows, picks) in tools.items():
+        lines += tool_section(tool, rows, picks)
     return "\n".join(lines) + "\n"
-
-
-def others_lines(others: dict) -> list[str]:
-    lines = []
-    for tool, found in others.items():
-        lines += tool_section(tool, *found)
-    return lines
 
 
 def pick_lines(picks: dict) -> list[str]:

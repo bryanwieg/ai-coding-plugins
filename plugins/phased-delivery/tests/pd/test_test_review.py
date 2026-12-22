@@ -3,10 +3,11 @@ test files; a lint line on a new test, sent to the writer and then recorded; the
 drop_test's edit of a test file."""
 import pytest
 
+from conftest import refused_for_usage
 from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
 from pd.render.assess import record_sections
-from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, built, build_report, call_inputs, call_labels, drive, make_repo,
+from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, TABLE, built, build_report, call_inputs, call_labels, drive, make_repo,
                                read, stage)
 
 NEW = "tests/test_new.py"
@@ -44,6 +45,21 @@ def test_reviewer_removes_and_cuts_reach_the_commit(tmp_path):
     assert read(repo, "phase.json")["record"]["tests"]["reviewer"]["verdicts"] == {"keep": 1, "cut": 1, "remove": 1}
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer", "test-writer"]
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_removed_tests_stay_removed_when_the_writers_resumed_call_moves(tmp_path, claude_first):
+    plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
+    repo = make_repo(tmp_path, plan=plan)
+    table = claude_first(repo, repo / "docs/plan", TABLE)
+    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
+             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    reviewed = {"structured": {"tests": [verdict("test_b", "remove"),
+                                         verdict("test_c", "cut", ["assert 4 == 4"])], "process": None}}
+    cut = {**writer_step(BODY, *tests[::2]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}
+    steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, refused_for_usage(), cut, *HAPPY[3:]]
+    built(drive(repo, steps, table=table))
+    assert (repo / NEW).read_text() == CUT
 
 
 def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path):

@@ -1,10 +1,13 @@
 """Models.call on a codex pair: the typed answer and usage of a finished turn, the own usage of a resumed or
-forked step, the watchdog's stop, a refusal."""
+forked step, no subagents, the watchdog's stop, a refusal, a failed command's feed line."""
 
 import json
+import shlex
+from types import SimpleNamespace
 
 import pytest
 
+from pd.effects import codex
 from pd.effects.fakes import FakeClock, FakeRunner, Spawn
 from pd.effects.models import Models
 from pd.effects.system import Completed
@@ -88,6 +91,13 @@ def test_step_after_totals_it_cannot_subtract_has_unknown_usage(tmp_path):
     assert (totals["tokens"], totals["cost"]) == (26606, "unknown")
 
 
+@pytest.mark.parametrize("mode, given", [(None, 1), ("new", 1), ("resume", 0), ("fork", 0)])
+def test_a_new_codex_thread_gets_no_subagents(tmp_path, mode, given):
+    # codex-cli 0.179.0 keeps the choice for a thread's later steps, and exits 1 when they are given the option
+    cmd = codex.command(PAIR, SimpleNamespace(mode=mode, parent=THREAD), "workspace-write", str(tmp_path), str(tmp_path))
+    assert cmd.count("--no-subagents") == given
+
+
 def test_stalled_codex_call_ends_with_the_watchdog_exit(tmp_path):
     result, folder = call(tmp_path, [STARTED, 400.0])
     assert result.exit == 7 and (folder / "stalled").exists()
@@ -110,3 +120,30 @@ def test_refused_codex_call_exits_9_and_names_the_reason(tmp_path, lines, reason
     result, folder = call(tmp_path, lines)
     written = json.loads((folder / "unavailable.json").read_text())
     assert (result.exit, written["reason"]) == (9, reason)
+
+
+CHECKS = """[check-01.1-script] $ pytest tests/a.py
+[check-01.1-script] exit 0
+[check-01.1-script] $ pytest tests/b.py
+[check-01.1-script] E   assert 1 == 2
+[check-01.1-script] exit 1
+[check-01.1-script] $ pytest tests/c.py
+[check-01.1-script] exit 0
+"""
+
+
+@pytest.mark.parametrize("command, code, output, said", [
+    ("cat a.md && rg --files -g AGENTS.md", 1, "# Conventions\n", []),
+    ("rg '(' src", 2, "regex parse error\n", ["command exit 2: regex parse error"]),
+    ("cat a.md b.md", 1, "# Conventions\n" * 40 + "cat: b.md: No such file\n", ["cat: b.md: No such file"]),
+    ("python3 -m pd.cli.build_check checks plan 01.1", 1, CHECKS,
+     ["command exit 1: check failed: pytest tests/b.py"]),
+    ("make", None, "not started", ["tool error: not started"]),
+], ids=["search-found-nothing", "search-failed", "end-of-output", "failed-check", "not-run"])
+def test_feed_says_what_failed_in_a_codex_command(tmp_path, command, code, output, said):
+    item = {"id": "c1", "type": "command_execution", "command": f"/bin/bash -lc {shlex.quote(command)}",
+            "exit_code": code, "aggregated_output": output}
+    _, folder = call(tmp_path, [STARTED, event(type="item.completed", item=item)])
+    lines = [line for line in (folder / "progress.log").read_text().splitlines()
+             if "command exit" in line or "tool error" in line]
+    assert len(lines) == len(said) and all(line.endswith(end) for line, end in zip(lines, said))

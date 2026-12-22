@@ -5,7 +5,9 @@ import itertools
 
 from pd.data.plan import RecordedPhase
 from pd.render.planning import driver_briefs_line, item_verdicts_line, planned_line, revise_lines, run_line
+from pd.render.report import calls_line
 from pd.render.stats import TITLE
+from pd.rules.split import run_tool
 from pd.rules.stamps import seconds_of
 
 # format contract: the assess skill names the fact sheet's sections
@@ -13,10 +15,10 @@ SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", 
             "Process feedback", "Planning sessions", "Planning calls", "Load and routing", TITLE)
 
 
-def record_sections(plan: dict, phases: list[RecordedPhase]) -> list[list[str]]:
+def record_sections(plan: dict, phases: list[RecordedPhase], planned: list[dict] | tuple = ()) -> list[list[str]]:
     """The bodies of Plan, Time, Tokens by role, Failures, Halts, Revisions, Review findings, Tests and
-    Process feedback."""
-    return [_plan_lines(plan, phases), _time_lines(phases), _token_lines(phases), _failure_lines(phases),
+    Process feedback; planned holds the planning runs, counted in Plan's calls."""
+    return [_plan_lines(plan, phases, planned), _time_lines(phases), _token_lines(phases), _failure_lines(phases),
             _halt_lines(phases), _revision_lines(phases), _finding_lines(phases), _test_lines(phases),
             _feedback_lines(phases)]
 
@@ -31,12 +33,13 @@ def planning_calls(planning: dict | None, phases: list[RecordedPhase], picks: di
     """The Planning calls body, none without planning.json: each call and the sums per layer, the recorded item
     verdicts, the driver-written briefs, boundary rejections, the pick mix as planned and as built, and first-try
     failures by the pick of the brief call that wrote each stage's brief, or the driver; picks maps a call's
-    (model, effort) to its pick name."""
+    (tool, model, effort) to its pick name."""
     if planning is None:
         return []
     runs = planning["runs"]
     stages = list(itertools.chain.from_iterable(ph.stages.values() for ph in phases))
-    built = [(sid, picks.get((a["model"], a["effort"]), "unknown"), a) for sid, a in _first_builds(phases).items()]
+    built = [(sid, picks.get((run_tool(a), a["model"], a["effort"]), "unknown"), a)
+             for sid, a in _first_builds(phases).items()]
     entries = itertools.chain.from_iterable(ph.stages.items() for ph in phases)
     driven = {sid for sid, s in entries if s.get("record", {}).get("brief_by") == "driver"}
     layers = dict.fromkeys(x["layer"] for x in runs)
@@ -73,15 +76,18 @@ def _total(entries, key, fmt):
 
 
 def _built_line(built):
-    counts = Counter(pick for _, pick, _ in built)
-    return "- Picks as built: " + (", ".join(f"{t}: {n}" for t, n in sorted(counts.items())) or "none")
+    counts = Counter((run_tool(a), pick) for _, pick, a in built)
+    tools = []
+    for tool, found in itertools.groupby(sorted(counts.items()), key=lambda x: x[0][0]):
+        tools.append(f"{tool}: " + ", ".join(f"{pick}: {n}" for (_, pick), n in found))
+    return "- Picks as built: " + ("; ".join(tools) or "none")
 
 
 def _writer_line(built, runs, driven, picks):
     """First-try failures over first builds, grouped by the pick of the stage's last accepted brief call, or `driver`
     for a stage of driven, whose brief the driver wrote."""
     briefs = [x for x in runs if x["layer"] == "brief" and x["result"] == "accepted"]
-    called = {x["stage"]: picks.get((x["model"], x["effort"]), "unknown") for x in briefs}
+    called = {x["stage"]: picks.get((run_tool(x), x["model"], x["effort"]), "unknown") for x in briefs}
     writers = {**called, **dict.fromkeys(driven, "driver")}
     groups = {}
     for sid, _, a in built:
@@ -131,11 +137,12 @@ def _who(x):
     return f"{x['model']} {x['effort']}"
 
 
-def _plan_lines(plan, phases):
+def _plan_lines(plan, phases, planned):
     stages = list(itertools.chain.from_iterable(ph.stages.values() for ph in phases))
     lines = [f"- Description: {plan['description']}", f"- Size: {plan['size']['verdict']}",
              f"- Phases built: {sum(bool(ph.rec.get('built')) for ph in phases)} of {len(phases)}",
-             f"- Stages committed: {sum(bool(s['record'].get('commit')) for s in stages)} of {len(stages)}"]
+             f"- Stages committed: {sum(bool(s['record'].get('commit')) for s in stages)} of {len(stages)}",
+             f"- {calls_line([*planned, *(x for _, _, x in calls(phases))])}"]
     return lines + [f"- {ph.id} {ph.name}: " + (f"built at {ph.rec['built']}" if ph.rec.get("built") else "not built")
                     for ph in phases]
 

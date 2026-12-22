@@ -2,7 +2,8 @@
 
 Used by plan-in-phases, which records each stage's load facts in its
 brief, and by `run-phase.py`, the driver, which routes every call to a
-model and thinking level with `select-models.py route`. The planner records
+model and thinking level with `select-models.py route --tool <tool>`, on the
+tool chosen as [codex.md](codex.md) describes. The planner records
 facts; `pd.rules.load` computes the five dimensions from them, from the
 brief's other fields and from the repository at the phase's start commit
 (HEAD before the phase starts), and the needs from the dimensions. No
@@ -154,21 +155,23 @@ file) and may not pass 12.
 
 ## Roles
 
-Every call routes by a role, passed to `route` as `--role`. A pick is a
-model step and an effort, named `model effort` (`sonnet high`). A row
+Every call routes by a role, passed to `route` as `--role`, among the rows of
+the tool passed as `--tool`. The rules are the same for either tool. A pick is
+a model step and an effort, such as step 1 high; the tool's section of
+`models.md` shows its `model effort` name. A row
 meets needs when each of its ratings of the three needs is at or above
 the matching need; no need is capped.
 
 - **`build`**: stage builds, by the stage's needs: the cheapest standard
   row meeting every need, or the top standard row (the high row of the
   top model step) when none does. The model step follows the concept
-  needs: the top step at comprehension or context 2, step 0 at
-  comprehension 0, context 0 and thinking 1 or less, the step between
+  needs: step 2 at comprehension or context 2, step 0 at
+  comprehension 0, context 0 and thinking 1 or less, step 1
   otherwise. The effort follows thinking: high at 3 or more, else medium.
   On the shipped table, needs `0,0,1`, `1,0,1`, `1,1,3`, `2,2,2` and
-  `2,2,3` (comprehension, context, thinking) give haiku high, sonnet
-  medium, sonnet high, opus medium and opus high. A haiku-high pick takes
-  the fast row while the week has room (below).
+  `2,2,3` (comprehension, context, thinking) give step 0's row,
+  step 1 medium, step 1 high, step 2 medium and step 2 high. A step-0 pick
+  takes the tool's fast row while the week has room (below).
   `--up N` steps N times from there, effort first: a medium pick takes
   the same model step's high row, a high pick the next model step's high
   row. Past the top standard row, a second step up takes the premium
@@ -183,33 +186,42 @@ the matching need; no need is capped.
   change lines are 15 per `local` finding, plus the stage's change lines
   once when any finding is not `local`.
 - **`pass`**: the targeted passes and the audit, routed as a build with
-  comprehension and context needs 1 and thinking 3 (sonnet high on the
-  shipped table).
-- **`review`**: the phase review: the top standard row (opus high).
+  comprehension and context needs 1 and thinking 3 (step 1 high).
+- **`review`**: the phase review: the cheapest standard row rated
+  comprehension 2, context 2 and thinking 5 (step 2 high).
 - **`top`**: the premium reviser, and the review of a phase holding a stage
   with comprehension or context 2 and thinking 3 or more:
   the highest-rated premium row when the weekly premium budget has room,
-  else the `review` pick. The selector reads no plan's budget, so the `top`
-  row of `models.md` shows the premium row and names the review pick in its
-  Why; with no premium row offered it shows the review pick.
+  else the tool's top standard row. The selector reads no plan's budget, so
+  the `top` row of `models.md` shows the premium row and names the top
+  standard row in its Why; for a tool with no premium row offered it shows
+  the top standard row.
 - **`prepare`**: the prepare review: the `build` pick for the highest of
   each need across the phase's stages, one `--down` step lower, never
-  below the high row of model step 1 (sonnet high); `--up` steps from
+  below the high row of model step 1; `--up` steps from
   there.
 - **`brief`**: the brief call of an outline stage, whatever the retry's
   `up` step: the stage's `build` pick when its needs put it at model
-  step 0, else step 1's high row (sonnet high on the shipped table); with
+  step 0, else step 1's high row; with
   that row not offered, the highest offered row below it, else the lowest
-  offered row. phase.md shows the pick on the stage's `Brief:` line.
+  offered row. phase.md shows each tool's pick on the stage's `Brief:` line.
 - **`revise`**: the reviser: the cheapest standard row rated comprehension
-  2 and context 2 (opus medium), whatever built the stage.
+  2 and context 2 (step 2 medium), whatever built the stage.
+- **`plan`**, **`outline`**: the planning layers' calls, routed as a build:
+  `plan` with comprehension and context needs 2 and thinking 3 (step 2 high),
+  `outline` with the needs given.
+- **`test-writer`**, **`test-reviewer`**: the calls of the phase's test step:
+  the cheapest standard row rated 2 in thinking and, in comprehension and
+  context, 1 for the writer (step 1 medium) and 2 for the reviewer (step 2
+  medium).
 
 The driver's calls, flags, exit codes and caps are in "Route each stage" and "Limits" in
 [build-guide.md](../implement-in-phases/build-guide.md).
 
 ## Weekly premium budget
 
-Premium rows draw on the weekly quota. At most 50% of the week goes
+Premium rows draw on their tool's weekly quota; the shipped table has them for
+Claude alone. At most 50% of the week goes
 to them; at 1.75 plans a day a plan's share is 50 / 12.25, about 4.1% of
 the week, and a phase's share is that divided by its plan's phase count.
 Plans are told apart by the plan folder's absolute path. Usage readings
@@ -242,15 +254,17 @@ the source the table's `source` names and its `checked` date; the table
 changes only when those are redone.
 
 **Model steps and efforts.** Standard rows carry a model step, dearer and
-stronger as it rises: 0 haiku, 1 sonnet, 2 opus; premium rows carry none
-(`null`) and are reached only by the `top` role and the premium step. A
-step holds a row per effort: the shipped table has haiku high
-`{0,0,1}`, sonnet medium `{1,1,2}`, sonnet high `{1,1,5}`, opus medium
-`{2,2,2}` and opus high `{2,2,5}` (comprehension, context, thinking).
+stronger as it rises; premium rows carry none (`null`) and are reached only
+by the `top` role and the premium step. A step holds a row per effort. On the
+shipped table each tool has one row at step 0, rated `{0,0,1}`
+(comprehension, context, thinking), and a medium and a high row at step 1,
+`{1,1,2}` and `{1,1,5}`, and at step 2, `{2,2,2}` and `{2,2,5}`. Codex also
+has step 3, rated as step 2 and dearer, so only the `top` role and steps up
+reach it.
 A step's high row is its row rated highest in thinking.
 
-**The fast row's weekly switch.** The row flagged `fast` (sonnet medium
-on the shipped table) replaces a step-0 pick while the week's usage
+**The fast row's weekly switch.** A tool's row flagged `fast` (on the
+shipped table Claude's step 1 medium, and none of Codex's) replaces a step-0 pick while the week's usage
 leaves room: the weekly percent left must be at least 40 times the part
 of the week still to run, so the room asked for falls to 0 at the reset;
 with no usage reading the step-0 pick stays. A pick of a build-routed role
@@ -258,14 +272,16 @@ reached by stepping down is not moved to the fast row. `models.md` and plan-chec
 show the unpaced pick.
 
 `scripts/select-models.py` in this plugin (two directories above this
-skill's directory) writes the plan's `models.md`: the pick of each role
-and of builds at uniform needs 0, 1 and 2, and every row the session
-offers with its step, ratings, cost and time. Every phase file links to
+skill's directory) writes the plan's `models.md`: one section per tool of
+`models-available.json`, in that file's order and all of the same form. A
+section holds the tool's pick for every role, for a role routed by needs at
+uniform needs 0, 1 and 2, and every row the tool offers with its step,
+ratings, cost and time. Every phase file links to
 it. Never write or edit it by hand. Its `Table:` line holds the
 fingerprint of `models.json`'s rows. When the plan folder holds
-`models-available.json`, plan-check shows each stage's `build` row in the
-Pick column, the plan's and each phase's pick mix and estimated build
-cost, and warns `load-pattern` for a stage whose `load.pattern` is null
+`models-available.json`, plan-check shows each stage's `build` row on
+every offered tool in the Pick column, the plan's and each phase's pick mix
+and estimated build cost per tool, and warns `load-pattern` for a stage whose `load.pattern` is null
 while a `code_read` fact names a pattern.
 
 **Needs lines and candidates.** For each stage above model step 0, plan-check
@@ -276,8 +292,10 @@ A `thinking` line names the concerns that hold in the order above;
 `untested` is named last, whether from empty checks or an untested edited
 file.
 It also finds the one routing candidate, `top-step`, which holds for a stage
-whose needs put its build at the top standard model step (comprehension or
-context 2).
+whose needs put its build at model step 2 (comprehension or context 2).
+Candidates and items follow from the model step, which equal needs put at the
+same number on either tool, so they are the same whichever tools the plan
+folder offers.
 
 In a format-3 plan, on a stage above model step 0 that is not done and is in
 the checked scope (`--phase`), each candidate that holds needs an
@@ -313,12 +331,11 @@ are one. A
 scaffold stage is exempt from both, and `layers` does not count a small
 stage. Both are warnings in every check.
 
-### 1. List what the running tool offers
+### 1. List what the session's tool offers
 
-A Claude session writes its own entry of `models-available.json` in the
-plan directory from the tool itself, never from memory; a session that is
-not Claude skips this step and runs `select-models.py available` alone
-(step 2). The file holds `tools`, a list of entries in the format below,
+A session, of Claude or Codex, writes its own tool's entry of
+`models-available.json` in the plan directory from the tool itself, never
+from memory; step 2 adds the other tool's. The file holds `tools`, a list of entries in the format below,
 one per tool; a file in the older one-entry shape reads as a one-entry
 list. An entry is chosen only when its `tool` equals the requested tool
 exactly. The entry is written from: the subagent tool's own parameter description, the
@@ -348,8 +365,8 @@ python3 scripts/select-models.py <plan>/models-available.json --out <plan>/model
 ```
 
 `available` adds an entry, built from the table's rows, for each tool the
-file lacks, so Codex rows are offered without a Codex session listing
-them. Its `tool_version` is what the tool's `--version` prints (`unknown`
+file lacks, so a tool's rows are offered without a session of that tool
+listing them. Its `tool_version` is what the tool's `--version` prints (`unknown`
 when the tool cannot run) and its `looked_up_from` names the table. A tool
 with no entry offers no row.
 
@@ -358,7 +375,7 @@ What the code enforces, so the agent does not:
 - It matches each tool model to a table row by name, at an effort the
   tool lists; a row no tool model names is not offered.
 - Only the pairs the table holds are routed; no interpolation.
-- A session offering only premium rows is refused: routing needs a
+- An entry offering only premium rows is refused: routing needs a
   standard row.
 
 ### 3. Handle what the script reports
@@ -421,8 +438,8 @@ place.
   recorded by its Earlier-Attempt trailer, which `build-check.py commit`
   writes from the stage file's record.
 
-Codex as session and builder, `AI_CODEX`, `build_tool` and why Codex is
-unavailable are in [codex.md](codex.md).
+How a call's tool is chosen, when each tool is out, `AI_CLAUDE`, `AI_CODEX`
+and `build_tool` are in [codex.md](codex.md).
 
 ## Adjust while working
 

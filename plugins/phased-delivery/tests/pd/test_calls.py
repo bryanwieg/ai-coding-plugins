@@ -20,7 +20,10 @@ from pd.services.run_context import Halt, context, gated
 
 START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.UTC).timestamp()
 RESETS = START + 3600
-PAIR = {"name": "M high", "tool": "claude-code", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True}
+PAIR = {"name": "M high", "tool": "claude-code", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True,
+        "asked": {"role": "build", "needs": {}, "steps": {"up": 1}},
+        "split": {"tool": "claude-code", "figures": {"claude-code": None, "codex": None},
+                  "override": False, "kept": False, "unavailable": None}}
 REPORT = "built\n\nProcess: the packet was long\nResult: done"
 
 
@@ -34,7 +37,8 @@ class FakeModels:
         self.pairs = [*getattr(self, "pairs", []), pair]
         code, report, *structured = self.script.pop(0)(Path(folder))
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, "unknown", "unknown", report, *structured)
+        return CallResult(code, 100, "unknown" if code == 9 else 0.5, 20, 7, "unknown", "unknown", report,
+                          *structured, session_id="finished")
 
 
 def git(top, *args):
@@ -82,11 +86,14 @@ def ask(**changes):
             "what": "01.1", "flags": {"fix": True}, **changes}
 
 
-def refused(folder):
+def refused(folder, tool):
+    (folder.parents[4] / "a.txt").write_text("refused\n")
+    if tool == "codex":
+        (folder / "unavailable.json").write_text(json.dumps({"reason": "model-refused", "message": "unavailable"}))
+        return 9, ""
     event = {"type": "rate_limit_event", "written_at": "2026-12-03T10:00:00Z", "rate_limit_info": {
         "status": "rejected", "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": RESETS}}}}
     (folder / "stream.jsonl").write_text(json.dumps(event) + "\n")
-    (folder.parents[4] / "a.txt").write_text("refused\n")
     return 1, ""
 
 
@@ -185,18 +192,37 @@ def test_report_text():
     assert all(part in review for part in ("not-ready", "high bug in 01.1 at a.py:3: fix it", "it breaks", "- h2", "p"))
 
 
-def test_call_writes_inputs_json(tmp_path, monkeypatch):
-    ctx, top, _, _ = make_ctx(tmp_path, monkeypatch, [refused, done])
-    res = calls.call(ctx, ask(), PAIR)
+@pytest.mark.parametrize("tool,other,reason,returns", [
+    ("claude-code", "codex", "exhausted", ", returns 2026-12-03 11:00 UTC"),
+    ("codex", "claude-code", "model-refused", ""),
+])
+def test_call_writes_inputs_json(tmp_path, monkeypatch, capsys, tool, other, reason, returns):
+    ctx, top, _, recorded = make_ctx(tmp_path, monkeypatch, [lambda f: refused(f, tool), done])
+    split = {**PAIR["split"], "tool": tool}
+    monkeypatch.setattr("pd.services.tools.offered_rows", lambda *a: [])
+    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held: (other, {**split, "tool": other}))
+    ctx.routing = SimpleNamespace(route=lambda role, needs, steps, tool: {**PAIR, "tool": tool, "model": f"m{steps['up']}"},
+                                  charge=lambda *a: None)
+    keys = {"tools": ("Read",), "deny_reads": ["private"], "deny_files": ["logs"], "load": {"needs": {}, "dims": {}}}
+    res = calls.call(ctx, ask(session={"mode": "fork", "after": "old"}), {**PAIR, **keys, "tool": tool, "split": split})
+    feed = capsys.readouterr().err
+    assert feed.count(f"build-01.1 on {tool}: claude-code none, codex none") == 1
+    assert feed.count(f"build-01.1 moved: {tool} {reason}{returns}; again on {other} m1 high") == 1
+    assert (top / "a.txt").read_text() == "a\n"
+    assert (res["pair"]["tool"], res["session"]["mode"], res["session"]["from"]) == (other, "new", None)
+    assert {k: res["pair"][k] for k in keys} == keys and "json_schema" in res["pair"]
+    moved, = recorded
+    assert (moved.stage, moved.why, moved.tokens) == ("moved", f"build-01.1: {tool} {reason}", 100)
+    assert (moved.cost, moved.cap) == ((0.5, 3.0) if tool == "claude-code" else (None, None))
     head = subprocess.run(["git", "-C", str(top), "rev-parse", "HEAD"], check=True, capture_output=True,
                           text=True).stdout.strip()
     record = calls.call_inputs(ctx, "01.1", "build", [])
     final, rejected = Path(res["folder"]), Path(res["folder"] + ".rejected-1")
     starts = [json.loads((f / "inputs.json").read_text())["call"]["started"] for f in (rejected, final)]
-    assert starts == ["2026-12-03T10:00:00Z", res["started"]] and starts[0] != starts[1]
-    for folder, started in zip((rejected, final), starts):
+    assert starts == ["2026-12-03T10:00:00Z"] * 2 and res["started"] == starts[1]
+    for folder, started, model in zip((rejected, final), starts, ("m", "m1")):
         written = json.loads((folder / "inputs.json").read_text())
-        assert written["call"] == {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": "m",
+        assert written["call"] == {"label": "build-01.1", "kind": "build", "stage": "01.1", "model": model,
                                    "effort": "high", "commit": head, "started": started}
         assert {k: written[k] for k in ("items", "handoffs", "reference")} == record
         assert written["sizes"] == {"prompt": len((folder / "inputs.md").read_text()), "reference": None,
@@ -227,3 +253,26 @@ def test_revise_clears_the_driver_mark_of_a_changed_brief(tmp_path, monkeypatch)
     calls.call(ctx, ask(kind="revise", label="revise-01", sid=None, keep_briefs=False), PAIR)
     records = [json.loads((phase / f"{n}.json").read_text())["record"] for n in ("01.1", "01.2")]
     assert seen == [False, False] and records == [{}, {"brief_by": "driver"}]
+
+
+@pytest.mark.parametrize("exit, stalls, codex, reason", [
+    (7, 1, None, "stalled"), (7, 0, None, None), (7, 1, "at-limit", None), (10, 1, None, None)],
+    ids=["second-stall", "first-stall", "other-tool-out", "background-task"])
+def test_a_second_stall_is_a_refusal_while_the_other_tool_can_take_the_call(tmp_path, exit, stalls, codex, reason):
+    (tmp_path / "stream.jsonl").write_text("")
+    status = {"claude-code": SimpleNamespace(reason=None), "codex": SimpleNamespace(reason=codex)}
+    ctx = SimpleNamespace(tools=SimpleNamespace(status=lambda: status))
+    refusal = calls.refused(ctx, "claude-code", exit, str(tmp_path), stalls)
+    assert (refusal and refusal["reason"]) == reason
+
+
+def test_a_call_moved_after_two_stalls_is_rerun_after_a_first_stall_on_the_new_tool(tmp_path, monkeypatch):
+    ctx, *_ = make_ctx(tmp_path, monkeypatch, [lambda folder: (7, "")] * 3 + [done])
+    status = {tool: SimpleNamespace(reason=None, until=None) for tool in ("claude-code", "codex")}
+    ctx.tools = SimpleNamespace(status=lambda: status, mark_out=lambda *a: None)
+    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held: ("codex", {**PAIR["split"], "tool": "codex"}))
+    ctx.routing = SimpleNamespace(route=lambda role, needs, steps, tool: {**PAIR, "tool": tool}, charge=lambda *a: None)
+    assert calls.call(ctx, ask(), PAIR)["exit"] == 0
+    assert [pair["tool"] for pair in ctx.models.pairs] == ["claude-code"] * 2 + ["codex"] * 2
+    kept = sorted(p.name.partition("build-01.1")[2] for p in Path(ctx.work).glob("*-build-01.1*"))
+    assert kept == ["", ".rejected-1", ".stalled-1", ".stalled-2"]

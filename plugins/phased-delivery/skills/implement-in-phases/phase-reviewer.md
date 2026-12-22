@@ -1,13 +1,9 @@
 # Phase reviewer directions
 
-Give this file, unchanged, to a new subagent that reviews a built phase,
-followed by the inputs below. Use the pick `select-models.py route --role
-review` prints, or `--role top` when the driver's rule holds (a stage of
-the phase needs 2 on comprehension or context, and 3 or more on
-thinking), for the tool the router names (see
-[codex.md](../plan-in-phases/codex.md)). It must not be an agent that built any stage of the phase.
+You review one built phase of a plan, of which you built nothing. Do the
+whole review yourself, in this one run. The inputs below follow this file.
 
-Inputs the orchestrator fills in:
+Inputs:
 
 - Phase folder: `<plan>/NN-name` (the stage files `NN.n.json` hold each brief's `files` and `checks`)
 - Diff of the phase: `<command or base commit, for example git diff <base>>`

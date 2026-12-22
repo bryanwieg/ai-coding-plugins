@@ -1,4 +1,4 @@
-"""Plan re-review after a re-outline, the brief's unbuilt-stage writes and a resumed call's own cost."""
+"""Plan re-review after a re-outline, the stages a brief call is told are not built and a resumed call's own cost."""
 
 import json
 
@@ -7,7 +7,8 @@ import pytest
 from pd.effects.fakes import FakeClock, FakeRunner, Spawn
 from pd.effects.models import Models
 from pd.effects.system import Completed
-from pd.rules.plan import unbuilt_writes
+from pd.render.inputs import unbuilt_lines
+from pd.rules.plan import unbuilt_stages
 from pd.rules.plan_driver import PlanState, next_plan_action
 
 PLAN = {"phases": [{"phase": "01"}]}
@@ -37,20 +38,25 @@ def test_outline_written_again_after_its_review_is_reviewed_again(size, runs, ex
     assert (act.kind, act.args.get("layer"), act.args.get("phase")) == expected
 
 
-def stage(order, files, commit=None):
-    return {"brief": {"order": order, "files": [{"path": p, "action": a} for p, a in files]},
-            "record": {"commit": commit} if commit else {}}
+def stage(order, files, provides=(), uses=()):
+    return {"brief": {"order": order, "files": [{"path": p, "action": a} for p, a in files],
+                      "provides": [{"name": n} for n in provides], "uses": list(uses)}, "record": {}}
 
 
-def test_unbuilt_writes_name_strictly_earlier_uncommitted_stages_that_write_the_file():
-    stages = {"01.1": stage("first", [("ledger/budgets.py", "create"), ("ledger/rules.py", "read")]),
-              "01.2": stage("after 01.1", [("ledger/budgets.py", "edit"), ("ledger/rules.py", "edit")]),
-              "01.3": stage("parallel with 01.2", [("ledger/budgets.py", "edit")])}
-    assert unbuilt_writes(stages, "01.2") == [("ledger/budgets.py", [("01.1", "create")])]
-    assert unbuilt_writes(stages, "01.3") == [("ledger/budgets.py", [("01.1", "create")])]
-    assert unbuilt_writes(stages, "01.1") == []
+def test_brief_call_names_the_earlier_unbuilt_stages_and_the_contracts_it_uses_from_them():
+    # the trial's stage 01.3: it writes none of the files it depends on, and Codex took them for a blocker
+    stages = {"01.1": stage("first", [("ledger/budgets.py", "create"), ("ledger/report.py", "edit")],
+                            ["budgets.load", "budgets.save", "report.latest_month"]),
+              "01.2": stage("after 01.1", [("ledger/budgets.py", "edit")]),
+              "01.3": stage("after 01.2", [("ledger/cli.py", "edit")], uses=["budgets.load", "store.load"]),
+              "01.4": stage("parallel with 01.3", [("README.md", "edit")])}
+    first = "- Not built yet: 01.1, creates `ledger/budgets.py`, edits `ledger/report.py`"
+    second = "- Not built yet: 01.2, edits `ledger/budgets.py`"
+    assert unbuilt_lines(unbuilt_stages(stages, "01.3")) == [f"{first}, provides `budgets.load`", second]
+    assert unbuilt_lines(unbuilt_stages(stages, "01.4")) == [first, second]
+    assert unbuilt_stages(stages, "01.1") == []
     stages["01.1"]["record"]["commit"] = "abc"
-    assert unbuilt_writes(stages, "01.2") == []
+    assert unbuilt_lines(unbuilt_stages(stages, "01.3")) == [second]
 
 
 LIMITS = {"background": 1800.0, "command": 900.0, "model": 300.0, "hung": 1800.0}

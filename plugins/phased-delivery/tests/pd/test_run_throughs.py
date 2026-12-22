@@ -8,7 +8,9 @@ from pathlib import Path
 import subprocess
 from unittest import mock
 
+import pytest
 
+from conftest import refused_for_usage
 from pd.cli import plan_check, run_phase, select_models
 from test_gate import strict_problems
 
@@ -227,3 +229,28 @@ def test_attempt_adding_a_test_fails(tmp_path):
     drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, adds])
     assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
         ("failed", "adds tests: tests/test_one.py::test_a")], fix_attempts(repo)
+
+
+def test_a_phase_runs_to_its_end_on_codex_when_claude_cannot_take_calls(tmp_path, only_codex):
+    repo = make_repo(tmp_path)
+    result = drive(repo, HAPPY, table=only_codex(repo, repo / PLAN_DIR, TABLE))
+    assert result.returncode == 0, result.stdout + result.stderr
+    records = [read(repo, f"{sid}.json")["record"]["attempts"] for sid in STAGES]
+    assert [x["tool"] for attempts in records for x in attempts] == ["codex", "codex"]
+    assert {x["tool"] for x in read(repo, "phase.json")["record"]["runs"]} == {"codex"}
+    assert not (tmp_path / "claude.log").exists()
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+@pytest.mark.parametrize("ends, exit, attempts", [
+    ([refused_for_usage()], 1, [("codex", "accepted")]),
+    ([{"exit": 7}, {"exit": 7}], 7, [("claude-code", "error"), ("codex", "accepted")]),
+], ids=["out-of-quota", "stalled-twice"])
+def test_a_build_its_tool_cannot_finish_moves_to_codex(tmp_path, claude_first, ends, exit, attempts):
+    repo = make_repo(tmp_path)
+    table = claude_first(repo, repo / PLAN_DIR, TABLE)
+    result = drive(repo, [HAPPY[0], *ends, *HAPPY[1:]], table=table)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [(x["tool"], x["result"]) for x in read(repo, "01.1.json")["record"]["attempts"]] == attempts
+    runs = read(repo, "phase.json")["record"]["runs"]
+    assert [(x["tool"], x["exit"]) for x in runs if x["result"] == "moved"] == [("claude-code", exit)]

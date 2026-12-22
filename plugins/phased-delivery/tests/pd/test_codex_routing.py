@@ -1,11 +1,14 @@
 """Per-tool routing: select-models available, route --tool and the models.md sections, over the plugin's table."""
 import json
+from itertools import product
 from pathlib import Path
 
 import pytest
 
 from pd.cli import select_models
 from pd.effects.system import Completed, Runner
+from pd.rules import tiers
+from pd.rules.load import NEEDS
 
 TABLE = str(Path(__file__).resolve().parents[2] / "models.json")
 CLAUDE = {"tool": "claude-code", "subagent_model_choice": "allowed",
@@ -82,9 +85,39 @@ def test_models_md_adds_a_section_for_another_tool_the_file_offers(tmp_path, cap
     out = tmp_path / "models.md"
     run(capsys, "available", path, "--table", TABLE)
     select_models.main([path, "--out", str(out), "--table", TABLE])
-    assert [l for l in out.read_text().splitlines() if l.startswith("## ")] == ["## codex"]
-    section = out.read_text().split("\n## codex\n")[1]
+    assert [l for l in out.read_text().splitlines() if l.startswith("## ")] == ["## claude-code", "## codex"]
+    head, claude, section = out.read_text().split("\n## ")
+    assert "| Role |" not in head and "\nRows offered for claude-code:\n" in claude
     cells = [[c.strip() for c in line.strip("|").split("|")] for line in section.splitlines() if line.startswith("| build")]
     assert [c[:4] for c in cells] == [["build, needs 0", "gpt-6.1-terra", "low", "0"],
                                       ["build, needs 1", "gpt-6.1-terra", "medium", "1"],
                                       ["build, needs 2", "gpt-6.2-sol", "medium", "2"]]
+
+
+def test_models_md_and_route_put_neither_tool_first(tmp_path, capsys):
+    path = Path(old_shape_file(tmp_path))
+    run(capsys, "available", str(path), "--table", TABLE)
+    entries = json.loads(path.read_text())["tools"]
+    sections = []
+    for tools in (entries, entries[::-1]):
+        path.write_text(json.dumps({"tools": tools}))
+        sections.append(run(capsys, str(path), "--table", TABLE)[1].split("\n## ")[1:])
+    assert [[s.splitlines()[0] for s in found] for found in sections] == [["claude-code", "codex"], ["codex", "claude-code"]]
+    assert [s.strip() for s in sections[0]] == [s.strip() for s in sections[1][::-1]]
+    with pytest.raises(SystemExit) as stopped:
+        run(capsys, "route", str(path), "--role", "build", "--table", TABLE)
+    assert stopped.value.code == 2
+
+
+def test_equal_needs_take_equal_model_steps_on_both_tools():
+    rows = json.loads(Path(TABLE).read_text())["candidates"]
+    offered = {tool: [row for row in rows if row["tool"] == tool]
+               for tool in ("claude-code", "codex")}
+    for values in product(range(3), range(3), range(6)):
+        needs = dict(zip(NEEDS, values))
+        if not all(any(not row["premium"] and tiers.meets(row, needs) for row in group)
+                   for group in offered.values()):
+            continue
+        steps = [tiers.choose(group, "build", needs, tiers.STILL, False)[0]["step"]
+                 for group in offered.values()]
+        assert steps[0] == steps[1], needs

@@ -36,9 +36,13 @@ def outline_lines(sid: str, stages: dict, phase_brief: dict) -> list[str]:
             *nested("Other stages", others, json.dumps)]
 
 
-def unbuilt_lines(writes: list[tuple[str, list[tuple[str, str]]]]) -> list[str]:
-    return [f"- Not built yet: `{path}`: " + ", ".join(f"{sid} {action}s" for sid, action in hits)
-            for path, hits in writes]
+def unbuilt_lines(unbuilt: list[tuple[str, list[tuple[str, str]], list[str]]]) -> list[str]:
+    """One line per stage of unbuilt_stages: - Not built yet: 01.1, creates `a.py`, provides `load`."""
+    lines = []
+    for sid, writes, contracts in unbuilt:
+        work = [*(f"{action}s `{path}`" for action, path in writes), *(f"provides `{name}`" for name in contracts)]
+        lines.append(f"- Not built yet: {', '.join([sid, *work])}")
+    return lines
 
 
 def outcome_line(x: dict) -> str:

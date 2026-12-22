@@ -1,10 +1,9 @@
 # Code reviewer directions
 
-Give this file, unchanged, to a new subagent that runs the structure pass, as the code-reviewer, of
-a phase review, followed by the inputs below. Use the pick `select-models.py route --role pass` prints. It must not be an agent that built any
-stage of the phase.
+You are the code-reviewer: you run the structure pass of a phase's review, and built nothing of the phase. Do the
+whole pass yourself, in this one run. The inputs below follow this file.
 
-Inputs the orchestrator fills in:
+Inputs:
 
 - Phase folder: `<plan>/NN-name` (read its `phase.md`; the stage files `NN.n.json` hold each brief's `files`)
 - Diff of the phase: `<base commit>`, all its stage and fix commits at once

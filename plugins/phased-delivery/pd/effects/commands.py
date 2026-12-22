@@ -11,6 +11,8 @@ from pd.effects.system import STOP_GRACE, Clock, Runner
 from pd.rules.watchdog import current, hung, stall_text, verdict, watch
 
 FOOTER = re.compile(r"-- end (\S+) exit (\d+(?: \(stopped\))?)")
+EXITED = re.compile(r"Exit code (-?\d+)(?:\n|$)")  # how the result of a Bash command that failed begins
+CHECKED = re.compile(r"\[check-\S+-script\] (?:\$ (.*)|exit (\d+))")  # a check's command and exit, as build_check says them
 
 
 def write(path: str, text: str) -> None:
@@ -21,6 +23,34 @@ def write(path: str, text: str) -> None:
 def short(text, n: int = 300) -> str:
     flat = " ".join(str(text).split())
     return flat if len(flat) <= n else flat[:n] + "…"
+
+
+def failure(content) -> str:
+    """The progress.log line of a failed tool result: a command's exit with the check that failed or else the end of
+    its output, and a tool error for a tool that could not run."""
+    text = str(content)
+    exited = EXITED.match(text)
+    if exited is None:
+        return f"tool error: {short(text, 160)}"
+    output = text[exited.end():]
+    said = _failed_check(output) or _end(output, 240)
+    return f"command exit {exited[1]}" + (f": {said}" if said else "")
+
+
+def _failed_check(output: str) -> str:
+    """Names the first check that failed in the output of a run of a stage's checks; empty when none did."""
+    command = ""
+    for line in map(CHECKED.fullmatch, output.splitlines()):
+        if line and line[2] is None:
+            command = line[1]
+        elif line and line[2] != "0":
+            return f"check failed: {short(command)}"
+    return ""
+
+
+def _end(text: str, n: int) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= n else "…" + flat[-n:]
 
 
 def blocks(event: dict) -> list:

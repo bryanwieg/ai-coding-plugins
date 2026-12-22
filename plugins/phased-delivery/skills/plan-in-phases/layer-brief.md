@@ -20,8 +20,9 @@ The driver fills in these lines, in this order, each present when it applies:
 - Phase brief: the phase's brief from `phase.json` as one line of JSON
 - Other stages: one JSON bullet per other stage of the phase, with its `id`,
   `title`, `kind`, `order`, `files`, `provides` and `uses`
-- Not built yet: a path in the outline's files and the earlier uncommitted stages
-  that create or edit it, in build order; one line per path
+- Not built yet: an earlier stage of the phase that has no commit, with the files
+  it creates, edits or deletes and the contracts of the outline's `uses` it
+  provides; one line per stage, in build order
 - Stage file: the stage's outline file, which the brief replaces
 - Conventions: the path of the repository's CONVENTIONS.md, present only when
   that file exists
@@ -54,8 +55,14 @@ answers in it by `id`.
 ## Research for this layer
 
 Research before you write the brief. This layer reads one stage to the line,
-as the code is now. Stages have been built since the outline was written, so
-nothing the outline says about the code counts as read here.
+as the code is now. Earlier phases may have been built since the outline was
+written, so nothing the outline says about the code counts as read here.
+
+Every brief of a phase is written before the phase's first stage is built, and
+the stages are then built in order. So what a `Not built yet` stage creates is
+missing now, and what it edits has its old form. That is expected: it is no
+question and no drift to correct. Take it as that stage's entry under Other
+stages says it will be, and write the brief for the code this stage will find.
 
 Every turn re-reads the whole conversation, so each costs as much as
 everything above it. Send the tool calls that do not need each other's output
@@ -64,9 +71,10 @@ term you already know. Start a new turn only for a call whose input depends on
 output you have not seen yet.
 
 1. Open every path in the stage's `files` and read whole each unit the stage
-   changes. For a Not built yet path, use the named earlier stages' outlines
-   for the work they will do when the file or unit does not exist yet.
-2. Open each `load` citation and the definition of each contract in `uses`.
+   changes. A file a `Not built yet` stage creates has nothing to read yet.
+2. Open each `load` citation and the definition of each contract in `uses`;
+   for one a `Not built yet` stage provides, its `provides` entry is the
+   definition.
    Where the code no longer says what the outline recorded, correct `load`.
 3. Read what the stage's own `kind` and `load` in the `- Stage outline:` line
    name: each `pattern`, `relies_on` and `retires` citation. For each unit
@@ -92,7 +100,7 @@ what the items or the Plan-check problems name.
 ## What to settle
 
 The stage file holds the outline's brief. Read the code its `files`, `uses`
-and `load` name as it is now, since earlier stages have changed it, then write
+and `load` name as it is now, then write
 the whole brief in this field order: `revision`, `title`, `kind`, `order`,
 `provides`, `uses`, `goal`, `context`, `behaviour`,
 `external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`;

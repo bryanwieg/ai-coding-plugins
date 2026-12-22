@@ -13,10 +13,11 @@ from pd.rules.gate import scope
 from pd.rules.review import suite_reused
 from pd.data.plan import STAGE_FILE
 from pd.services.gate import Gate, Refused
-from pd.services.models import Routing
+from pd.services.models import MODELS_TABLE, Routing
 from pd.services.pack import pack
 from pd.services.packet import packet, relocate
 from pd.services.plan_check import check_phase, render_plan
+from pd.services.tools import RunTools
 
 
 class Halt(Exception):
@@ -51,11 +52,12 @@ def context(args, runner, clock, measurer) -> SimpleNamespace:
     top = found.out.strip()
     git = Git(top, runner)
     named = ", ".join(f"`{os.path.join(top, p)}`" for p in args.build["instructions"]) or "none"
+    tools = RunTools(os.path.join(plan_dir, "models-available.json"), args.table or MODELS_TABLE, work, clock)
     return SimpleNamespace(
         args=args, plan_dir=plan_dir, pdir=pdir, top=top, work=work, settings=args.build,
         instructions=f"- Project instructions: {named}", runner=runner, clock=clock, git=git,
         gate=Gate(top, pdir, git, runner, measurer), models=Models(runner, clock, top),
-        routing=Routing(plan_dir, pdir, args.table, args.allow_fable, work), planning=planning())
+        tools=tools, routing=Routing(plan_dir, pdir, args.table, args.allow_fable, work, tools), planning=planning())
 
 
 def planning() -> SimpleNamespace:

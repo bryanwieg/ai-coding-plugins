@@ -10,6 +10,7 @@ import subprocess
 from unittest import mock
 
 import pytest
+from conftest import refused_for_usage
 from test_layered_plan import LOAD, OUTLINE_KEYS, layered, outlined
 from test_pd_plan_check import P1, SPEC, changed, write
 from test_run_throughs import BUILD, call_labels, fake_env, git
@@ -226,7 +227,7 @@ def ran(layer, result, phase=None, findings=None, **more):
     return {"layer": layer, "phase": phase, "result": result, "findings": findings, **more}
 
 
-PAIR = {"model": "m", "effort": "high", "name": "m high"}
+PAIR = {"model": "m", "effort": "high", "name": "m high", "tool": "codex"}
 
 
 def finding(when, text):
@@ -279,8 +280,9 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
     first, third = after(0, runs=[session]), after(2)
     assert (first.kind, first.args["up"], first.args["run"]["tries"]["outline 01 revise"]) == ("revise", 0, 1)
     assert "step_up" not in first.args and first.args["retry"]
-    assert first.args["resume"] == {"after": "f", "pick": "m low"}
+    assert first.args["resume"] == {"after": "f", "pick": "m low", "tool": "claude-code"}
     assert (third.kind, third.args["up"], third.args["step_up"]["from"]) == ("revise", 1, "m high")
+    assert third.args["step_up"]["tool"] == "codex"
     assert len(third.args["step_up"]["failed"]) == 3 and "resume" not in third.args and "retry" not in third.args
     halt = after(0, step_up={"from": "m high", "failed": []}, up=1)
     assert (halt.kind, halt.args["reason"]) == ("halt", "outline-failed")
@@ -375,9 +377,9 @@ def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
     routed = []
     original = Routing.route
 
-    def record(self, role, needs, request):
+    def record(self, role, needs, steps, tool):
         routed.append((role, needs))
-        return original(self, role, needs, request)
+        return original(self, role, needs, steps, tool)
     with mock.patch.object(Routing, "route", record):
         plan(repo, [{"structured": {"plan": planned, "reader_answers": []}}, outline(P1)], "--size", "quick")
     assert next(n["thinking"] for r, n in routed if r == "outline") == thinking
@@ -402,3 +404,16 @@ def test_brief_call_prompt_carries_the_plan_slice_and_the_phase_stages(repo):
     others = [json.loads(x.strip()[2:]) for x in prompt.split("- Other stages:\n")[1].splitlines()
               if x.startswith("  - ")]
     assert [o["id"] for o in others] == [i for i in stages if i != "01.1"]
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+@pytest.mark.parametrize("ends, earlier", [
+    ([refused_for_usage()], []), ([{"exit": 7}, {"exit": 7}], [("claude-code", "stalled", "draft")]),
+], ids=["out-of-quota", "stalled-twice"])
+def test_an_outline_call_its_tool_cannot_finish_is_drafted_again_on_codex(repo, claude_first, ends, earlier):
+    table = claude_first(repo, repo / "plan", TABLE)
+    steps = [LEVEL1, *ends, outline(P1), outline("02-p/")]
+    plan(repo, steps, "--size", "quick", "--table", str(table))
+    runs = [r for r in planning(repo)["runs"] if (r["layer"], r["phase"]) == ("outline", "01")]
+    assert [(r["tool"], r["result"], r["step"]) for r in runs] == [
+        *earlier, ("claude-code", "moved", "draft"), ("codex", "accepted", "draft")]

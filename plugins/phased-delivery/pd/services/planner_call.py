@@ -5,12 +5,11 @@ import os
 
 from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
 from pd.effects.commands import write
-from pd.effects.usage import rejected, wait_under_limit
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
+from pd.rules.split import choice_line
 from pd.render.feed import feed_label
-from pd.services.calls import call_folder, call_limits, following
-from pd.services.models import recent_streams
+from pd.services.calls import call_folder, call_limits, following, refused
 from pd.services.run_context import Halt, plan_rel, restore, say, utc
 from pd.services.run_phase import load_json, save_json
 
@@ -25,8 +24,8 @@ EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
     """Run ask's planning call ({layer, phase, stage, inputs, step, after}) at pair; {exit, result, output, tokens,
-    cache_read, cost, seconds, outside, session_id, own_session, folder}. Reads only ctx.plan_dir, top, work, git,
-    models, clock and routing.
+    cache_read, cost, seconds, outside, denied, session_id, own_session, folder}. Reads only ctx.plan_dir, top, work,
+    git, models, clock and routing.
 
     A draft (step draft or none), or a retry with no after folder, starts a new session; an items step, or a retry
     with an after folder, forks the session of that folder with the same pair, schema, tools and guide. A retry
@@ -34,9 +33,12 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     is the exchange's: its draft's, or a new session's own; own_session is the step's own, None when it ended with
     none, which a retry must not resume.
 
-    Every change the call leaves in the repository or the plan folder is undone and rejects it; a first stall
-    reruns, a usage refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to
-    planning.json, its gate and findings None for the driver's gate to fill.
+    Every change the call leaves in the repository or the plan folder is undone and rejects it, as does each denied
+    path a codex call reached; outside holds both, denied the latter. A first stall reruns; a second is a
+    refusal while the other tool is not out, else it raises Halt stalled. Each try is appended to planning.json, its gate and findings None for the driver's gate to fill.
+
+    A call its tool refused is not rerun: its folder is kept as <folder>.rejected-1, its changes undone without
+    rejecting it, and its result `moved` comes with label (the call's label) and refusal (tool_refusal's answer).
 
     An ask's `resume` true beside after continues that folder's session instead of forking it."""
     step = ask.get("step") or "draft"
@@ -51,14 +53,22 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
                     "deny_reads": _denied(ctx), **_denied_files(ctx), "session": begun}}
+    say(choice_line(label, pair["split"], pair.get("preference")))
     result, tried = _tries(ctx, job)
-    verdict = "rejected" if tried["outside"] else _verdict(result, ask["layer"], step, bool(ask.get("kept")))
-    session = _record(ctx, job, result, {**tried, "result": verdict})
-    if session:
-        write(os.path.join(folder, EXCHANGE), session)
+    outside = sorted([*tried["outside"], *result.denied])
+    kept, refusal = tried["folder"], tried["refusal"]
+    if refusal:
+        verdict = "moved"
+    else:
+        verdict = "rejected" if outside else _verdict(result, ask["layer"], step, bool(ask.get("kept")))
+    session = _record(ctx, {**job, "folder": kept}, result, {**tried, "outside": outside, "result": verdict})
+    if session and not refusal:
+        write(os.path.join(kept, EXCHANGE), session)
+    moved = {"label": label, "refusal": refusal} if refusal else {}
     return {"exit": result.exit, "result": verdict, "output": result.structured, "tokens": result.tokens,
             "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
-            "outside": tried["outside"], "session_id": session, "own_session": result.session_id, "folder": folder}
+            "outside": outside, "denied": result.denied, "session_id": session, "own_session": result.session_id,
+            "folder": kept, **moved}
 
 
 def _exchange(after):
@@ -93,22 +103,22 @@ def _forms(folders):
 
 
 def _tries(ctx, job):
-    """(result, {started, seconds, outside}) of the call's last try, after its reruns; each try's changes undone."""
+    """(result, {started, seconds, outside, folder, refusal}) of the call's last try, after its reruns; each try's
+    changes undone."""
     folder = job["folder"]
-    stalls, refusals = 0, 0
+    stalls = 0
     while True:
-        wait_under_limit(recent_streams(ctx.work), ctx.clock, say)
         before = set(ctx.git.changed_paths()), _plan_files(ctx.plan_dir)
         os.makedirs(folder)
         result, timed = _one(ctx, job)
         outside = _undo(ctx, before)
-        verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
+        refusal = refused(ctx, job["pair"]["tool"], result.exit, folder, stalls)
+        verdict = call_verdict(result.exit, stalls, result.exit == 10, refusal)
         if verdict == "done":
-            return result, {**timed, "outside": outside}
-        if verdict == "wait":
-            refusals += 1
-            os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
-            continue
+            return result, {**timed, "outside": outside, "folder": folder, "refusal": None}
+        if verdict == "moved":
+            os.rename(folder, f"{folder}.rejected-1")  # no later try takes this call's name
+            return result, {**timed, "outside": outside, "folder": f"{folder}.rejected-1", "refusal": refusal}
         _record(ctx, job, result, {**timed, "result": "stalled", "outside": outside})
         if verdict != "rerun":
             twice = " twice" if stalls else ""
@@ -182,8 +192,8 @@ def _verdict(result, layer, step, kept=False):
 
 
 def _record(ctx, job, result, outcome):
-    """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share; the
-    exchange's session id, which the run records."""
+    """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share, nothing
+    for a moved try of unknown cost; the exchange's session id, which the run records."""
     ask, pair = job["ask"], job["pair"]
     session = result.session_id if pair["session"]["mode"] == "new" else job["exchange"]
     run = {"layer": ask["layer"], "phase": ask.get("phase"), "stage": ask.get("stage"),
@@ -193,10 +203,11 @@ def _record(ctx, job, result, outcome):
            "findings": None, "outside": outcome["outside"], "step": job["step"], "session": session,
            "folder": os.path.relpath(job["folder"], ctx.plan_dir), "ended": utc(ctx.clock.now()),
            "pick": pair["name"], "cache": result.cache, "cache_write": result.cache_write,
-           "mode": pair["session"]["mode"], "seen": {}}
+           "mode": pair["session"]["mode"], "seen": {}, "tool": pair["tool"], "split": pair["split"]}
     path = os.path.join(ctx.plan_dir, "planning.json")
     doc = load_json(path) if os.path.exists(path) else EMPTY_PLANNING
     save_json(path, {**doc, "runs": [*doc["runs"], run]})
     cost = result.cost if isinstance(result.cost, (int, float)) else None
-    ctx.routing.charge(pair, cost, ask.get("stage") or ask.get("phase") or ask["layer"])
+    if cost is not None or outcome["result"] != "moved":
+        ctx.routing.charge(pair, cost, ask.get("stage") or ask.get("phase") or ask["layer"])
     return session

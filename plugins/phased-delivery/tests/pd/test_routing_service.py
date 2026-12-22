@@ -8,6 +8,7 @@ from pd.cli import select_models
 from pd.rules import routing as rules
 from pd.rules import tiers
 from pd.services import models
+from pd.services.tools import RunTools
 
 PLUGIN = Path(__file__).resolve().parents[2]
 TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
@@ -26,7 +27,7 @@ def plan(tmp_path):
 
 def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     """The /usage week meters gate Fable: the whole week ahead of pace, or the Fable week at its limit, turns it off;
-    a reading is kept SCREEN_KEEP seconds."""
+    the run's tools keep a reading SCREEN_KEEP seconds."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     now = [1000.0]
@@ -35,7 +36,9 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     screens = []
     monkeypatch.setattr(models.usage, "screen_reading", lambda at: screens.append(at) or screen)
     p = plan(tmp_path)
-    routing = models.Routing(str(p), str(p / "02-two"), str(TABLE), False, str(tmp_path / "work"))
+    work = str(tmp_path / "work")
+    tools = RunTools(str(p / "models-available.json"), str(TABLE), work, models.Clock())
+    routing = models.Routing(str(p), str(p / "02-two"), str(TABLE), False, work, tools)
     screen = {"seven_day": (40.0, half), "fable_week": (5.0, half)}
     assert routing.premium_cap() > 0
     screen = {"seven_day": (60.0, half), "fable_week": (5.0, half)}
@@ -51,8 +54,8 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("offered, pick, why", [
-    (AVAILABLE["models"], "claude-fable-5-2", "has room, else the review pick, opus high"),
-    (AVAILABLE["models"][1:], "claude-opus-5-5", "no premium row is offered, the review pick"),
+    (AVAILABLE["models"], "claude-fable-5-2", "has room, else the top standard row, opus high"),
+    (AVAILABLE["models"][1:], "claude-opus-5-5", "no premium row is offered, the top standard row"),
 ])
 def test_models_md_top_row_names_the_premium_pick_and_the_review_pick(tmp_path, offered, pick, why):
     # the selector reads no plan's premium room, so the row never says there is none
@@ -73,7 +76,7 @@ def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name
     p = plan(tmp_path)
     kinds = ("comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", role,
-            "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
+            "--tool", "claude-code", "--needs", ",".join(f"{k}:{needs}" for k in kinds)]
     select_models.main(argv)
     assert json.loads(capsys.readouterr().out)["name"] == name
 
@@ -88,7 +91,7 @@ def test_top_review_needs_wide_reading_and_three_concerns(comprehension, context
 def test_route_refuses_a_coding_need(tmp_path, capsys):
     p = plan(tmp_path)
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
-            "--needs", "coding:0,comprehension:0,context:0,thinking:0"]
+            "--tool", "claude-code", "--needs", "coding:0,comprehension:0,context:0,thinking:0"]
     with pytest.raises(SystemExit) as stopped:
         select_models.main(argv)
     assert stopped.value.code == 2
@@ -98,7 +101,7 @@ def route_build(tmp_path, capsys, needs, *more):
     p = plan(tmp_path)
     kinds = ("comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", "build",
-            "--needs", ",".join(f"{k}:{v}" for k, v in zip(kinds, needs)), *more]
+            "--tool", "claude-code", "--needs", ",".join(f"{k}:{v}" for k, v in zip(kinds, needs)), *more]
     select_models.main(argv)
     return json.loads(capsys.readouterr().out)
 

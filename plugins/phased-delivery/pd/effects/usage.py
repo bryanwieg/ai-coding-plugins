@@ -1,4 +1,4 @@
-"""Claude's and Codex's usage readings: keep model calls under a share of the 5-hour and weekly windows, waiting on a Clock."""
+"""Claude's and Codex's usage readings: the 5-hour and weekly windows, and why a tool refused a call."""
 
 import datetime
 import glob
@@ -8,11 +8,12 @@ import select
 import subprocess
 import time
 
-from pd.effects.system import ENTRYPOINT, Clock
+from pd.effects.system import ENTRYPOINT
 from pd.rules.usage import usage_screen
 
 LIMIT = 95.0
 SCREEN_TIMEOUT = 60  # seconds; /usage answered in about 3
+SIGN_IN_TIMEOUT = 20  # seconds; `claude auth status` answers at once
 WINDOWS = {"five_hour": "5h window", "seven_day": "weekly"}
 
 
@@ -39,16 +40,31 @@ def status_line_reading():
 
 
 def screen_reading(now: float) -> dict:
-    """The plan's week meters from `claude -p /usage` (see pd.rules.usage.usage_screen); {} when it cannot be run or
+    """The plan's usage meters from `claude -p /usage` (see pd.rules.usage.usage_screen); {} when it cannot be run or
     shows none. Its limits load only with nonessential traffic allowed, so that setting is left out of its
-    environment."""
-    env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}, **ENTRYPOINT}
+    environment. TZ=UTC makes it give its reset times in UTC."""
+    env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}, **ENTRYPOINT, "TZ": "UTC"}
     try:
         done = subprocess.run(["claude", "-p", "/usage"], env=env, stdin=subprocess.DEVNULL, check=False,
                               capture_output=True, text=True, timeout=SCREEN_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
         return {}
     return usage_screen(done.stdout, now) if done.returncode == 0 else {}
+
+
+def claude_sign_in() -> str | None:
+    """The reason `claude auth status` shows Claude is out, not-installed or signed-out; None when signed in or when it
+    gives no readable answer."""
+    try:
+        done = subprocess.run(["claude", "auth", "status"], stdin=subprocess.DEVNULL, check=False,
+                              capture_output=True, text=True, timeout=SIGN_IN_TIMEOUT)
+        # the exit status is not read: it is 1 when signed out, with the same JSON on stdout
+        status = json.loads(done.stdout)
+    except FileNotFoundError:
+        return "not-installed"
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return "signed-out" if isinstance(status, dict) and status.get("loggedIn") is False else None
 
 
 def last_event(stream: str) -> dict | None:
@@ -97,6 +113,31 @@ def over(streams, limit: float, now: float):
     return None
 
 
+def tool_refusal(tool: str, exit: int, folder: str) -> dict | None:
+    """Return a refused call’s reason (an UNAVAILABLE key), resets_at and message, or None."""
+    if exit == 0:
+        return None
+    if tool == "claude-code":
+        refusal = rejected(os.path.join(folder, "stream.jsonl"))
+        if refusal is not None:
+            return {"reason": "exhausted", "resets_at": refusal["resets_at"], "message": "Claude usage limit rejected the call"}
+        if claude_sign_in() == "signed-out":
+            return {"reason": "signed-out", "resets_at": None, "message": "Claude is signed out"}
+        return None
+    if tool == "codex" and exit == 9:
+        with open(os.path.join(folder, "unavailable.json"), encoding="utf-8") as f:
+            refusal = json.load(f)
+        reason = refusal["reason"]
+        resets = None
+        if reason == "exhausted":
+            hit = _codex_over(time.time())
+            resets = hit[2] if hit else None
+        elif reason == "signed-out" and codex_reading(time.time())[0] is None:
+            reason = "cannot-run"
+        return {"reason": reason, "resets_at": resets, "message": refusal["message"]}
+    return None
+
+
 def rejected(stream: str) -> dict | None:
     """The usage refusal the stream's last rate-limit event reports: its fullest window, percent used and reset time.
 
@@ -115,19 +156,6 @@ def rejected(stream: str) -> dict | None:
     key = max(windows, key=lambda k: windows[k][0])
     used, resets = windows[key]
     return {"window": WINDOWS[key], "used": used, "resets_at": resets}
-
-
-def wait_under_limit(streams: list[str], clock: Clock, say) -> None:
-    """Sleep on CLOCK until no window is at or over LIMIT, saying why each time it waits."""
-    while True:
-        hit = over(streams, LIMIT, clock.now())
-        if not hit:
-            return
-        name, used, resets = hit
-        at = datetime.datetime.fromtimestamp(resets, datetime.UTC)
-        say(f"Claude's {name} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
-        clock.sleep(max(60.0, resets - clock.now() + 60))
-        streams = []  # a reset makes the old streams' readings stale; the status line or the next call reads anew
 
 
 CODEX_TIMEOUT = 20  # seconds; the app server answers at once
@@ -224,7 +252,7 @@ def _log_file_windows(path: str) -> dict:
 
 
 def codex_reading(now: float) -> tuple[str | None, dict]:
-    """(the CODEX_UNAVAILABLE reason Codex cannot run, else None; {five_hour|seven_day: (percent used, resets_at)})."""
+    """(the reason Codex cannot run, else None; {five_hour|seven_day: (percent used, resets_at)})."""
     try:
         status = _login_status()
     except FileNotFoundError:
@@ -236,15 +264,7 @@ def codex_reading(now: float) -> tuple[str | None, dict]:
     return None, _app_server_windows() or _log_windows()
 
 
-def wait_codex_under_limit(clock: Clock, say) -> None:
-    """Sleep on CLOCK until no Codex window is at or over LIMIT, saying why each time it waits."""
-    while True:
-        now = clock.now()
-        _, windows = codex_reading(now)
-        hit = [(k, used, resets) for k, (used, resets) in windows.items() if used >= LIMIT and resets > now]
-        if not hit:
-            return
-        key, used, resets = max(hit, key=lambda h: h[2])
-        at = datetime.datetime.fromtimestamp(resets, datetime.UTC)
-        say(f"Codex's {WINDOWS[key]} is {used:g}% used (limit {LIMIT:g}%); waiting until it resets at {at:%Y-%m-%d %H:%M} UTC")
-        clock.sleep(max(60.0, resets - clock.now() + 60))
+def _codex_over(now: float):
+    _, windows = codex_reading(now)
+    hits = [(WINDOWS[k], used, resets) for k, (used, resets) in windows.items() if used >= LIMIT and resets > now]
+    return max(hits, key=lambda hit: hit[2], default=None)

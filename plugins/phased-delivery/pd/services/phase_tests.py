@@ -4,6 +4,7 @@ cuts, and the run of the new tests, one step at a time."""
 import os
 import re
 import shlex
+from glob import escape, glob
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
@@ -12,6 +13,7 @@ from pd.measure import test_assertions
 from pd.measure.lint import lint_findings
 from pd.rules.gate import scope
 from pd.rules.phase_tests import drop_test, reviewer_verdicts, stage_tests, writer_problems
+from pd.rules.split import run_tool
 from pd.services.calls import call, record_charged, route
 from pd.services.review_fix import NAMES, file_owners, table_action
 from pd.services.review_report import write_review
@@ -57,11 +59,12 @@ def _review(ctx, tests):
         return None
     if not ctx.settings.get("test_review", True):
         say("tests: test_review is false; no test-reviewer call")
-        _amend(ctx, writer, ([], []), route(ctx, "test-writer", {}, {}))
+        _amend(ctx, writer, ([], []), writer)
         return None
     pair = {**route(ctx, "test-reviewer", {}, {}), "tools": READ_TOOLS}
     ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
     res = _reviewer_call(ctx, ask, pair)
+    pair = res["pair"]
     new = [t["test"] for t in load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"]]
     verdicts = {} if res["rejected"] else reviewer_verdicts(res["report"], new)
     removed = [t for t, entry in verdicts.items() if entry["verdict"] == "remove"]
@@ -75,14 +78,15 @@ def _review(ctx, tests):
 
 
 def _reviewer_call(ctx, ask, pair):
-    """The test-reviewer call, charged, with `rejected` naming the cost cap or the first path it changed, every such
-    path restored at once; a call that failed to run halts."""
+    """The test-reviewer call, charged, with `rejected` naming the cost cap, the first path it changed or the first
+    denied path it read, every changed path restored at once; a call that failed to run halts."""
     res = _charged(ctx, ask, pair)
     paths = _written(ctx)
     if paths:
         restore(ctx, paths)
     capped = "the test-reviewer call reached its cost cap" if res["exit"] else ""
-    rejected = capped or (f"it changed a path: {paths[0]}" if paths else "")
+    broke = [*(f"it changed a path: {p}" for p in paths), *(f"it read a denied path: {p}" for p in res["denied"])]
+    rejected = capped or (broke[0] if broke else "")
     if rejected:
         say(f"tests: the test-reviewer call is rejected: {rejected}")
     return {**res, "rejected": rejected}
@@ -110,21 +114,27 @@ def _amend(ctx, writer, verdicts, pair):
              for x in cuts]
     lint = [f"- {_report_line(x)}" for x in _lint(ctx, writer)]
     extra = [*([CUT_REQUEST, *lines] if cuts else []), *([LINT_REQUEST, *lint] if lint else [])]
-    resumed = _cut(ctx, writer["folder"], extra) if extra else None
+    resumed = _cut(ctx, writer, extra) if extra else None
     if resumed:
         writer.update({key: _total([writer, resumed], key) for key in ("tokens", "cost", "seconds")})
         writer["calls"] = writer.get("calls", 1) + 1
     cut = resumed["rejected"] if resumed else ""
-    if cut:  # the resumed call's undo brought the removed tests back
-        _remove(ctx, removed)
-    _kept(ctx, pair, "")
+    if resumed and removed:
+        folder = escape(resumed["folder"])
+        if cut or glob(f"{folder}.rejected-*") or glob(f"{folder}.stalled-*"):
+            _remove(ctx, removed)
+    _kept(ctx, resumed["pair"] if resumed and not cut else pair, "")
     return cut
 
 
-def _cut(ctx, folder, extra):
-    """The writer's resumed call; a rejected call is undone."""
-    ask = {**WRITER_ASK, "extra": extra, "session": {"mode": "resume", "after": os.path.join(ctx.plan_dir, folder)}}
-    result = _writer_call(ctx, ask, route(ctx, "test-writer", {}, {}))
+def _cut(ctx, writer, extra):
+    """The writer's later call; a rejected call is undone."""
+    runs = [r for r in phase_record(ctx)["runs"] if r["stage"] == "test-writer"
+            and r["model"] == writer["model"] and r["effort"] == writer["effort"]]
+    held = run_tool(runs[-1])
+    pair = route(ctx, "test-writer", {}, {}, held=held)
+    session = {"mode": "resume", "after": os.path.join(ctx.plan_dir, writer["folder"])} if pair["tool"] == held else {"mode": "new"}
+    result = _writer_call(ctx, {**WRITER_ASK, "extra": extra, "session": session}, pair)
     if result["rejected"]:
         say(f"tests: the writer's resumed call is undone: {result['rejected']}")
         restore(ctx)
@@ -164,9 +174,14 @@ def _write(ctx):
     problems = _checked(ctx, first, outcomes)
     if problems:
         say(f"tests: the writer's report fails its check; sent back: {'; '.join(problems)}")
-    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"],
-             "session": {"mode": "resume", "after": first["folder"]}}
+    pair = first["pair"]
+    held = pair["tool"]
+    pair = route(ctx, "test-writer", {}, {}, held=held) if problems else pair
+    session = {"mode": "resume", "after": first["folder"]} if pair["tool"] == held else {"mode": "new"}
+    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"], "session": session,
+             "moved_extra": ["- The tree holds none of the earlier tests. Write the full set."]}
     tried = [first, *([_writer_call(ctx, again, pair)] if problems else [])]
+    pair = tried[-1]["pair"]
     still = _checked(ctx, tried[-1], outcomes) if problems else []
     failed = f"the report fails its check again: {'; '.join(still)}" if still else ""
     rejected = tried[-1]["rejected"] or failed
@@ -194,7 +209,7 @@ def _charged(ctx, ask, pair):
     res = call(ctx, ask, pair)
     if res["exit"] not in (0, CAPPED):
         raise Halt("build-error", res["stderr"])
-    record_charged(ctx, ask["what"], pair, res, {})
+    record_charged(ctx, ask["what"], res["pair"], res, {})
     return res
 
 

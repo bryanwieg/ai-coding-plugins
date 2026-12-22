@@ -23,6 +23,8 @@
 # The driver's probe for --thinking-display: answer as a claude that knows it, without taking a step
 # The driver's /usage reading: answer with FAKE_CLAUDE_USAGE (no week line by default), without taking a step
 case " $* " in *" /usage "*) printf '%s\n' "${FAKE_CLAUDE_USAGE:-}"; exit 0;; esac
+# The driver's sign-in reading: answer as signed in, without taking a step
+case " $* " in *" auth status "*) echo '{"loggedIn": true}'; exit 0;; esac
 case " $* " in *" --version "*) echo "error: option '--thinking-display <display>' argument is invalid" >&2; exit 1;; esac
 # the prompt, in a file: the heredoc below takes stdin next, and one variable or argument holds at most 128 KiB
 FAKE_CLAUDE_STDIN=$(mktemp) && cat > "$FAKE_CLAUDE_STDIN" && export FAKE_CLAUDE_STDIN

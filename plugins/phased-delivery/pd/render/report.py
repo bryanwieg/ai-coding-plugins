@@ -7,6 +7,7 @@ from pd.data.records import stage_status
 from pd.render.inputs import bullets
 from pd.rules.driver import prepared
 from pd.rules.review import describe
+from pd.rules.split import run_tool
 
 
 def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats: str | None) -> list[str]:
@@ -15,19 +16,29 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
     # commit also marks the same fix's earlier failed attempts, whose edits were undone
     fixed = itertools.chain.from_iterable(_tests_outside(sid, x) for sid, x in _attempts(stages)
                                           if x["result"] == "accepted" and x.get("commit"))
+    called = [*(x for _, x in _attempts(stages)), *rec.get("runs", [])]
     prep = ((prepared(rec.get("runs", [])) and "run") or (halt and halt["step"] == "prepare" and "not run (halted)")
             or "skipped (nothing unresolved)")
     return ["Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
             "Review findings:", *bullets(zip(rec.get("findings", []), found), lambda x: describe(x[1], x[0]["status"])),
             "Fix test files:", *bullets(fixed, str), *outcome_lines(rec), *halt_lines(halt), f"Prepare: {prep}",
-            builds_line(stages), time_line(rec, stages), reads_line(rec, stages),
+            builds_line(stages), calls_line(called), time_line(rec, stages), reads_line(rec, stages),
             *([] if stats is None else ["", stats])]
 
 
 def builds_line(stages: dict) -> str:
     """`Builds: claude-code N, codex M`: the stages' build and fix attempts counted by tool."""
-    tools = collections.Counter(x["tool"] for _, x in _attempts(stages))
-    return f"Builds: claude-code {tools['claude-code']}, codex {tools['codex']}"
+    return _tool_counts("Builds", [x for _, x in _attempts(stages)])
+
+
+def calls_line(entries: list[dict]) -> str:
+    """`Calls: claude-code N, codex M`: the recorded attempts and runs of entries counted by tool."""
+    return _tool_counts("Calls", entries)
+
+
+def _tool_counts(title, entries):
+    tools = collections.Counter(map(run_tool, entries))
+    return f"{title}: claude-code {tools['claude-code']}, codex {tools['codex']}"
 
 
 def outcome_lines(rec: dict) -> list[str]:

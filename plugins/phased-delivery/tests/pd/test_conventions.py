@@ -9,6 +9,7 @@ import pytest
 
 from pd.rules import routing as rules
 from pd.services import models
+from pd.services.tools import RunTools
 from test_routing_service import AVAILABLE, TABLE, plan
 from test_run_throughs import (BUILD, BUILD_ONE, HAPPY, PHASE, PLAN_DIR, PLUGIN, PRACTICE, REVIEW, REVISED_NOTHING,
                                STAGES, build_report, drive, git, make_repo, read, revise_report, stage, subjects)
@@ -62,7 +63,9 @@ def routing(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setattr(models.usage, "screen_reading", lambda at: {})
     p = plan(tmp_path)
-    return models.Routing(str(p), str(p / "02-two"), str(TABLE), False, str(tmp_path / "work"))
+    work = str(tmp_path / "work")
+    tools = RunTools(str(p / "models-available.json"), str(TABLE), work, models.Clock())
+    return models.Routing(str(p), str(p / "02-two"), str(TABLE), False, work, tools)
 
 
 @pytest.mark.parametrize("effort", ["xhigh", "max"])
@@ -76,15 +79,16 @@ def test_no_call_is_routed_above_high(tmp_path, routing, effort):
     (tmp_path / "plan" / "models-available.json").write_text(json.dumps(offered))
     routing.table = str(tmp_path / "above.json")
     with pytest.raises(ValueError):
-        routing.route("build", TOP_NEEDS, rules.request("build", TOP_NEEDS, {"up": 2}, 5.0))
+        routing.route("build", TOP_NEEDS, {"up": 2}, "claude-code")
 
 
-def test_premium_only_on_the_second_step_up_within_its_cap_and_counted(routing):
+def test_premium_only_on_the_second_step_up_within_its_cap_and_counted(routing, monkeypatch):
     """Guard for `premium-rationed`: a build takes a premium pair only two steps up the ladder and only while the
     premium cap has room, its dollar cap stays within that cap, and its cost is added to the week's premium spend.
     Blocks a route that reaches the premium model earlier, past the cap or uncounted."""
     def pair(up, cap):
-        return routing.route("build", TOP_NEEDS, rules.request("build", TOP_NEEDS, {"up": up}, cap))
+        monkeypatch.setattr(routing, "premium_cap", lambda: cap)
+        return routing.route("build", TOP_NEEDS, {"up": up}, "claude-code")
 
     assert [pair(up, 5.0)["premium"] for up in (0, 1, 2)] == [False, False, True]
     assert not pair(2, 0.0)["premium"]

@@ -4,14 +4,15 @@ the row each call takes, whether a haiku-high pick takes the fast row, and the h
 Pure: no file, process or clock access. A row's ratings meet a need at or below them.
 """
 
-from pd.rules.load import NEEDS
-from pd.rules.pushback import pick_name
+from pd.rules.load import NEEDS, needs
+from pd.rules.pushback import pick_name, routed
 
 WEEK = 7 * 86400
 FAST_ROOM = 40  # the weekly percent left that the fast row needs at the week's start, falling to 0 at its end
 REVISE_NEEDS = {"comprehension": 2, "context": 2, "thinking": 0}
 PASS_NEEDS = {"comprehension": 1, "context": 1, "thinking": 3}
 PLAN_NEEDS = {"comprehension": 2, "context": 2, "thinking": 3}
+STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
 def meets(row: dict, needs: dict) -> bool:
@@ -145,20 +146,19 @@ def passed(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
 
 
 def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    """The top standard row whatever the stage, or the offered row the request pins; ValueError for a pinned name
-    no row has."""
+    """The cheapest row meeting review needs, or the offered row the request pins."""
     del needs, fast
     if "pinned" not in request:
-        return _top_row(rows), "review: the top standard row"
+        return _cheapest(rows, {"comprehension": 2, "context": 2, "thinking": 5}), "review: standard row for review needs"
     return pinned_row(rows, request["pinned"], "review_pair"), f"review: {_pin_why(request, 'review_pair')}"
 
 
 def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    del needs, fast
     premium = max((r for r in rows if r["premium"]), key=rated, default=None)
     if request["premium_cap_usd"] > 0 and premium is not None:
         return premium, "top: the highest-rated premium row"
-    pick, _ = review(rows, needs, request, fast)
-    return pick, "top: no premium room, the review pick"
+    return _top_row(rows), "top: no premium room or row, the top standard row"
 
 
 def prepare(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
@@ -202,21 +202,13 @@ def revise(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
 
 
 def test_writer(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    """The offered row sonnet medium, else the pass pick."""
-    try:
-        return pinned_row(rows, "sonnet medium", "test-writer"), "test-writer: the offered row sonnet medium"
-    except ValueError:
-        pick, _ = passed(rows, needs, request, fast)
-        return pick, "test-writer: sonnet medium not offered, the pass pick"
+    del needs, request, fast
+    return _cheapest(rows, {"comprehension": 1, "context": 1, "thinking": 2}), "test-writer: standard row for test writing needs"
 
 
 def test_reviewer(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
-    """The offered row opus medium, else the review pick."""
-    try:
-        return pinned_row(rows, "opus medium", "test-reviewer"), "test-reviewer: the offered row opus medium"
-    except ValueError:
-        pick, _ = review(rows, needs, request, fast)
-        return pick, "test-reviewer: opus medium not offered, the review pick"
+    del needs, request, fast
+    return _cheapest(rows, {"comprehension": 2, "context": 2, "thinking": 2}), "test-reviewer: standard row for test review needs"
 
 
 ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "brief": brief,
@@ -228,6 +220,20 @@ def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast:
     """The row role takes for needs and request among the offered rows, the fast row for a step-0 pick when fast,
     and why."""
     return ROLE_RULES[role](rows, needs, request, fast)
+
+
+def stage_tiers(rows: dict, found: dict) -> dict:
+    """Route stages with dimensions on every offered tool."""
+    return {sid: _tiered(rows, s) if "dims" in s else s for sid, s in found.items()}
+
+
+def _tiered(rows, s):
+    level = needs(s["dims"])
+    picks = {tool: choose(offers, "build", level, STILL, False)[0] for tool, offers in rows.items()}
+    brief_picks = {tool: choose(offers, "brief", level, STILL, False)[0] for tool, offers in rows.items()}
+    # Equal needs route to the same model step on either tool when the same steps are offered.
+    step = next(iter(picks.values()))["step"]
+    return {**s, "picks": picks, "brief_picks": brief_picks, "step": step, **routed(s["brief"], s["dims"], step)}
 
 
 def week_left(resets_at: float, now: float) -> float:

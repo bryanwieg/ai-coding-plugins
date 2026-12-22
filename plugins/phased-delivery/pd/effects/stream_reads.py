@@ -11,6 +11,78 @@ OPS = set(";&|<>()\n")
 RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
 
 
+SEARCH_VALUES = {
+    "rg": ("ABCEGMTdefgjmrt",
+           ("after-context before-context context encoding max-columns type-not max-depth regexp file glob threads "
+            "max-count replace type color colors sort sortr engine pre pre-glob type-add type-clear ignore-file "
+            "max-filesize iglob in in0 field-match-separator field-context-separator path-separator context-separator "
+            "dfa-size-limit regex-size-limit max-bytes glob-not generate hostname-bin hyperlink-format")),
+    "grep": ("ABCDdefm", ("after-context before-context context devices directories regexp file max-count label "
+                          "binary-files include exclude exclude-from exclude-dir group-separator")),
+    "git-grep": ("ABCefm", "after-context before-context context regexp file max-count max-depth threads"),
+}
+
+
+def opened_files(top: str, use: dict) -> list[str]:
+    args = use.get("input") or {}
+    if use.get("name") == "Read":
+        paths = [args.get("file_path", "")]
+        return _existing(top, top, paths)
+    if use.get("name") != "Bash":
+        return []
+    here, found = top, []
+    for words, _, inputs in commands(args.get("command", "")):
+        run = bare(words)
+        if run and run[0] == "cd" and len(run) > 1:
+            here = os.path.join(here, run[1])
+        found.extend(_existing(top, here, [*_operands(run), *inputs]))
+    return list(dict.fromkeys(found))
+
+
+def _existing(top, here, paths):
+    found = [os.path.normpath(os.path.join(here, p)) for p in paths if p]
+    rel = [os.path.relpath(p, top) for p in found if os.path.isfile(p)]
+    return [p for p in rel if p != ".." and not p.startswith("../")]
+
+
+def _operands(words):
+    if not words:
+        return []
+    name = os.path.basename(words[0])
+    if name == "git" and "grep" in words[1:]:
+        words = words[words.index("grep", 1):]
+        name = "git-grep"
+    if name not in SEARCH_VALUES:
+        return [w for w in words[1:] if not w.startswith("-")]
+    return _search_operands(name, words[1:])
+
+
+def _search_operands(name, words):
+    shorts, longs = SEARCH_VALUES[name]
+    operands, pattern, skip, ended = [], False, False, False
+    for word in words:
+        if skip:
+            skip = False
+        elif word == "--" and not ended:
+            ended = True
+        elif not ended and word.startswith("-") and word != "-":
+            option, skip = _search_option(word, shorts, longs)
+            pattern |= option in ("e", "f", "regexp", "file") or (name == "rg" and word == "--files")
+        elif not pattern and not ended:
+            pattern = True
+        else:
+            operands.append(word)
+    return operands
+
+
+def _search_option(word, shorts, longs):
+    if word.startswith("--"):
+        key, separator, _ = word[2:].partition("=")
+        return key, key in longs.split() and not separator
+    index = next((i for i, char in enumerate(word[1:], 1) if char in shorts), 0)
+    return (word[index], index == len(word) - 1) if index else ("", False)
+
+
 def measures(top, out):
     """{beyond_pack, test_runs} of the call whose folder is OUT, from its stream.jsonl; {} without one."""
     stream = os.path.join(out, "stream.jsonl")
@@ -44,14 +116,31 @@ def file_read(top, args):
 
 def bash_reads(top, command):
     """([(path, first, last)] of lines a shell command printed, tests it ran); a 'cd' moves where paths start."""
-    here, reads, runs = top, [], 0
-    for words, out_on in commands(command):
+    here, reads, runs, piped = top, [], 0, []
+    for words, out_on, _ in commands(command):
+        words = bare(words)
+        if not words:
+            continue
         if words[0] == "cd" and len(words) > 1:
             here = os.path.join(here, words[1])
         runs += tested(words)
-        for path, a, z in [] if out_on else read_by(words):
-            reads += span(top, os.path.join(here, path), a, z)
+        found = read_by(words, piped) if not out_on else []
+        piped = read_by(words) if out_on == "pipe" and not piped and words[0] in ("cat", "nl") else []
+        for path, a, z in found:
+            reads += _read_span(top, os.path.join(here, path), (a, z))
     return reads, runs
+
+
+def _read_span(top, path, bounds):
+    a, z = bounds
+    if z in ("head", "tail"):
+        size = length(path)
+        if size is None:
+            return []
+        n = int(a)
+        first = max(1, n if a.startswith("+") else size - n + 1)
+        a, z = (1, n) if z == "head" else (first, size)
+    return span(top, path, a, z)
 
 
 def outside(read, excerpts):
@@ -90,7 +179,8 @@ def span(top, path, first, last):
     key = full if rel == ".." or rel.startswith("../") else rel
     if size is None:
         return [] if last is None else [(key, first, last)]
-    return [(key, first, size if last is None else min(last, size))]
+    end = size if last is None else min(last, size)
+    return [(key, first, end)] if first <= end else []
 
 
 def commands(text):
@@ -103,17 +193,19 @@ def commands(text):
         tokens = list(lex)
     except ValueError:
         return []
-    found, words, out_on, target = [], [], False, False
+    found, words, out_on, target, inputs = [], [], "", "", []
     for tok in tokens + [";"]:
         if set(tok) <= OPS and ("<" in tok or ">" in tok):
             fd = words.pop() if ">" in tok and words and words[-1].isdigit() else "1"
-            out_on, target = out_on or (">" in tok and fd == "1"), True
+            out_on, target = out_on or ("redirect" if ">" in tok and fd == "1" else ""), tok
         elif set(tok) <= OPS:
             if words:
-                found.append((words, out_on or tok in ("|", "|&")))
-            words, out_on, target = [], False, False
+                found.append((words, out_on or ("pipe" if tok.rstrip("\n") in ("|", "|&") else ""), inputs))
+            words, out_on, target, inputs = [], "", "", []
         elif target:
-            target = False
+            if "<" in target:
+                inputs.append(tok)
+            target = ""
         else:
             words = words + [tok]
     return found
@@ -135,12 +227,36 @@ def tested(words):
     return int(name in ("pytest", "py.test", "phpunit") or [name, *rest[:1]] in RUNS or [name, *rest[:2]] == ["npm", "run", "test"])
 
 
-def read_by(words):
+def read_by(words, piped=()):
     """(path, first, last or None for the file's last line) of each file a 'sed -n' range or a plain 'cat' prints."""
-    if words[0] == "sed" and len(words) > 3 and words[1] == "-n":
+    if piped and (len(piped) != 1 or words[0] not in ("sed", "head", "tail")):
+        return []
+    if words[0] == "sed" and len(words) > 2 and words[1] == "-n":
         m = re.fullmatch(r"(\d+)(?:,(\d+|\$))?p", words[2])
         last = None if not m or m.group(2) == "$" else int(m.group(2) or m.group(1))
-        return [(p, int(m.group(1)), last) for p in words[3:]] if m else []
-    if words[0] == "cat" and not any(w.startswith("-") for w in words[1:]):
+        paths = words[3:] if not piped else []
+        if piped and len(words) == 3:
+            paths = [p[0] for p in piped]
+        return [(p, int(m.group(1)), last) for p in paths] if m else []
+    if words[0] in ("head", "tail"):
+        return _ends(words, piped)
+    if words[0] == "nl" and words[1:2] == ["-ba"]:
+        words = ["nl", *words[2:]]
+    if words[0] in ("cat", "nl") and not any(w.startswith("-") for w in words[1:]):
         return [(p, 1, None) for p in words[1:]]
     return []
+
+
+def _ends(words, piped):
+    args, count = words[1:], "10"
+    if args and args[0] == "-n":
+        if len(args) < 2:
+            return []
+        count, args = args[1], args[2:]
+    elif args and args[0].startswith("-"):
+        count, args = args[0][2:] if args[0].startswith("-n") else args[0][1:], args[1:]
+    if not re.fullmatch(r"\+?\d+", count) or any(p.startswith("-") for p in args):
+        return []
+    if piped:
+        args = [piped[0][0]] if not args else []
+    return [(p, count, words[0]) for p in args]

@@ -1,8 +1,9 @@
 # Revise the phase: guide
 
 Directions for revising one phase of a plan, before it is built or after a
-problem in it. The session follows them itself, or gives this file,
-unchanged, to a headless reviser, followed by the inputs below.
+problem in it. The session follows them itself; a reviser the driver calls
+does the whole revision in its one run, from the inputs below, which follow
+this file.
 
 Inputs:
 

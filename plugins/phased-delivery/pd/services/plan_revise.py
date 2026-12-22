@@ -7,11 +7,14 @@ import re
 from itertools import chain
 
 from pd.data.plan import OPTIONAL
-from pd.effects.stream_reads import tool_reads, tool_uses
+from pd.effects.stream_reads import opened_files, tool_uses
 from pd.rules.plan_driver import mark_unlisted
 from pd.rules.plan_entries import last_run, review_layer, session_tries
 from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
+from pd.rules.split import run_tool
+from pd.services.calls import route
 from pd.services.plan_sessions import changed_keys, changed_since, read_json, read_planning, resumable
+from pd.services.planner_call import planner_call
 from pd.services.run_context import plan_rel
 from pd.services.run_phase import save_json
 
@@ -32,14 +35,31 @@ def amend_run(plan_dir: str, fields: dict) -> None:
     save_json(os.path.join(plan_dir, "planning.json"), {**doc, "runs": runs})
 
 
+def items_call(ctx, call: dict, items: list, after: str) -> tuple[dict | None, dict]:
+    """Fork the draft for its items, or return the new route for a fresh draft."""
+    draft, layer, phase = call["pair"], call["layer"], call["phase"]
+    amend_run(ctx.plan_dir, {"result": "drafted"})
+    steps = {"up": 0, "pinned": draft["name"], "pin_from": "session"}
+    asked = draft["asked"]
+    pair = route(ctx, asked["role"], asked["needs"], steps, held=draft["tool"])
+    if pair["tool"] != draft["tool"]:
+        return None, pair
+    # The router's top role can change picks as the premium cap falls.
+    continued = {**draft, "split": pair["split"]}
+    lines = [f"- Layer: {layer}", "- Step: items", *_bullets("Items", items)]
+    ask = {"layer": layer, "phase": phase, "stage": None, "inputs": lines, "step": "items", "after": after}
+    return planner_call(ctx, ask, continued), continued
+
+
 def call_args(ctx, a: dict) -> dict:
     """The action args a as called: a fresh revise's first try with no resume, its retries continuing the failed fresh
-    session; a check with resume {after, pick} from its after and pair when that session's transcript is in the config
-    folder, else none, and it starts a new session."""
+    session; a check resumes when its tool has the review session's transcript."""
     if a.get("fresh") and not a.get("retry"):
         return {k: v for k, v in a.items() if k != "resume"}
-    held = {"resume": {"after": a["after"], "pick": a["pair"]}} if a.get("step") == "check" and a.get("after") else {}
-    return {**a, **held} if held and resumable(ctx.plan_dir, ctx.models.config, {**a, **held}) else a
+    if a.get("step") != "check" or not a.get("after"):
+        return a
+    held = {**a, "resume": {"after": a["after"], "pick": a["pair"], "tool": run_tool(a)}}
+    return held if resumable(ctx.plan_dir, ctx.models.config, held) else a
 
 
 def answer_lines(ctx, a: dict, after: str | None) -> list[str]:
@@ -125,6 +145,8 @@ def _revise_record(a, after):
 
 def _why(a, after):
     """Why the revise of args a, resuming the after folder or None, ran in the session it did."""
+    if a.get("other_tool"):
+        return "other tool"
     if a.get("fresh"):
         return "check failed"
     if "resume" not in a:
@@ -155,8 +177,8 @@ def _opened(top, folders):
     """The repository paths the Read tool uses in the folders' stream.jsonl read, a subagent's too."""
     streams = [os.path.join(f, "stream.jsonl") for f in dict.fromkeys(folders)]
     uses = chain.from_iterable(tool_uses(s) for s in streams if os.path.isfile(s))
-    reads = chain.from_iterable(tool_reads(top, b)[0] for b in uses)
-    return sorted({path for path, _, _ in reads})
+    reads = chain.from_iterable(opened_files(top, b) for b in uses)
+    return sorted(set(reads))
 
 
 def _review(plan_dir, layer, phase):

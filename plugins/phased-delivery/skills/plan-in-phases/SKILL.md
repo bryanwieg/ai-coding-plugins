@@ -59,13 +59,14 @@ named `NN-short-name`, each with `phase.json` and one `NN.n.json` per stage;
 these: the driver does. You write the files it reads first:
 
 - `models-available.json`, listing the models each tool offers now, and
-  `models.md`, generated with the plugin's `scripts/select-models.py`
-  from the plugin's `models.json` (see [model-selection.md](model-selection.md)).
-  Never write either from memory. A Claude session first writes its own
-  entry from its tool, then every session runs `select-models.py
-  available`, which adds an entry for each tool the file lacks; a Codex
-  session runs that command alone. Codex is a session and a builder like
-  Claude (see [codex.md](codex.md)).
+  `models.md`, with a section of picks and rows per tool, generated with the
+  plugin's `scripts/select-models.py` from the plugin's `models.json` (see
+  [model-selection.md](model-selection.md)).
+  Never write either from memory. The session, Claude or Codex, first
+  writes its own tool's entry from that tool, then runs `select-models.py
+  available`, which adds an entry for each tool the file lacks. Either tool
+  can be the session and run any of the drivers' calls; how a call's tool is
+  chosen is in [codex.md](codex.md).
 - `build.json`, from the project's instructions (CLAUDE.md, AGENTS.md and
   what they require of commits): `{"instructions": [repo-relative paths of
   the instruction files], "subject_suffix": "the required commit subject
@@ -232,7 +233,7 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   id with its verdict and reason, and each new finding's id with its
   evidence. Read the problems or findings, settle their cause with the user
   in the spec, the design or `plan.json`, and rerun.
-- **`models-stale`, `build-error`, `stalled`, `review-capped`:** as
+- **`models-stale`, `build-error`, `no-tool`, `stalled`, `review-capped`:** as
   implement-in-phases' halt table says; they mean the same here.
 
 When the driver exits 0, report the plan to the user from its report:

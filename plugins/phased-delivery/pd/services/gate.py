@@ -18,7 +18,7 @@ from pd.rules.stage_checks import problem, revision_problems
 from pd.services.load import by_driver, dimensions
 from pd.services.plan_check import LAYERED, render_plan
 
-RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer")  # logged in phase.json for spend only
+RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
                    "routed", "session", "split")
 TAIL = 20  # output lines kept of a failing check, for the next try

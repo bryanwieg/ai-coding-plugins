@@ -111,11 +111,20 @@ def review_layer(phase: str | None) -> str:
     return "architecture" if phase is None else "outline-review"
 
 
+def rejected_paths(outside: list[str], denied: tuple[str, ...]) -> str:
+    """The end of a rejected planning try's problem: the paths of outside it changed, then the denied ones it read;
+    empty when outside is."""
+    changed = [p for p in outside if p not in denied]
+    said = [f"it changed {', '.join(changed)}, and planning calls change nothing"] if changed else []
+    said += [f"it read {', '.join(denied)}, which planning calls may not read"] if denied else []
+    return f": {'; '.join(said)}" if said else ""
+
+
 def last_run(runs: list[dict], layer: str, phase: str | None, accepted: bool) -> int:
-    """The index of the last run of layer for phase that is no reviewer check, of an accepted one when accepted; -1
-    when there is none."""
+    """The index of the last run of layer for phase that is no reviewer check and not moved, of an accepted one when
+    accepted; -1 when there is none."""
     found = [i for i, x in enumerate(runs) if (x["layer"], x.get("phase")) == (layer, phase)
-             and x.get("step") != "check" and (x["result"] == "accepted" or not accepted)]
+             and x.get("step") != "check" and x["result"] != "moved" and (x["result"] == "accepted" or not accepted)]
     return found[-1] if found else -1
 
 
@@ -123,9 +132,11 @@ def session_tries(runs: list[dict], layer: str, phase: str | None) -> list[str]:
     """The folders of the tries of layer's revise for phase that ran in the session of the last of them: the runs
     of layer for phase after the last accepted review of phase that record that session. A retry resumes the failed
     try's session and still holds what that try read; a step-up try or a fresh revise holds another session, so the
-    tries before it are left out, as are the reads made before the review's findings were given."""
+    tries before it are left out, as are the reads made before the review's findings were given. A moved run is no
+    try."""
     reviewed = last_run(runs, review_layer(phase), phase, True)
-    tries = [r for r in runs[reviewed + 1:] if (r["layer"], r.get("phase")) == (layer, phase)]
+    tries = [r for r in runs[reviewed + 1:]
+             if (r["layer"], r.get("phase")) == (layer, phase) and r["result"] != "moved"]
     session = tries[-1].get("session") if tries else None
     return [r["folder"] for r in tries if session and r.get("session") == session and r.get("folder")]
 
@@ -136,9 +147,10 @@ def is_check(r: dict, review: str, phase: str | None) -> bool:
 
 
 def layer_session(planning: dict, layer: str, phase: str | None, now: float) -> dict | None:
-    """The last run of layer for phase that left a session, when its `ended` is under 3000 s before now."""
+    """The last run of layer for phase that left a session and neither stalled nor moved, when its `ended` is under
+    3000 s before now."""
     found = [r for r in planning["runs"] if (r["layer"], r.get("phase")) == (layer, phase) and r.get("session")
-             and r.get("folder") and r.get("ended") and r["result"] != "stalled"]
+             and r.get("folder") and r.get("ended") and r["result"] not in ("stalled", "moved")]
     if not found:
         return None
     ended = seconds_of(found[-1]["ended"])

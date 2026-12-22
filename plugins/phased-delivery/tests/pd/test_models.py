@@ -141,3 +141,14 @@ def test_prompt_cache_lifetime_is_an_hour_for_planning_calls_unless_exported(tmp
     result = Models(runner, clock, str(tmp_path)).call(agent, ["- Layer: x"], None, PAIR, str(folder), LIMITS)
     env = next(c[2] for c in runner.calls if c[0][:2] == ["claude", "-p"])
     assert (env["CLAUDE_CODE_PROMPT_CACHE_TTL"], result.cache) == (ttl, ttl)
+
+
+@pytest.mark.parametrize("content, said", [
+    ("Exit code 2\ncat: b.md: No such file", "command exit 2: cat: b.md: No such file"),
+    ("Path does not exist: tests/a.py", "tool error: Path does not exist: tests/a.py"),
+])
+def test_feed_tells_a_failed_command_from_a_tool_error(tmp_path, content, said):
+    block = {"type": "tool_result", "tool_use_id": "t1", "content": content, "is_error": True}
+    failed = json.dumps({"type": "user", "message": {"role": "user", "content": [block]}}) + "\n"
+    folder = call(tmp_path, [Spawn([INIT, failed, RESULT]), Completed(0, "", "")])[3]
+    assert said in (folder / "progress.log").read_text()

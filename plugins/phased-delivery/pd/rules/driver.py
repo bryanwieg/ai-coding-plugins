@@ -100,8 +100,7 @@ brief-questions: A brief call asked the questions in questions.json: answer them
 dependency: A stage the detail names builds on, or is ordered after, a stage that is not committed: build and
   commit that stage first, or correct the builds_on or order by revising.md, then rerun.
 
-codex-unavailable: build.json's build_tool is codex but Codex cannot run: apply the fix the detail names, or
-  remove build_tool so the split picks each stage's tool, then rerun.
+no-tool: Both tools are unavailable and neither has a return time. Apply a fix named in the detail, then rerun.
 """
 NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))}
 
@@ -134,13 +133,13 @@ def next_action(state: State) -> Action:
 
 
 def call_verdict(exit: int, stalls: int, background: bool, refused: dict | None) -> str:
-    """What follows a model call: 'done', 'rerun' (a first stall), 'wait' (a usage refusal) or a halt reason.
+    """What follows a model call: 'done', 'rerun' (a first stall), 'moved' (a usage refusal) or a halt reason.
 
     exit is the call's exit, stalls the call's stalls before this one, background whether a background task
     stalled, refused the usage refusal's rate-limit information or None.
     """
     if refused is not None and exit != 0:
-        return "wait"
+        return "moved"
     if exit not in (7, 10):
         return "done"
     # a background task or hung commands would only stall again

@@ -1,6 +1,14 @@
-"""The split rule: which tool, Claude Code or Codex, builds a stage, and the feed lines that say why."""
+"""Tool choice by availability, preference and usage, with the feed lines that explain it."""
 
-from pd.rules.codex import CODEX_UNAVAILABLE
+from __future__ import annotations
+
+import datetime
+from typing import TYPE_CHECKING
+
+from pd.rules.availability import UNAVAILABLE
+
+if TYPE_CHECKING:
+    from pd.services.tools import ToolStatus
 
 TOOLS = ("claude-code", "codex")
 TOOL_COMMANDS = dict(zip(TOOLS, ("claude", "codex")))  # the command that runs each tool
@@ -18,24 +26,50 @@ def figure(windows: dict, now: float) -> float:
     return max(paces, default=0.0)
 
 
-def split_tool(figures: dict, candidates: list[str], forced: str | None, kept: str | None) -> str:
-    """forced, else kept while a candidate, else the candidate with the lower figure, ties to claude-code."""
-    if forced:
-        return forced
-    if kept in candidates:
-        return kept
-    return min(candidates, key=lambda t: (figures[t], t != TOOLS[0]))
+def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float], preferred: str | None,
+               held: str | None, now: float) -> str | None:
+    candidates = {tool: status.windows for tool, status in statuses.items() if status.reason is None}
+    if preferred in candidates:
+        return preferred
+    if held in candidates:
+        return held
+
+    def rank(tool: str) -> tuple[float, float, float]:
+        windows = candidates[tool]
+        fullest = max((used for used, end in windows.values() if end > now), default=0.0)
+        return figure(windows, now), fullest, costs[tool]
+
+    return min(candidates, key=rank, default=None)
 
 
-def split_line(sid: str, split: dict, key: str | None) -> str:
-    """The stage's split feed line; key names the build.json key that overrode, None when none did."""
+def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> str:
+    """The call's choice line, with the build.json preference when it applied."""
     shown = {t: "none" if split["figures"].get(t) is None else f"{split['figures'][t]:g}" for t in TOOLS}
-    line = f"stage {sid}: build on {split['tool']}: claude-code {shown['claude-code']}, codex {shown['codex']}"
-    if split["override"] and key:
-        line += f"; override build.json {key}"
-    return line + ("; kept" if split["kept"] else "")
+    line = f"{label} on {split['tool']}: claude-code {shown['claude-code']}, codex {shown['codex']}"
+    if split["override"] and preference:
+        key, tool = preference
+        if tool == split["tool"]:
+            return f"{line}; override build.json {key}"
+        return f"{line}; build.json {key} passed over: {tool} {split['unavailable'][tool]}"
+    return f"{line}; kept" if split["kept"] else line
 
 
-def unavailable_line(reason: str) -> str:
-    """`codex unavailable: <reason>; fix: <its CODEX_UNAVAILABLE fix>`."""
-    return f"codex unavailable: {reason}; fix: {CODEX_UNAVAILABLE[reason]}"
+def unavailable_line(tool: str, reason: str, until: float | None) -> str:
+    line = f"{tool} unavailable: {reason}"
+    return f"{line}{_returns(until, '; ')}; fix: {UNAVAILABLE[tool][reason].fix}"
+
+
+def moved_line(label: str, tool: str, reason: str, until: float | None, pair: dict) -> str:
+    return (f"{label} moved: {tool} {reason}{_returns(until, ', ')}; "
+            f"again on {pair['tool']} {pair['model']} {pair['effort']}")
+
+
+def _returns(until, separator):
+    if until is None:
+        return ""
+    at = datetime.datetime.fromtimestamp(until, datetime.UTC)
+    return f"{separator}returns {at:%Y-%m-%d %H:%M} UTC"
+
+
+def run_tool(run: dict) -> str:
+    return run.get("tool", "claude-code")

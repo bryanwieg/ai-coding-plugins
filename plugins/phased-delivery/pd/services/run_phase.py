@@ -13,11 +13,13 @@ from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
-from pd.rules.plan import unbuilt_writes
+from pd.rules.plan import unbuilt_stages
+from pd.rules.plan_entries import rejected_paths
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
-from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
-                               stage_pair)
+from pd.rules.split import run_tool
+from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, reroute,
+                               route, stage_pair)
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs, conventions_line
 from pd.services.load import dimensions
@@ -162,17 +164,21 @@ def _revise_pair(ctx, action):
 
 # ---- briefs
 
-def _brief(ctx, action):
+def _brief(ctx, action, picked=None):
     """The brief of the action's outline stage, written by the driver for a small stage's first try (D2), else by the
     level-3 planning call, and the phase checked: {problems}, none when the brief passed, or {questions}. Items are
     listed with dimensions without by_driver on purpose (D7): the mark comes last, see _union."""
     sid, args = action.stage, action.args
+    if picked:
+        args = {**args, "after": None}
     path = os.path.join(ctx.pdir, f"{sid}.json")
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
     items = _list_items(ctx, path, dims)
-    if not args["tries"] and _by_driver(ctx, sid, path):
+    if not picked and not args["tries"] and _by_driver(ctx, sid, path):
         return {"problems": []}
-    pair = args.get("pair") or route(ctx, "brief", needs(dims), {"up": args["up"]})
+    previous = args.get("pair")
+    pair = picked or route(ctx, "brief", needs(dims), {"up": args["up"]}, held=run_tool(previous) if previous else None)
+    args = {**args, "after": args.get("after") if not previous or run_tool(previous) == pair["tool"] else None}
     say(f"brief {sid}: role brief, up {args['up']}, {pair['name']}: {pair['why']}")
     kept = _kept(args.get("after")) if args["tries"] else None
     items = with_cover(items, kept["checks"]) if kept else items  # the outline has no checks to cover with yet
@@ -181,13 +187,27 @@ def _brief(ctx, action):
              *_bullets("- Items:", items), *_bullets("- Plan-check problems:", args["problems"])]
     again = {"step": "retry", "after": args.get("after"), "kept": bool(kept)} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
-    job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
-    res = planner.planner_call(ctx, ask, pair)
+    job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None, "action": action}
+    return _called(ctx, job, kept)
+
+
+def _called(ctx, job, kept):
+    """The brief's first call of an exchange and what follows it, as _brief returns it."""
+    ask = job["ask"]
+    res = planner.planner_call(ctx, ask, job["pair"])
+    if res["result"] == "moved":
+        return _restarted(ctx, job, res)
     ended = _ended(ctx, ask, res)
     if ended:
-        return {**ended, "folder": None, "pair": pair}
+        return {**ended, "folder": None, "pair": job["pair"]}
     job = {**job, "folder": res["folder"]}
     return _drafted(ctx, job, res) if "brief" in res["output"] else _reanswered(ctx, job, kept, res["output"])
+
+
+def _restarted(ctx, job, res):
+    """The brief taken again from the stage's outline on the pair reroute gives for the refused call's work."""
+    save_json(job["path"], job["outline"])  # before reroute, which may wait or halt
+    return _brief(ctx, job["action"], reroute(ctx, res["label"], job["pair"], res["refusal"]))
 
 
 def _outline_block(ctx, sid, args):
@@ -198,7 +218,7 @@ def _outline_block(ctx, sid, args):
     phase = load_json(os.path.join(ctx.pdir, "phase.json"))["brief"]
     stages = read_stages(ctx)
     return [slice_line(plan, phase_number(ctx)), *outline_lines(sid, stages, phase),
-            *unbuilt_lines(unbuilt_writes(stages, sid))]
+            *unbuilt_lines(unbuilt_stages(stages, sid))]
 
 
 def _by_driver(ctx, sid, path):
@@ -256,8 +276,8 @@ def _ended(ctx, ask, res):
                                                                  "questions": res["output"]["questions"]})
         return {"questions": True}
     if res["result"] != "accepted":
-        outside = f", changed {', '.join(res['outside'])}" if res["outside"] else ""
-        return {"problems": [{"file": "", "where": ask["stage"], "msg": f"the brief call ended {res['result']}{outside}"}]}
+        msg = f"the brief call ended {res['result']}{rejected_paths(res['outside'], res['denied'])}"
+        return {"problems": [{"file": "", "where": ask["stage"], "msg": msg}]}
     return None
 
 
@@ -270,10 +290,20 @@ def _drafted(ctx, job, res):
     if problems or not items:
         return _brief_gated(ctx, job, problems or _phase_errors(ctx))
     _amend_run(ctx, {"result": "drafted"})
+    pair = job["pair"]
+    asked = pair["asked"]
+    choice = route(ctx, asked["role"], asked["needs"],
+                   {"up": 0, "pinned": pair["name"], "pin_from": "session"}, held=pair["tool"])
+    if choice["tool"] != pair["tool"]:
+        save_json(job["path"], job["outline"])
+        return _brief(ctx, job["action"], choice)
+    job = {**job, "pair": {**pair, "split": choice["split"]}}
     listed = with_cover(items, draft.get("checks", []))
     ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", listed)], "step": "items",
            "after": res["folder"]}
     step = planner.planner_call(ctx, ask, job["pair"])
+    if step["result"] == "moved":
+        return _restarted(ctx, job, step)
     ended = _ended(ctx, ask, step)
     if ended:
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline
@@ -389,7 +419,7 @@ def _build(ctx, action):
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
     flags = {"fix": args["fix"], "fix_tests": []}  # no findings name the outside tests a build may change
-    return {"call": {**res, "pair": pair, "flags": flags}, "run": {**args["run"], "patches": rest}}
+    return {"call": {**res, "flags": flags}, "run": {**args["run"], "patches": rest}}
 
 
 def _gate(ctx, action):

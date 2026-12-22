@@ -1,77 +1,119 @@
-# Codex as session and builder
+# The two tools: Claude and Codex
 
-Codex takes part in two ways, through the same router, call interface and
-usage gate as Claude.
+Both tools take part in the same two ways, through the same router, call
+interface and usage readings. Neither is the default.
 
-- **As the session:** a Codex session plans and implements like a Claude
-  one. A stage built in the session is recorded with the session's own
-  tool, and a stage that sets `session_only` is built in the session, as
-  the session-only halt says.
-- **As a builder:** the driver calls Codex to build stages and to fix review
-  findings, when Codex is a candidate for the build. The driver builds
-  with the pair the router picks from the plan's `models.md`, calls the
-  tool, and gates its usage the way it does for Claude.
+- **As the session:** a session of either tool plans and implements. A stage
+  that sets `session_only` is built in the session, as the session-only halt
+  says, and recorded with the session's own tool.
+- **As the tool of a call:** the drivers and the audit run each model call,
+  whatever its role, as a headless `claude -p` or `codex exec`, on the tool
+  chosen below and at that tool's pick for the role.
 
-`models-available.json` lists each tool the plan may build with. How it is
-written is in `select-models.py available` and the models step in
+`models-available.json` lists what each tool offers, and `models.md` holds
+each offered tool's picks. How both are written is in
 [model-selection.md](model-selection.md).
 
-## How a build's tool is chosen
+## How a call's tool is chosen
 
-For each build the driver weighs both tools. A tool's figure is the higher
-of its percent used minus the percent of the window elapsed, over the
-five-hour and the weekly window. The tool with the lower figure builds. A
-tie goes to `claude-code`. A stage keeps its earlier attempt's tool while
-that tool is a candidate. The split feed line
-(`stage SID: build on TOOL: claude-code F, codex F`, with `; override
-build.json KEY` or `; kept` when they apply) and the attempt's split record
-show the figures.
+The choice is made among the tools that are not out (next section), in this
+order:
+
+1. The preferred tool: the tool of the row a build.json pin names
+   (`stage_pairs`, `review_pair`, `plan_pair` or `outline_pair`), else, for
+   builds and fixes, `build_tool`.
+2. The tool the exchange already uses. An exchange is the calls that
+   continue one session, such as a stage's builds and fixes.
+3. The tool with the lower figure: the higher of percent used minus percent
+   of the window elapsed, over the five-hour and the weekly window.
+4. The tool whose fullest window is less used.
+5. The tool whose cheapest offered row costs less in `models.json`.
+
+A pin and `build_tool` (`claude-code` or `codex`) are preferences. While the
+preferred tool is out, the other one takes the call, on the row its needs
+give there. A pin that names no offered row halts `build-error`.
+
+The feed line `LABEL on TOOL: claude-code F, codex F` shows the figures, with
+`none` for a tool with no reading. It ends in `; override build.json KEY`
+when a preference was followed, `; build.json KEY passed over: TOOL REASON`
+when its tool was out, and `; kept` when the exchange kept its tool. The
+call's `split` record holds the same.
+
+The readings call no model. Claude's is the newest of `claude -p /usage`, the
+status line's file and the run's own streams; `/usage` runs again when the
+newest is older than 300 seconds. Codex's comes from its app server at each
+choice, or from its newest session log when the server gives none.
+
+## When a tool is out
+
+| Reason | Holds when | Ends | Fix for `claude-code` | Fix for `codex` |
+| --- | --- | --- | --- | --- |
+| `off` | the user's switch is off | at a later reading | unset AI_CLAUDE | unset AI_CODEX |
+| `not-installed` | the command is missing | at a later reading | npm i -g @anthropic-ai/claude-code | npm i -g @openai/codex |
+| `signed-out` | the tool's sign-in status says so | at a later reading | claude auth login | codex login --device-auth |
+| `cannot-run` | a call was refused as signed out while the status says signed in, or a Codex call ended with no usage reported and no other reason in this table | after 15 minutes | claude auth logout && claude auth login | codex logout && codex login --device-auth |
+| `model-refused` | the account does not offer the row's model | with the run | remove the model from the claude-code entry of models-available.json, then rerun select-models.py | remove the model from the codex entry of models-available.json, then rerun select-models.py |
+| `exhausted` | a call was refused for usage | at the window's reset | wait for the reset | wait for the reset |
+| `at-limit` | a window is 95 percent used or more | at the window's reset | wait for the reset | wait for the reset |
+| `stalled` | a call stalled twice and the other tool was not out | after 15 minutes | read the call's stall.md | read the call's stall.md |
+| `no-row` | `models-available.json` offers no standard row of the tool | at a later reading | none | none |
+| `sandbox` | Codex's own sandbox cannot start | with the run | does not occur | CODEX_BUILD_SANDBOX=danger-full-access |
+
+`exhausted` and `at-limit` end after 15 minutes when no reset time is known.
+The feed says `TOOL unavailable: REASON; returns TIME; fix: FIX` once per
+tool and reason, without `returns` when no time is known, and says nothing
+for `off`.
+
+**Both tools out:** the run waits for the earliest time a tool returns at,
+the weekly reset included. When neither has one, the driver halts `no-tool`
+with each tool's reason and fix; apply one, then rerun. The audit notes its
+remaining hotspots as not reviewed instead.
+
+## When a tool refuses a call
+
+The driver undoes what the call changed, marks the tool out and runs the
+work again on the tool the choice then gives, as a new session with the full
+input. The feed says `LABEL moved: TOOL REASON, returns TIME; again on TOOL
+MODEL EFFORT`. The refused call is recorded as `moved` with the tokens and
+cost known, counts as no try, and keeps its call folder under a name ending
+in `.rejected-N`.
+
+A Claude refusal is read from the rate-limit event of the call's stream or
+from `claude auth status`. A Codex refusal exits 9 and leaves
+`unavailable.json`, with the reason and Codex's message, in the call folder.
 
 ## The user's switches
 
-- `AI_CODEX=off` makes Codex no candidate. It wins over `build_tool`.
-- `build_tool` in `build.json`, `claude-code` or `codex`, overrides the
-  split for every build.
-- `CODEX_BUILD_SANDBOX` is `workspace-write` by default, or
+- `AI_CLAUDE=off` and `AI_CODEX=off` each put that tool out. The drivers then
+  never run it, not for a reading either. The switch wins over a pin and
+  `build_tool`.
+- `build_tool` in `build.json` names the preferred tool of builds and fixes.
+- `CODEX_BUILD_SANDBOX` is the sandbox of Codex's calls: `workspace-write` by
+  default, under which a call without edit tools runs `read-only`, or
   `danger-full-access`. It is read at each Codex call. Set it to
   `danger-full-access` only when the session already runs in a sandbox
-  container.
+  container. Claude's calls take `CLAUDE_BUILD_PERMISSIONS` instead (see
+  "The parts" in [build-guide.md](../implement-in-phases/build-guide.md)).
 
-## When Codex is no candidate
+## No call starts another
 
-| Reason | Fix |
-| --- | --- |
-| `off` | unset AI_CODEX |
-| `not-installed` | npm i -g @openai/codex |
-| `signed-out` | codex login --device-auth |
-| `cannot-run` | codex logout && codex login --device-auth |
-| `model-refused` | remove the model from the codex entry of models-available.json, then rerun select-models.py |
-| `exhausted` | wait for the reset |
-| `at-limit` | wait for the reset |
-| `sandbox` | CODEX_BUILD_SANDBOX=danger-full-access |
-| `no-row` | none |
+Every call does its own work on the model the router chose. Claude's calls
+get a fixed list of tools without the one for agents; a new Codex thread is
+started with `--no-subagents` (codex-cli 0.179.0 has it), which its resumed
+and forked steps keep.
 
-`exhausted` and `at-limit` end when the window resets: Codex is a candidate
-again at 95 percent used or less. The driver then builds on `claude-code`
-and writes one `codex unavailable: REASON; fix: FIX` feed line per run and
-reason.
+## What a call costs
 
-A call that Codex refuses exits 9 and keeps `unavailable.json` in its call
-folder, with one of these reasons and Codex's message. `model-refused` comes
-only from a call: Codex answered that the signed-in account does not offer
-the row's model.
+Each row of `models.json` holds list prices per million tokens: `price_in`
+and `price_out`, and on a Codex row `price_cached_in` for cached input.
 
-## What a Codex call costs
+- **Claude** reports a call's cost itself and stops the call at its dollar
+  cap. A premium row's call is charged to the weekly premium budget.
+- **Codex** reports tokens alone, so the driver computes the cost from the
+  row's prices. `codex exec` has no budget option, so its calls have no
+  dollar cap.
 
-A Codex row holds three list prices per million tokens: `price_in`,
-`price_cached_in` for cached input and `price_out`. Codex reports a thread's
-running token totals, so a call that resumes or forks a session is charged
-for what it added to them: the totals less those of the step it continues,
-kept in that step's `session.json`. When those cannot be subtracted (a
-`session.json` written before 0.65.0), the call's tokens and cost are
-`unknown`.
-
-When `build_tool` is `codex` and Codex is no candidate for a reason other
-than `off`, the driver halts `codex-unavailable`. Its detail names the
-`build_tool` key, the reason and its fix. Either apply the fix, or remove
-`build_tool` so the split picks each stage's tool, then rerun.
+Both tools report a session's running totals, so a call that resumes or
+forks a session is charged the totals less those of the step it continues,
+kept in that step's `session.json`. When those cannot be subtracted, the
+call's tokens and cost are `unknown`.

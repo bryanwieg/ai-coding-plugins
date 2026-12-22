@@ -1,6 +1,7 @@
 """Scripted pushback on a stage's routing: the load facts behind each need, the routing candidates that hold, and the
 problems of a layered plan's (format 3) outline that leaves a candidate unanswered."""
 
+import collections
 import itertools
 
 from pd.data.plan import is_outline
@@ -109,7 +110,7 @@ def pushback_problems(stages: dict, layered: bool, scope: str | None, gate: bool
     """The needs lines of the routed stages, and in a layered plan the answer problems of those not done in scope, at
     the outline gate's level when gate."""
     rows = [needs_lines(sid, s) + (answer_problems(sid, s, gate) if _answerable(s, layered, scope) else [])
-            for sid, s in stages.items() if "pick" in s]
+            for sid, s in stages.items() if "step" in s]
     return list(itertools.chain.from_iterable(rows))
 
 
@@ -123,7 +124,14 @@ def pick_name(row: dict) -> str:
 
 
 def pick_mix(stages: dict) -> dict:
-    """{"model effort": {stages, cost}}: the routed stages and their estimated build cost per build pick, the cheapest
-    pick first."""
-    rows = sorted((s["pick"] for s in stages.values() if "pick" in s), key=lambda r: (r["cost"], pick_name(r)))
-    return {p: _mix_entry(list(g)) for p, g in itertools.groupby(rows, key=pick_name)}
+    """Counts and estimated build costs per tool and pick, cheapest pick first within each tool."""
+    by_tool = collections.defaultdict(list)
+    for s in stages.values():
+        for tool, pick in s.get("picks", {}).items():
+            by_tool[tool].append(pick)
+    return {tool: _tool_mix(rows) for tool, rows in by_tool.items()}
+
+
+def _tool_mix(rows):
+    ordered = sorted(rows, key=lambda r: (r["cost"], pick_name(r)))
+    return {p: _mix_entry(list(g)) for p, g in itertools.groupby(ordered, key=pick_name)}

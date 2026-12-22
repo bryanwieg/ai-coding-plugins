@@ -58,9 +58,11 @@ def make_ctx(tmp_path, monkeypatch, script):
         commit=lambda sid, suffix, trailers: git(top, "commit", "-q", "--allow-empty", "-am", sid) or "abc123",
         finish=lambda stopped, trailers: log.finished.append((stopped, trailers)))
     monkeypatch.setattr(ctx.git, "changed_since", lambda base: [])
-    ctx.routing = SimpleNamespace(premium_cap=lambda: 1.0,
-                                  route=lambda role, needs, asked: {"tool": "claude-code", "model": role, "effort": "high",
-                                                                    "premium": False})
+    ctx.routing = SimpleNamespace(route=lambda role, needs, asked, tool: {
+        "tool": tool, "model": role, "effort": "high", "premium": False})
+    monkeypatch.setattr(calls, "choose_tool", lambda _ctx, role, pin, held: ("claude-code", {
+        "tool": "claude-code", "figures": {"claude-code": None, "codex": None},
+        "override": False, "kept": False, "unavailable": None}))
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []))
     steps = list(script)
 
@@ -75,12 +77,12 @@ def make_ctx(tmp_path, monkeypatch, script):
         out = edit(top, phase)
         log.calls.append((ask, pair["model"], folder))
         if ask["what"] == "review":
-            return {"exit": 0, "report": out, "edited": False, "stderr": "", "folder": str(folder), "result": result,
+            return {"exit": 0, "report": out, "edited": False, "stderr": "", "folder": str(folder), "result": result, "pair": pair,
                     **(more[0] if more else {})}
         report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label],
                   **(more[0] if more else {})}
         (folder / "report.json").write_text(json.dumps(report))
-        return {"exit": 0, "report": report, "edited": False, "stderr": "", "folder": str(folder), "result": result}
+        return {"exit": 0, "report": report, "edited": False, "stderr": "", "folder": str(folder), "result": result, "pair": pair}
 
     monkeypatch.setattr(review_fix, "call", call)
     monkeypatch.setattr(review_fix, "record_charged",
