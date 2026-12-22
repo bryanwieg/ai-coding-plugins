@@ -1,7 +1,8 @@
 """Models.call on a codex pair: the typed answer and usage of a finished turn, the own usage of a resumed or
-forked step, the watchdog's stop, a refusal."""
+forked step, the watchdog's stop, a refusal, a failed command's feed line."""
 
 import json
+import shlex
 
 import pytest
 
@@ -110,3 +111,30 @@ def test_refused_codex_call_exits_9_and_names_the_reason(tmp_path, lines, reason
     result, folder = call(tmp_path, lines)
     written = json.loads((folder / "unavailable.json").read_text())
     assert (result.exit, written["reason"]) == (9, reason)
+
+
+CHECKS = """[check-01.1-script] $ pytest tests/a.py
+[check-01.1-script] exit 0
+[check-01.1-script] $ pytest tests/b.py
+[check-01.1-script] E   assert 1 == 2
+[check-01.1-script] exit 1
+[check-01.1-script] $ pytest tests/c.py
+[check-01.1-script] exit 0
+"""
+
+
+@pytest.mark.parametrize("command, code, output, said", [
+    ("cat a.md && rg --files -g AGENTS.md", 1, "# Conventions\n", []),
+    ("rg '(' src", 2, "regex parse error\n", ["command exit 2: regex parse error"]),
+    ("cat a.md b.md", 1, "# Conventions\n" * 40 + "cat: b.md: No such file\n", ["cat: b.md: No such file"]),
+    ("python3 -m pd.cli.build_check checks plan 01.1", 1, CHECKS,
+     ["command exit 1: check failed: pytest tests/b.py"]),
+    ("make", None, "not started", ["tool error: not started"]),
+], ids=["search-found-nothing", "search-failed", "end-of-output", "failed-check", "not-run"])
+def test_feed_says_what_failed_in_a_codex_command(tmp_path, command, code, output, said):
+    item = {"id": "c1", "type": "command_execution", "command": f"/bin/bash -lc {shlex.quote(command)}",
+            "exit_code": code, "aggregated_output": output}
+    _, folder = call(tmp_path, [STARTED, event(type="item.completed", item=item)])
+    lines = [line for line in (folder / "progress.log").read_text().splitlines()
+             if "command exit" in line or "tool error" in line]
+    assert len(lines) == len(said) and all(line.endswith(end) for line, end in zip(lines, said))

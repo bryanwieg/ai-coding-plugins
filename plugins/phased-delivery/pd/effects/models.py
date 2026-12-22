@@ -12,7 +12,7 @@ from typing import NamedTuple
 from pd.data.agents import AGENTS
 from pd.data.files import json_object, save_json
 from pd.effects import codex, stream_reads
-from pd.effects.commands import Watch, blocks, short, stop_commands, write
+from pd.effects.commands import Watch, blocks, failure, short, stop_commands, write
 from pd.effects.system import ENTRYPOINT, Clock, Proc, Runner
 from pd.rules.watchdog import WATCHDOG
 
@@ -408,7 +408,7 @@ def progress(event: dict, step: _Step | None = None) -> list[str]:
         elif kind == "assistant" and b.get("type") == "tool_use":
             lines.append(_tool_line(b))
         elif kind == "user" and b.get("type") == "tool_result" and b.get("is_error"):
-            lines.append(f"tool error: {short(b.get('content'), 160)}")
+            lines.append(failure(b.get("content")))
     return lines
 
 

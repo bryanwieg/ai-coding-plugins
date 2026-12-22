@@ -779,7 +779,9 @@ The driver keeps its logs in `<plan dir>/runs/<phase dir>/<UTC start>/`:
 `feed.log` and a folder per model call. A resumed or forked Claude call's `progress.log` result line shows `$<own> (session $<total>)`, or `session $<total>` when the earlier cost is unknown. A pick held at net 0 names its pin source: build.json, the held session or the step-up try. A try rejected after its checks passed prints `stage <id>: rejected after its checks passed: <why>`. Every feed line starts with a label:
 `[<job>[-<scope>]-<model>-<l|m|h>]` for a model call or
 `[<job>[-<scope>]-script]` for none, such as `[driver-script]`,
-`[check-01.1-script]` or `[build-01.1-<model>-<letter>]`. `runs/` holds its own `.gitignore`,
+`[check-01.1-script]` or `[build-01.1-<model>-<letter>]`. A model's command that
+failed reads `command exit N:` with the check that failed or the end of its output (a search
+that found nothing is no failure), and `tool error:` is a tool that could not run. `runs/` holds its own `.gitignore`,
 so git ignores the logs; `--work DIR` puts them elsewhere. Its report has a
 `Fix test files:` section after the review findings, a
 `Outcome tests:` line with the `Outcomes without a test:` the test writer skipped and why, a

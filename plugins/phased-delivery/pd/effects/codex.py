@@ -19,6 +19,7 @@ from itertools import chain
 
 from pd.data.files import json_object, save_json
 from pd.data.strict import strict_schema, without_added_nulls
+from pd.effects import stream_reads
 from pd.effects.system import Proc
 
 UNKNOWN = "unknown"  # as pd.effects.models holds it; that module imports this one
@@ -207,12 +208,22 @@ def _command_started(item: dict) -> list[dict]:
 
 
 def _command_done(item: dict) -> list[dict]:
-    key = item.get("id")
-    result = {"type": "tool_result", "tool_use_id": key, "content": str(item.get("aggregated_output") or ""),
-              "is_error": item.get("exit_code") != 0}
+    key, code = item.get("id"), item.get("exit_code")
+    failed = code != 0 and not (code == 1 and _ends_in_search(item))
+    head = f"Exit code {code}\n" if failed and code is not None else ""  # as a failed Bash result begins
+    result = {"type": "tool_result", "tool_use_id": key, "content": head + str(item.get("aggregated_output") or ""),
+              "is_error": failed}
     return [{"type": "user", "message": {"role": "user", "content": [result]}, "parent_tool_use_id": None},
             {"type": "system", "subtype": "task_notification", "task_id": key, "tool_use_id": key,
              "status": "completed"}]
+
+
+def _ends_in_search(item: dict) -> bool:
+    """Whether the item's command ends in rg or grep, whose exit 1 says it found nothing: claude's Bash calls that no
+    failure either."""
+    ran = stream_reads.commands(_bare(str(item.get("command") or "")))
+    last = stream_reads.bare(ran[-1][0]) if ran else []
+    return bool(last) and os.path.basename(last[0]) in ("rg", "grep")
 
 
 def _edited(item: dict) -> list[dict]:
