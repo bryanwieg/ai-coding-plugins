@@ -1,11 +1,14 @@
 """Per-tool routing: select-models available, route --tool and the models.md sections, over the plugin's table."""
 import json
+from itertools import product
 from pathlib import Path
 
 import pytest
 
 from pd.cli import select_models
 from pd.effects.system import Completed, Runner
+from pd.rules import tiers
+from pd.rules.load import NEEDS
 
 TABLE = str(Path(__file__).resolve().parents[2] / "models.json")
 CLAUDE = {"tool": "claude-code", "subagent_model_choice": "allowed",
@@ -89,3 +92,17 @@ def test_models_md_adds_a_section_for_another_tool_the_file_offers(tmp_path, cap
     assert [c[:4] for c in cells] == [["build, needs 0", "gpt-6.1-terra", "low", "0"],
                                       ["build, needs 1", "gpt-6.1-terra", "medium", "1"],
                                       ["build, needs 2", "gpt-6.2-sol", "medium", "2"]]
+
+
+def test_equal_needs_take_equal_model_steps_on_both_tools():
+    rows = json.loads(Path(TABLE).read_text())["candidates"]
+    offered = {tool: [row for row in rows if row["tool"] == tool]
+               for tool in ("claude-code", "codex")}
+    for values in product(range(3), range(3), range(6)):
+        needs = dict(zip(NEEDS, values))
+        if not all(any(not row["premium"] and tiers.meets(row, needs) for row in group)
+                   for group in offered.values()):
+            continue
+        steps = [tiers.choose(group, "build", needs, tiers.STILL, False)[0]["step"]
+                 for group in offered.values()]
+        assert steps[0] == steps[1], needs
