@@ -8,6 +8,7 @@ from pd.cli import select_models
 from pd.rules import routing as rules
 from pd.rules import tiers
 from pd.services import models
+from pd.services.tools import RunTools
 
 PLUGIN = Path(__file__).resolve().parents[2]
 TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
@@ -35,7 +36,9 @@ def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
     screens = []
     monkeypatch.setattr(models.usage, "screen_reading", lambda at: screens.append(at) or screen)
     p = plan(tmp_path)
-    routing = models.Routing(str(p), str(p / "02-two"), str(TABLE), False, str(tmp_path / "work"))
+    work = str(tmp_path / "work")
+    tools = RunTools(str(p / "models-available.json"), str(TABLE), work, models.Clock())
+    routing = models.Routing(str(p), str(p / "02-two"), str(TABLE), False, work, tools)
     screen = {"seven_day": (40.0, half), "fable_week": (5.0, half)}
     assert routing.premium_cap() > 0
     screen = {"seven_day": (60.0, half), "fable_week": (5.0, half)}

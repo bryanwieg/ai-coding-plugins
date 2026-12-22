@@ -42,7 +42,7 @@ def build_split(ctx, sid: str, pinned: str | None) -> tuple[str, dict | None, st
 def _halt_forced(reason, forced, key):
     """Halts codex-unavailable when key forces Codex and Codex is no candidate for a reason other than off."""
     if reason and reason != "off" and forced == CODEX:
-        raise Halt("codex-unavailable", f"build.json {key} requires codex; {unavailable_line(reason)}")
+        raise Halt("codex-unavailable", f"build.json {key} requires codex; {unavailable_line(CODEX, reason, None)}")
 
 
 def _claude_figure(ctx, now):
@@ -82,7 +82,7 @@ def _kept(ctx, sid):
 
 
 def _candidacy(entry, codex_rows, now):
-    """(the CODEX_UNAVAILABLE reason Codex is no candidate, else None; Codex's windows)."""
+    """(the reason Codex is no candidate, else None; Codex's windows)."""
     if not entry:
         return "no-row", {}
     reason, windows = usage.codex_reading(now)

@@ -52,7 +52,7 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
 
 
 def refuse(folder: str, reason: str, message: str) -> None:
-    """folder/unavailable.json for a call Codex refused for reason, a key of pd.rules.codex.CODEX_UNAVAILABLE."""
+    """folder/unavailable.json for a call Codex refused for a reason in UNAVAILABLE["codex"]."""
     save_json(os.path.join(folder, "unavailable.json"), {"reason": reason, "message": message})
 
 

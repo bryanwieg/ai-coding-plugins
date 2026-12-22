@@ -10,6 +10,7 @@ from pd.effects.models import Models
 from pd.effects.system import Clock, Git, Runner
 from pd.services.models import Routing
 from pd.services.planner_call import planner_call
+from pd.services.tools import RunTools
 
 TABLE = Path(__file__).resolve().parents[2] / "models.json"
 PAIR = {"name": "opus high", "model": "opus", "effort": "high", "step": 2, "premium": False, "cap_usd": 5.0}
@@ -32,9 +33,11 @@ def ctx(tmp_path, monkeypatch):
     (tmp_path / "work").mkdir()
     runner, clock = Runner(), Clock()
     plan = str(top / "plan")
-    return SimpleNamespace(plan_dir=plan, top=str(top), work=str(tmp_path / "work"), git=Git(str(top), runner),
-                           models=Models(runner, clock, str(top)), clock=clock,
-                           routing=Routing(plan, plan, str(TABLE), False, str(tmp_path / "work")))
+    work = str(tmp_path / "work")
+    tools = RunTools(str(top / "plan" / "models-available.json"), str(TABLE), work, clock)
+    return SimpleNamespace(plan_dir=plan, top=str(top), work=work, git=Git(str(top), runner),
+                           models=Models(runner, clock, str(top)), clock=clock, tools=tools,
+                           routing=Routing(plan, plan, str(TABLE), False, work, tools))
 
 
 def run(ctx, monkeypatch, steps, asks):

@@ -29,7 +29,7 @@ from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import by_driver, dimensions
 from pd.services.models import prompt_tokens, recent_streams, stage_load
-from pd.services.split import build_split
+from pd.services.split import CODEX, build_split
 from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
@@ -350,7 +350,7 @@ def _say_unavailable(ctx, reason):
     """Says reason's unavailable line the first time in the run; off says none."""
     said = getattr(ctx, "codex_said", frozenset())
     if reason not in (None, "off", *said):
-        say(unavailable_line(reason))
+        say(unavailable_line(CODEX, reason, None))
         ctx.codex_said = said | {reason}
 
 

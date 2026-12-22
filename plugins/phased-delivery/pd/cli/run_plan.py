@@ -20,9 +20,10 @@ from pd.effects.models import Models
 from pd.effects.system import Tee
 from pd.render.planning import planning_report
 from pd.services import run_plan
-from pd.services.models import Clock, Routing
+from pd.services.models import MODELS_TABLE, Clock, Routing
 from pd.services.plan_check import Git, Runner
 from pd.services.run_context import load_json, say
+from pd.services.tools import RunTools
 
 PROG = "python3 -m pd.cli.run_plan"
 PAIR_KEYS = ("plan_pair", "outline_pair")
@@ -75,9 +76,10 @@ def main(argv):
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(runner.clock.now()))
     work = args.work or os.path.join(plan_dir, "runs", "plan", stamp)
     os.makedirs(work, exist_ok=True)
+    tools = RunTools(os.path.join(plan_dir, "models-available.json"), args.table or MODELS_TABLE, work, runner.clock)
     ctx = SimpleNamespace(args=args, plan_dir=plan_dir, top=top, work=work, settings=args.build, clock=runner.clock,
                           git=Git(top, runner), models=Models(runner, runner.clock, top),
-                          routing=Routing(plan_dir, plan_dir, args.table, args.allow_fable, work))
+                          tools=tools, routing=Routing(plan_dir, plan_dir, args.table, args.allow_fable, work, tools))
     stderr = sys.stderr
     with open(os.path.join(work, "feed.log"), "a") as log:
         sys.stderr = Tee(stderr, log)

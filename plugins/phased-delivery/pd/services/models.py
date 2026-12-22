@@ -10,6 +10,7 @@ import math
 import os
 import re
 import sys
+from typing import TYPE_CHECKING
 
 from pd.data.files import load_json, save_json
 from pd.effects import usage
@@ -19,6 +20,9 @@ from pd.rules import routing as rules
 from pd.rules.load import needs
 from pd.rules.tiers import PASS_NEEDS, choose, tier0_fast
 from pd.services.load import by_driver, dimensions
+
+if TYPE_CHECKING:
+    from pd.services.tools import RunTools
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MODELS_TABLE = os.path.join(PLUGIN, "models.json")
@@ -38,12 +42,13 @@ class Routing:
     """Routes the calls of one run over plan_dir's models-available.json, with the models table at table (None
     for the plugin's), the Fable checks lifted when allow_fable, and the feed's notes in the work folder."""
 
-    def __init__(self, plan_dir: str, phase_dir: str, table: str | None, allow_fable: bool, work: str):
+    def __init__(self, plan_dir: str, phase_dir: str, table: str | None, allow_fable: bool, work: str, tools: "RunTools"):
         self.plan_dir = plan_dir
         self.phase_dir = phase_dir
         self.table = table or MODELS_TABLE
         self.allow_fable = allow_fable
         self.work = work
+        self.tools = tools
         self.screen = (-math.inf, {})  # (read at, the /usage reading)
 
     def stale(self) -> str | None:

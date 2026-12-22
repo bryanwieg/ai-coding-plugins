@@ -9,6 +9,7 @@ import pytest
 
 from pd.rules import routing as rules
 from pd.services import models
+from pd.services.tools import RunTools
 from test_routing_service import AVAILABLE, TABLE, plan
 from test_run_throughs import (BUILD, BUILD_ONE, HAPPY, PHASE, PLAN_DIR, PLUGIN, PRACTICE, REVIEW, REVISED_NOTHING,
                                STAGES, build_report, drive, git, make_repo, read, revise_report, stage, subjects)
@@ -62,7 +63,9 @@ def routing(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setattr(models.usage, "screen_reading", lambda at: {})
     p = plan(tmp_path)
-    return models.Routing(str(p), str(p / "02-two"), str(TABLE), False, str(tmp_path / "work"))
+    work = str(tmp_path / "work")
+    tools = RunTools(str(p / "models-available.json"), str(TABLE), work, models.Clock())
+    return models.Routing(str(p), str(p / "02-two"), str(TABLE), False, work, tools)
 
 
 @pytest.mark.parametrize("effort", ["xhigh", "max"])

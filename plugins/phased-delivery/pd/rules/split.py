@@ -1,6 +1,8 @@
 """The split rule: which tool, Claude Code or Codex, builds a stage, and the feed lines that say why."""
 
-from pd.rules.codex import CODEX_UNAVAILABLE
+import time
+
+from pd.rules.availability import UNAVAILABLE
 
 TOOLS = ("claude-code", "codex")
 TOOL_COMMANDS = dict(zip(TOOLS, ("claude", "codex")))  # the command that runs each tool
@@ -36,6 +38,8 @@ def split_line(sid: str, split: dict, key: str | None) -> str:
     return line + ("; kept" if split["kept"] else "")
 
 
-def unavailable_line(reason: str) -> str:
-    """`codex unavailable: <reason>; fix: <its CODEX_UNAVAILABLE fix>`."""
-    return f"codex unavailable: {reason}; fix: {CODEX_UNAVAILABLE[reason]}"
+def unavailable_line(tool: str, reason: str, until: float | None) -> str:
+    line = f"{tool} unavailable: {reason}"
+    if until is not None:
+        line += time.strftime("; returns %Y-%m-%d %H:%M UTC", time.gmtime(until))
+    return f"{line}; fix: {UNAVAILABLE[tool][reason].fix}"

@@ -51,6 +51,10 @@ def screen_reading(now: float) -> dict:
     return usage_screen(done.stdout, now) if done.returncode == 0 else {}
 
 
+def claude_sign_in() -> str | None:
+    return None
+
+
 def last_event(stream: str) -> dict | None:
     """The last rate-limit event of a stream.jsonl, or None when it holds none or cannot be read."""
     found = None
@@ -224,7 +228,7 @@ def _log_file_windows(path: str) -> dict:
 
 
 def codex_reading(now: float) -> tuple[str | None, dict]:
-    """(the CODEX_UNAVAILABLE reason Codex cannot run, else None; {five_hour|seven_day: (percent used, resets_at)})."""
+    """(the reason Codex cannot run, else None; {five_hour|seven_day: (percent used, resets_at)})."""
     try:
         status = _login_status()
     except FileNotFoundError:
