@@ -403,7 +403,7 @@ def _build(ctx, action):
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
     flags = {"fix": args["fix"], "fix_tests": []}  # no findings name the outside tests a build may change
-    return {"call": {**res, "pair": pair, "flags": flags}, "run": {**args["run"], "patches": rest}}
+    return {"call": {**res, "flags": flags}, "run": {**args["run"], "patches": rest}}
 
 
 def _gate(ctx, action):

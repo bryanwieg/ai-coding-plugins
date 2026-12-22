@@ -4,6 +4,7 @@ cuts, and the run of the new tests, one step at a time."""
 import os
 import re
 import shlex
+from glob import escape, glob
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
@@ -63,6 +64,7 @@ def _review(ctx, tests):
     pair = {**route(ctx, "test-reviewer", {}, {}), "tools": READ_TOOLS}
     ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
     res = _reviewer_call(ctx, ask, pair)
+    pair = res["pair"]
     new = [t["test"] for t in load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"]]
     verdicts = {} if res["rejected"] else reviewer_verdicts(res["report"], new)
     removed = [t for t, entry in verdicts.items() if entry["verdict"] == "remove"]
@@ -117,9 +119,11 @@ def _amend(ctx, writer, verdicts, pair):
         writer.update({key: _total([writer, resumed], key) for key in ("tokens", "cost", "seconds")})
         writer["calls"] = writer.get("calls", 1) + 1
     cut = resumed["rejected"] if resumed else ""
-    if cut:  # the resumed call's undo brought the removed tests back
-        _remove(ctx, removed)
-    _kept(ctx, pair, "")
+    if resumed and removed:
+        folder = escape(resumed["folder"])
+        if cut or glob(f"{folder}.rejected-*") or glob(f"{folder}.stalled-*"):
+            _remove(ctx, removed)
+    _kept(ctx, resumed["pair"] if resumed and not cut else pair, "")
     return cut
 
 
@@ -170,11 +174,14 @@ def _write(ctx):
     problems = _checked(ctx, first, outcomes)
     if problems:
         say(f"tests: the writer's report fails its check; sent back: {'; '.join(problems)}")
+    pair = first["pair"]
     held = pair["tool"]
     pair = route(ctx, "test-writer", {}, {}, held=held) if problems else pair
     session = {"mode": "resume", "after": first["folder"]} if pair["tool"] == held else {"mode": "new"}
-    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"], "session": session}
+    again = {**WRITER_ASK, "extra": [f"- The last report's problems: {'; '.join(problems)}"], "session": session,
+             "moved_extra": ["- The tree holds none of the earlier tests. Write the full set."]}
     tried = [first, *([_writer_call(ctx, again, pair)] if problems else [])]
+    pair = tried[-1]["pair"]
     still = _checked(ctx, tried[-1], outcomes) if problems else []
     failed = f"the report fails its check again: {'; '.join(still)}" if still else ""
     rejected = tried[-1]["rejected"] or failed
@@ -202,7 +209,7 @@ def _charged(ctx, ask, pair):
     res = call(ctx, ask, pair)
     if res["exit"] not in (0, CAPPED):
         raise Halt("build-error", res["stderr"])
-    record_charged(ctx, ask["what"], pair, res, {})
+    record_charged(ctx, ask["what"], res["pair"], res, {})
     return res
 
 

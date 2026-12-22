@@ -1,5 +1,4 @@
-"""One model call of the driver, as run-phase.py's call made it: its inputs, the usage wait, the stall and refusal
-reruns with their undo, the plan-files guard after it, and the record, patch and handoff kept of a try."""
+"""A driver model call, its inputs and retries, the plan-files guard, and the record, patch and handoff kept of a try."""
 
 import contextlib
 import os
@@ -14,12 +13,12 @@ from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
 from pd.effects.models import UNKNOWN, write_inputs
 from pd.effects.sessions import session_log
-from pd.effects.usage import rejected, wait_under_limit
+from pd.effects.usage import tool_refusal
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.rules.load import needs
-from pd.rules.split import choice_line, run_tool
+from pd.rules.split import choice_line, moved_line, run_tool
 from pd.rules.tiers import highest
 from pd.data.plan import STAGE_FILE, call_schema
 from pd.render.call_report import report_text
@@ -28,7 +27,7 @@ from pd.render.inputs import prompt_inputs
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
 from pd.services.load import by_driver, dimensions
-from pd.services.models import prompt_tokens, recent_streams, stage_load
+from pd.services.models import prompt_tokens, stage_load
 from pd.services.split import choose_tool, pin_tool, tool_rows
 from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
 
@@ -41,7 +40,12 @@ SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "s
 
 def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
     """Mark the refused tool out, announce the move and reroute its asked work, keeping caller keys."""
-    return pair
+    tool, reason = pair["tool"], refusal["reason"]
+    ctx.tools.mark_out(tool, reason, refusal["resets_at"])
+    until = ctx.tools.status()[tool].until
+    routed = route(ctx, **pair["asked"], held=tool)
+    say(moved_line(label, tool, reason, until, routed))
+    return pair | routed
 
 
 def call_folder(work: str, label: str) -> str:
@@ -53,18 +57,19 @@ def call_folder(work: str, label: str) -> str:
 
 def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
-    Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when the caller built it to route the call) on pair: {exit, tokens,
+    Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when
+    the caller built it to route the call) on pair: {exit, tokens,
     cost, report (the checked report.json, None for a kind given no schema or a call cut short), feedback?, stderr,
     edited, folder, started, seconds, session (the attempt session, None with no session), denied (the denied paths
-    it reached), pair (the caller’s pair), ...counts}.
+    it reached), pair (the pair that ran), ...counts}.
 
-    A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
-    as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
+    A first stall is undone, recorded as what with flags, and rerun. A refusal is undone and rerouted as a new session.
+    Raises Halt stalled, no-tool, or record-changed when the call changed a record."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
     schema = {"json_schema": call_schema(ask["kind"])} if ask["kind"] in SCHEMA_KINDS else {}
-    session = {"session": ask["session"]} if ask.get("session") else {}  # every rerun asks the same session
+    session = {"session": ask["session"]} if ask.get("session") else {}
     job = {**ask, "inputs": inputs, "reference": reference, "folder": folder,
            "pair": pair | schema | session,
            "record": record, "handoffs": handoffs}
@@ -72,7 +77,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     marked = _unmarked(ctx) if ask["kind"] in ("prepare", "revise") else {}
     say(choice_line(ask["label"], pair["split"], pair.get("preference")))
     try:
-        (result, timed), before = _tries(ctx, job, present)
+        (result, timed, job), before = _tries(ctx, job, present)
         records, briefs = _guard(before, ask["keep_briefs"])
     finally:
         _remarked(marked)
@@ -83,16 +88,17 @@ def call(ctx, ask: dict, pair: dict) -> dict:
                    f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
+    pair = job["pair"]
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
-            "edited": briefs or bool(added), "folder": folder, "session": _session(ask, result, folder), **timed,
+            "edited": briefs or bool(added), "folder": folder, "session": _session(pair, result, folder), **timed,
             "denied": result.denied, "pair": pair, **_counts(result),
             **_reported(ask, result, folder)}
 
 
-def _session(ask, result, folder):
+def _session(pair, result, folder):
     """The attempt session of the call: {id, mode, from: a fork's parent id read from its after folder, folder};
     None with no session asked or none reported."""
-    asked = ask.get("session")
+    asked = pair.get("session")
     if not (asked and result.session_id):
         return None
     parent = load_json(os.path.join(asked["after"], "session.json")).get("id") if asked["mode"] == "fork" else None
@@ -133,20 +139,26 @@ def _reported(ask, result, folder):
 
 
 def _tries(ctx, job, present):
-    """((result, timing), the guard's baseline) of the call's last try, after its reruns."""
+    """((result, timing, job), the guard's baseline) of the call's last try."""
     folder = job["folder"]
     before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
     while True:
         os.makedirs(folder)
         result, timed = _one(ctx, job)
-        verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
+        pair = job["pair"]
+        refusal = tool_refusal(pair["tool"], result.exit, folder)
+        verdict = call_verdict(result.exit, stalls, result.exit == 10, refusal)
         if verdict == "done":
-            return (result, timed), before
+            return (result, timed, job), before
         _undo(ctx, before, present)
         if verdict == "moved":
             refusals += 1
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
-            wait_under_limit(job["pair"]["tool"], recent_streams(ctx.work), ctx.clock, say)
+            why = f"{job['label']}: {pair['tool']} {refusal['reason']}"
+            record_charged(ctx, "moved", pair, {"exit": result.exit, "tokens": result.tokens, "cost": result.cost,
+                                               "why": why, **timed, **_counts(result)}, {})
+            before = _plan_docs(ctx.plan_dir)
+            job = _moved_job(ctx, job, refusal)
             continue
         # recorded after the undo, which puts the plan's files back as they were
         record_charged(ctx, job["what"], job["pair"], {"exit": result.exit, "tokens": UNKNOWN, "cost": UNKNOWN,
@@ -155,6 +167,15 @@ def _tries(ctx, job, present):
         _stall_halt(job, verdict, stalls)
         stalls += 1
         os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
+
+
+def _moved_job(ctx, job, refusal):
+    pair = reroute(ctx, job["label"], job["pair"], refusal) | {"session": {"mode": "new"}}
+    if not job.get("moved_extra"):
+        return {**job, "pair": pair}
+    record = call_inputs(ctx, job["sid"], job["kind"], [*job["extra"], *job["moved_extra"]])
+    inputs, reference, handoffs = prompt_inputs(record, job["kind"], job["sid"])
+    return {**job, "pair": pair, "record": record, "inputs": inputs, "reference": reference, "handoffs": handoffs}
 
 
 def _one(ctx, job):
@@ -243,19 +264,20 @@ def _follow(label, path, done):
 
 
 def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
-    """The gate's record of the call res as what, with the routed load of a build or fix; a premium call is charged
-    to the Fable week, its cap when its cost is unknown (a stall), the most it could have cost."""
+    """Record the call as what, with the load of a build or fix. Charge premium cost, or the cap for an unpriced stall."""
     report = res.get("report")
-    why = _report_why(report) if report and what in RUNS else ""
+    why = _report_why(report) if report and what in RUNS else res.get("why")
+    cost = _number(res["cost"])
+    unpriced_move = what == "moved" and cost is None
     args = SimpleNamespace(  # build-check.py record's options
         phase_dir=ctx.pdir, stage=what, repo=ctx.top, tool=pair["tool"], model=pair["model"], effort=pair["effort"],
-        exit_code=res["exit"], tokens=_number(res["tokens"]), cost=_number(res["cost"]),
-        cap=_number(pair["cap_usd"]), tool_calls=None, premium=bool(pair["premium"]),
+        exit_code=res["exit"], tokens=_number(res["tokens"]), cost=cost,
+        cap=None if unpriced_move else _number(pair["cap_usd"]), tool_calls=None, premium=bool(pair["premium"]),
         fix=flags.get("fix", False), fix_tests=flags.get("fix_tests", []), live=True,
         seconds=res["seconds"], started=res["started"], feedback=res.get("feedback"), why=why or None,
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
-        if "load" in pair else None, session=res.get("session"), split=pair.get("split"),
+        if what not in RUNS and "load" in pair else None, session=res.get("session"), split=pair.get("split"),
         **{k: res.get(k) for k in COUNTS})
     # a build's or fix's try says when its checks start; a review, prepare or revise run has none
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
@@ -263,7 +285,8 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
     if what not in RUNS:
         outside = f", outside: {', '.join(logged['outside'])}" if logged["outside"] else ""
         say(f"stage {what}: {logged['result']}{outside}")
-    ctx.routing.charge(pair, _number(res["cost"]), what)
+    if not unpriced_move:
+        ctx.routing.charge(pair, cost, what)
     return logged
 
 

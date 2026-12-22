@@ -75,9 +75,7 @@ def _review(ctx, rnd, passes):
 
 
 def _pass(ctx, stages, kind, rnd, standard=None):
-    """One review pass, whose report the driver writes as its review file; a premium one stopped at its cap reruns once on the standard
-    review pick. A practice round 2 calls no model: the file has no findings, _review adds the
-    driver's; the tests pass calls none either, its file written by the tests action's run step."""
+    """One review pass; a premium call stopped at its cap reruns once on the standard review pick."""
     name = NAMES[(kind, rnd)]
     path = os.path.join(ctx.pdir, name)
     if kind == "tests" or (kind != "conformance" and rnd == 2):
@@ -92,17 +90,18 @@ def _pass(ctx, stages, kind, rnd, standard=None):
     if invalid:
         say(f"{name[:-5]}: invalid report; again, told its problems")
         os.remove(path)
-        pair = route(ctx, **pair["asked"], held=pair["tool"])
-        res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]}, pair)
+        ran = res["pair"]
+        res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]},
+                           route(ctx, **ran["asked"], held=ran["tool"]))
         again = "" if res["exit"] else report_problems(path)
         if again:
             raise Halt("review-invalid", again)
+    pair = res["pair"]
     if res["exit"] == 8 and pair["premium"] and not standard:
         say(f"{name[:-5]}: the premium call reached its cost cap; again on the standard review pick")
         return _pass(ctx, stages, kind, rnd, pair["tool"])
     if res["exit"] == 8:
         raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
-    return None
 
 
 def _review_call(ctx, ask, pair):
@@ -114,7 +113,7 @@ def _review_call(ctx, ask, pair):
         write_review(os.path.join(ctx.pdir, ask["file"]), res["report"])
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    record_charged(ctx, "review", pair, res, {})
+    record_charged(ctx, "review", res["pair"], res, {})
     return res
 
 
@@ -353,6 +352,7 @@ def _fix_try(ctx, fix, at):
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
                      "prepared": prepared, **fork_ask(ctx, sid, pair)}, pair)
+    pair = res["pair"]
     logged = record_charged(ctx, sid, pair, res, flags)
     report = res["report"] or {}
     stopped = stop_why(report)
@@ -445,7 +445,7 @@ def _reviser(ctx, ask, pair):
     keep_handoff(ctx, res)
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    record_charged(ctx, ask["what"], pair, res, {})
+    record_charged(ctx, ask["what"], res["pair"], res, {})
     return res["report"] or {"result": None}
 
 

@@ -78,7 +78,7 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
     ctx.models = SimpleNamespace(call=model_call)
     ctx.routing = SimpleNamespace(stale=lambda: None, charge=lambda *a: None, route=lambda
                                   role, needs, asked, tool: {"name": "M", "tool": tool,
-                                                       "model": f"m{asked.get('up', 0)}", "effort": "high",
+                                                        "model": f"{'c' if tool == 'codex' else 'm'}{asked.get('up', 0)}", "effort": "high",
                                                        "cap_usd": 3.0, "premium": False})
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.planning.render_plan,
                                    relocate=ctx.planning.relocate)
@@ -116,6 +116,8 @@ def writes(path, text, report="Result: done"):
 
 
 def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
+    choose = calls.choose_tool
+
     def brief_edit(top, folder):
         stage_file = top / "docs/plan/01-demo/01.1.json"
         stage_file.write_text(stage_file.read_text().replace("Write one", "Write 1"))
@@ -124,7 +126,7 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
     def refused(top, folder):
         (folder / "stream.jsonl").write_text(json.dumps({"type": "rate_limit_event", "written_at": "2026-12-04T09:59:00Z",
                                                          "rate_limit_info": {"status": "rejected", "unifiedWindows": {
-                                                             "five_hour": {"utilization": 1, "resetsAt": START - 60}}}}))
+                                                             "five_hour": {"utilization": 1, "resetsAt": START + 60}}}}))
         writes("src/one.txt", "refused\n")(top, folder)
         return 1, ""
 
@@ -134,6 +136,10 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
               lambda top, folder: "Result: revised", writes("src/one.txt", "one\n")]
     ctx, top, phase, extras = make_ctx(tmp_path, monkeypatch, [], stage("Two", "after 01.1", "src/two.txt", "true",
                                                                        session_only=True), script)
+    monkeypatch.setattr("pd.services.split.tool_rows", lambda _ctx: {
+        tool: [{"cost": cost, "model": tool, "effort": "high"}] for tool, cost in (("claude-code", 1), ("codex", 2))})
+    monkeypatch.setattr("pd.services.tools.offered_rows", lambda *a: [])
+    monkeypatch.setattr(calls, "choose_tool", choose)
     assert run_phase.run(ctx) == 10
     work = Path(ctx.work)
     failed, rejected, stopped = (work / f"0{n}-build-01.1" / "failed.patch" for n in (1, 2, 3))
@@ -146,6 +152,10 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
     assert not list(work.glob("*.rejected-1/failed.patch")) and (work / "03-build-01.1.rejected-1").is_dir()
     assert git(top, "log", "-1", "--format=%s").strip() == "01.1 Write one"
     record = json.loads((phase / "phase.json").read_text())["record"]
+    moved, = [run for run in record["runs"] if run["result"] == "moved"]
+    attempts = json.loads((phase / "01.1.json").read_text())["record"]["attempts"]
+    assert moved["tool"] == "claude-code" and moved["tokens"] == 100
+    assert [attempt["tool"] for attempt in attempts] == ["claude-code", "claude-code", "codex", "codex"]
     assert record["halt"]["reason"] == "session-only" and record["halts"][0]["cleared"] is None
     assert "Halt: session-only at build 01.2" in capsys.readouterr().out
 

@@ -56,9 +56,19 @@ def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> 
 
 def unavailable_line(tool: str, reason: str, until: float | None) -> str:
     line = f"{tool} unavailable: {reason}"
-    if until is not None:
-        line += f"; returns {datetime.datetime.fromtimestamp(until, datetime.UTC):%Y-%m-%d %H:%M} UTC"
-    return f"{line}; fix: {UNAVAILABLE[tool][reason].fix}"
+    return f"{line}{_returns(until, '; ')}; fix: {UNAVAILABLE[tool][reason].fix}"
+
+
+def moved_line(label: str, tool: str, reason: str, until: float | None, pair: dict) -> str:
+    return (f"{label} moved: {tool} {reason}{_returns(until, ', ')}; "
+            f"again on {pair['tool']} {pair['model']} {pair['effort']}")
+
+
+def _returns(until, separator):
+    if until is None:
+        return ""
+    at = datetime.datetime.fromtimestamp(until, datetime.UTC)
+    return f"{separator}returns {at:%Y-%m-%d %H:%M} UTC"
 
 
 def run_tool(run: dict) -> str:
