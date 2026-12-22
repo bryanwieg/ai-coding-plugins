@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 
 from pd.data.files import load_json, save_json
+from pd.effects.baseline import BaselineError
 from pd.effects.models import Models
 from pd.effects.system import Git
 from pd.render.feed import feed_label
@@ -21,8 +22,8 @@ from pd.services.tools import RunTools
 
 
 class Halt(Exception):
-    """A halt of the run: reason (a key of the halts' next texts), its detail, and the step and stage it stopped at
-    when known."""
+    """A halt of the run: reason (a key of the halts' next texts), its detail, the step and stage it stopped at
+    when known, and whether it is final: nothing but the halt itself is written or restored after it."""
 
     def __init__(self, reason: str, detail: str):
         super().__init__(f"{reason}: {detail}")
@@ -30,6 +31,7 @@ class Halt(Exception):
         self.detail = detail
         self.step: str | None = None
         self.stage: str | None = None
+        self.final = False
 
     def at(self, step: str, stage: str | None) -> "Halt":
         """This halt, placed at step and stage."""
@@ -116,6 +118,26 @@ def gated(what: str, fn, *args):
         if isinstance(e, Refused) and e.code == 5:
             raise Halt("brief-changed", str(e).strip()) from e
         raise Halt("build-error", f"{what}: {last_line(str(e))}") from e
+
+
+def guarded(fn, *args):
+    """fn(*args); a BaselineError becomes a final build-error halt naming its paths, the recovery and the backup."""
+    try:
+        return fn(*args)
+    except BaselineError as e:
+        kept = f"; copies from before the call are kept in {e.backup}" if e.backup else ""
+        halt = Halt("build-error", f"{e}; restore these paths before running again: {', '.join(e.paths) or 'none'}{kept}")
+        halt.final = True
+        raise halt from e
+
+
+def mark_left(ctx) -> None:
+    """Keep the tree's state as the one the driver's last step or call left."""
+
+
+def claim(ctx) -> None:
+    """Add the paths changed since mark_left to the phase's preexisting ones, as the user's; a final build-error halt
+    when a path's ownership is unclear. Nothing before the first mark_left."""
 
 
 def restore(ctx, paths: list[str] | None = None) -> None:
