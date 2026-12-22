@@ -18,8 +18,8 @@ from pd.rules.plan_entries import rejected_paths
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
 from pd.rules.split import run_tool
-from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, route,
-                               stage_pair)
+from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, reroute,
+                               route, stage_pair)
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs, conventions_line
 from pd.services.load import dimensions
@@ -188,12 +188,26 @@ def _brief(ctx, action, picked=None):
     again = {"step": "retry", "after": args.get("after"), "kept": bool(kept)} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
     job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None, "action": action}
-    res = planner.planner_call(ctx, ask, pair)
+    return _called(ctx, job, kept)
+
+
+def _called(ctx, job, kept):
+    """The brief's first call of an exchange and what follows it, as _brief returns it."""
+    ask = job["ask"]
+    res = planner.planner_call(ctx, ask, job["pair"])
+    if res["result"] == "moved":
+        return _restarted(ctx, job, res)
     ended = _ended(ctx, ask, res)
     if ended:
-        return {**ended, "folder": None, "pair": pair}
+        return {**ended, "folder": None, "pair": job["pair"]}
     job = {**job, "folder": res["folder"]}
     return _drafted(ctx, job, res) if "brief" in res["output"] else _reanswered(ctx, job, kept, res["output"])
+
+
+def _restarted(ctx, job, res):
+    """The brief taken again from the stage's outline on the pair reroute gives for the refused call's work."""
+    save_json(job["path"], job["outline"])  # before reroute, which may wait or halt
+    return _brief(ctx, job["action"], reroute(ctx, res["label"], job["pair"], res["refusal"]))
 
 
 def _outline_block(ctx, sid, args):
@@ -288,6 +302,8 @@ def _drafted(ctx, job, res):
     ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", listed)], "step": "items",
            "after": res["folder"]}
     step = planner.planner_call(ctx, ask, job["pair"])
+    if step["result"] == "moved":
+        return _restarted(ctx, job, step)
     ended = _ended(ctx, ask, step)
     if ended:
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline
