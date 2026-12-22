@@ -63,7 +63,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     edited, folder, started, seconds, session (the attempt session, None with no session), denied (the denied paths
     it reached), pair (the pair that ran), ...counts}.
 
-    A first stall is undone, recorded as what with flags, and rerun. A refusal is undone and rerouted as a new session.
+    A first stall is undone, recorded as what with flags, and rerun. A refusal is undone and rerouted, starting a
+    new session if one was requested.
     Raises Halt stalled, no-tool, or record-changed when the call changed a record."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
@@ -170,7 +171,9 @@ def _tries(ctx, job, present):
 
 
 def _moved_job(ctx, job, refusal):
-    pair = reroute(ctx, job["label"], job["pair"], refusal) | {"session": {"mode": "new"}}
+    pair = reroute(ctx, job["label"], job["pair"], refusal)
+    if pair.get("session"):
+        pair = {**pair, "session": {"mode": "new"}}
     if not job.get("moved_extra"):
         return {**job, "pair": pair}
     record = call_inputs(ctx, job["sid"], job["kind"], [*job["extra"], *job["moved_extra"]])
