@@ -51,7 +51,7 @@ choice, or from its newest session log when the server gives none.
 | `off` | the user's switch is off | at a later reading | unset AI_CLAUDE | unset AI_CODEX |
 | `not-installed` | the command is missing | at a later reading | npm i -g @anthropic-ai/claude-code | npm i -g @openai/codex |
 | `signed-out` | the tool's sign-in status says so | at a later reading | claude auth login | codex login --device-auth |
-| `cannot-run` | a call was refused as signed out while the status says signed in | after 15 minutes | claude auth logout && claude auth login | codex logout && codex login --device-auth |
+| `cannot-run` | a call was refused as signed out while the status says signed in, or a Codex call ended with no usage reported and no other reason in this table | after 15 minutes | claude auth logout && claude auth login | codex logout && codex login --device-auth |
 | `model-refused` | the account does not offer the row's model | with the run | remove the model from the claude-code entry of models-available.json, then rerun select-models.py | remove the model from the codex entry of models-available.json, then rerun select-models.py |
 | `exhausted` | a call was refused for usage | at the window's reset | wait for the reset | wait for the reset |
 | `at-limit` | a window is 95 percent used or more | at the window's reset | wait for the reset | wait for the reset |
