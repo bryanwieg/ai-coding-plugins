@@ -13,7 +13,7 @@ from pd.render.report import halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
-from pd.rules.plan import unbuilt_writes
+from pd.rules.plan import unbuilt_stages
 from pd.rules.plan_entries import rejected_paths
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
@@ -218,7 +218,7 @@ def _outline_block(ctx, sid, args):
     phase = load_json(os.path.join(ctx.pdir, "phase.json"))["brief"]
     stages = read_stages(ctx)
     return [slice_line(plan, phase_number(ctx)), *outline_lines(sid, stages, phase),
-            *unbuilt_lines(unbuilt_writes(stages, sid))]
+            *unbuilt_lines(unbuilt_stages(stages, sid))]
 
 
 def _by_driver(ctx, sid, path):

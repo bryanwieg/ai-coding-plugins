@@ -30,19 +30,13 @@ def build_positions(stages: dict) -> dict[str, int]:
     return pos
 
 
-def unbuilt_writes(stages: dict, sid: str) -> list[tuple[str, list[tuple[str, str]]]]:
-    """Files of sid written by strictly earlier uncommitted stages, in build order."""
-    order = build_order(stages)
-    pos = build_positions(stages)
-    earlier = [stage for stage in order if pos[stage] < pos[sid] and not stages[stage]["record"].get("commit")]
-    writes = [(stage, f) for stage, f in brief_items({s: stages[s] for s in earlier}, "files")
-              if f["action"] in ("create", "edit")]
-    found = []
-    for f in stages[sid]["brief"]["files"]:
-        hits = [(stage, w["action"]) for stage, w in writes if w["path"] == f["path"]]
-        if hits:
-            found.append((f["path"], hits))
-    return found
+def unbuilt_stages(stages: dict, sid: str) -> list[tuple[str, list[tuple[str, str]], list[str]]]:
+    """(stage, [(action, path) it writes], [contract of sid's uses it provides]) of each strictly earlier uncommitted
+    stage, in build order."""
+    pos, uses = build_positions(stages), stages[sid]["brief"].get("uses", [])
+    earlier = [s for s in build_order(stages) if pos[s] < pos[sid] and not stages[s]["record"].get("commit")]
+    return [(s, [(f["action"], f["path"]) for f in stages[s]["brief"]["files"]],
+             [c["name"] for c in stages[s]["brief"].get("provides", []) if c["name"] in uses]) for s in earlier]
 
 
 def _of_phase(stages, ph):

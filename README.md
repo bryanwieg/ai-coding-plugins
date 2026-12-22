@@ -287,7 +287,7 @@ a rescore is checked, and assessed, as full. A phase whose own `plan.json`
 entries (its phase entry, a decision or an outcome of its slice) changed after
 its outline was accepted, as when that rerun's architecture revise changes
 them, is outlined again before its review. In a full plan, an outline accepted after the last accepted outline review is reviewed again; a revise run or reviewer check does not trigger another review. Briefs are not written by
-run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare. A brief call gets a `Not built yet` line for each stage file created or edited by a strictly earlier uncommitted stage, naming the stage IDs and `creates` or `edits`.
+run-plan.py: `run-phase.py` writes each outline stage's full brief at prepare. Every brief of a phase is written before its first stage is built, so a brief call gets a `Not built yet` line for each strictly earlier uncommitted stage, naming the files it writes and the contracts it provides that this stage uses.
 A small stage gets a brief written by the driver, with no call; when plan-check
 rejects it, the stage returns to its outline and gets the brief call (the
 `driver_briefs` setting turns this off). A prepare or revise call that
