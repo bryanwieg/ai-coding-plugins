@@ -339,33 +339,34 @@ back to a pair of its own, which would get around the premium budget and the
 cap.
 
 Standard rows of `models.json` carry a model step, dearer and stronger as it
-rises: step 0 holds a high row, step 1 a medium row (the fast row) and a high
-row, and step 2 a medium row and a high row. Premium rows carry none.
-Each row has three ratings (comprehension, context, thinking) that meet
+rises: step 0 holds one row, and steps 1 and 2 each a medium row and a high
+row. Codex also has step 3, rated as step 2 and dearer. Premium rows carry
+none. Each row has three ratings (comprehension, context, thinking) that meet
 every need at or below them; the router leaves out a row the tool's
 `models-available.json` does not offer. A pick is a model step and an effort,
 named `model effort`; a step's high row is its row rated highest in thinking.
+The top standard row is the high row of the tool's top model step.
 
 What each role picks:
 
 | Role | Used for | Pick |
 | --- | --- | --- |
-| `build`, `fix` | stage builds and review fixes | The cheapest standard row whose ratings meet all three needs; when none does, the top standard row (step 2 high). |
+| `build`, `fix` | stage builds and review fixes | The cheapest standard row whose ratings meet all three needs; when none does, the top standard row. |
 | `pass` | the structure pass and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
-| `review` | the phase review | The top standard row (step 2 high). |
-| `top` | the premium reviser, and the phase review when a stage has comprehension or context need 2 with thinking 3 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the `review` pick. |
+| `review` | the phase review | The cheapest standard row rated comprehension 2, context 2 and thinking 5 (step 2 high). |
+| `top` | the premium reviser, and the phase review when a stage has comprehension or context need 2 with thinking 3 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the tool's top standard row. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one `--down` step lower, never below step 1 high; `--up` steps from there. |
 | `brief` | a stage's brief call | The stage's `build` pick when it is at step 0, else step 1 high (the highest offered row below it, else the lowest offered row, when step 1 high is not offered), whatever its retry's `up`. |
-| `test-writer` | the phase's test step | The offered row step 1 medium (the fast row), else the `pass` pick; no needs. Its record is `record.tests.writer` of `phase.json`. |
-| `test-reviewer` | the test step's review | The offered row step 2 medium, else the `review` pick; no needs, read-only tools. Its record is `record.tests.reviewer` of `phase.json`. |
+| `test-writer` | the phase's test step | The cheapest standard row rated comprehension 1, context 1 and thinking 2 (step 1 medium); no needs. Its record is `record.tests.writer` of `phase.json`. |
+| `test-reviewer` | the test step's review | The cheapest standard row rated comprehension 2, context 2 and thinking 2 (step 2 medium); no needs, read-only tools. Its record is `record.tests.reviewer` of `phase.json`. |
 | `revise` | a stage's revise after failed builds | The cheapest standard row rated comprehension 2 and context 2, whatever built the stage (step 2 medium on the shipped table). |
 
 Other rules of `route`:
 
 | Rule | Pick |
 | --- | --- |
-| `--up N`, `--down N` | Move N ladder steps from the `build` pick, effort first: up, a medium pick takes its model step's high row and a high pick the next step's high row; down, a high pick takes its step's medium row when offered, else the previous step's high row, a medium pick the previous step's high row, and step 0 high stays; a pick reached by stepping down is not moved to the fast row. Past the top standard row, a second step up (the second failure, with a premium cap above 0) takes the cheapest premium row meeting the needs, else the highest; else the pick stays at the top standard row. N is 0 or more; not both at once. |
-| Fast row | A step-0 high pick takes the fast row (step 1 medium) while the week's remaining percent is at least 40% times the share of the week still to run, from the newest usage reading (the status line's `claude-usage.json`, or for the driver a recent call's rate-limit event); it stays step 0 high otherwise, and with no reading. A pick reached by stepping down (`--down` above `--up`) is not moved to the fast row. |
+| `--up N`, `--down N` | Move N ladder steps from the `build` pick, effort first: up, a medium pick takes its model step's high row and a high pick, or step 0's row, the next step's high row; down, a high pick takes its step's medium row when offered, else the previous step's high row, a medium pick the previous step's high row, and the lowest row stays; a pick reached by stepping down is not moved to the fast row. Past the top standard row, a second step up (the second failure, with a premium cap above 0) takes the cheapest premium row meeting the needs, else the highest; else the pick stays at the top standard row. N is 0 or more; not both at once. |
+| Fast row | A step-0 pick takes the tool's row flagged `fast` (on the shipped table Claude's step 1 medium; Codex has none) while the week's remaining percent is at least 40% times the share of the week still to run, from the newest usage reading (the status line's `claude-usage.json`, or for the driver a recent call's rate-limit event); it stays at step 0 otherwise, and with no reading. A pick reached by stepping down (`--down` above `--up`) is not moved to the fast row. |
 | Thinking | The needs' thinking count is met by a row's thinking rating like the other two, and sets the pick's effort: high at 3 or more, else medium. |
 
 The constants (token caps, `TOKENS_PER_PROMPT`, `MIN_CAP_USD`) are at the top
