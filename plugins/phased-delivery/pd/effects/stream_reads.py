@@ -138,7 +138,7 @@ def _read_span(top, path, bounds):
         if size is None:
             return []
         n = int(a)
-        first = n if a.startswith("+") else max(1, size - n + 1)
+        first = max(1, n if a.startswith("+") else size - n + 1)
         a, z = (1, n) if z == "head" else (first, size)
     return span(top, path, a, z)
 
