@@ -164,19 +164,20 @@ def _revise_pair(ctx, action):
 
 # ---- briefs
 
-def _brief(ctx, action):
+def _brief(ctx, action, picked=None):
     """The brief of the action's outline stage, written by the driver for a small stage's first try (D2), else by the
     level-3 planning call, and the phase checked: {problems}, none when the brief passed, or {questions}. Items are
     listed with dimensions without by_driver on purpose (D7): the mark comes last, see _union."""
     sid, args = action.stage, action.args
+    if picked:
+        args = {**args, "after": None}
     path = os.path.join(ctx.pdir, f"{sid}.json")
     dims = dimensions(load_json(path)["brief"], ctx.git, phase_record(ctx)["start_commit"])
     items = _list_items(ctx, path, dims)
-    if not args["tries"] and _by_driver(ctx, sid, path):
+    if not picked and not args["tries"] and _by_driver(ctx, sid, path):
         return {"problems": []}
     previous = args.get("pair")
-    pair = route(ctx, "brief", needs(dims), {"up": args["up"]}, held=run_tool(previous)) if previous else route(
-        ctx, "brief", needs(dims), {"up": args["up"]})
+    pair = picked or route(ctx, "brief", needs(dims), {"up": args["up"]}, held=run_tool(previous) if previous else None)
     args = {**args, "after": args.get("after") if not previous or run_tool(previous) == pair["tool"] else None}
     say(f"brief {sid}: role brief, up {args['up']}, {pair['name']}: {pair['why']}")
     kept = _kept(args.get("after")) if args["tries"] else None
@@ -186,7 +187,7 @@ def _brief(ctx, action):
              *_bullets("- Items:", items), *_bullets("- Plan-check problems:", args["problems"])]
     again = {"step": "retry", "after": args.get("after"), "kept": bool(kept)} if args["tries"] else {}
     ask = {"layer": "brief", "phase": phase_number(ctx), "stage": sid, "inputs": lines, **again}
-    job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None}
+    job = {"ask": ask, "pair": pair, "path": path, "outline": load_json(path), "folder": None, "action": action}
     res = planner.planner_call(ctx, ask, pair)
     ended = _ended(ctx, ask, res)
     if ended:
@@ -275,6 +276,14 @@ def _drafted(ctx, job, res):
     if problems or not items:
         return _brief_gated(ctx, job, problems or _phase_errors(ctx))
     _amend_run(ctx, {"result": "drafted"})
+    pair = job["pair"]
+    asked = pair["asked"]
+    choice = route(ctx, asked["role"], asked["needs"],
+                   {"up": 0, "pinned": pair["name"], "pin_from": "session"}, held=pair["tool"])
+    if choice["tool"] != pair["tool"]:
+        save_json(job["path"], job["outline"])
+        return _brief(ctx, job["action"], choice)
+    job = {**job, "pair": {**pair, **({"split": choice["split"]} if "split" in choice else {})}}
     listed = with_cover(items, draft.get("checks", []))
     ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", listed)], "step": "items",
            "after": res["folder"]}
