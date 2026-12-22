@@ -13,6 +13,7 @@ from pd.rules.usage import usage_screen
 
 LIMIT = 95.0
 SCREEN_TIMEOUT = 60  # seconds; /usage answered in about 3
+SIGN_IN_TIMEOUT = 20  # seconds; `claude auth status` answers at once
 WINDOWS = {"five_hour": "5h window", "seven_day": "weekly"}
 
 
@@ -39,10 +40,10 @@ def status_line_reading():
 
 
 def screen_reading(now: float) -> dict:
-    """The plan's week meters from `claude -p /usage` (see pd.rules.usage.usage_screen); {} when it cannot be run or
+    """The plan's usage meters from `claude -p /usage` (see pd.rules.usage.usage_screen); {} when it cannot be run or
     shows none. Its limits load only with nonessential traffic allowed, so that setting is left out of its
-    environment."""
-    env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}, **ENTRYPOINT}
+    environment. TZ=UTC makes it give its reset times in UTC."""
+    env = {**{k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"}, **ENTRYPOINT, "TZ": "UTC"}
     try:
         done = subprocess.run(["claude", "-p", "/usage"], env=env, stdin=subprocess.DEVNULL, check=False,
                               capture_output=True, text=True, timeout=SCREEN_TIMEOUT)
@@ -52,7 +53,18 @@ def screen_reading(now: float) -> dict:
 
 
 def claude_sign_in() -> str | None:
-    return None
+    """The reason `claude auth status` shows Claude is out, not-installed or signed-out; None when signed in or when it
+    gives no readable answer."""
+    try:
+        done = subprocess.run(["claude", "auth", "status"], stdin=subprocess.DEVNULL, check=False,
+                              capture_output=True, text=True, timeout=SIGN_IN_TIMEOUT)
+        # the exit status is not read: it is 1 when signed out, with the same JSON on stdout
+        status = json.loads(done.stdout)
+    except FileNotFoundError:
+        return "not-installed"
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return "signed-out" if isinstance(status, dict) and status.get("loggedIn") is False else None
 
 
 def last_event(stream: str) -> dict | None:

@@ -27,6 +27,15 @@ def no_usage_screen(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_claude_sign_in(monkeypatch):
+    # no in-process test runs the real `claude auth status`; a test of the reading takes the real one from the fixture
+    from pd.effects import usage
+    real = usage.claude_sign_in
+    monkeypatch.setattr(usage, "claude_sign_in", lambda: None)
+    return real
+
+
+@pytest.fixture(autouse=True)
 def no_codex_reading(monkeypatch):
     # no in-process test runs the real `codex`; a test of the reading takes the real one from the fixture
     from pd.effects import usage
