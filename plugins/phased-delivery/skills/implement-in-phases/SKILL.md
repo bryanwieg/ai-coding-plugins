@@ -72,10 +72,10 @@ works this way is in
    driver keeps the same feed in `feed.log` in its work folder, named on
    its first stderr line. Do not read the feed into your own context; wait
    for the exit and read the report.
-   Before each model call the driver checks Claude's usage
-   (`scripts/usage_gate.py`): at 95% or more of the 5-hour or weekly
-   window it waits for the reset, and a call refused for usage is undone
-   and rerun after the reset, so neither halts the phase.
+   When one tool is unavailable, the driver sends the work to the other.
+   When both are unavailable and either has a reset time, the driver waits
+   for the earliest reset. The driver undoes a call refused for usage and
+   reruns it on its own tool after that tool's reset.
 2. **On exit 10, answer the halt.** Read `record.halt` in the phase's
    `phase.json` (the report prints it too): `step`, `stage`, `reason`,
    `detail` and `next`. Do what `next` says, as the table below expands it,
@@ -104,6 +104,7 @@ phase not yet built and `plan.json`, once.
 | `models-stale` | `models.md` no longer matches `models.json` (its `Table:` line holds another fingerprint). | Refresh as [model-selection.md](../plan-in-phases/model-selection.md) says ("Handle what the script reports"). |
 | `session-only` | The stage's brief sets `session_only`. | Build, record and commit it yourself ("A session-only stage", below). |
 | `build-error` | A call failed for a reason that is not the model's (sign-in, service, usage limit, a script error). | Remove the cause in the detail yourself; ask the user only when you cannot. |
+| `no-tool` | Both tools are unavailable and neither has a return time. | Apply a fix named in the detail. |
 | `stalled` | A model call made no progress for `CLAUDE_BUILD_STALL` seconds (default 300) while the model worked or a command ran, twice, or for `CLAUDE_BUILD_TASK_STALL` seconds (default 1800) while a background task was listed (the driver's watchdog), which halts at once; the driver undid its edits and kept each stalled try's folder. | Read the try's `stall.md` and follow [build-guide.md](build-guide.md) "When a call stalls"; check that the call's tool (`claude` or `codex`) works (sign-in, service), then rerun. |
 | `brief-failed` | A stage the plan holds only as an outline got no brief that passes `plan-check.py` in three tries at prepare (each retry resumes the failed session on the same pick); the detail names the problems. | Settle their cause **with the user** in the specification, the design or the stage's outline, then rerun; the brief is written again. |
 | `brief-questions` | The brief call for an outline stage asked questions, written to `questions.json` in the plan folder. | **Ask the user** each question with its options and recommendation, put the answers in the specification, the design or the stage's outline, then rerun; the brief is written again. |

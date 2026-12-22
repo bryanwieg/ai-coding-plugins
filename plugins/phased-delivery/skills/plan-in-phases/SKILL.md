@@ -232,7 +232,7 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   id with its verdict and reason, and each new finding's id with its
   evidence. Read the problems or findings, settle their cause with the user
   in the spec, the design or `plan.json`, and rerun.
-- **`models-stale`, `build-error`, `stalled`, `review-capped`:** as
+- **`models-stale`, `build-error`, `no-tool`, `stalled`, `review-capped`:** as
   implement-in-phases' halt table says; they mean the same here.
 
 When the driver exits 0, report the plan to the user from its report:

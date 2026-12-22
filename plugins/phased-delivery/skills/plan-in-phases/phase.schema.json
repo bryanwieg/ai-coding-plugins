@@ -6,7 +6,7 @@
                              "record-changed", "models-stale", "session-only", "build-error", "stalled", "review-capped",
                              "review-invalid", "plan-gap", "question", "fix-failed", "suite-failed",
                              "practice-unresolved", "brief-failed", "brief-questions", "dependency",
-                             "codex-unavailable"]}},
+                             "codex-unavailable", "no-tool"]}},
   "properties": {
     "brief": {"type": "object", "additionalProperties": false,
       "required": ["role", "why", "how", "before", "after", "assumptions", "test_budget", "notes"],

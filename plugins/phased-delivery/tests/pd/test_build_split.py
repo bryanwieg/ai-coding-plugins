@@ -13,37 +13,50 @@ from pd.services.run_context import Halt
 NOW = 1_000_000.0
 HALF = NOW + 9000  # half of a five-hour window left
 CLAUDE, CODEX = "claude-code", "codex"
-ROWS = {CLAUDE: [{"tool": CLAUDE, "model": "opus", "effort": "high"}],
-        CODEX: [{"tool": CODEX, "model": "gpt", "effort": "low"}]}
 
 
-def run_split(monkeypatch, *, env=None, build_tool=None, entry=True, reading=(None, None), last=None, pinned=None):
-    """build_split's answer, or the Halt it raises, for Claude at 60% used with half its window left, Codex's reading
-    (reason, used percent) and the stage's last attempt tool."""
+def run_split(monkeypatch, *, env=None, claude_off=False, claude_used=60, build_tool=None, entry=True,
+              reading=(None, None), codex_reset=HALF, codex_cost=1.1, last=None, pinned=None, role="build"):
     monkeypatch.delenv("AI_CODEX", raising=False)
     monkeypatch.delenv("AI_CLAUDE", raising=False)
     if env:
         monkeypatch.setenv("AI_CODEX", env)
+    if claude_off:
+        monkeypatch.setenv("AI_CLAUDE", "off")
     reason, used = reading
-    monkeypatch.setattr(split, "_codex_entry", lambda ctx: entry)
-    monkeypatch.setattr(split, "_rows", lambda ctx, tool: ROWS[tool])
-    monkeypatch.setattr(tools, "offered_rows", lambda available, table, tool: ROWS[tool])
-    monkeypatch.setattr(usage, "status_line_reading", lambda: (NOW, {"five_hour": (60, HALF)}))
-    monkeypatch.setattr(usage, "codex_reading", lambda now: (reason, {} if used is None else {"five_hour": (used, HALF)}))
+    rows = {CLAUDE: [{"tool": CLAUDE, "model": "opus", "effort": "high", "cost": 22}]}
+    if entry:
+        rows[CODEX] = [{"tool": CODEX, "model": "gpt", "effort": "low", "cost": codex_cost}]
+
+    def offered_rows(available, table, tool):
+        if tool not in rows:
+            raise ValueError(f"{available}: no entry for tool {tool}")
+        return rows[tool]
+
+    monkeypatch.setattr(split, "offered_rows", offered_rows)
+    monkeypatch.setattr(tools, "offered_rows", offered_rows)
+    monkeypatch.setattr(usage, "status_line_reading", lambda: (NOW, {"five_hour": (claude_used, HALF)}))
+    windows = {} if used is None else {"five_hour": (used, codex_reset)}
+    monkeypatch.setattr(usage, "codex_reading", lambda now: (reason, windows))
     attempts = [] if last is None else [{"tool": last}]
     monkeypatch.setattr(split, "read_stages", lambda ctx: {"01.1": {"record": {"attempts": attempts}}})
-    ctx = SimpleNamespace(settings={"build_tool": build_tool} if build_tool else {}, clock=FakeClock(NOW),
+    clock = FakeClock(NOW)
+    ctx = SimpleNamespace(settings={"build_tool": build_tool} if build_tool else {}, clock=clock,
                           plan_dir="p", routing=SimpleNamespace(table="t"),
-                          tools=tools.RunTools("a", "t", "w", FakeClock(NOW)))
+                          tools=tools.RunTools("a", "t", "w", clock))
+    if role != "build":
+        tool, record = split.choose_tool(ctx, role, pinned, last)
+        return tool, record, None
     return split.build_split(ctx, "01.1", pinned)
 
 
 def shown(answer):
-    """(tool, reason, and the split record's deciding fields or None); a Halt's reason for a halt."""
+    """The tool, Codex's reason and the split's deciding fields, or the halt reason and detail."""
     if isinstance(answer, Halt):
-        return answer.reason
+        return answer.reason, answer.detail
     tool, record, reason = answer
-    fields = record and (record["figures"], record["override"], record["kept"], record["unavailable"])
+    assert record["tool"] == tool
+    fields = record["figures"], record["override"], record["kept"], record["unavailable"]
     return tool, reason, fields
 
 
@@ -51,28 +64,55 @@ def shown(answer):
     # Codex under its pace takes the build; over it, Claude does
     ({"reading": (None, 20)}, (CODEX, None, ({CLAUDE: 10.0, CODEX: -30.0}, False, False, None))),
     ({"reading": (None, 80)}, (CLAUDE, None, ({CLAUDE: 10.0, CODEX: 30.0}, False, False, None))),
+    ({"reading": (None, 50), "codex_reset": NOW + 10800, "codex_cost": 24},
+     (CODEX, None, ({CLAUDE: 10.0, CODEX: 10.0}, False, False, None))),
+    ({"reading": (None, 70), "codex_reset": NOW + 7200},
+     (CLAUDE, None, ({CLAUDE: 10.0, CODEX: 10.0}, False, False, None))),
+    ({"reading": (None, 60)}, (CODEX, None, ({CLAUDE: 10.0, CODEX: 10.0}, False, False, None))),
+    ({"reading": (None, 60), "codex_cost": 24}, (CLAUDE, None, ({CLAUDE: 10.0, CODEX: 10.0}, False, False, None))),
     # a stage keeps the tool of its last attempt while that tool can run
     ({"reading": (None, 20), "last": CLAUDE}, (CLAUDE, None, ({CLAUDE: 10.0, CODEX: -30.0}, False, True, None))),
+    ({"reading": (None, 80), "last": CODEX}, (CODEX, None, ({CLAUDE: 10.0, CODEX: 30.0}, False, True, None))),
     # a window at 95% leaves Claude the only candidate, though the stage's last attempt was Codex
-    ({"reading": (None, 96), "last": CODEX}, (CLAUDE, "at-limit", ({CLAUDE: 10.0, CODEX: 46.0}, False, False, "at-limit"))),
-    # build.json and stage_pairs force Codex whatever the figures
+    ({"reading": (None, 96), "last": CODEX},
+     (CLAUDE, "at-limit", ({CLAUDE: 10.0, CODEX: 46.0}, False, False, {CODEX: "at-limit"}))),
+    ({"reading": (None, 80), "claude_used": 96, "last": CLAUDE},
+     (CODEX, None, ({CLAUDE: 46.0, CODEX: 30.0}, False, False, {CLAUDE: "at-limit"}))),
+    # Preferences take precedence over the figures and the held tool.
     ({"reading": (None, 80), "build_tool": CODEX}, (CODEX, None, ({CLAUDE: 10.0, CODEX: 30.0}, True, False, None))),
-    ({"reading": (None, 80), "pinned": "gpt low"}, (CODEX, None, ({CLAUDE: 10.0, CODEX: 30.0}, True, False, None))),
-    # today's behaviour: Claude with no record
-    ({"build_tool": CLAUDE, "reading": (None, 20)}, (CLAUDE, None, None)),
-    ({"entry": False}, (CLAUDE, None, None)),
-    ({"env": "off"}, (CLAUDE, "off", None)),
-    ({"reading": ("signed-out", None)}, (CLAUDE, "signed-out", None)),
-    # build_tool codex with Codex off builds on Claude, recorded as an override with no Codex figure
-    ({"build_tool": CODEX, "reading": ("signed-out", None)}, "codex-unavailable"),
-    ({"env": "off", "build_tool": CODEX}, (CLAUDE, "off", ({CLAUDE: 10.0, CODEX: None}, True, False, "off"))),
+    ({"reading": (None, 80), "pinned": "gpt low", "last": CLAUDE, "build_tool": CLAUDE},
+     (CODEX, None, ({CLAUDE: 10.0, CODEX: 30.0}, True, False, None))),
+    ({"build_tool": CLAUDE, "reading": (None, 20)}, (CLAUDE, None, ({CLAUDE: 10.0, CODEX: -30.0}, True, False, None))),
+    ({"build_tool": CLAUDE, "reading": (None, 20), "role": "review"},
+     (CODEX, None, ({CLAUDE: 10.0, CODEX: -30.0}, False, False, None))),
+    ({"entry": False}, (CLAUDE, "no-row", ({CLAUDE: 10.0, CODEX: None}, False, False, {CODEX: "no-row"}))),
+    ({"env": "off"}, (CLAUDE, "off", ({CLAUDE: 10.0, CODEX: None}, False, False, {CODEX: "off"}))),
+    ({"reading": ("signed-out", None)},
+     (CLAUDE, "signed-out", ({CLAUDE: 10.0, CODEX: None}, False, False, {CODEX: "signed-out"}))),
+    ({"build_tool": CODEX, "reading": ("signed-out", None)},
+     (CLAUDE, "signed-out", ({CLAUDE: 10.0, CODEX: None}, True, False, {CODEX: "signed-out"}))),
+    ({"env": "off", "build_tool": CODEX}, (CLAUDE, "off", ({CLAUDE: 10.0, CODEX: None}, True, False, {CODEX: "off"}))),
+    ({"claude_off": True, "pinned": "opus high", "reading": (None, 80)},
+     (CODEX, None, ({CLAUDE: None, CODEX: 30.0}, True, False, {CLAUDE: "off"}))),
+    ({"claude_used": 96, "reading": (None, 96), "codex_reset": NOW + 8000},
+     (CODEX, None, ({CLAUDE: pytest.approx(1.55), CODEX: 0.0}, False, False, {CLAUDE: "at-limit"}))),
+    ({"claude_off": True, "reading": ("signed-out", None)},
+     ("no-tool", "claude-code unavailable: off; fix: unset AI_CLAUDE | "
+                 "codex unavailable: signed-out; fix: codex login --device-auth")),
 ])
-def test_build_split_picks_tool(monkeypatch, kwargs, expected):
+def test_build_split_picks_tool(monkeypatch, capsys, kwargs, expected):
     try:
         answer = run_split(monkeypatch, **kwargs)
     except Halt as halt:
         answer = halt
     assert shown(answer) == expected
+    feed = capsys.readouterr().err.splitlines()
+    if kwargs.get("claude_used") == 96 and kwargs["reading"] == (None, 96):
+        assert len(feed) == 1
+        assert "claude-code unavailable: at-limit; returns" in feed[0]
+        assert "codex unavailable: at-limit; returns" in feed[0]
+    else:
+        assert not feed
 
 
 def test_feed_says_unavailable_once_and_the_split_line_names_its_key(monkeypatch):

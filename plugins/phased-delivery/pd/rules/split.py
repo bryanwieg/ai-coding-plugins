@@ -1,8 +1,14 @@
-"""The split rule: which tool, Claude Code or Codex, builds a stage, and the feed lines that say why."""
+"""Tool choice by availability, preference and usage, with the feed lines that explain it."""
+
+from __future__ import annotations
 
 import datetime
+from typing import TYPE_CHECKING
 
 from pd.rules.availability import UNAVAILABLE
+
+if TYPE_CHECKING:
+    from pd.services.tools import ToolStatus
 
 TOOLS = ("claude-code", "codex")
 TOOL_COMMANDS = dict(zip(TOOLS, ("claude", "codex")))  # the command that runs each tool
@@ -20,13 +26,20 @@ def figure(windows: dict, now: float) -> float:
     return max(paces, default=0.0)
 
 
-def split_tool(figures: dict, candidates: list[str], forced: str | None, kept: str | None) -> str:
-    """forced, else kept while a candidate, else the candidate with the lower figure, ties to claude-code."""
-    if forced:
-        return forced
-    if kept in candidates:
-        return kept
-    return min(candidates, key=lambda t: (figures[t], t != TOOLS[0]))
+def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float], preferred: str | None,
+               held: str | None, now: float) -> str | None:
+    candidates = {tool: status.windows for tool, status in statuses.items() if status.reason is None}
+    if preferred in candidates:
+        return preferred
+    if held in candidates:
+        return held
+
+    def rank(tool: str) -> tuple[float, float, float]:
+        windows = candidates[tool]
+        fullest = max((used for used, end in windows.values() if end > now), default=0.0)
+        return figure(windows, now), fullest, costs[tool]
+
+    return min(candidates, key=rank, default=None)
 
 
 def split_line(sid: str, split: dict, key: str | None) -> str:

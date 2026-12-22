@@ -1,57 +1,19 @@
-"""The per-build split: the tool a stage's build or fix runs on, and the split record its attempt keeps."""
+"""The run's tool choice, its split record and the wait when every tool is out."""
 
 import os
 
+from pd.rules.pushback import pick_name
 from pd.rules.split import TOOLS, figure, split_tool, unavailable_line
-from pd.services.models import load_available, offered_rows
-from pd.services.run_context import Halt, read_stages
+from pd.services.models import offered_rows
+from pd.services.run_context import Halt, read_stages, say
 
-CLAUDE, CODEX = TOOLS
-WEIGHED = ("off", "exhausted", "at-limit")  # reasons Codex's figure is still recorded for
-
-
-def build_split(ctx, sid: str, pinned: str | None) -> tuple[str, dict | None, str | None]:
-    """(tool, the split record or None when Codex was not weighed, the reason Codex is no candidate or None).
-
-    Prints nothing; raises Halt codex-unavailable when build_tool is codex and Codex cannot run."""
-    off = os.environ.get("AI_CODEX") == "off"
-    build_tool = ctx.settings.get("build_tool")
-    if build_tool == CLAUDE or (off and build_tool != CODEX):
-        return CLAUDE, None, "off" if off else None
-    entry = not off and _codex_entry(ctx)
-    codex_rows = _rows(ctx, CODEX) if entry else []
-    pin_rows = [*_rows(ctx, CLAUDE), *codex_rows] if pinned else []
-    forced, key = _forced(pin_rows, pinned, build_tool)
-    if not off and not entry and forced != CODEX:
-        return CLAUDE, None, None
-    status = ctx.tools.status()
-    reason = status[CODEX].reason
-    _halt_forced(status[CODEX], forced, key)
-    if reason not in (None, *WEIGHED):
-        return CLAUDE, None, reason
-    now = ctx.clock.now()
-    figures = {CLAUDE: figure(status[CLAUDE].windows, now), CODEX: None if off else figure(status[CODEX].windows, now)}
-    candidates = [CLAUDE] if reason else list(TOOLS)
-    kept = _kept(ctx, sid)
-    tool = split_tool(figures, candidates, forced if forced in candidates else None, kept)
-    record = {"tool": tool, "figures": figures, "override": forced is not None,
-              "kept": not reason and forced is None and tool == kept, "unavailable": reason}
-    return tool, record, reason
+CODEX = "codex"
 
 
-def _halt_forced(codex, forced, key):
-    """Halts codex-unavailable when key forces Codex and Codex is no candidate for a reason other than off."""
-    if codex.reason and codex.reason != "off" and forced == CODEX:
-        line = unavailable_line(CODEX, codex.reason, codex.until)
-        raise Halt("codex-unavailable", f"build.json {key} requires codex; {line}")
-
-
-def _codex_entry(ctx) -> bool:
-    try:
-        available = load_available(os.path.join(ctx.plan_dir, "models-available.json"))
-    except ValueError:
-        return False
-    return any(e["tool"] == CODEX for e in available["tools"])
+def build_split(ctx, sid: str, pinned: str | None) -> tuple[str, dict, str | None]:
+    """The tool, split record and Codex's unavailable reason, if any, for a build or fix."""
+    tool, record = choose_tool(ctx, "build", pinned, _kept(ctx, sid))
+    return tool, record, (record["unavailable"] or {}).get(CODEX)
 
 
 def _rows(ctx, tool):
@@ -62,14 +24,6 @@ def _rows(ctx, tool):
         return []
 
 
-def _forced(rows, pinned, build_tool):
-    """(the tool a stage_pairs pin among rows or build_tool forces, else None; the build.json key that forces it)."""
-    row = next((r for r in rows if f"{r['model']} {r['effort']}" == pinned), None)
-    if row:
-        return row["tool"], "stage_pairs"
-    return (CODEX, "build_tool") if build_tool == CODEX else (None, None)
-
-
 def _kept(ctx, sid):
     """The tool of the stage's last attempt, build or fix, None when it names neither tool."""
     attempts = read_stages(ctx)[sid]["record"].get("attempts", [])
@@ -78,4 +32,27 @@ def _kept(ctx, sid):
 
 
 def choose_tool(ctx, role: str, pinned: str | None, held: str | None) -> tuple[str, dict]:
-    raise NotImplementedError
+    rows = {tool: _rows(ctx, tool) for tool in TOOLS}
+    pinned_tool = next((tool for tool, entries in rows.items() if any(pick_name(row) == pinned for row in entries)), None)
+    preferred = pinned_tool or (ctx.settings.get("build_tool") if role == "build" else None)
+    costs = {tool: min(row["cost"] for row in entries) for tool, entries in rows.items() if entries}
+    while True:
+        statuses = ctx.tools.status()
+        now = ctx.clock.now()
+        tool = split_tool(statuses, costs, preferred, held, now)
+        if tool is not None:
+            break
+        _wait_for_tool(ctx.clock, statuses)
+    figures = {name: figure(status.windows, now) if status.windows else None for name, status in statuses.items()}
+    unavailable = {name: status.reason for name, status in statuses.items() if status.reason is not None}
+    return tool, {"tool": tool, "figures": figures, "override": preferred is not None,
+                  "kept": not unavailable and preferred is None and tool == held, "unavailable": unavailable or None}
+
+
+def _wait_for_tool(clock, statuses):
+    until = min((status.until for status in statuses.values() if status.until is not None), default=None)
+    detail = " | ".join(unavailable_line(tool, status.reason, status.until) for tool, status in statuses.items())
+    if until is None:
+        raise Halt("no-tool", detail)
+    say(f"Waiting for a tool to return. {detail}")
+    clock.sleep(max(0.0, until - clock.now() + 1))
