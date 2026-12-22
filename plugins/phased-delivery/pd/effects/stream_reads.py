@@ -11,6 +11,18 @@ OPS = set(";&|<>()\n")
 RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
 
 
+SEARCH_VALUES = {
+    "rg": ("ABCEGMTdefgjmrt",
+           "after-context before-context context encoding max-columns type-not max-depth regexp file glob threads "
+           "max-count replace type color colors sort sortr engine pre pre-glob type-add type-clear ignore-file "
+           "max-filesize iglob in in0 field-match-separator field-context-separator path-separator context-separator "
+           "dfa-size-limit regex-size-limit max-bytes glob-not generate hostname-bin hyperlink-format"),
+    "grep": ("ABCDdefm", "after-context before-context context devices directories regexp file max-count label "
+             "binary-files include exclude exclude-from exclude-dir group-separator"),
+    "git-grep": ("ABCefm", "after-context before-context context regexp file max-count max-depth threads"),
+}
+
+
 def opened_files(top: str, use: dict) -> list[str]:
     args = use.get("input") or {}
     if use.get("name") == "Read":
@@ -37,17 +49,16 @@ def _operands(words):
     if not words:
         return []
     name = os.path.basename(words[0])
-    if name == "git" and words[1:2] == ["grep"]:
-        name, words = "grep", words[1:]
-    if name not in ("rg", "grep"):
+    if name == "git" and "grep" in words[1:]:
+        words = words[words.index("grep", 1):]
+        name = "git-grep"
+    if name not in SEARCH_VALUES:
         return [w for w in words[1:] if not w.startswith("-")]
     return _search_operands(name, words[1:])
 
 
 def _search_operands(name, words):
-    values = {"-e", "-f", "--regexp", "--file", "-A", "-B", "-C", "--after-context", "--before-context", "--context", "-m", "--max-count", "--glob", "-g", "--type", "-t", "--type-not", "-T", "--exclude", "--include", "--exclude-dir"}
-    if name == "rg":
-        values |= {"-r", "--replace", "--max-depth", "--iglob"}
+    shorts, longs = SEARCH_VALUES[name]
     operands, pattern, skip, ended = [], False, False, False
     for word in words:
         if skip:
@@ -55,16 +66,21 @@ def _search_operands(name, words):
         elif word == "--" and not ended:
             ended = True
         elif not ended and word.startswith("-") and word != "-":
-            key = word.split("=", 1)[0]
-            short = next(("-" + c for c in word[1:] if "-" + c in values), "") if not word.startswith("--") else ""
-            option = key if key in values else short
-            pattern |= option in ("-e", "-f", "--regexp", "--file") or word == "--files"
-            skip = bool(option and "=" not in word and (word == option or short and word.endswith(short[1])))
+            option, skip = _search_option(word, shorts, longs)
+            pattern |= option in ("e", "f", "regexp", "file") or (name == "rg" and word == "--files")
         elif not pattern and not ended:
             pattern = True
         else:
             operands.append(word)
     return operands
+
+
+def _search_option(word, shorts, longs):
+    if word.startswith("--"):
+        key, separator, _ = word[2:].partition("=")
+        return key, key in longs.split() and not separator
+    index = next((i for i, char in enumerate(word[1:], 1) if char in shorts), 0)
+    return (word[index], index == len(word) - 1) if index else ("", False)
 
 
 def measures(top, out):
