@@ -56,7 +56,7 @@ VERDICTS = [  # case, exit, stalls before, background, refused, verdict
     ("second_stall_halts", 7, 1, False, None, "stalled"),
     ("background_stall_halts_at_once", 10, 0, True, None, "stalled"),
     ("background_stall_halts_at_once: a background flag", 7, 0, True, None, "stalled"),
-    ("refused_call_waits_and_runs_again", 1, 0, False, {"resetsAt": 1}, "wait"),
+    ("refused_call_waits_and_runs_again", 1, 0, False, {"resetsAt": 1}, "moved"),
 ]
 
 

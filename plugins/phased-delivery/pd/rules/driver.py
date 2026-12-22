@@ -133,13 +133,13 @@ def next_action(state: State) -> Action:
 
 
 def call_verdict(exit: int, stalls: int, background: bool, refused: dict | None) -> str:
-    """What follows a model call: 'done', 'rerun' (a first stall), 'wait' (a usage refusal) or a halt reason.
+    """What follows a model call: 'done', 'rerun' (a first stall), 'moved' (a usage refusal) or a halt reason.
 
     exit is the call's exit, stalls the call's stalls before this one, background whether a background task
     stalled, refused the usage refusal's rate-limit information or None.
     """
     if refused is not None and exit != 0:
-        return "wait"
+        return "moved"
     if exit not in (7, 10):
         return "done"
     # a background task or hung commands would only stall again

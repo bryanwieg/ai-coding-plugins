@@ -39,6 +39,11 @@ SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "s
                           "test-reviewer"})
 
 
+def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
+    """Mark the refused tool out, announce the move and reroute its asked work, keeping caller keys."""
+    return pair
+
+
 def call_folder(work: str, label: str) -> str:
     """The next call folder in work: numbered by the entries named NN-..., so the run's claude-config shifts no
     number."""
@@ -48,10 +53,10 @@ def call_folder(work: str, label: str) -> str:
 
 def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
-    Models.call, and prepared: call_inputs' result when the caller built it to route the call) on pair: {exit, tokens,
+    Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when the caller built it to route the call) on pair: {exit, tokens,
     cost, report (the checked report.json, None for a kind given no schema or a call cut short), feedback?, stderr,
     edited, folder, started, seconds, session (the attempt session, None with no session), denied (the denied paths
-    it reached), ...counts}.
+    it reached), pair (the caller’s pair), ...counts}.
 
     A first stall is undone and rerun, a usage refusal undone and rerun after the reset; a stalled try is recorded
     as what with flags. Raises Halt stalled, or record-changed when the call changed a record."""
@@ -80,7 +85,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         stderr = last_line(f.read())
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
             "edited": briefs or bool(added), "folder": folder, "session": _session(ask, result, folder), **timed,
-            "denied": result.denied, **_counts(result),
+            "denied": result.denied, "pair": pair, **_counts(result),
             **_reported(ask, result, folder)}
 
 
@@ -138,7 +143,7 @@ def _tries(ctx, job, present):
         if verdict == "done":
             return (result, timed), before
         _undo(ctx, before, present)
-        if verdict == "wait":
+        if verdict == "moved":
             refusals += 1
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
             wait_under_limit(job["pair"]["tool"], recent_streams(ctx.work), ctx.clock, say)

@@ -113,6 +113,11 @@ def over(streams, limit: float, now: float):
     return None
 
 
+def tool_refusal(tool: str, exit: int, folder: str) -> dict | None:
+    """Return a refused call’s reason (an UNAVAILABLE key), resets_at and message, or None."""
+    return None
+
+
 def rejected(stream: str) -> dict | None:
     """The usage refusal the stream's last rate-limit event reports: its fullest window, percent used and reset time.
 

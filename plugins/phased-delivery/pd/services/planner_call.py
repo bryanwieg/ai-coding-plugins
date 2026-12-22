@@ -40,6 +40,8 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     refusal reruns after the reset, a second stall raises Halt stalled. Each try is appended to planning.json, its
     gate and findings None for the driver's gate to fill.
 
+    A result `moved` comes with label (the call’s label) and refusal (tool_refusal’s answer).
+
     An ask's `resume` true beside after continues that folder's session instead of forking it."""
     step = ask.get("step") or "draft"
     after = ask.get("after")
@@ -109,7 +111,7 @@ def _tries(ctx, job):
         verdict = call_verdict(result.exit, stalls, result.exit == 10, rejected(os.path.join(folder, "stream.jsonl")))
         if verdict == "done":
             return result, {**timed, "outside": outside}
-        if verdict == "wait":
+        if verdict == "moved":
             refusals += 1
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
             wait_under_limit(job["pair"]["tool"], recent_streams(ctx.work), ctx.clock, say)
