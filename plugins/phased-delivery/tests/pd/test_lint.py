@@ -53,7 +53,11 @@ def lint(result):
 
 def test_unchanged_lines_give_no_finding(tmp_path, monkeypatch):
     root = tmp_path / "repo"
-    committed(root, {"tools/run.sh": "echo $1\ntrue\n"}, [SHELLCHECK], {})
-    write(root, {"tools/run.sh": "echo $1\ntrue\necho $2\n"})
-    fake_shellcheck(tmp_path, monkeypatch, f"tools/run.sh:1:6: {SC2086}\ntools/run.sh:3:6: {SC2086}\n")
-    assert [f["line"] for f in lint(measured(root, ["tools/run.sh"]))] == [3]
+    base = {"tools/run.sh": "echo $1\ntrue\n", "app.py": "A = 1\n", "main.go": "package main\n"}
+    committed(root, base, [{**SHELLCHECK, "files": "*"}], {})
+    write(root, {"tools/run.sh": "echo $1\ntrue\necho $2\n", "app.py": "A = 1\nB = 2\n",
+                 "main.go": "package main\nvar B = 2\n"})
+    added = {"tools/run.sh": 3, "app.py": 2, "main.go": 2}
+    report = "".join(f"{path}:1:1: {SC2086}\n{path}:{line}:1: {SC2086}\n" for path, line in added.items())
+    fake_shellcheck(tmp_path, monkeypatch, report)
+    assert {f["file"]: f["line"] for f in lint(measured(root, list(added)))} == added

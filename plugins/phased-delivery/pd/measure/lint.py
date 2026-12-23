@@ -1,4 +1,4 @@
-"""Run the practice settings' linters on the changed files the measurer does not parse."""
+"""Run the practice settings' linters on the changed files their globs match."""
 
 import fnmatch
 import itertools
