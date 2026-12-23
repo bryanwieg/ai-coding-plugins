@@ -80,7 +80,9 @@ def hook_decision(event: dict, git: Git) -> dict | None:
     text = given.get("command") if isinstance(given, dict) else None
     if event.get("tool_name") != "Bash" or not isinstance(text, str):
         return None
-    commands = parse_commands(text, os.path.join(event.get("cwd") or git.top, given.get("workdir") or ""))
+    workdir = given.get("workdir")
+    folder = os.path.join(event.get("cwd") or git.top, workdir if isinstance(workdir, str) else "")
+    commands = parse_commands(text, folder)
     found = [at for at, command in enumerate(commands) if _commits(command.words)]
     if not found:
         return None
