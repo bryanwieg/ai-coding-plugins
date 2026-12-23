@@ -184,13 +184,6 @@ def _verdict(result, layer, step, kept=False):
     return "accepted" if any(part <= set(out) for part in parts) else "error"
 
 
-def amend_last_run(ctx, fields: dict) -> None:
-    """planning.json's last run, the brief step just made, with the gate's fields."""
-    path = os.path.join(ctx.plan_dir, "planning.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "runs": [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]})
-
-
 def _record(ctx, job, result, outcome):
     """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share, nothing
     for a moved try of unknown cost; the exchange's session id, which the run records."""

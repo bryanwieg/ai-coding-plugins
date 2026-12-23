@@ -320,9 +320,9 @@ def _drafted(ctx, job, res):
     items = [] if problems else _union(ctx, job["path"])
     if problems or not items:
         return _brief_gated(ctx, job, problems or _phase_errors(ctx))
-    planner.amend_last_run(ctx, {"result": "drafted"})
-    pair = job["pair"]
-    asked = pair["asked"]
+    from pd.services.plan_revise import amend_run  # not at the top: plan_revise imports this module
+    amend_run(ctx.plan_dir, {"result": "drafted"})
+    pair, asked = job["pair"], job["pair"]["asked"]
     choice = _waited(ctx, lambda: route(ctx, asked["role"], asked["needs"],
                                         {"up": 0, "pinned": pair["name"], "pin_from": "session"}, held=pair["tool"]))
     if choice["tool"] != pair["tool"]:
@@ -354,7 +354,8 @@ def _brief_gated(ctx, job, problems):
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline, not a brief that failed
     else:
         _answer_items(job["path"], job["pair"])
-    planner.amend_last_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
+    from pd.services.plan_revise import amend_run  # not at the top, as in _drafted
+    amend_run(ctx.plan_dir, {"gate": problems, "result": "failed" if problems else "accepted"})
     return {"problems": problems, "folder": job["folder"], "pair": job["pair"]}
 
 
