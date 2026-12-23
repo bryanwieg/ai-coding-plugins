@@ -49,10 +49,10 @@ def module_with(*names):
     return "".join(f"def {name}():\n    pass\n\n\n" for name in ("test_base", *names))
 
 
-def hook(git, text):
-    """The hook's exit code and decision on `git commit -am x` with text as the tracked test file, unstaged."""
+def hook(git, text, command="git commit -am x"):
+    """The hook's exit code and decision on command with text as the tracked test file, unstaged."""
     Path(git.top, "test_a.py").write_text(text)
-    event = {"tool_name": "Bash", "cwd": git.top, "tool_input": {"command": "git commit -am x"}}
+    event = {"tool_name": "Bash", "cwd": git.top, "tool_input": {"command": command}}
     run = case_gate(git, "hook", event=event)
     return run.returncode, json.loads(run.stdout)["hookSpecificOutput"] if run.stdout else {}
 
@@ -64,12 +64,16 @@ def test_session_commit_is_denied_over_the_allowance_or_when_uncountable(repo):
     _, over = hook(repo, module_with("test_one", "test_two", "test_three"))
     within = hook(repo, module_with("test_one", "test_two"))
     _, broken = hook(repo, "import a_module_that_is_not_there\n" + module_with())
+    Path(repo.top, "test_a.py").write_text(module_with("test_one", "test_two", "test_three"))
+    repo.output("add", "test_a.py")
+    _, skipped = hook(repo, module_with("test_one"), "git diff --cached --quiet && git add -A; git commit -m x")
 
     assert over.get("permissionDecision") == "deny"
     assert refusal(over["permissionDecisionReason"]) == (
         2, ["test_a.py::test_one (1)", "test_a.py::test_three (1)", "test_a.py::test_two (1)"])
     assert within == (0, {})
     assert broken.get("permissionDecision") == "deny"
+    assert skipped.get("permissionDecision") == "deny"  # the staged three would be committed, not the file's one
 
 
 def rows(*ids):
