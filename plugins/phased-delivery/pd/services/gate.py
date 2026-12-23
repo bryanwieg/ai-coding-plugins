@@ -304,15 +304,18 @@ class Gate:
         build = os.path.join(self.plan_dir, "build.json")
         limit = phase_limit(files.load_json(build) if os.path.exists(build) else {})
         own = self._outside(self.git.changed_paths(), record["preexisting"])[0]
+        try:
+            count_cases(self.git, working_tree(self.git, own))
+        except RuntimeError as e:
+            open_charges(self.git, record["start_commit"], phase, [])  # raises when a commit is what cannot be counted
+            return f"test cases not counted: without the user's uncommitted files: {e}"
         charged = open_charges(self.git, record["start_commit"], phase, own)
         return case_refusal(phase, limit, rules.outside_folder(charged, plan_rel))
 
     def added_tests(self, preexisting: list[str]) -> list[str]:
         """The test functions the uncommitted change adds, as `path::name`; paths changed before the phase and
         the plan folder left out."""
-        plan_rel = os.path.relpath(self.plan_dir, self.top)
-        paths = [p for p in self.git.changed_paths() if is_test(p) and p not in preexisting
-                 and not (p + "/").startswith(plan_rel + "/")]
+        paths = [p for p in self._outside(self.git.changed_paths(), preexisting)[0] if is_test(p)]
         return rules.added_tests({p: (self.git.show("HEAD", p) or "", self._text(p)) for p in paths})
 
     def _text(self, path):

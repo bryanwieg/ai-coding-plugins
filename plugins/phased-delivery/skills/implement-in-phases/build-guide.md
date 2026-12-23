@@ -311,8 +311,10 @@ parallel. For each:
      - `changes non-test files: <paths>`: a stage of kind `tests` changed
        them;
      - `test cases not counted: <reason>`: the tree the call left cannot be
-       collected. When the tree before the call or an earlier commit of the
-       phase cannot, nothing is recorded and the driver halts `build-error`;
+       collected or, when a `tests` stage adds a listed case, not without the
+       `preexisting` paths, which its commit leaves out. When the tree before
+       the call or an earlier commit of the phase cannot, nothing is recorded
+       and the driver halts `build-error`;
    - budget stop: the first of a stage at its revision runs the reviser,
      which may split an `internals` stage (revise-guide.md); if it leaves
      the brief unchanged the stage is routed again one step down, and if it
