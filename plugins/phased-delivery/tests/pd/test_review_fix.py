@@ -146,18 +146,24 @@ def test_plan_gap_dropped(tmp_path, monkeypatch):
 
 
 def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
-    needs_b = {"needs": "b.py", "paths": ["b.py"], "why": "b.py holds it"}
-    script = [("review", "done", reports(finding("01.1", "a.py", 1))),
+    needs = {"needs": "b.py, c.py", "paths": ["b.py", "c.py"], "why": "they hold it"}
+    split = [finding("01.1", f"{n}.py", 1, fix_paths=[]) for n in "bc"]
+    script = [("review", "done", reports(*split)),
               ("code-reviewer", "done", reports()),
-              ("fix-01.1", "failed", nothing, {"reason": needs_b}),
-              ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs_b}),
-              ("fix-01.2", "accepted", nothing)]
-    ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
+              ("fix-01.1", "failed", nothing, {"reason": needs}),
+              ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs}),
+              ("fix-01.2", "accepted", nothing),
+              ("fix-01.3", "accepted", nothing)]
+    ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, script)
     found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
     review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
-    # a done try's reason paths do not move it: it is tried again; a stopped one's move the fix to 01.2, which owns b.py
+    # a done try's reason paths do not move it: it is tried again; a stopped one's move each finding to its owner
     assert [(a["label"], model) for a, model, _ in log.calls[2:]] == [
-        ("fix-01.1", "m0"), ("fix-01.1", "m0"), ("fix-01.2", "m0")]
+        ("fix-01.1", "m0"), ("fix-01.1", "m0"), ("fix-01.2", "m0"), ("fix-01.3", "m0")]
+    told = ["".join(a["extra"]) for a, _m, _f in log.calls[4:]]
+    assert [("b.py:1" in text, "c.py:1" in text) for text in told] == [(True, False), (False, True)]
+    entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
+    assert [x["status"] for x in entries] == ["fixed", "fixed"]
     assert log.rejected == ["01.1"]
 
 

@@ -704,8 +704,18 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   noted. A fixer's `result` `stopped` on any try ends the fix, with no call
   one step up: in round 1 a stop whose `reason.decision` names a decision
   of `plan.json` listing the phase or `all` sends the findings to the
-  reviser, whatever its paths; otherwise a stop with `reason.paths` moves
-  once to the one other stage whose files hold them all; any other stop
+  reviser, whatever its paths; otherwise a stop with `reason.paths` routes
+  each finding by what it needs: its `file`, its `fix_paths` and each path
+  of `reason.paths` that no other finding of the fix has in `file` or
+  `fix_paths`, leaving out the test files the finding itself names. A stage
+  covers a finding when its files hold all of that. The finding stays on its
+  stage when that stage covers it, else it moves to the first other stage
+  that does, unless it was moved before. Each such stage gets one fix of its
+  own findings, in the order of each stage's first finding. When all the
+  findings of the stopped fix would stay, they count as covered by no stage.
+  The findings no stage covers come after those fixes: to the reviser in
+  round 1, noted in round 2. Once a revision restarts the review, the
+  remaining fixes are not run. Any other stop
   sends the findings to the reviser in round 1; in round 2 they are noted.
   The reviser's Problem holds the fixer's why and `decision named: D<n>`
   or `none`. When the reviser answers `unchanged` with

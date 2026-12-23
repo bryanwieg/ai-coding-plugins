@@ -247,8 +247,9 @@ def _fix(ctx, args):
             return {"restart": restart}
 
 
-def _fix_step(ctx, step, args):
-    """One step of the fix plan of args' round and found; the stage a revision reopened, or None."""
+def _fix_step(ctx, step, args, led=review.AS_PLANNED):
+    """One step of the fix plan of args' round and found, LED the (verdict, what, named) a fix gave it, then the steps
+    it leads to, each placing its own halt; the stage the first revision reopened, or None."""
     sid, keys, found, rnd = step.stage, step.keys, args["found"], args["round"]
     named = ", ".join(f"{p} {i}" for p, _, i in keys)
     if step.action == "fixed":
@@ -256,18 +257,18 @@ def _fix_step(ctx, step, args):
         say(f"fix {sid}: findings {named} no longer measured")
         return None
     try:
+        if led[0] == "halt":
+            raise Halt("fix-failed", led[1])
         if step.action == "revise":
-            return _unfixed(ctx, sid, keys, [f"{review.describe(found[k], 'open')}; fix_paths: "
-                                             f"{', '.join(found[k]['fix_paths'])}" for k in keys])
+            return _unfixed(ctx, sid, keys, led[1] or [f"{review.describe(found[k], 'open')}; fix_paths: "
+                                                       f"{', '.join(found[k]['fix_paths'])}" for k in keys], led[2])
         say(f"fix {sid}: findings {named}")
-        # a moved finding is fixed on the stage owning its fix_paths, and is not moved again
         base = ctx.git.head()
-        lines, named = _ladder(ctx, {"stage": sid, "found": [{**found[k], "stage": sid} for k in keys], "tries": 0,
-                                     "routed": rnd == 1, "moved": step.action == "move"})
-        if lines:
-            return _unfixed(ctx, sid, keys, lines, named)
-        _note_removed(ctx, keys[0], base)
-        return _mark(ctx, keys, "fixed")
+        then = _ladder(ctx, {"stage": sid, "keys": keys, "found": [{**found[k], "stage": sid} for k in keys],
+                             "tries": 0, "routed": rnd == 1, "moved": step.action == "move"})
+        if not then:
+            _note_removed(ctx, sid, keys[0], base)
+            return _mark(ctx, keys, "fixed")
     except Halt as h:
         if not h.final:
             restore(ctx)  # a rerun starts from a clean tree
@@ -276,15 +277,13 @@ def _fix_step(ctx, step, args):
             raise h.at("fix", sid)
         say(f"fix {sid}: failed in round 2, noted")
         return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
+    return next(filter(None, (_fix_step(ctx, s, args, a) for s, a in then)), None)
 
 
-def _note_removed(ctx, key, base):
+def _note_removed(ctx, sid, key, base):
     """Note each test the committed fix removed from its outside test files in key's pass and round, never measured."""
-    head, stages = ctx.git.head(), read_stages(ctx)
-    # not the fix step's stage: a moved fix commits on the stage owning its fix_paths; records hold short commits
-    sid = next((s for s, x in stages.items() if x["record"].get("commit") and head.startswith(x["record"]["commit"])),
-               None)
-    paths = stages[sid]["record"]["attempts"][-1].get("tests_outside", []) if sid else []
+    attempts = read_stages(ctx)[sid]["record"].get("attempts") or [{}]
+    paths = attempts[-1].get("tests_outside", [])
     notes = [{"type": "test", "severity": "should-fix", "stage": sid, "file": t["file"], "line": 0, "action": "note",
               "evidence": f"the fix removed the test {t['name']}", "level": "medium", "by": "driver", "fix_paths": [],
               "removes": []} for t in ctx.gate.measurer.removed_tests(ctx.top, base, paths)]
@@ -304,7 +303,7 @@ def _plan_gap(ctx, steps, found):
 
 
 def _ladder(ctx, fix):
-    """Try the fix, then on as after_fix says: (None when committed, else the reviser's problem lines; at's named)."""
+    """Try the fix, then on as after_fix says: the follow_ups it leads to, [] once committed."""
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
@@ -313,21 +312,22 @@ def _ladder(ctx, fix):
         if verdict == "up" and _same(_fix_pair(ctx, fix, 1, _prompt(ctx, fix, at)), at["pair"]):
             # no step above the top row: decided as after the tries one step up
             verdict, what = review.after_fix({**fix, **at, "tries": 2 * TRIES - 1}, why, at["high"], stages)
-        if verdict in ("fixed", "revise"):
-            return what, at["named"]
+        if verdict == "fixed":
+            return []
+        if verdict == "revise":
+            break
         if verdict == "halt":
             raise Halt("fix-failed", what)
         if verdict == "move":
-            say(f"fix {fix['stage']}: the fix needs {', '.join(at['outside'])}, which {what['stage']} "
-                "owns: fixing there")
-            fix, at = what, _FIRST
-            continue
+            say(f"fix {fix['stage']}: the fix needs {', '.join(at['outside'])}: each finding goes where covered")
+            return review.follow_ups(fix["stage"], what, at["named"])
         up = {"again": at["up"], "up": 1}[verdict] if verdict != "climb" else _rung(ctx, fix, at)
         if up is None:
-            return what, at["named"]
+            break
         say(f"fix {fix['stage']}: {why}; " + {"again": "again on the same pick", "up": "again one step up",
                                               "climb": "up the stage's ladder"}[verdict])
         fix, at = {**fix, "tries": fix["tries"] + 1}, {**at, "up": up}
+    return review.follow_ups(fix["stage"], ([], ("revise", what, fix["keys"])), at["named"])
 
 
 def _prompt(ctx, fix, at):
