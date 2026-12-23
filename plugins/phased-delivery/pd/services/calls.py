@@ -418,7 +418,7 @@ def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found
     held = run_tool(attempts[-1]) if attempts else None
     text = "\n".join(inputs)
     load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
-    request = {**steps, "work": f"{sid.split('.')[0]}:{sid}", "change_lines": load["dims"]["change_lines"],
+    request = {**steps, "work": f"{phase_number(ctx)}:{sid}", "change_lines": load["dims"]["change_lines"],
                "prompt_tokens": prompt_tokens(text)}
     return {**route(ctx, "build", load["needs"], request, held=held), "load": load}
 

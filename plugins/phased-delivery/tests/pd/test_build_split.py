@@ -125,6 +125,7 @@ def test_feed_says_unavailable_once_and_the_split_line_names_its_key(monkeypatch
     monkeypatch.setattr(calls, "read_stages", lambda ctx: {"01.1": {"record": {"attempts": [{"tool": CLAUDE}]}}})
     monkeypatch.setattr(calls, "stage_load", lambda *a: {"needs": {}, "dims": {"change_lines": 1}})
     monkeypatch.setattr(calls, "phase_record", lambda ctx: {"start_commit": "c"})
+    monkeypatch.setattr(calls, "phase_number", lambda ctx: "01")
     monkeypatch.setattr(calls, "prompt_tokens", lambda text: 1)
     run_tools = SimpleNamespace(status=lambda: {
         CLAUDE: tools.ToolStatus(None, None, {}), CODEX: tools.ToolStatus(*next(answers), {})})
