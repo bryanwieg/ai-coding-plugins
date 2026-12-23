@@ -271,9 +271,9 @@ def test_phase_run_keeps_the_users_uncommitted_work(tmp_path, claude_first):
     agent = refused_for_usage(files={"src/user.txt": "agent\n", "notes.txt": "agent\n", "added.txt": "agent\n"},
                               run=["git add src/user.txt"])
     seen = shlex.quote(str(tmp_path))
-    retry = {**HAPPY[1], "run": [f"cp src/user.txt {seen}/entry-user; cp notes.txt {seen}/entry-notes; "
-                                 f"git show :src/user.txt > {seen}/entry-index; "
-                                 f"ls added.txt > {seen}/entry-added 2>/dev/null || true"]}
+    retry = {**HAPPY[1], "run": [(f"cp src/user.txt {seen}/entry-user; cp notes.txt {seen}/entry-notes; "
+                                  f"git show :src/user.txt > {seen}/entry-index; "
+                                  f"ls added.txt > {seen}/entry-added 2>/dev/null || true")]}
     result = drive(repo, [HAPPY[0], agent, retry, *HAPPY[2:]], table=table)
     assert [(tmp_path / f"entry-{x}").read_bytes() for x in ("user", "notes", "index", "added")] == [
         b"user\n", b"mine\n", b"staged\n", b""]

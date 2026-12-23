@@ -141,8 +141,8 @@ def _cut(ctx, writer, extra, removed):
 def _again(extra, tests, after):
     """The ask of a later writer call with extra: the session of the after folder resumed, or a new one for None. A
     new session, one started by a move too, is told the tests, file::name, that the tree holds."""
-    told = [f"- The tree holds these tests of an earlier test-writer call: {', '.join(tests) or 'none'}. Change them in "
-            "place, write none of them a second time, and report them with the ones you add."]
+    told = [(f"- The tree holds these tests of an earlier test-writer call: {', '.join(tests) or 'none'}. Change them in "
+             "place, write none of them a second time, and report them with the ones you add.")]
     if after is None:
         return {**WRITER_ASK, "extra": [*extra, *told]}
     return {**WRITER_ASK, "extra": extra, "moved_extra": told, "session": {"mode": "resume", "after": after}}

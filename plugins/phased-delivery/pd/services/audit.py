@@ -5,6 +5,7 @@ import itertools
 import os
 import shutil
 import tempfile
+from functools import partial
 from types import SimpleNamespace
 
 from pd.data.files import validate
@@ -105,7 +106,7 @@ def _reviewed(ctx, spot: dict) -> CallResult:
     while True:
         folder = call_folder(ctx.work, KIND)
         os.makedirs(folder)
-        result, _ = undone(ctx, lambda: ctx.models.call(KIND, _pass_inputs(spot), None, pair, folder, call_limits()))
+        result, _ = undone(ctx, partial(ctx.models.call, KIND, _pass_inputs(spot), None, pair, folder, call_limits()))
         refusal = tool_refusal(pair["tool"], result.exit, folder)
         if refusal is None:
             return result
