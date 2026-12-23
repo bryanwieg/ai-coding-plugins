@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import refused_for_usage
+from test_run_plan import LEVEL1, base, plan, repo  # noqa: F401  (base and repo are fixtures)
 from test_run_throughs import fake_env, git
 
 from pd.effects.models import Models
@@ -192,3 +194,45 @@ def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch,
     ctx.args = SimpleNamespace(spec=None, design=None)
     got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
     assert got["result"] == result
+
+
+def held(top):
+    """Each file under top, git's own and planning.json left out, to its bytes; then the index."""
+    found = {str(p.relative_to(top)): p.read_bytes() for p in top.rglob("*")
+             if p.is_file() and ".git" not in p.parts and p.name != "planning.json"}
+    return found, git(top, "ls-files", "-s")
+
+
+def test_refused_planning_call_leaves_repository_and_plan_as_they_were(ctx, monkeypatch):
+    top, folder = Path(ctx.top), Path(ctx.plan_dir)
+    (folder / "01-x").mkdir()
+    (folder / "01-x" / "01.1.json").write_text('{"brief": {}}\n')
+    (folder / "spec.md").write_text("the spec\n")
+    (top / "app" / "views.py").write_text("mine\n")
+    before = held(top)
+    charged = []
+    monkeypatch.setattr(ctx.routing, "charge", lambda *a: charged.append(a))
+    step = refused_for_usage(files={"plan/spec.md": "changed\n", "plan/plan.json": "{", "plan/added.md": "added\n",
+                                    "app/views.py": "call\n"}, run=["rm plan/01-x/01.1.json"])
+    ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"], "step": "draft"}
+    [found], argvs = run(ctx, monkeypatch, [step], [ask])
+    assert found["result"] == "moved" and len(argvs) == 1
+    assert held(top) == before
+    runs = json.loads((folder / "planning.json").read_text())["runs"]
+    assert [r["result"] for r in runs] == ["moved"] and len(charged) == 1
+
+
+LOCKED = ["echo call >> app/views.py", "echo new > app/new.py", "git add app/views.py app/new.py",
+          "touch .git/index.lock"]
+COMMITTED = ["echo { > plan/planning.json", "git add -A", "git commit -qm call"]
+
+
+@pytest.mark.parametrize("commands", [LOCKED, COMMITTED], ids=["index-locked", "head-moved"])
+def test_failed_restore_halts_the_planning_run(repo, commands):  # noqa: F811
+    found = plan(repo, [{**LEVEL1, "run": commands}])
+    output = found.stdout + found.stderr
+    assert found.returncode == 10 and "build-error" in output
+    assert len((repo.parent / "steps.json.calls").read_text().splitlines()) == 1
+    if commands == LOCKED:
+        [backup] = (repo / ".git").glob("pd-base-*")
+        assert all(part in output for part in ("app/views.py", "app/new.py", str(backup.resolve())))

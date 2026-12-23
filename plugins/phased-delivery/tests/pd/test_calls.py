@@ -276,3 +276,44 @@ def test_a_call_moved_after_two_stalls_is_rerun_after_a_first_stall_on_the_new_t
     assert [pair["tool"] for pair in ctx.models.pairs] == ["claude-code"] * 2 + ["codex"] * 2
     kept = sorted(p.name.partition("build-01.1")[2] for p in Path(ctx.work).glob("*-build-01.1*"))
     assert kept == ["", ".rejected-1", ".stalled-1", ".stalled-2"]
+
+
+def staged_and_worktree(top):
+    staged = subprocess.run(["git", "-C", str(top), "show", ":a.txt"], check=True, capture_output=True, text=True)
+    return staged.stdout, (top / "a.txt").read_text()
+
+
+@pytest.mark.parametrize("tool, ends", [
+    ("claude-code", ["refused"]), ("codex", ["refused"]), ("claude-code", ["stalled"]),
+    ("claude-code", ["stalled", "stalled"])], ids=["claude-refused", "codex-refused", "stalled", "stalled-twice"])
+def test_refused_or_stalled_call_leaves_the_users_work_as_it_was(tmp_path, monkeypatch, tool, ends):
+    seen = []
+
+    def spoiling(end):
+        def step(folder):
+            top = folder.parents[4]
+            seen.append(staged_and_worktree(top))
+            (top / "a.txt").write_text("call\n")
+            git(top, "add", "a.txt")
+            (top / "a.txt").write_text("after\n")
+            return refused(folder, tool) if end == "refused" else (7, "")
+        return step
+
+    def last(folder):
+        seen.append(staged_and_worktree(folder.parents[4]))
+        return done(folder)
+
+    ctx, top, *_ = make_ctx(tmp_path, monkeypatch, [*map(spoiling, ends), last])
+    (top / "a.txt").write_text("staged\n")
+    git(top, "add", "a.txt")
+    (top / "a.txt").write_text("user\n")
+    other = "codex" if tool == "claude-code" else "claude-code"
+    status = {name: SimpleNamespace(reason=None, until=None) for name in (tool, other)}
+    ctx.tools = SimpleNamespace(status=lambda: status, mark_out=lambda *a: None)
+    monkeypatch.setattr("pd.services.tools.offered_rows", lambda *a: [])
+    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held: (other, {**PAIR["split"], "tool": other}))
+    ctx.routing = SimpleNamespace(route=lambda role, needs, steps, tool: {**PAIR, "tool": tool}, charge=lambda *a: None)
+    split = {**PAIR["split"], "tool": tool}
+    assert calls.call(ctx, ask(), {**PAIR, "tool": tool, "split": split})["exit"] == 0
+    assert seen == [("staged\n", "user\n")] * (len(ends) + 1)
+    assert staged_and_worktree(top) == ("staged\n", "user\n")

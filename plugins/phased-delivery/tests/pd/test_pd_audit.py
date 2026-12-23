@@ -192,6 +192,17 @@ def test_audit_reviews_on_codex_when_claude_cannot_take_calls(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_refused_audit_review_leaves_the_copy_as_it_was(tmp_path, monkeypatch, capsys, claude_first):
+    originals = {"src/report.py": FILES["src/report.py"], "src/many.py": MANY["src/many.py"]}
+    refused = refused_for_usage(files=dict.fromkeys(originals, "overwritten\n"))
+    seen = {"structured": REVIEW, "run": [f"cp {path} {tmp_path / Path(path).name}" for path in originals]}
+    report, tools = reviewed_on(tmp_path, monkeypatch, capsys, claude_first, [refused, seen, {"structured": REVIEW}])
+    assert tools == ["claude-code", "codex", "codex"]
+    assert {path: (tmp_path / Path(path).name).read_text() for path in originals} == originals
+    assert "structure suggestion: split line 4" in report
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
 def test_a_refused_audit_review_runs_again_on_the_other_tool(tmp_path, monkeypatch, capsys, claude_first):
     steps = [refused_for_usage(), {"structured": REVIEW}, {"structured": REVIEW}]
     report, tools = reviewed_on(tmp_path, monkeypatch, capsys, claude_first, steps)
