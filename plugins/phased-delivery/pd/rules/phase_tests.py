@@ -46,7 +46,7 @@ def reviewer_verdicts(report: dict, tests: list[str]) -> dict[str, dict]:
 def drop_test(path: str, text: str, name: str) -> str:
     """text without the Python or Go test function name, its selector after the path, with the blank lines before it.
     A bare name no top-level Python function has is that of the one method so named. ValueError when text defines no
-    such test or several such methods."""
+    such test or several that name could select."""
     span = _python_span if path.endswith(".py") else _go_span
     (first, last), filler = span(path, text, name)
     lines = text.splitlines(keepends=True)
@@ -70,7 +70,7 @@ def _python_test(path, tree, name):
     """The function of tree that name selects."""
     found = [(q.replace(".", "::"), node) for q, node in defs(tree.body, "") if not isinstance(node, ast.ClassDef)]
     exact = [node for q, node in found if q == name]
-    matches = exact[:1] or [node for q, node in found if q.split("::")[-1] == name]
+    matches = exact or [node for q, node in found if q.split("::")[-1] == name]
     if len(matches) != 1:
         raise ValueError(f"{path} defines {'several tests' if matches else 'no test'} {name}")
     return matches[0]
