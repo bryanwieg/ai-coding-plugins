@@ -460,9 +460,9 @@ def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> 
 
 def _preference(ctx, role, pin):
     if pin is not None:
-        key = PIN_KEYS[role]
-        tool = pin_tool(tool_rows(ctx), pin)
-        if tool is None:
+        key, rows = PIN_KEYS[role], tool_rows(ctx)
+        tool = pin_tool(rows, pin)
+        if tool is None and any(rows.values()):  # with no row at all, the tool choice halts with the fixes
             raise Halt("build-error", f"route: {key} {pin!r} is not an offered row")
         return key, tool
     tool = ctx.settings.get("build_tool") if role == "build" else None

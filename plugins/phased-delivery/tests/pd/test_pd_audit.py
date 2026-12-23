@@ -167,6 +167,12 @@ def test_matches_audit(tmp_path, monkeypatch):
         reset()
         code, report = pd_audit("--repo", str(repo), *args)
         assert (code, values(report)) == (expected[0], values(expected[1])), args
+    unusable = tmp_path / "unusable.json"  # no tool offers a row, so no tool is run
+    unusable.write_text(json.dumps({"tool": "claude-code", "subagent_model_choice": "allowed",
+                                    "models": [{"id": "unlisted", "efforts": ["high"]}]}))
+    code, report = pd_audit("--repo", str(repo), "--hotspots", "1", "--review", "--available", str(unusable), *review[3:])
+    line = next(line for line in report.splitlines() if "not reviewed (no-tool" in line)
+    assert code == 0 and str(unusable) in line and "models.md" not in line and "models-available.json" not in line
     assert git(repo, "status", "--porcelain", "--ignored") == status
 
 

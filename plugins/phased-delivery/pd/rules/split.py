@@ -54,9 +54,9 @@ def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> 
     return f"{line}; kept" if split["kept"] else line
 
 
-def unavailable_line(tool: str, reason: str, until: float | None) -> str:
+def unavailable_line(tool: str, reason: str, until: float | None, fix: str | None) -> str:
     line = f"{tool} unavailable: {reason}"
-    return f"{line}{_returns(until, '; ')}; fix: {UNAVAILABLE[tool][reason].fix}"
+    return f"{line}{_returns(until, '; ')}; fix: {fix or UNAVAILABLE[tool][reason].fix}"
 
 
 def moved_line(label: str, tool: str, reason: str, until: float | None, pair: dict) -> str:

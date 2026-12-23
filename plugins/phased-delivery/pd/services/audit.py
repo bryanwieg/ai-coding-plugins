@@ -94,6 +94,7 @@ def _context(tmp: str, copy: str, offered: tuple[str, str]) -> SimpleNamespace:
     os.makedirs(work)
     clock = Clock()
     runner, tools = Runner(clock), RunTools(held, table, work, clock)
+    tools.fix_file, tools.fix_picks = available, False  # held is deleted with the audit, and it takes no models.md
     return SimpleNamespace(plan_dir=plan, work=work, clock=clock, git=Git(copy, runner),
                            models=Models(runner, clock, copy), tools=tools,
                            routing=Routing(plan, plan, table, False, work, tools))

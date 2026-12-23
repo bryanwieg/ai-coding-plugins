@@ -56,8 +56,20 @@ choice, or from its newest session log when the server gives none.
 | `exhausted` | a call was refused for usage | at the window's reset | wait for the reset | wait for the reset |
 | `at-limit` | a window is 95 percent used or more | at the window's reset | wait for the reset | wait for the reset |
 | `stalled` | a call stalled twice and the other tool was not out | after 15 minutes | read the call's stall.md | read the call's stall.md |
-| `no-row` | `models-available.json` offers no standard row of the tool | at a later reading | none | none |
+| `no-row` | `models-available.json` offers no standard row of the tool | at a later reading | see below | see below |
 | `sandbox` | Codex's own sandbox cannot start | with the run | does not occur | CODEX_BUILD_SANDBOX=danger-full-access |
+
+The fix of `no-row` is built for the run. It names the tool and the
+available file, and says one of these:
+
+- no entry or no file: add the entry with `select-models.py available`;
+- an entry with no standard row of the table: correct the model id or `match`
+  and effort, within what the account and session allow;
+- input that fails validation: correct what the error it carries names.
+
+Its commands hold the real paths, and `--table` when the run's table is not
+the plugin's. It then writes `models.md` beside the available file, except in
+the audit, and says to rerun the stopped command.
 
 A refusal for usage holds its tool until the reset when that is a finite time
 still to come, else for 15 minutes; a later refusal or reading may move the
@@ -96,7 +108,8 @@ among its windows 95 percent used or more, and is unknown when there is none.
 ## The user's switches
 
 - `AI_CLAUDE=off` and `AI_CODEX=off` each put that tool out. The drivers then
-  never run it, not for a reading either. The switch wins over a pin and
+  never run it, not for a reading either, and `select-models.py available`
+  does not ask it for its version. The switch wins over a pin and
   `build_tool`.
 - `build_tool` in `build.json` names the preferred tool of builds and fixes.
 - `CODEX_BUILD_SANDBOX` is the sandbox of Codex's calls: `workspace-write` by

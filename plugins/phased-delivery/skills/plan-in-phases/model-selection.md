@@ -367,8 +367,13 @@ python3 scripts/select-models.py <plan>/models-available.json --out <plan>/model
 `available` adds an entry, built from the table's rows, for each tool the
 file lacks, so a tool's rows are offered without a session of that tool
 listing them. Its `tool_version` is what the tool's `--version` prints (`unknown`
-when the tool cannot run) and its `looked_up_from` names the table. A tool
-with no entry offers no row.
+when the tool cannot run or is switched off by `AI_CLAUDE=off` or
+`AI_CODEX=off`, which also keeps its command from starting) and its
+`looked_up_from` names the table. A tool with no entry offers no row.
+
+A driver that finds no usable row for a tool gives these two commands with
+their real paths as its fix, `available` only for a missing entry, since it
+keeps existing entries; see "When a tool is out" in [codex.md](codex.md).
 
 What the code enforces, so the agent does not:
 

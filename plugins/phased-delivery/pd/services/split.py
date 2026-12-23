@@ -50,14 +50,15 @@ def _say_unavailable(ctx, statuses):
     for tool, status in statuses.items():
         key = tool, status.reason
         if status.reason not in (None, "off") and key not in said:
-            say(unavailable_line(tool, status.reason, status.until))
+            say(unavailable_line(tool, status.reason, status.until, status.fix))
             said.add(key)
     ctx.unavailable_said = said
 
 
 def _wait_for_tool(clock, statuses):
     until = min((status.until for status in statuses.values() if status.until is not None), default=None)
-    detail = " | ".join(unavailable_line(tool, status.reason, status.until) for tool, status in statuses.items())
+    detail = " | ".join(unavailable_line(tool, status.reason, status.until, status.fix)
+                        for tool, status in statuses.items())
     if until is None:
         raise Halt("no-tool", detail)
     if until <= clock.now():
