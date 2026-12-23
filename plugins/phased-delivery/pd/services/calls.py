@@ -39,7 +39,7 @@ PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "plan": "plan_pair"
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
                           "test-reviewer"})
-REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records apart, and nothing else
+REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
 REVIEWS = ("conformance", "structure", "test-reviewer")  # the kinds whose calls may leave nothing changed
 
 
@@ -80,7 +80,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
     tool is not out, is undone and rerouted, starting a new session if one was requested.
     Raises Halt stalled, no-tool, record-changed when the call changed a record, or build-error: final for a
-    baseline that failed or an edit of unclear ownership, else for a reviser that changed the repository."""
+    baseline that failed or an edit of unclear ownership, else for a reviser that changed build.json or the repository."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
@@ -102,8 +102,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         raise Halt("record-changed",
                    f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     if protected and ask["kind"] in REVISERS:
-        raise Halt("build-error", f"the {ask['label']} call changed files outside the plan, now put back: "
-                                  f"{', '.join(protected)}")
+        raise Halt("build-error", f"the {ask['label']} call changed files it may not, now put back: {', '.join(protected)}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     pair = job["pair"]
@@ -138,14 +137,14 @@ def fork_ask(ctx, sid: str, pair: dict) -> dict:
 def _reported(ask, result, folder):
     """The call's report fields: a schema kind's exit-0 output checked where it enters, report.json and report.md
     written for an accepted one, exit 1 and the stderr line naming report.json otherwise; no report for any other
-    kind or a call cut short."""
+    kind or a call cut short. Faults in new_files are the review's to answer: it calls again, told them."""
     if ask["kind"] not in SCHEMA_KINDS or result.exit != 0:
         return {"report": None}
     output = result.structured
     if output is None:
         return {"exit": 1, "report": None,
                 "stderr": f"the {ask['label']} call exited 0 without its structured report (report.json)"}
-    problems = validate(output, call_schema(ask["kind"]))
+    problems = [p for p in validate(output, call_schema(ask["kind"])) if not p[0].startswith("/new_files")]
     if problems:
         field, problem = problems[0]
         return {"exit": 1, "report": None,
@@ -226,7 +225,8 @@ def _unowned(ctx, kind, paths):
     changed, recorded, preexisting = paths
     outside = scope(changed, {"files": []}, False, [], plan_rel(ctx))[0]
     if kind in REVISERS:
-        return outside, outside
+        barred = [p for p in changed if p in outside or p == os.path.join(plan_rel(ctx), "build.json")]
+        return barred, barred
     if kind == "test-reviewer":
         return changed, changed
     users = [p.rstrip("/") for p in preexisting]

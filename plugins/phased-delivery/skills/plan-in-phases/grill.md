@@ -17,6 +17,8 @@ on what the user means, not on what the documents happen to say.
   failure behavior, what is out of scope, how success is judged, what
   existing behavior and data must keep working, and anything the code shows
   differs from the design.
+- Ask for the smallest version of the change: the one with the fewest new
+  parts that still gives every outcome the user needs. Record what is left out.
 - Do not ask about what the planner decides (file layout, stage split,
   internal structure) unless the spec or design constrains it.
 

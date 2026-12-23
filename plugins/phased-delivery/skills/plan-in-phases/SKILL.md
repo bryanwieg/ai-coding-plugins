@@ -234,6 +234,11 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   id with its verdict and reason, and each new finding's id with its
   evidence. Read the problems or findings, settle their cause with the user
   in the spec, the design or `plan.json`, and rerun.
+- **Raising a limit:** after a `questions` halt or a `size-limit` problem, and
+  only when the user approves the larger plan, record the answer in the spec,
+  write only the approved keys into `build.json` and rerun: `plan_limits`
+  (`new_code_files`, `decisions`, `phase_new_code_files`, `phase_contracts`),
+  or `limits.file_lines` for a file's length.
 - **`models-stale`, `build-error`, `no-tool`, `stalled`, `review-capped`:** as
   implement-in-phases' halt table says; they mean the same here.
 

@@ -558,11 +558,10 @@ the class. The default limits are:
 | `returns` (values a return hands back) | 4 |
 | `file_lines` | 500 |
 
-A value up to 1.25 times its limit is `low`, up to 1.5 times `medium`,
-beyond that `high`; growth of a file is `medium` and growth of a function
-one level above its value's. A high finding (or medium, under `fail_level`
-`medium`) fails the stage gate like a failed check; `checks` prints each finding on stderr as `[measure-NN.n-script]
-<finding JSON>` and `record` keeps them on the attempt as `measured`.
+A high finding (or medium, under `fail_level` `medium`) fails the stage gate
+like a failed check; `checks` prints each finding on stderr as
+`[measure-NN.n-script] <finding JSON>` and `record` keeps them on the attempt
+as `measured`.
 
 The practice settings come from two optional files: the repository's
 registry `.phased-delivery/helpers.json` and the plan's `build.json`, whose
@@ -596,17 +595,10 @@ the test writer's files (see The phase driver).
 stage gate: with `medium`, each medium finding counts as high.
 
 A helper names a shared function the project wants used: code outside the
-helper's interface file and its `exempt` globs that matches a `forbid`
-pattern is a high `forbidden` finding, and the builder's context pack lists
-the helpers. An invalid file stops run-phase with exit 2 and is an error in
-plan-check, which also warns when a stage's files are already past a limit.
-
-No agent grants itself an exception: there are no waiver comments. The only
-way past a limit is a brief's `allow` entry, written by a planner, which
-lets one metric up to a `value` at one `where` (`path:function`, or the path
-for `file_lines`) and must cite, in `cites`, the contract or external
-interface that forces it (stage.schema.json, `allow`). `forbidden` findings
-are never allowed.
+helper's interface file and its `exempt` globs that matches a `forbid` pattern
+is a high `forbidden` finding, and the builder's context pack lists the
+helpers. An invalid file stops run-phase with exit 2 and is an error in
+plan-check.
 
 ### New test cases
 
@@ -1111,27 +1103,27 @@ functions. It runs
 python3 plugins/phased-delivery/scripts/audit.py --repo DIR [--hotspots N] [--review --available PATH] [--no-lint] [--out PATH]
 ```
 
-which measures every listed non-test `.py` and `.go` file, plus each file a
-registry `linters` glob matches, as new code (every line counts as new) with
-the repository's registry, ranks hotspots (a function, or a file for
-file-level findings) by their findings weighted low 1, medium 3, high 9,
-and with `--review` has the structure reviewer suggest refactors
-for the top 10 (`--hotspots N`), each on a temporary copy of the files. Each
-hotspot review runs on the [chosen tool](#choosing-the-tool), and a refused one
-moves to the other. When no tool is left and neither has a time it returns at,
-the remaining hotspots are noted as not reviewed. The
-report has `## Hotspots`, `## Findings` by file, `## Not measured` and
-`## Helper candidates`, which lists each module (a `.py` file or Go package
-directory) imported by 3 or more non-test files outside its own directory that
-no registry helper's `interface.where` names and no `reference` glob matches,
-with its importers and a draft registry entry. A linter command can be any
-program, so the skill shows the user each registry `linters` entry's `files` and
-`command` first and passes `--no-lint` unless the user agrees; `--no-lint` starts
-no linter and leaves out the files only a `linters` glob adds. The skill saves it to
+which measures the repository's code as new code (every line counts as new)
+with the repository's registry, ranks hotspots (a function, or a file for
+file-level findings) by their findings weighted low 1, medium 3, high 9, and
+with `--review` has the structure reviewer suggest refactors for the top 10
+(`--hotspots N`), each on a temporary copy of the files. Each hotspot review
+runs on the [chosen tool](#choosing-the-tool), and a refused one moves to the
+other. When no tool is left and neither has a time it returns at, the
+remaining hotspots are noted as not reviewed. The report has `## Hotspots`,
+`## Findings` by file, `## Not measured` and `## Helper candidates`, which
+lists each module (a `.py` file or Go package directory) imported by 3 or more
+non-test files outside its own directory that no registry helper's
+`interface.where` names and no `reference` glob matches, with its importers
+and a draft registry entry. A linter command can be any program, so the skill
+shows the user each registry `linters` entry's `files` and `command` first and
+passes `--no-lint` unless the user agrees; `--no-lint` starts no linter. The
+skill saves it to
 `${XDG_CONFIG_HOME:-~/.config}/phased-delivery/assessments/<repo>/audit-<YYYY-MM-DD>.md`.
-It reports only: it never edits, commits or plans in the repository.
-The command runs `pd` (`python3 -m pd.cli.audit`). `audit.py` exits 0 even with high findings, and 2 on an invalid registry, an
-`--out` inside the repository, or a `--repo` not in a git repository.
+It reports only: it never edits, commits or plans in the repository. The
+command runs `pd` (`python3 -m pd.cli.audit`). `audit.py` exits 0 even with
+high findings, and 2 on an invalid registry, an `--out` inside the repository,
+or a `--repo` not in a git repository.
 
 ## Use
 

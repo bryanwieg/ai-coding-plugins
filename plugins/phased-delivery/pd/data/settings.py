@@ -2,11 +2,13 @@
 
 Each file is optional: {helpers: [{name, rules, forbid: [regex], interface?: {where, shows},
 exempt?: [glob]}], limits: {statements|nesting|branches|params|file_lines: int > 0},
-premium_reviser?: bool, driver_briefs?: bool, reference?: [glob], check_rules?: [{files: glob, tests: path}],
+plan_limits?: {a key of PLAN_LIMITS: int > 0}, premium_reviser?: bool, driver_briefs?: bool,
+reference?: [glob], check_rules?: [{files: glob, tests: path}],
 linters?: [{files: glob, command: [str], level?: low|medium|high}]}. build.json's
 helpers override the registry's by name and key, its limits by key; reference globs of both files apply:
 files the measurer never compares a change against (duplicates), such as the old code a
-rewrite keeps beside it. Both files' check_rules apply: a stage editing a path matching files (fnmatch,
+rewrite keeps beside it. Only build.json's plan_limits count: the user approves them for one plan.
+Both files' check_rules apply: a stage editing a path matching files (fnmatch,
 `*` crosses `/`) needs a check naming tests. Both files' linters apply, build.json's entry replacing the
 registry's with the same files; level defaults to medium.
 """
@@ -18,19 +20,22 @@ import re
 from . import files
 
 LIMIT_KEYS = ("statements", "nesting", "branches", "params", "returns", "file_lines")
+PLAN_LIMITS = {"new_code_files": 8, "decisions": 16, "phase_new_code_files": 3, "phase_contracts": 14}
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:
-    """{helpers, limits, premium_reviser, driver_briefs, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
+    """{helpers, limits, plan_limits, premium_reviser, driver_briefs, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
+    plan_limits = {}
     if plan_dir is not None:
         found.append(_read(os.path.join(plan_dir, "build.json")))
+        plan_limits = found[-1].get("plan_limits", {})
     helpers, limits = {}, {}
     for settings in found:
         for helper in settings.get("helpers", []):
             helpers[helper["name"]] = {**helpers.get(helper["name"], {}), **helper}
         limits.update(settings.get("limits", {}))
-    return {"helpers": list(helpers.values()), "limits": limits,
+    return {"helpers": list(helpers.values()), "limits": limits, "plan_limits": {**PLAN_LIMITS, **plan_limits},
             "reference": list(itertools.chain.from_iterable(f.get("reference", []) for f in found)),
             "check_rules": list(itertools.chain.from_iterable(f.get("check_rules", []) for f in found)),
             "linters": _merge_linters(found),
@@ -56,7 +61,8 @@ def _read(path):
     data = files.load_json(path)
     if not isinstance(data, dict):
         raise ValueError(f"{path}: not a JSON object")
-    _check_limits(path, data.get("limits", {}))
+    _check_limits(path, "limits", data.get("limits", {}), LIMIT_KEYS)
+    _check_limits(path, "plan_limits", data.get("plan_limits", {}), PLAN_LIMITS)
     helpers = data.get("helpers", [])
     if not isinstance(helpers, list):
         raise ValueError(f"{path}: helpers must be a list")
@@ -75,14 +81,14 @@ def _read(path):
     return data
 
 
-def _check_limits(path, limits):
+def _check_limits(path, name, limits, keys):
     if not isinstance(limits, dict):
-        raise ValueError(f"{path}: limits must be an object")
+        raise ValueError(f"{path}: {name} must be an object")
     for key, value in limits.items():
-        if key not in LIMIT_KEYS:
-            raise ValueError(f"{path}: limits.{key} is not one of {', '.join(LIMIT_KEYS)}")
+        if key not in keys:
+            raise ValueError(f"{path}: {name}.{key} is not one of {', '.join(keys)}")
         if type(value) is not int or value <= 0:
-            raise ValueError(f"{path}: limits.{key} must be an integer > 0")
+            raise ValueError(f"{path}: {name}.{key} must be an integer > 0")
 
 
 def _check_rules(path, rules):

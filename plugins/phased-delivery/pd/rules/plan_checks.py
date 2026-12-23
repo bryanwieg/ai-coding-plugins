@@ -1,10 +1,12 @@
 """The checks of a whole plan: plan.json and what its stage files say to each other."""
 import collections
+import itertools
 import re
 
 from pd.data.plan import is_test
 from pd.data.records import stage_status
 from pd.rules.citations import WHERE
+from pd.rules.load import is_code
 from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import brief_items, build_positions, outcome_rows, registry
 from pd.rules.stage_checks import problem
@@ -18,6 +20,8 @@ WEIGHTS = {"under 30": 0.5, "30-150": 2, "over 150": 5}  # an edited file's; a c
 STAGE_BUDGET = 12
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
 LEVELS = ["skeleton", "interfaces", "internals", "tests", "integration", "docs"]
+SIZE_LABELS = {"new_code_files": "new code files in the plan", "decisions": "decisions in the plan",
+               "phase_new_code_files": "new code files in the phase", "phase_contracts": "contracts provided in the phase"}
 
 
 def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None, suite: str) -> list[dict]:
@@ -41,6 +45,28 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
             + _plan_shapes(plan) + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
             + _phase_depends(plan, stages, contracts) + kinds + _tests_stages(plan, stages, pos)
             + _outcome_tests(plan, stages, pos))
+
+
+def plan_size_problems(plan: dict, stages: dict, scope: str | None, limits: dict) -> list[dict]:
+    """The `size-limit` errors of the plan and its phases, each naming the count and the limit; limits is
+    load_settings()'s plan_limits. A phase counts once as plan.json declares it and once as all its stage files do."""
+    planned = itertools.chain.from_iterable(ph.get("files", []) for ph in plan["phases"])
+    counts = [(F, "decisions", "decisions", len(plan["decisions"])),
+              (F, "phases", "new_code_files", _new_code_files(planned))]
+    for ph in [ph for ph in plan["phases"] if scope in (None, ph["phase"])]:
+        n = ph["phase"]
+        own = {sid: s for sid, s in stages.items() if s["phase"] == n}
+        staged = f"{ph['dir']}/phase.json"
+        counts += [(F, n, "phase_new_code_files", _new_code_files(ph.get("files", []))),
+                   (F, n, "phase_contracts", len(ph.get("provides", []))),
+                   (staged, n, "phase_new_code_files", _new_code_files(f for _, f in brief_items(own, "files"))),
+                   (staged, n, "phase_contracts", len(list(brief_items(own, "provides"))))]
+    return [problem(file, where, "size-limit", f"{count} {SIZE_LABELS[key]}, over the limit of {limits[key]}")
+            for file, where, key, count in counts if count > limits[key]]
+
+
+def _new_code_files(files):
+    return len({f["path"] for f in files if f["action"] == "create" and is_code(f["path"])})
 
 
 def _quick(plan, stages):

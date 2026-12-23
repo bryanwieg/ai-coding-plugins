@@ -243,6 +243,19 @@ def refused_build_is_undone(tmp_path, refused, why):
     assert all(f"+++ b/{p}" in patch.read_text() for p in refused)
 
 
+def test_a_reviser_cannot_change_the_plans_settings(tmp_path):
+    """A prepare call that raises a limit in build.json has the file put back and halts the phase."""
+    repo = make_repo(tmp_path)
+    settings = repo / PLAN_DIR / "build.json"
+    before = settings.read_bytes()
+    raised = json.dumps({**BUILD, "plan_limits": {"phase_new_code_files": 4}})
+    prepare = {"files": {PLAN_DIR + "/build.json": raised},
+               "structured": revise_report("revised", PLAN_DIR + "/build.json")}
+    drive(repo, [prepare, *HAPPY[1:]])
+    assert halt(repo)[0] == "build-error"
+    assert settings.read_bytes() == before
+
+
 def test_attempt_adding_a_test_fails(tmp_path):
     """A fix or build that adds a test case, even in a test file it may change, fails the gate, and a build so refused
     is undone before its retry."""

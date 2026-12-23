@@ -14,6 +14,7 @@ Inputs:
 - Stage kinds in this phase: `<levels, such as interfaces, internals, or "none">`
 - Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (build.json's suite, which the driver ran once on the built phase)
 - Tests the phase changed or removed: one nested bullet per existing test, `file::name (changed)` or `file::name (removed)`, or `none`
+- New code files: one nested bullet per code file (no test, documentation or data file) the phase's commits added, or `none`
 - The phase's `phase.md`: the phase and every stage brief, as rendered for this review; do not read it again
 - The context pack of every stage of the phase, each excerpt once, with the changes since the phase began, without Helpers and Headroom, and the handoffs of earlier calls
 
@@ -99,7 +100,7 @@ types below are the same for every kind.
 | `test` | an existing test the phase changed fails, is flaky, or was weakened or deleted where the brief's behaviour change does not explain it; a test that a `tests` stage's brief lists and the built code lacks, or one that was weakened or deleted; a test listed under `Tests the phase changed or removed` that the brief's behaviour and its failed check do not explain | a missing test that no stage brief lists: builders write none, and tests are optional, so a phase or an outcome with no test is no finding; a test you would structure differently |
 | `assumption` | a phase assumption is false in the built code; say in `evidence` which later phase or earlier architecture it affects | |
 | `rule` | a project rule or limit is broken; the diff breaks an entry of the file named by `- Conventions:` | |
-| `unneeded-code` | an option or wrapper no brief asks for | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the code-reviewer pass and the stage gate's measurer cover those |
+| `unneeded-code` | an option or wrapper no brief asks for; a new code file you answer `merge` | code nothing calls, a function over a measured limit, a function that only forwards its call, or logic that duplicates existing code: the code-reviewer pass and the stage gate's measurer cover those |
 
 ## Report
 
@@ -148,6 +149,10 @@ writes:
     whose paths lie in another stage's files to that stage, or to the
     reviser when no one stage owns them.
 - `verdict`: `ready` when no finding is `blocking`, otherwise `not-ready`.
+- `new_files`: one answer per path under `New code files`, `[]` for none; `verdict` is `needed` when a requirement
+  cannot be met without the file (give that `requirement` and the `closest_file`, the other existing file whose purpose
+  is nearest, relative to the repository), else `merge`: its content belongs in an existing file (give in `finding` the
+  0-based index of your `blocking` `unneeded-code` finding on that `file`). The other fields are null.
 
 - `handoff`: at most 50 lines: the phase's pruned summary of the handoffs
   in your inputs, for the phases that depend on it. Keep what holds for

@@ -48,7 +48,10 @@ def test_a_stage_failing_the_measure_twice_goes_to_the_reviser(tmp_path):
     revised = {"brief": {PHASE + "/01.2.json": {"revision": 2}},
                "structured": {**revise_report("revised", PHASE + "/01.2.json"), "decision_confirmed": None}}
     small = {"files": {"src/two.py": "x = 1\n"}, "structured": build_report("src/two.py")}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, big, big, revised, small, REVIEW, *PRACTICE],
+    needed = {"file": "src/two.py", "verdict": "needed", "requirement": "O1", "closest_file": "src/base.txt",
+              "finding": None}
+    review = {"structured": {**REVIEW["structured"], "new_files": [needed]}}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, big, big, revised, small, review, *PRACTICE],
                    table=PLUGIN / "models.json")
     record = read(repo, "phase.json")["record"]
     assert (result.returncode, record.get("halt")) == (0, None), result.stdout + result.stderr

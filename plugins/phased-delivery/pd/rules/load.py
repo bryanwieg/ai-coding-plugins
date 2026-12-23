@@ -13,6 +13,7 @@ from pd.data.plan import is_test
 
 MIDPOINTS = {"under 30": 15, "30-150": 90, "over 150": 200}
 DOCS = (".md", ".rst", ".txt")
+DATA = (".json", ".csv", ".yaml", ".yml", ".lock")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 SUBTLE = {"concurrency", "ordering", "format", "trust_boundary"}  # .ai-scratchpad/reasoning-items.py imports it
 SECURITY = {"secrets", "permissions"}
@@ -22,6 +23,11 @@ CONCERNS = ("retires", "ordering", "security", "behaviours", "untested")  # the 
 SHARED_TARGET = 3  # behaviour items on one target that make it a concern
 PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of at least 1; 224 build tries showed
 # no drop in acceptance up to 25000 (about 17000 of setup comes on top of the estimate)
+
+
+def is_code(path: str) -> bool:
+    """True for a path that is no test, documentation or data file, in any language."""
+    return not is_test(path) and not path.endswith(DOCS + DATA)
 
 
 def module_of(path: str) -> str:

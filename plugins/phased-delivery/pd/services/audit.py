@@ -16,7 +16,9 @@ from pd.effects.usage import tool_refusal
 from pd.measure import git, measure
 from pd.measure.helper_candidates import helper_candidates
 from pd.measure.lint import linted_by
+from pd.measure.text import text_of
 from pd.render.audit import finding_line
+from pd.rules.load import is_code
 from pd.services.calls import call_folder, call_limits, reroute, route
 from pd.services.models import Routing
 from pd.services.planner_call import undone
@@ -33,8 +35,9 @@ def audit(top: str, settings: dict, hotspots: int, offered: tuple[str, str] | No
     """{findings, not_measured, hotspots, reviews, candidates}: reviews only with offered, the paths of the
     available file and the models table, one list of lines per hotspot."""
     listed = _listed(top)
-    # a file only a linters glob matches is measured too, so measure() lints it
-    paths = [p for p in listed if not is_test(p) and (p.endswith((".py", ".go")) or linted_by(p, settings["linters"]))]
+    # a document or data file only a linters glob matches is measured too, so measure() lints it
+    paths = [p for p in listed if not is_test(p) and (p.endswith((".py", ".go")) or linted_by(p, settings["linters"])
+                                                      or (is_code(p) and text_of(os.path.join(top, p)) is not None))]
     # The empty tree: every path is absent at the base, so each file is measured as new.
     empty = git(top, "hash-object", "-t", "tree", os.devnull).strip()
     result = measure(top, empty, paths, settings, {"allow": [], "contract_paths": []})

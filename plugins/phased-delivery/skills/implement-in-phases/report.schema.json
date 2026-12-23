@@ -20,7 +20,16 @@
     "deviations": {"type": "array", "items": {"type": "string"}},
     "handoff": {"type": "array", "items": {"type": "string"}},
     "process": {"type": ["string", "null"]},
-    "findings": {"type": "array", "items": {"$ref": "#/definitions/finding"}}
+    "findings": {"type": "array", "items": {"$ref": "#/definitions/finding"}},
+    "new_files": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                                           "required": ["file", "verdict", "requirement", "closest_file", "finding"],
+                                           "properties": {
+                                             "file": {"type": "string", "description": "Free text: the new code file's path"},
+                                             "verdict": {"enum": ["needed", "merge"]},
+                                             "requirement": {"type": ["string", "null"],
+                                                             "description": "Free text: the requirement that needs the file, for the user to read"},
+                                             "closest_file": {"type": ["string", "null"], "description": "Free text: the closest existing file's path"},
+                                             "finding": {"type": ["integer", "null"], "minimum": 0}}}}
   },
   "kinds": {
     "build": {"type": "object", "additionalProperties": false,
@@ -59,6 +68,7 @@
                     "required": ["verdict", "findings", "handoff", "process"],
                     "properties": {"verdict": {"enum": ["ready", "not-ready"]},
                                    "findings": {"$ref": "#/definitions/findings"},
+                                   "new_files": {"$ref": "#/definitions/new_files"},
                                    "handoff": {"$ref": "#/definitions/handoff"},
                                    "process": {"$ref": "#/definitions/process"}}},
     "structure": {"type": "object", "additionalProperties": false,
