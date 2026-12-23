@@ -20,6 +20,7 @@ from itertools import chain
 from pd.data.files import json_object, save_json
 from pd.data.strict import strict_schema, without_added_nulls
 from pd.effects import stream_reads
+from pd.effects.shell import Command, parse_commands, word_paths
 from pd.effects.system import Proc
 
 UNKNOWN = "unknown"  # as pd.effects.models holds it; that module imports this one
@@ -95,23 +96,17 @@ def _fits(parts: list[str], wanted: list[str]) -> bool:
     return len(parts) >= len(wanted) and all(map(fnmatchcase, parts, wanted))
 
 
-def _words(command: str) -> list[str]:
-    """The pieces of a shell command between blanks, quotes and operators, so that the path in `sh -c "cat x"`, `<x`
-    or `--file=x` is one, and its quoted words that hold a blank; ~ and variables expanded."""
-    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lex.whitespace_split, lex.commenters = True, ""
-    try:
-        whole = [w for w in lex if re.search(r"\s", w)]
-    except ValueError:  # an open quote: the pieces alone
-        whole = []
-    pieces = re.findall(r"[^\s'\"`;&|<>(),=:]+", command)
-    return [os.path.expanduser(os.path.expandvars(w)) for w in dict.fromkeys([*whole, *pieces])]
+def _expanded(text: str) -> str:
+    """text with variables and `~` expanded, as a shell or a script may."""
+    home = r"(?<![^\s'\"=<>;&|(])~[\w.-]*"
+    return re.sub(home, lambda m: os.path.expanduser(m[0]), os.path.expandvars(text))
 
 
-def _named(words: list[str], place: str) -> list[str]:
-    """The path each word is from place, and each path a glob among them finds."""
-    found = chain.from_iterable(glob.glob(w, root_dir=place) or [w] for w in words)
-    return [os.path.normpath(os.path.join(place, x)) for x in found]
+def _named(command: Command, place: str) -> list[str]:
+    """The paths, from place, of command's words and redirections."""
+    words = (*command.words, *command.reads, *command.writes)
+    expanded = (w._replace(text=_expanded(w.text), glob=w.glob and _expanded(w.glob)) for w in words)
+    return [*chain.from_iterable(word_paths(w, place) for w in expanded)]
 
 
 def _printed(line: str, place: str, barred: tuple) -> list[str]:
@@ -126,17 +121,19 @@ def _printed(line: str, place: str, barred: tuple) -> list[str]:
 def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
     """The barred paths, absolute, that a command item names or that a line of its output begins with;
     from a folder it moves to, only those that exist, as any word or line would make a path there."""
-    # shortcut: a folder reached by two cd's in a row, or given to codex as the command's working folder, which its
-    # events do not show, is not followed; follow it when codex reports it
+    # shortcut: a folder given to codex as the command's working folder, which its events do not show, is not
+    # followed; follow it when codex reports it
     command = _bare(str(item.get("command") or ""))
-    words = _words(command)
-    moves = re.findall(r"\bcd\s+['\"]?([^\s'\";&|()]+)", command)
     top = os.path.abspath(repo)
-    places = [top, *(os.path.join(top, os.path.expanduser(os.path.expandvars(x))) for x in moves)]
+    # as written, a value with blanks or quotes stays in its word; expanded, a `cd` or a wrapper can use it
+    texts = dict.fromkeys((command, _expanded(command)))
+    parsed = [*chain.from_iterable(parse_commands(x, top) for x in texts)]
+    places = dict.fromkeys([top, *(c.folder for c in parsed if c.folder)])
     lines = dict.fromkeys(str(item.get("aggregated_output") or "").splitlines())
     found = []
     for place in places:
-        named = [p for p in _named(words, place) if _is_barred(p, barred) or _is_barred(os.path.realpath(p), barred)]
+        words = chain.from_iterable(_named(c, place) for c in parsed if place in (top, c.folder))
+        named = [p for p in words if _is_barred(p, barred) or _is_barred(os.path.realpath(p), barred)]
         printed = chain.from_iterable(_printed(line, place, barred) for line in lines)
         found = [*found, *(p for p in (*named, *printed) if place == top or os.path.lexists(p))]
     return found

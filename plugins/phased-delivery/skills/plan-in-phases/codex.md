@@ -90,6 +90,35 @@ the weekly reset included. When neither has one, the driver halts `no-tool`
 with each tool's reason and fix; apply one, then rerun. The audit notes its
 remaining hotspots as not reviewed instead.
 
+## What a call may not read
+
+A planning call may not read the call folders, the kept layer sessions or its
+run's transcripts. Claude's Read deny rules bar them. A Codex call is instead
+checked from the commands it reports, after they ran, and may not read Codex's
+session logs either. A command that names a denied path, itself or through a
+symlink, or prints a line that begins with one rejects the call. A rejection
+undoes the call's edits and cannot take back what was seen. This is not
+filesystem isolation.
+
+The check reads these forms, and runs none of them:
+
+- words in adjacent quoted, unquoted and escaped parts, option values as in
+  `--file=x`, and redirections;
+- unquoted wildcards, which are expanded; a quoted wildcard stays literal;
+- `~` and the variables the driver's environment holds;
+- the script of `sh`, `bash`, `dash`, `ksh` or `zsh` given right after `-c` or
+  `-lc`, the shell Codex wraps a command in included;
+- in text it cannot settle, such as the script of `python -c`, each quoted
+  fragment that holds a `/` and no `\`, `$`, backquote or brace.
+
+A path is looked up from the repository, and from the folder a chain of literal
+`cd` commands leads to, where only an existing path counts. Codex's events show
+no other working folder.
+
+It does not see a path that a script computes or that a substitution gives, nor
+read script files or here-documents, and it expands no braces. A script passed
+in any other way, as to `eval`, is one word.
+
 ## When a tool refuses a call
 
 The driver puts the files, the index and the plan folder the call changed
