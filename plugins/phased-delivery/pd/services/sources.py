@@ -17,6 +17,8 @@ GO_MODULE = re.compile(r"^module\s+(\S+)", re.MULTILINE)
 TEXT_MAX = 1_000_000  # bytes of a file a citation is looked for in; a larger one is no source or document
 BINARY_BLOCK = 8000  # bytes at a file's start in which a NUL byte marks it binary, as git decides it
 TYPE_NAME = re.compile(r"\b[A-Z]\w*")  # a capitalized name in a contract shape: maybe a repository type
+GO_SHAPE = re.compile(r"\s*func\b")
+PYTHON_LEAD = re.compile(r"\s*(?:(?:async\s+)?def\s+)?(?:\w+\.)*")  # what a shape may hold before a function's own name
 
 
 def excerpt(git: Git, base: str | None, where: str, shows: str) -> tuple[str, int, int, list[str]] | None:
@@ -142,8 +144,41 @@ def over_limit_problems(sid: str, s: dict, git: Git) -> list[dict]:
 
 
 def params_problems(file: str, where: str, owner: dict, top: str, limit: int) -> list[dict]:
-    """Parameter-limit problems for contracts provided by a plan phase or stage brief."""
-    return []
+    """An error for each function contract a plan phase or stage brief provides with more inputs than limit, unless a
+    file it lists already holds that function with as many or its allow covers them."""
+    # n inputs need n - 1 commas: the check spares most Go shapes a compiler run
+    planned = [(c["name"], _inputs(c["shape"])) for c in owner.get("provides", [])
+               if c["kind"] == "function" and c["shape"].count(",") >= limit]
+    over = [(name, inputs) for name, inputs in planned if inputs > limit]
+    if not over:
+        return []
+    paths = sorted({f["path"] for f in owner.get("files", []) if f["action"] in ("create", "edit")})
+    found = counts(top, [p for p in paths if os.path.isfile(os.path.join(top, p))])
+    built = [(q.rsplit(".", 1)[-1], f["params"])
+             for q, f in itertools.chain.from_iterable(c["functions"].items() for c in found.values())]
+    values = [{"file": p, "metric": "params"} for p in paths]
+    return [problem(file, where, "params", f"{name}: {inputs} inputs > {limit} (limits.params)") for name, inputs in over
+            if not any(q == name.rsplit(".", 1)[-1] and n >= inputs for q, n in built)
+            and not any(allowed({**v, "name": name, "value": inputs}, owner.get("allow", [])) for v in values)]
+
+
+def _inputs(shape):
+    """The measured parameter count of the signature a contract shape starts with; 0 when none is readable."""
+    go = GO_SHAPE.match(shape) is not None
+    text = shape.strip() if go else "def " + PYTHON_LEAD.sub("", shape, count=1)
+    # the first closing parenthesis that completes a signature ends the parameter list; one inside it does not parse
+    measured = (_signature_params(text[:m.end()], go) for m in re.finditer(r"\)", text))
+    return next((n for n in measured if n is not None), 0)
+
+
+def _signature_params(signature, go):
+    """The parameter count of signature given an empty body, or None when it does not parse."""
+    if go:
+        found, _ = go_counts.counts({"shape.go": f"package p\n{signature} {{}}"})
+    else:
+        found, _ = python_parsed(["shape.py"], lambda _: f"{signature}: pass")
+    functions = next((c["functions"] for c in found.values()), {})
+    return next((f["params"] for f in functions.values()), None)
 
 
 def _over_limits(top, paths, limits):

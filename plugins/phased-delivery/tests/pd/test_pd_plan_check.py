@@ -204,8 +204,9 @@ def cite(where, shows):
 
 # --- errors: (id, change, flags, error kinds expected, rendering blocked) -------------------------------------------
 ERRORS = [
-    ("existing and provided", lambda f: f["plan.json"]["phases"][0].update(
-        provides=[{"kind": "function", "name": "login", "shape": "login() -> Response", "used_by": []}]), (), {"existing"}, False),
+    ("existing and provided", lambda f: (f["plan.json"]["phases"][0].update(
+        provides=[{"kind": "function", "name": "login", "shape": "login() -> Response", "used_by": []}]),
+        brief(f, "01.1")["provides"][0].update(shape="check_rate(a, b, c, *d, e, **g) -> bool")), (), {"existing", "params"}, False),
     ("quote not in spec",
      lambda f: f["plan.json"]["outcomes"][0]["sources"][0].update(quote="Ten failed logins"), (), {"quote"}, False),
     ("order loop", set_("01.1", order="after 01.2"), (), {"order"}, False),
