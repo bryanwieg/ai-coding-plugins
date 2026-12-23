@@ -11,7 +11,7 @@ from typing import NamedTuple
 from pd.data.files import load_json
 from pd.data.plan import is_outline, load_checked, outline_schema, read_plan_files, schema, stage_names
 from pd.data.records import stage_status
-from pd.data.settings import load_settings
+from pd.data.settings import PLAN_LIMITS, load_settings
 from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_overview, render_phase
@@ -20,7 +20,7 @@ from pd.rules.citations import WHERE, norm
 from pd.rules.items import LETTERS, item_problems, older_items, stage_items
 from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_problems
 from pd.rules.plan import brief_items, flatten
-from pd.rules.plan_checks import plan_problems, write_limit_problems
+from pd.rules.plan_checks import plan_problems, plan_size_problems, write_limit_problems
 from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
@@ -99,7 +99,8 @@ def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked
     settings, found = _plan_settings(repo, plan_dir)
     params = list(itertools.chain.from_iterable(
         params_problems("plan.json", ph["phase"], ph, repo, settings["limits"]["params"]) for ph in plan["phases"]))
-    own = plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, ""))
+    own = (plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, ""))
+           + plan_size_problems(plan, {}, None, settings["plan_limits"]))
     contracts = layer_problems(plan, {}) if fmt == LAYERED else []
     readers = item_problems("plan.json", "readers", plan.get("readers", []), plan.get("reader_answers", []),
                             {"files": None, "checks": []})
@@ -167,7 +168,8 @@ def _plan_checked(plan_dir, plan, opts):
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     build = _build(plan_dir)
     found = (plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], build.get("suite", ""))
-             + write_limit_problems(plan, stages, opts["scope"], phase_limit(build)))
+             + write_limit_problems(plan, stages, opts["scope"], phase_limit(build))
+             + plan_size_problems(plan, stages, opts["scope"], loaded["plan_limits"]))
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan) + unlisted_types(plan, stages, git)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], _foreign(ctx, ph["phase"])) for ph, pj, _ in phases if pj]
@@ -233,14 +235,13 @@ def _load_phase(plan_dir, ph, schemas):
 
 
 def _plan_settings(repo, plan_dir):
-    """({limits: the measurer's merged with the settings', rules: their check_rules}, problems); the measurer's limits
-    alone and no rules, after an error, when invalid."""
+    """({limits, plan_limits, rules: check_rules}, problems); the default limits and no rules when invalid."""
     try:
-        settings = load_settings(repo, plan_dir)
-        return {"limits": {**LIMITS, **settings["limits"]}, "rules": settings["check_rules"]}, []
+        s = load_settings(repo, plan_dir)
+        return {"limits": {**LIMITS, **s["limits"]}, "plan_limits": s["plan_limits"], "rules": s["check_rules"]}, []
     except ValueError as e:
-        return {"limits": LIMITS, "rules": []}, [problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings",
-                                                         str(e))]
+        found = problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings", str(e))
+        return {"limits": LIMITS, "plan_limits": PLAN_LIMITS, "rules": []}, [found]
 
 
 def _present(repo, plan, stages):

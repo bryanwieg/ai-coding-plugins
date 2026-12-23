@@ -372,7 +372,7 @@ def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
     high effort; 500 to 1499 lines keep 1 and fewer keep 0."""
     planned = json.loads(json.dumps(PLANNED["plan.json"]))
     first = planned["phases"][0]
-    files = [{"path": f"app/n{i}.py", "action": "create", "lines": "over 150"} for i in range(count)]
+    files = [{"path": f"app/n{i}.py", "action": "edit", "lines": "over 150"} for i in range(count)]
     planned["phases"][0] = {**first, "files": files, "provides": first["provides"][:1]}
     routed = []
     original = Routing.route

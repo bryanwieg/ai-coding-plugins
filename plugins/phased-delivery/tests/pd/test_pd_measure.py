@@ -65,7 +65,8 @@ CASES = [
      [f("limit", "src/report.go:3", "BuildReport", "statements", 40, "high")]),
     ("over-limit function shrinks", {"src/t.py": function("tally", 30)}, {"src/t.py": function("tally", 27)}, {},
      False, ALL, []),
-    # the spec's defaults: statements 25, branches 10, file lines 500; levels by how far over
+    # the spec's defaults: statements 25, branches 10, file lines 500; levels by how far over,
+    # a file's always high
     ("params allowed in the brief", {}, {"src/m.py": MIX}, {"allow": [ALLOW]}, False, STATEMENTS, []),
     # only the brief allows: a comment naming the limit changes nothing
     ("forbidden inside its own helper", LOGGED, {"src/log.py": "def log(x):\n    print(x)\n    return x\n"}, {},

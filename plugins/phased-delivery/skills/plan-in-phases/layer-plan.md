@@ -96,6 +96,25 @@ same session: use what you already read, and open only what the items or the
 Problems lines name. On Findings, open what each finding cites first. On a
 quick run no reviewer reads the plan after you.
 
+## Plan the minimum
+
+- Plan only what a named requirement of the spec or CONVENTIONS.md needs. Use the
+  repository's mechanisms first, then the standard library or an installed tool.
+- Each new file, component, setting, stored format or recovery path names, in
+  a decision's `reason`, the requirement that cannot be met without it. A
+  problem no requirement names gets no guard: note it there as a limit.
+- On a revise, remove a finding's cause where that works before you add a mechanism.
+- `plan-check.py` holds the plan to 8 new code files and 16 decisions, and each
+  phase to 3 new code files and 14 contracts, or to `plan_limits` in the plan
+  folder's `build.json`. A new code file has action `create` and is no test,
+  documentation or data file.
+- The stage gate fails a code file that is new or grows and ends over 500 lines
+  (`limits.file_lines`). When a change would take a file past that, plan
+  its split by responsibility, one purpose per file, within the new-file limits.
+- Return `questions`, recommending the smallest alternative, when the plan
+  cannot meet these limits, or would replace how an existing part works or add
+  a subsystem (a component with its own state or interface) the spec does not ask for.
+
 ## Output
 
 One JSON object matching the call's schema: `plan`, the whole plan.json, from

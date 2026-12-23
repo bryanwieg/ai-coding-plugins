@@ -13,6 +13,7 @@ from pd.data.plan import is_test
 
 MIDPOINTS = {"under 30": 15, "30-150": 90, "over 150": 200}
 DOCS = (".md", ".rst", ".txt")
+DATA = (".json", ".csv", ".yaml", ".yml", ".lock")
 WHERE = re.compile(r"(?:\./)?([\w./-]+):(\d+)(?:-(\d+))?")
 SUBTLE = {"concurrency", "ordering", "format", "trust_boundary"}  # .ai-scratchpad/reasoning-items.py imports it
 SECURITY = {"secrets", "permissions"}
@@ -26,7 +27,7 @@ PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of 
 
 def is_code(path: str) -> bool:
     """True for a path that is no test, documentation or data file, in any language."""
-    return False
+    return not is_test(path) and not path.endswith(DOCS + DATA)
 
 
 def module_of(path: str) -> str:

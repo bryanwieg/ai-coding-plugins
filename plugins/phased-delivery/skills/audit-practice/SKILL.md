@@ -1,6 +1,6 @@
 ---
 name: audit-practice
-description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test .py and .go file, rank the hotspots by their findings, have the structure reviewer suggest refactors for the top 10 on Claude or Codex, whichever has quota, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
+description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test code file, rank the hotspots by their findings, have the structure reviewer suggest refactors for the top 10 on Claude or Codex, whichever has quota, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
 ---
 
 # Audit practice
@@ -54,7 +54,9 @@ the other tool. While every tool is out and one has a time it returns at, the
 audit waits for it and says so on stderr; when none has, the report notes the
 hotspots left as not reviewed, with each tool's reason and fix.
 Add `--hotspots N` only when the user asks for a number other than 10. The measured part always
-covers every listed non-test `.py` and `.go` file, and, unless `--no-lint`
+covers the length of every listed non-test code file in any language (no
+documentation or data file), the other size limits only where a parser covers
+the language (`.py` and `.go`), and, unless `--no-lint`
 is passed, runs the registry's `linters` on the listed files their globs
 match; the review covers the top N hotspots, one structure call each, every call in a
 temporary copy of the repository's files.

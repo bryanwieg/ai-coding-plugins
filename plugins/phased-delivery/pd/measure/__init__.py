@@ -23,6 +23,7 @@ import sys
 from pd.data.files import load_json
 from pd.data.plan import STAGE_FILE, is_test
 from pd.data.settings import load_settings
+from pd.rules.load import is_code
 
 from . import go_counts, lint, python_items, text
 from .named_tests import changed_tests as changed_tests
@@ -56,32 +57,33 @@ def measure(top, base, paths, settings, scope):
     """
     kept = [p for p in paths if not is_test(p)]
     python = [p for p in kept if p.endswith(".py")]
-    at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base, "--", *kept).split("\0")) if kept else set()
+    at_base = set(git(top, "ls-tree", "-r", "-z", "--name-only", base).split("\0"))
+    # a base file that is not UTF-8 must not raise
+    base_text = lambda p: git(top, "show", f"{base}:{p}", errors="replace") if p in at_base else None
     go = [p for p in kept if p.endswith(".go")]
-    go_news, unparsed = go_counts.counts({p: read_text(os.path.join(top, p)) for p in go
-                                          if os.path.isfile(os.path.join(top, p))})
-    go_olds = go_counts.counts({p: git(top, "show", f"{base}:{p}") for p in go if p in at_base and p not in unparsed})[0]
+    go_texts = {p: text.text_of(os.path.join(top, p)) for p in go if os.path.isfile(os.path.join(top, p))}
+    go_news, unparsed = go_counts.counts({p: t for p, t in go_texts.items() if t is not None})
+    unparsed = {**unparsed, **{p: "not readable as UTF-8 text" for p, t in go_texts.items() if t is None}}
+    go_olds = go_counts.counts({p: base_text(p) for p in go if p in at_base and p not in unparsed})[0]
     py_news, py_unparsed = python_parsed([p for p in python if os.path.isfile(os.path.join(top, p))],
                                          lambda p: read_text(os.path.join(top, p)))
-    olds = {**go_olds, **python_parsed([p for p in python if p in at_base and p not in py_unparsed],
-                                       lambda p: git(top, "show", f"{base}:{p}"))[0]}
+    olds = {**go_olds, **python_parsed([p for p in python if p in at_base and p not in py_unparsed], base_text)[0]}
     news = {**go_news, **py_news}
     listed = [p for p in git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
               if p and not is_test(p) and not any(fnmatch.fnmatch(p, g) for g in settings.get("reference", []))]
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings["helpers"]
                                                   if "interface" in h}
-    base_text = lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None
     limits = {**LIMITS, **settings["limits"]}
-    findings = (python_findings(olds, news, limits) + file_length_findings(top, base, kept, limits["file_lines"])
-                + reference_findings(top, olds, news)
+    findings = (python_findings(olds, news, limits) + reference_findings(top, olds, news)
                 + residue_findings(top, olds, news) + boundary_findings(top, olds, news, paths, exempt)
                 + text.duplicate_findings(top, kept, listed, base_text))
-    # forbid is never allowed: only a helper's interface or exempt glob removes it.
+    # allow never covers forbid or file_lines: only the settings (a helper's interface or exempt glob, limits) do.
     provided = set(scope.get("provided", []))
     findings = [f for f in findings if not (f["kind"] == "unreferenced" and f["name"].rsplit(".", 1)[-1] in provided)]
     present = [p for p in kept if os.path.isfile(os.path.join(top, p))]
     linted = lint.lint_findings(top, present, settings.get("linters", []), base_text)
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])]
+            + file_length_findings(top, kept, limits["file_lines"], base_text)
             + text.forbidden_findings(top, kept, settings["helpers"], base_text) + linted["findings"],
             # a path with a lint reason is listed once, with the reason
             "not_measured": [p for p in present if not p.endswith((".py", ".go")) and p not in linted["covered"]
@@ -89,8 +91,8 @@ def measure(top, base, paths, settings, scope):
             + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()] + linted["reasons"]}
 
 
-def git(top, *args):
-    return subprocess.run(["git", "-C", top, *args], capture_output=True, text=True, check=True).stdout
+def git(top, *args, errors="strict"):
+    return subprocess.run(["git", "-C", top, *args], capture_output=True, text=True, errors=errors, check=True).stdout
 
 
 def read_text(path):
@@ -230,15 +232,18 @@ def python_findings(olds, news, limits):
     functions = [function_findings(p, q, c, was_at.get((p, q)) or moved.get(c["body"]),
                                    {"refs": news[p]["refs"], "limits": limits})
                  for (p, q), c in now_at.items()]
-    files = [size_finding({"file": p, "line": 1, "name": "", "edited": p in olds}, "file_lines",
-                          news[p]["lines"], olds[p]["lines"] if p in olds else None, limits["file_lines"]) for p in news]
     bodies = [body_findings(p, news[p], olds.get(p), limits) for p in news]
-    return list(itertools.chain.from_iterable(functions + bodies)) + [f for f in files if f]
+    return list(itertools.chain.from_iterable(functions + bodies))
 
 
-def file_length_findings(top, base, paths, limit):
-    """The file_lines findings of the code files among paths, in any language."""
-    return []
+def file_length_findings(top, paths, limit, base_text):
+    """The file_lines findings of the code files among paths that text_of reads, in any language."""
+    texts = {p: text.text_of(os.path.join(top, p)) for p in paths if is_code(p)}
+    lines = {p: len(t.splitlines()) for p, t in texts.items() if t is not None}
+    bases = {p: base_text(p) for p, n in lines.items() if n > limit}
+    found = [size_finding({"file": p, "line": 1, "name": "", "edited": b is not None}, "file_lines", lines[p],
+                          None if b is None else len(b.splitlines()), limit) for p, b in bases.items()]
+    return [f for f in found if f]
 
 
 def body_findings(path, now, was, limits):
@@ -376,7 +381,8 @@ def mentioning(top, names, languages, parsed):
     if run.returncode > 1:  # 1 is no match
         raise subprocess.CalledProcessError(run.returncode, run.args, run.stdout, run.stderr)
     found = [p for p in run.stdout.split("\0") if p and not is_test(p) and p not in parsed]
-    go = go_counts.counts({p: read_text(os.path.join(top, p)) for p in found if p.endswith(".go")})[0]
+    go_texts = {p: text.text_of(os.path.join(top, p)) for p in found if p.endswith(".go")}
+    go = go_counts.counts({p: t for p, t in go_texts.items() if t is not None})[0]
     python = python_parsed([p for p in found if p.endswith(".py")], lambda p: read_text(os.path.join(top, p)))[0]
     return {**go, **python}
 
@@ -395,15 +401,11 @@ def size_finding(site, metric, value, was, limit):
     """A limit finding, or growth when an over-limit value at base grew; None within the limit or not grown."""
     if value <= limit or (was is not None and was > limit and value <= was):
         return None
-    level = level_of(value / limit)
+    level = "high" if metric == "file_lines" else level_of(value / limit)
     grown = was is not None and was > limit
     return {"kind": "growth" if grown else "limit", **site, "metric": metric, "value": value, "limit": limit,
-            "level": growth_level(metric, level) if grown else level,
+            "level": LEVELS[min(LEVELS.index(level) + 1, 2)] if grown else level,
             "detail": f"was {was}" if grown else ""}
-
-
-def growth_level(metric, level):
-    return "medium" if metric == "file_lines" else LEVELS[min(LEVELS.index(level) + 1, 2)]
 
 
 def level_of(ratio):

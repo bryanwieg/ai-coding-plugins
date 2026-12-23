@@ -5,10 +5,13 @@ Usage:
 
 Prints a Markdown report: ## Hotspots (the N files and functions with the
 highest score, default 10), ## Findings (every finding, by file) and
-## Not measured, then ## Helper candidates. Every listed non-test .py and .go
-file is measured as new, so no finding compares with a base. --no-lint starts
-no command of the registry's linters and leaves out the files only a linters
-glob would add. A score sums 1 per low, 3 per medium
+## Not measured, then ## Helper candidates. Every listed non-test code file
+(no documentation or data file) in any language that reads as UTF-8 text is
+measured as new, so no finding compares with a base: its length always, the
+other size limits only where a parser covers it (.py and .go). ## Not measured
+lists the files that no parser or linter covers. --no-lint starts no command
+of the registry's linters and leaves out the documentation and data files a
+linters glob would add. A score sums 1 per low, 3 per medium
 and 9 per high finding. --out also writes the report to PATH, which must be
 outside DIR. --review runs the structure reviewer guide headless on each of
 the top N hotspots, in a temporary copy of DIR's listed files, and adds their
