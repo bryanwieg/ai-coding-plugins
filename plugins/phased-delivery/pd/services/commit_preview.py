@@ -23,6 +23,7 @@ ADVICE = "give Git an explicit commit command on its own, its message in -m or -
 SCRIPTED = ("sh", "bash", "dash", "ksh", "zsh", "eval")  # they run a text among their words
 WRAPPERS = ("env", "command", "nohup", "time", "timeout", "exec", "eval", "nice", "sudo", "xargs")
 READ_ONLY = ("status", "diff", "log", "show")
+ADD_SHORT, ADD_LONG = "AufvN", "all update force verbose intent-to-add"  # git add's options that ask nothing
 # the variables that change which repository, files or settings a commit uses
 REDIRECTING = re.compile(r"(GIT_(?!AUTHOR_|COMMITTER_|EDITOR=)\w*|HOME|XDG_CONFIG_HOME|PATH)=")
 # "$(cat <<'EOF' ... EOF)", the shell's way to give a literal text of several lines
@@ -64,7 +65,7 @@ class _QuietRunner(Runner):
 
 
 class _Asked(NamedTuple):
-    """A commit as its command asks for it."""
+    """A commit, or an add before it, as its command asks for it."""
 
     folder: str
     env: dict[str, str]  # the variables set for it alone
@@ -184,17 +185,24 @@ def _makes_commit(words: list[Word]) -> bool:
 def _refusals(commands: list[Command], git: Git) -> list[str]:
     """The allowance lines the commit that ends commands would break."""
     *before, commit = commands
-    if not all(map(_harmless, before)):
+    adds = [c for c in before if _adds(c)]
+    if not all(_harmless(c) for c in before if c not in adds):
         raise _unclear("a command before the commit may change what it holds")
-    if any(_program(c.words) == "cd" for c in before) and {"|", "&"} & {c.before for c in commands}:
+    joins = {c.before for c in commands[1:]}
+    if any(_program(c.words) == "cd" for c in before) and {"|", "&"} & joins:
         raise _unclear("the commit's folder is not known")
+    if adds and joins - {"&&", ";"}:
+        raise _unclear("whether git add is done before the commit is not known")
     asked = _asked(commit)
     runner = _QuietRunner(git.runner)
     top = Git(asked.folder, runner).toplevel()
     if top is None:
         raise RuntimeError(f"{asked.folder} is in no git repository")
     repo = Git(top, runner)
-    base, tip = _target(repo), _candidate(repo, asked)
+    staged = [*map(_asked, adds)]
+    if any(Git(add.folder, runner).toplevel() != top for add in staged):
+        raise _unclear("git add before the commit is for another repository")
+    base, tip = _target(repo), _candidate(repo, asked, staged)
     # a first commit is compared with the empty tree, which has no history
     if repo.head_state()[1] and repo.runner.run(["git", "-C", top, "merge-base", base, tip], top).code:
         raise RuntimeError(f"the commit has no history in common with {base}; set git config {SETTING} to one that has")
@@ -212,8 +220,15 @@ def _harmless(command: Command) -> bool:
     return bool(rest) and rest[0] in READ_ONLY and not any(text.startswith("--output") for text in rest)
 
 
+def _adds(command: Command) -> bool:
+    """Whether command is a git add whose effect on the index can be replayed."""
+    # words before git, as `!` or `then`, would make its run depend on more than the join
+    return (not command.writes and _program(command.words) == "git" and _run(command.words) == command.words
+            and _git_parts([w.text for w in command.words])[1][:1] == ["add"])
+
+
 def _asked(command: Command) -> _Asked:
-    """What the commit command asks of git, every word of it settled."""
+    """What the commit or add command asks of git, every word of it settled."""
     run = _run(command.words)
     lead = [_literal(w) for w in command.words[:len(command.words) - len(run)]]
     if _program(run) != "git":
@@ -230,7 +245,8 @@ def _asked(command: Command) -> _Asked:
     settings = [*chain.from_iterable(option for option in options if option[0] == "-c")]
     env = dict(text.split("=", 1) for text in lead if "=" in text)
     # QUIET again after the command's own settings, as git takes the last value of each
-    return _Asked(folder, env, [*settings, *QUIET, "commit", *_commit_args(rest[1:])])
+    args = _add_args(rest[1:]) if rest[0] == "add" else _commit_args(rest[1:])
+    return _Asked(folder, env, [*settings, *QUIET, rest[0], *args])
 
 
 def _literal(word: Word) -> str:
@@ -246,6 +262,15 @@ def _literal(word: Word) -> str:
     if found["end"] in lines:
         raise _unclear(f"the shell decides what {word.text} is")
     return found["lead"] + "\n".join(lines).rstrip("\n")
+
+
+def _add_args(texts: list[str]) -> list[str]:
+    """The arguments of git add, checked."""
+    try:
+        options, paths = gnu_getopt(texts, ADD_SHORT, ADD_LONG.split())
+    except GetoptError as error:
+        raise _unclear(f"git add: {error}") from error
+    return [*(key for key, _ in options), "--", *paths]
 
 
 def _commit_args(texts: list[str]) -> list[str]:
@@ -292,8 +317,8 @@ def _default_refs(repo: Git, branch: str) -> list[str]:
     return remote + [ref for ref in ("refs/heads/main", "refs/heads/master") if ref != branch]
 
 
-def _candidate(repo: Git, asked: _Asked) -> str:
-    """The commit git makes as asked, held by no ref of the repository."""
+def _candidate(repo: Git, asked: _Asked, staged: list[_Asked]) -> str:
+    """The commit git makes as asked after the adds in staged, held by no ref of the repository."""
     common = repo.common_dir()
     live = repo.output("rev-parse", "--absolute-git-dir").strip()
     # a git folder as a linked worktree has: its HEAD, index and merge state are its own, the objects are shared
@@ -306,9 +331,10 @@ def _candidate(repo: Git, asked: _Asked) -> str:
         _write(os.path.join(own, "HEAD"), repo.head_state()[1] or "ref: refs/worktree/preview")
         env = {**os.environ, **asked.env, "GIT_DIR": own, "GIT_WORK_TREE": repo.top,
                "GIT_INDEX_FILE": os.path.join(own, "index"), "GIT_EDITOR": "false"}
-        made = repo.runner.run(["git", *asked.args], asked.folder, env, stdin="")
-        if made.code:
-            raise _unclear(f"git commit: {(made.err + made.out).strip()}")
+        for step in (*staged, asked):
+            made = repo.runner.run(["git", *step.args], step.folder, env, stdin="")
+            if made.code:
+                raise _unclear(f"git {'commit' if step is asked else 'add'}: {(made.err + made.out).strip()}")
         return repo.runner.run(["git", "rev-parse", "HEAD"], asked.folder, env).out.strip()
 
 
