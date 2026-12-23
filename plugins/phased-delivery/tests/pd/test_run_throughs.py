@@ -329,3 +329,40 @@ def test_phase_build_waits_once_when_both_tools_refuse(tmp_path, monkeypatch, cl
     moved = [x["tool"] for x in read(repo, "phase.json")["record"]["runs"] if x["result"] == "moved"]
     assert moved == ["claude-code", "codex"]
     assert [x["tool"] for x in read(repo, "01.1.json")["record"]["attempts"]] == ["claude-code"]
+
+
+def test_a_finished_phase_with_a_revised_stage_is_rebuilt_across_a_halt(tmp_path):
+    broken = tmp_path / "broken"  # while it exists, the suite fails
+    repo = make_repo(tmp_path, more={"build.json": {**BUILD, "suite": f"test ! -e {shlex.quote(str(broken))}"}})
+    built(drive(repo, HAPPY))
+    first = git(repo, "rev-parse", "HEAD").strip()
+    one = read(repo, "01.1.json")
+    one["brief"]["revision"] += 1
+    (repo / PHASE / "01.1.json").write_text(json.dumps(one))
+    broken.write_text("")
+    again = {"files": {"src/one.txt": "one, again\n"}, "structured": build_report("src/one.txt")}
+    halted = drive(repo, [again, REVIEW, *PRACTICE])
+    assert halted.returncode == 10, halted.stdout + halted.stderr
+    assert halt(repo)[0] == "suite-failed"
+    assert "built" not in read(repo, "phase.json")["record"]
+    broken.unlink()
+    built(drive(repo, [REVIEW, *PRACTICE]))
+    fixes = git(repo, "log", "--format=%h %(trailers:key=Fixes-Stage,valueonly,separator=)", "--abbrev=7",
+                f"{first}..HEAD").splitlines()
+    fixed = [x.split() for x in fixes if len(x.split()) == 2]  # the commits with a Fixes-Stage trailer
+    assert [sid for _, sid in fixed] == ["01.1"]
+    assert read(repo, "phase.json")["record"]["built"] == fixed[0][0]
+    assert (repo / PHASE / "review-1.json").is_file()
+
+
+def test_a_finished_phase_with_every_stage_done_is_only_reported(tmp_path):
+    repo = make_repo(tmp_path)
+    built(drive(repo, HAPPY))
+    record = (repo / PHASE / "phase.json").read_bytes()
+    before = git(repo, "rev-parse", "HEAD"), git(repo, "status", "--porcelain")
+    result = drive(repo, [])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls(repo) == 0
+    assert git(repo, "rev-parse", "HEAD") == before[0]
+    assert git(repo, "status", "--porcelain") == before[1]
+    assert (repo / PHASE / "phase.json").read_bytes() == record
