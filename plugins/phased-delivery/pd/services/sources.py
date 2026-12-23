@@ -1,6 +1,5 @@
 """The repository behind a plan's citations: cited code as it is now or at a base, and its measured counts."""
 
-import ast
 import itertools
 import os
 import re
@@ -9,6 +8,7 @@ from pathlib import PurePosixPath
 from pd.data.plan import is_test
 from pd.effects.system import Git
 from pd.measure import BODY_METRICS, METRICS, allowed, go_counts, python_parsed, read_text
+from pd.rules.check_commands import python_imports
 from pd.rules.citations import WHERE, located
 from pd.rules.stage_checks import problem
 
@@ -87,7 +87,7 @@ def imported(top: str, path: str) -> list[str]:
     if path.endswith(".go"):
         candidates = list(itertools.chain.from_iterable(listed(top, d) for d in _go_import_dirs(top, text)))
     else:
-        stems = [m.replace(".", "/") for m in _python_imports(text)]
+        stems = [m.replace(".", "/") for m in python_imports(text)]
         modules = [f"{s}.py" for s in stems] + [f"{s}/__init__.py" for s in stems]
         # packages may sit under a subdirectory of the repository, so every ancestor of the file is a candidate root
         roots = itertools.product(map(str, PurePosixPath(path).parents), modules)
@@ -102,21 +102,6 @@ def listed(top: str, directory: str) -> list[str]:
     names = sorted(os.listdir(full)) if os.path.isdir(full) else []
     found = [os.path.join(directory, n) for n in names if n.endswith((".py", ".go"))]
     return [p for p in found if not is_test(p)]
-
-
-def _python_imports(text):
-    try:
-        nodes = list(ast.walk(ast.parse(text)))
-    except (SyntaxError, ValueError):
-        return []
-    plain = itertools.chain.from_iterable(n.names for n in nodes if isinstance(n, ast.Import))
-    froms = [n for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level]
-    return [a.name for a in plain] + list(itertools.chain.from_iterable(map(_from_modules, froms)))
-
-
-def _from_modules(node):
-    """`from X import Y` names module X, or module X.Y when Y is a submodule."""
-    return [node.module] + [f"{node.module}.{a.name}" for a in node.names if a.name != "*"]
 
 
 def _go_import_dirs(top, text):
