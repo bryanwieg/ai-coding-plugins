@@ -20,6 +20,9 @@ CONFIGS = {"pytest.toml": "", ".pytest.toml": "", "pytest.ini": "", ".pytest.ini
 # one id a line and a closing count, whatever the project's addopts and settings say; the project's folder is the root
 COLLECT = ["--collect-only", "--verbosity=-1", "-o", "verbosity_test_cases=-1", "--color=no", "--capture=fd",
            "--disable-warnings", "--rootdir=.", "--confcutdir=."]
+# the selector, `path::name` with any classes between, and the row id; a plugin's or doctest's name need not be an
+# identifier, so a name part only has to start with a non-space and hold no bracket
+TEST_ID = re.compile(r"((?=\S)(?:(?!::).)+(?:::(?=\S)(?:(?!::)[^\[\]])+)+)(?:\[(.*)\])?")
 
 
 def count_cases(git: Git, rev: str) -> dict[str, list[str]]:
@@ -52,7 +55,7 @@ def _python_cases(git: Git, rev: str, paths: list[str]) -> dict[str, list[str]]:
         return {}
     command = _pytest_command()
     configured = {posixpath.dirname(p) for p in paths if _configures(git, rev, p)}
-    projects = {max((r for r in configured | {""} if _under(p, r)), key=len) for p in sources}
+    projects = {_project(p, configured) for p in sources}
     cases = {}
     with extracted(git, rev) as top:
         for root in sorted(projects):
@@ -82,6 +85,11 @@ def _under(path: str, folder: str) -> bool:
     return not folder or path.startswith(f"{folder}/")
 
 
+def _project(path: str, configured: set[str]) -> str:
+    """The innermost configured folder holding path, else the repository root."""
+    return max((r for r in configured | {""} if _under(path, r)), key=len)
+
+
 def _bounds(root: str, configured: set[str]) -> list[str]:
     """The options that keep the collection of root out of the configured folders below it and, when root has no
     configuration, keep pytest from taking one from the folders above the snapshot."""
@@ -94,13 +102,11 @@ def _collected(runner: Runner, folder: str, command: list[str]) -> dict[str, lis
     run = runner.run(command, folder, timeout=TIMEOUT)
     if run.code not in (0, 5):  # 5: no tests
         raise RuntimeError(f"pytest's collection ended with status {run.code}:\n{(run.out + run.err).strip()}")
-    ids = [line for line in run.out.split("\n") if "::" in line]
+    ids = [TEST_ID.fullmatch(line) for line in run.out.split("\n") if "::" in line]
     said = re.findall(r"^(?:no|(\d+)(?:/\d+)?) tests? collected", run.out, re.MULTILINE)
-    if said != [str(len(ids) or "")]:
+    if said != [str(len(ids) or "")] or not all(ids):
         raise RuntimeError(f"pytest's output does not read as a collection:\n{(run.out + run.err).strip()}")
     cases: dict[str, list[str]] = {}
-    for line in ids:
-        path, _, rest = line.partition("::")
-        name, _, row = rest.partition("[")
-        cases.setdefault(f"{path}::{name}", []).append(row.removesuffix("]"))
+    for selector, row in (found.groups("") for found in ids):
+        cases.setdefault(selector, []).append(row)
     return cases
