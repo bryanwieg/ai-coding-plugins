@@ -1,5 +1,5 @@
 {
  "linters": [
-  {"files": "*.py", "command": ["ruff", "check", "--output-format=concise"]}
+  {"files": "*.py", "command": ["ruff", "check", "--output-format=concise"], "level": "high"}
  ]
 }

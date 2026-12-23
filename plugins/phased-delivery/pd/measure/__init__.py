@@ -77,12 +77,12 @@ def measure(top, base, paths, settings, scope):
     # forbid is never allowed: only a helper's interface or exempt glob removes it.
     provided = set(scope.get("provided", []))
     findings = [f for f in findings if not (f["kind"] == "unreferenced" and f["name"].rsplit(".", 1)[-1] in provided)]
-    others = [p for p in kept if not p.endswith((".py", ".go")) and os.path.isfile(os.path.join(top, p))]
-    linted = lint.lint_findings(top, others, settings.get("linters", []), base_text)
+    present = [p for p in kept if os.path.isfile(os.path.join(top, p))]
+    linted = lint.lint_findings(top, present, settings.get("linters", []), base_text)
     return {"findings": [f for f in findings if not allowed(f, scope["allow"])]
             + text.forbidden_findings(top, kept, settings["helpers"], base_text) + linted["findings"],
             # a path with a lint reason is listed once, with the reason
-            "not_measured": [p for p in others if p not in linted["covered"]
+            "not_measured": [p for p in present if not p.endswith((".py", ".go")) and p not in linted["covered"]
                              and not any(r.startswith(f"{p}: ") for r in linted["reasons"])]
             + [f"{p}: {why}" for p, why in {**unparsed, **py_unparsed}.items()] + linted["reasons"]}
 

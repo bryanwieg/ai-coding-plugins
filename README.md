@@ -521,11 +521,13 @@ parsed with `ast`; Go with Go's own parser, through `go run` of
 `plugins/phased-delivery/pd/measure/measure-go/main.go`, so measuring Go needs `go` on PATH. Test files
 are never measured: plan-check's test-file pattern, or names ending
 `_test.go`, `_test.py` or `conftest.py`. A file that cannot be parsed is
-listed as not measured with the reason. A changed file that is not `.py` or
-`.go` and that no `linters` entry covers is listed as the bare path; one whose
+listed as not measured with the reason. A `.py` or `.go` file that no `linters`
+entry covers is not listed as not measured for that; a changed file of another
+type that none covers is listed as the bare path. A file of any type whose
 linter could not run (executable missing, timeout, nonzero exit with no report
-line) or whose path starts with `-` (never passed to a linter) is listed as
-`<path>: <reason>`, with no finding and no gate failure.
+line), or that a `linters` entry matches but whose path starts with `-` (never
+passed to a linter), is listed as `<path>: <reason>`, with no finding and no
+gate failure.
 
 The measurer yields `{findings, not_measured}` and `checks` exits 1 on a high finding.
 A finding has a `kind`: `limit` (a value the change took past its limit),
@@ -584,11 +586,11 @@ the path `tests`; an invalid entry is a settings error.
 `linters` (both files' lists are joined; build.json's entry replaces the
 registry's with the same `files`; `level` defaults to `medium`) runs each
 entry once from the repository root, as an argv list with no shell and the
-files to lint appended, and cuts a run off after 120 s. At the stage gate these
-are its matching changed non-test files that are not `.py` or `.go`, and its
-`lint` findings fail the gate by the `fail_level` rule below like any other. The
-test step also runs the entries on the test writer's files (see The phase
-driver).
+files to lint appended, and cuts a run off after 120 s. In the stage gate and
+the phase review's measurement these are its matching changed non-test files,
+`.py` and `.go` included, and its `lint` findings fail the gate by the
+`fail_level` rule below like any other. The test step also runs the entries on
+the test writer's files (see The phase driver).
 
 `fail_level` (default `high`) sets the lowest measured level that fails the
 stage gate: with `medium`, each medium finding counts as high.
