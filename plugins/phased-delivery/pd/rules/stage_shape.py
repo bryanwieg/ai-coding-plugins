@@ -3,8 +3,8 @@ import itertools
 import re
 
 from pd.data.plan import is_test
-from pd.rules.check_commands import direct_check_covers
-from pd.rules.load import check_covers, module_names, no_load
+from pd.rules.check_commands import runs_program
+from pd.rules.load import module_names, no_load
 from pd.rules.plan import brief_items, size
 from pd.rules.small_brief import is_small
 from pd.rules.stage_checks import problem
@@ -30,18 +30,17 @@ def shape_problems(plan: dict, stages: dict, pos: dict) -> list[dict]:
 
 
 def checks_none_problems(sid: str, s: dict) -> list[dict]:
-    """Check whether the stage's checks run code it changes."""
+    """The error of an internals stage, not small, whose checks run no program: its gate would pass any code."""
     brief = s["brief"]
     if "internals" not in brief.get("kind", "").split("+"):
         return []
     files = [f for f in brief["files"] if f["action"] in {"create", "edit"} and not no_load(f)]
     if is_small({**brief, "files": files}):
         return []
-    checks = brief["checks"]
-    paths = [f["path"] for f in files]
-    if any(check_covers(checks, path) for path in paths) or direct_check_covers(checks, paths):
+    if any(map(runs_program, brief["checks"])):
         return []
-    return [problem(s["file"], sid, "checks-none", f"stage {sid} has no check that runs code it changes")]
+    return [problem(s["file"], sid, "checks-none", f"stage {sid} has no check that runs a program; give one that runs "
+                                                   "the code it changes and fails on a wrong result")]
 
 
 def _built(stages):

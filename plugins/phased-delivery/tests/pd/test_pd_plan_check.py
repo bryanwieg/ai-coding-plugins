@@ -142,7 +142,7 @@ def kinds(k1, k2):
 def work(title, path, uses=(), provides=(), action="create"):
     # estimated over 150 lines, so a phase of one such stage stands for a real phase (small-phase rule)
     s = stage(title, "first", "over 150", [{"path": path, "action": action, "role": "r"}], list(provides), list(uses))
-    s["brief"].update(kind="internals", checks=[f"python -m {path.removesuffix('.py').replace('/', '.')}"])
+    s["brief"]["kind"] = "internals"
     return s
 
 
@@ -165,10 +165,8 @@ def phased(depends, stages):
                                     for n, d in sorted(depends.items())]
         # 01.1 opens the work phase 01, so its internals stage passes the layers rule, and 01.2 over 150 lines
         # stands for a real phase beside the others (small-phase rule)
-        brief(f, "01.1")["kind"] = "skeleton+interfaces"
-        brief(f, "01.2").update(kind="internals",
-                               files=[{**x, "lines": "over 150"} for x in brief(f, "01.2")["files"]],
-                               checks=["python -c 'from app import views'"])
+        brief(f, "01.1")["kind"], brief(f, "01.2")["kind"] = "skeleton+interfaces", "internals"
+        brief(f, "01.2")["files"] = [{**x, "lines": "over 150"} for x in brief(f, "01.2")["files"]]
         for sid, s in stages.items():
             f[f"{sid[:2]}-p/phase.json"] = PHASE
             f[f"{sid[:2]}-p/{sid}.json"] = s
@@ -263,7 +261,7 @@ def _tests_stage(order, extra, phase_kind):
     def change(f):
         work_phase(f)
         f["plan.json"]["phases"][0]["kind"] = phase_kind
-        brief(f, "01.1").update(kind="internals", checks=["python -m app.ratelimit"])
+        brief(f, "01.1").update(kind="internals")
         three = copy.deepcopy(f[P1 + "01.2.json"])
         three["brief"].update(kind="integration", order="after 01.1" if order == "after 01.3" else "after 01.2", files=[
             {"path": "app/views.py", "action": "edit", "role": "login calls check_rate", "lines": "under 30"}])
@@ -436,12 +434,13 @@ def test_plan_only_refuses_an_unbuilt_contract_over_the_input_limit(tmp_path):
     assert [(x["kind"], x["where"]) for x in rows if x["level"] == "error"] == []
 
 
-def test_internals_stage_needs_a_check_that_runs_its_module_or_folder(tmp_path):
-    def found(check):
-        plan = changed(work_phase, lambda f: brief(f, "01.1").update(kind="internals", checks=[check]))
+def test_internals_stage_needs_a_check_that_runs_a_program(tmp_path):
+    def found(*checks):
+        plan = changed(work_phase, lambda f: brief(f, "01.1").update(kind="internals", checks=list(checks)))
         rows = run(tmp_path, plan, "--phase", "01")[1]
         return [(x["level"], x["where"]) for x in rows if x["kind"] == "checks-none"]
 
-    assert found("python -m pytest -q tests/test_limit.py") == [("error", "01.1")]
-    assert found("python3 app/") == []
-    assert found("python3 -m app") == []
+    assert found() == [("error", "01.1")]
+    assert found("if ! grep -qE 'a|b' app/ratelimit.py; then exit 1; fi", "{ test -f app/x; }") == [("error", "01.1")]
+    assert found("test -f app/x", "cargo test limit::") == []
+    assert found('test "$(node app/limit.js)" = 3') == []
