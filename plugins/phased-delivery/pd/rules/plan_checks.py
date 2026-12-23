@@ -1,4 +1,5 @@
 """The checks of a whole plan: plan.json and what its stage files say to each other."""
+import collections
 import re
 
 from pd.data.plan import is_test
@@ -295,6 +296,16 @@ def _tests_stages(plan, stages, pos):
         if s["phase"] in docs:
             found.append(problem(G, sid, "tests-phase", "kind tests belongs to a work phase, not the docs phase"))
     return found
+
+
+def write_limit_problems(plan: dict, stages: dict, scope: str | None, limit: int) -> list[dict]:
+    """An error for each phase in scope whose tests stages that are not done declare more than limit test writes."""
+    live = {sid: s for sid, s in stages.items() if s["brief"].get("kind") == "tests" and stage_status(s) != "done"}
+    writes = collections.Counter(stages[sid]["phase"] for sid, t in brief_items(live, "tests")
+                                 if t["action"] == "writes")
+    return [problem(f"{ph['dir']}/phase.json", ph["phase"], "tests-limit",
+                    f"unbuilt tests stages declare {writes[ph['phase']]} test writes, the phase may add {limit}")
+            for ph in plan["phases"] if scope in (None, ph["phase"]) and writes[ph["phase"]] > limit]
 
 
 def _later_levels(stages, sid, pos):
