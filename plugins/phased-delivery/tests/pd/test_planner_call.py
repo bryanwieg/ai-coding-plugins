@@ -317,8 +317,8 @@ def test_codex_revise_requires_supported_completed_reads(ctx, monkeypatch, excer
     hint = f"cat -- {shlex.quote(path)}"
     assert msg.startswith(f"AR1: the step did not open {path}; no supported completed read was found")
     assert f"`{hint}`" in msg
-    retried, _ = revise(ctx, monkeypatch, [path], (hint, "abc\ndef\n", 0))
-    assert retried["result"] == "accepted"
+    retried, shown = revise(ctx, monkeypatch, [path], (hint, "abc\ndef\n", 0), excerpt=excerpt)
+    assert (retried["result"], shown) == ("accepted", 1 if excerpted else 2)
     elsewhere, _ = revise(ctx, monkeypatch, [path], ("echo x", "x\n", 0), thread=OTHER_THREAD)
     assert elsewhere["result"] == "failed"
     resumed, _ = revise(ctx, monkeypatch, [path], ("echo x", "x\n", 0))
