@@ -55,7 +55,7 @@ def load_facts(brief: dict, dims: dict) -> list[dict]:
 
 
 def candidates(dims: dict) -> list[str]:
-    """The candidate types that hold: top-step when comprehension or context needs 2, the top standard model step."""
+    """The candidate types that hold: top-step when comprehension or context needs 2."""
     level = needs(dims)
     return ["top-step"] if 2 in (level["comprehension"], level["context"]) else []
 

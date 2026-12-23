@@ -42,8 +42,7 @@ def test_available_adds_an_entry_for_each_tool_the_table_names(tmp_path, capsys,
     assert versions == [["codex", "--version"]] and tools[1]["tool_version"] == "codex-cli 9.9"
     assert tools[1]["looked_up_from"].startswith("the codex rows of the models table models.json")
     assert [(e["tool"], [(m["id"], m["efforts"]) for m in e["models"]]) for e in tools[1:]] == [
-        ("codex", [("gpt-6.1-terra", ["low", "medium", "high"]), ("gpt-6.2-sol", ["medium", "high"]),
-                   ("gpt-6.3-astra", ["medium", "high"])])]
+        ("codex", [("gpt-6.2-sol", ["low", "medium", "high"]), ("gpt-6.3-astra", ["medium", "high"])])]
     assert run(capsys, "available", path, "--table", TABLE) == (0, "")
 
 
@@ -89,9 +88,9 @@ def test_models_md_adds_a_section_for_another_tool_the_file_offers(tmp_path, cap
     head, claude, section = out.read_text().split("\n## ")
     assert "| Role |" not in head and "\nRows offered for claude-code:\n" in claude
     cells = [[c.strip() for c in line.strip("|").split("|")] for line in section.splitlines() if line.startswith("| build")]
-    assert [c[:4] for c in cells] == [["build, needs 0", "gpt-6.1-terra", "low", "0"],
-                                      ["build, needs 1", "gpt-6.1-terra", "medium", "1"],
-                                      ["build, needs 2", "gpt-6.2-sol", "medium", "2"]]
+    assert [c[:4] for c in cells] == [["build, needs 0", "gpt-6.2-sol", "low", "0"],
+                                      ["build, needs 1", "gpt-6.2-sol", "medium", "1"],
+                                      ["build, needs 2", "gpt-6.2-sol", "medium", "1"]]
 
 
 def test_models_md_and_route_put_neither_tool_first(tmp_path, capsys):
@@ -109,7 +108,7 @@ def test_models_md_and_route_put_neither_tool_first(tmp_path, capsys):
     assert stopped.value.code == 2
 
 
-def test_equal_needs_take_equal_model_steps_on_both_tools():
+def test_equal_needs_take_step_0_on_both_tools_or_on_neither():
     rows = json.loads(Path(TABLE).read_text())["candidates"]
     offered = {tool: [row for row in rows if row["tool"] == tool]
                for tool in ("claude-code", "codex")}
@@ -120,4 +119,4 @@ def test_equal_needs_take_equal_model_steps_on_both_tools():
             continue
         steps = [tiers.choose(group, "build", needs, tiers.STILL, False)[0]["step"]
                  for group in offered.values()]
-        assert steps[0] == steps[1], needs
+        assert (steps[0] == 0) == (steps[1] == 0), needs

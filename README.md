@@ -84,10 +84,10 @@ keeping existing entries. `select-models.py` writes `models.md` from it and
 `plugins/phased-delivery/models.json` is the routing table, kept by hand, in
 format 3: each row names its tool (`claude-code` or `codex`), model and effort.
 Claude rows are haiku high, sonnet medium and high,
-opus medium and high, and fable low and medium. Codex has seven non-premium,
-non-fast rows: gpt-6.1-terra low, medium and high (steps 0, 1, 1),
-gpt-6.2-sol medium and high (step 2), and gpt-6.3-astra medium and high
-(step 3). Each row holds its model step (none for premium), its effort, three one-sided
+opus medium and high, and fable low and medium. Codex has five non-premium,
+non-fast rows: gpt-6.2-sol low, medium and high (steps 0, 1, 1), and
+gpt-6.3-astra medium and high (step 2). Its step 1 is rated for every need, so
+only the `top` role and steps up reach its step 2. Each row holds its model step (none for premium), its effort, three one-sided
 ratings (`comprehension`, `context`, `thinking`, the most concerns the row
 takes; a rating meets every need at or below it), its cost and time relative
 to the cheapest and fastest row, its list prices per million tokens (a Codex

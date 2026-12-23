@@ -369,8 +369,9 @@ cap.
 
 Standard rows of `models.json` carry a model step, dearer and stronger as it
 rises: step 0 holds one row, and steps 1 and 2 each a medium row and a high
-row. Codex also has step 3, rated as step 2 and dearer. Premium rows carry
-none. Each row has three ratings (comprehension, context, thinking) that meet
+row. The step 1 rows of Codex are rated for every need, so a role the table
+below gives step 2 takes step 1 at the same effort on Codex, and only `top` and
+steps up reach its step 2. Premium rows carry none. Each row has three ratings (comprehension, context, thinking) that meet
 every need at or below them; the router leaves out a row the tool's
 `models-available.json` does not offer. A pick is a model step and an effort,
 named `model effort`; a step's high row is its row rated highest in thinking.

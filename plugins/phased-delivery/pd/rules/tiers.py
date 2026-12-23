@@ -231,7 +231,7 @@ def _tiered(rows, s):
     level = needs(s["dims"])
     picks = {tool: choose(offers, "build", level, STILL, False)[0] for tool, offers in rows.items()}
     brief_picks = {tool: choose(offers, "brief", level, STILL, False)[0] for tool, offers in rows.items()}
-    # Equal needs route to the same model step on either tool when the same steps are offered.
+    # Equal needs route to step 0 on both tools or on neither, and only that decides the facts and candidates.
     step = next(iter(picks.values()))["step"]
     return {**s, "picks": picks, "brief_picks": brief_picks, "step": step, **routed(s["brief"], s["dims"], step)}
 
