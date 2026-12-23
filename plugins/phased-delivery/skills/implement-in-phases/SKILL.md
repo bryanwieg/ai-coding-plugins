@@ -53,9 +53,10 @@ works this way is in
    surviving new test cases: 2 per phase; outside a phase, none on a branch
    with phase commits, else 2 in total. On `adds <n> test cases, ...`, remove
    cases of the tests it names until the count is within the allowance. On
-   `test cases not counted: <reason>`, remove the cause it gives, run
-   `git add` in a call of its own, then give `git commit` on its own, with
-   its message in `-m` or `-F`.
+   `test cases not counted: <reason>`, remove the cause it gives, then give
+   `git commit` with its message in `-m` or `-F`. Before it in the same
+   command only `cd`, `git add` with its paths written out, and `git status`,
+   `diff`, `log` and `show` may stand, joined by `&&`, `;` or a new line.
 
 ## Each phase
 
