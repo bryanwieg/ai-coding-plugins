@@ -5,8 +5,7 @@ import itertools
 import json
 import os
 
-import pd.data.files as files
-from pd.data.files import save_json
+from pd.data.files import save_json, validate
 from pd.data.plan import read_review, schema
 
 OPTIONAL = ("size", "kind", "level")  # null in a report, absent in a review file
@@ -46,7 +45,7 @@ def review_problems(path):
             data = json.load(f)
     except ValueError as e:
         return [{"file": label, "where": "/", "msg": f"not valid JSON: {e}"}]
-    found = [{"file": label, "where": w or "/", "msg": m} for w, m in files.validate(data, schema("review"))]
+    found = [{"file": label, "where": w or "/", "msg": m} for w, m in validate(data, schema("review"))]
     return found or list(itertools.chain.from_iterable(_practice_problems(label, i, f)
                                                    for i, f in enumerate(data["findings"])))
 
