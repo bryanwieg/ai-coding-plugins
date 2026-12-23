@@ -303,7 +303,7 @@ plan.json stores `readers`. Prepare lists no reader items: it keeps the
 may not change the outline's title, kind, order, files, provides, uses or
 tests (the locked fields); a stage file that already holds a full
 brief gets no brief call. Each layer gets three tries; a try that fails its
-gate, gives no usable output or changes a file outside the plan folder (undone,
+gate, gives no usable output or changes a file in the repository or plan folder (undone,
 recorded as rejected with the paths) is retried by resuming the failed session
 with the problems, on the same model and effort; while that session's tool is
 out, a new session on the other tool gets the full input instead. A retry that creates new
@@ -346,12 +346,15 @@ its own tries and step-up try) and one more check; a second failure halts
 stored before ids, takes no answers and no check. The formats are in
 `shared-guidance/revise-answers.md`.
 
-For Codex planning calls, the denied-path check rejects commands that name a
-denied path or print a line beginning with one. It resolves symlinks, literal
+For Codex planning calls, the denied-path check rejects the call after a command
+has run if it named a denied path or printed a line beginning with one. This
+cannot take back what was seen and is not filesystem isolation. It resolves symlinks, literal
 `cd` chains, shell wrappers and unquoted globs; quoted wildcards remain literal.
 It checks command words and output rather than proving a file was opened, and
 cannot follow a working directory supplied separately from the command because
-Codex events do not report it. This check is separate from revise read credit.
+Codex events do not report it. Other unseen forms are listed in
+[What a call may not read](plugins/phased-delivery/skills/plan-in-phases/codex.md#what-a-call-may-not-read).
+This check is separate from revise read credit.
 
 Of the Claude calls, plan, outline, architecture and outline-review calls run with
 `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` and every other one with 5m, an exported
@@ -691,8 +694,9 @@ that commit is a test file or `CONVENTIONS.md`. Unless build.json sets
 `test_review` to false, one read-only `test-reviewer` call (`test-reviewer.md`,
 opus medium) then reviews the test diff and gives each new test a verdict,
 `keep`, `cut` or `remove`; changes to protected repository or plan files are
-restored and the call is rejected, so its verdicts are not applied. Run artifacts
-and cache files are excluded from this comparison.
+restored and the call is rejected, so its verdicts are not applied. Run artifacts,
+cache files and ignored repository files outside the plan are excluded from this
+comparison.
 The driver deletes the `remove` tests. Each `linters` entry (see Measuring
 practice) whose `files` glob matches a test file the writer created or changed,
 `.py` and `.go` included, runs on those files; with no matching entry nothing
@@ -727,7 +731,10 @@ review route, written by the driver as `review.json`) and structure
 (`code-reviewer.md`, shown as `code-reviewer` in its calls, written as
 `review-structure.json`; its internal key stays `structure`). The third
 makes no call: tests (`review-tests.json`, round 1 only, the driver's findings
-from the failing new tests). Each reviewer
+from the failing new tests). Conformance and structure review edits are restored;
+only changes to plan files or the user's preexisting paths reject the answer.
+The driver retries a rejected review once, then halts `review-invalid` if it
+is rejected again. Each reviewer
 returns its findings and verdict as structured output; a report breaking the
 practice finding rules is asked for once more, with a `- The last report's
 problems:` line naming the rule, and a second such report halts
@@ -893,20 +900,26 @@ one's fix for both tools:
 | `no-row` | `models-available.json` offers no standard row of the tool | at a later reading |
 | `sandbox` | Codex's own sandbox cannot start | with the run |
 
-`exhausted` and `at-limit` end after 15 minutes when the reset is missing,
-non-finite or already passed; a future reset holds the tool until that time.
+An `exhausted` refusal holds the tool until a future finite reset, or for 15
+minutes after the refusal if the reset is missing, non-finite or passed. An
+`at-limit` reading with a missing or non-finite reset holds it for 15 minutes
+after the reading; a future reset holds it until that time. A window whose reset
+has passed does not put the tool at limit or clear an existing hold.
 The feed says `TOOL unavailable: REASON; returns TIME; fix: FIX` once per tool
 and reason, without `returns` when no time is known, and nothing for `off`.
 
-When a tool refuses a call, or a call stalls twice on it while the other tool is
-not out, the driver restores the per-try snapshot of protected repository files,
-their staged index entries and the plan folder, including ignored or external
-plans. It restores pre-existing worktree bytes, modes, symlinks and untracked
-files and removes files the call added; run artifacts and caches are excluded.
+After every refused or stalled try, including the first stall, the driver
+restores the per-try snapshot of protected repository files, their staged index
+entries and the plan folder, including ignored or external plans. It restores
+pre-existing worktree bytes, symlinks and untracked files and removes added
+files covered by the snapshot. Of mode changes, it detects only the owner's
+executable bit. Run artifacts, caches and ignored repository files outside the
+plan are excluded from comparison and restoration.
 A fresh snapshot before each try preserves edits made during a wait. If restore
 fails, the run halts `build-error`, names the affected paths and retained backup,
-and makes no further call, restore or commit. Otherwise it marks the tool out and runs the work again as a new session with the full input on the
-tool the choice then gives. The feed says `LABEL moved: TOOL REASON, returns
+and makes no further call, restore or commit. After a refusal, or a second stall
+while the other tool is not out, it marks the tool out and runs the work again
+as a new session with the full input on the tool the choice then gives. The feed says `LABEL moved: TOOL REASON, returns
 TIME; again on TOOL MODEL EFFORT`. The refused call is recorded as `moved` with
 the tokens and cost known, counts as no try, and keeps its call folder under a
 name ending in `.rejected-N`.
