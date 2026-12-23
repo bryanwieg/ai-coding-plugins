@@ -129,7 +129,12 @@ contract or structure change; stop and ask under Output.
   below.
 - `checks`: commands that exist in the project, run from the repository root,
   selecting existing tests of the code the stage changes (`file::test` or a
-  test file), never the suite, and `[]` when the project has none for it; cite where each is defined in `code_read`.
+  test file), never the suite. Cite where each existing check is defined in `code_read`.
+  A stage whose kind includes `internals` and that creates or edits a load-carrying file of
+  30 lines or more needs a check that runs code it changes. Documentation and comments-only
+  changes carry no load. When no existing test covers the change, give a command that
+  calls the new code and fails on a wrong result. Reserve `[]` for other stages that
+  have no check.
   A `tests` stage's checks run the tests its entries list that pass at that
   stage, and the phase's `integration` stage's checks run each test it lists
   in `unrun_tests` with reason `passes_after_integration`.

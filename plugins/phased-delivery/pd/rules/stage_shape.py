@@ -3,9 +3,11 @@ import itertools
 import re
 
 from pd.data.plan import is_test
-from pd.rules.load import module_names, no_load
+from pd.rules.check_commands import direct_check_covers
+from pd.rules.load import check_covers, module_names, no_load
 from pd.rules.plan import brief_items, size
 from pd.rules.small_brief import is_small
+from pd.rules.stage_checks import problem
 
 # Small stages combine while the combined stage stays within the lowest model step's limit: at most this many
 # load-carrying files in fewer than COMBINE_MODULES modules.
@@ -29,7 +31,17 @@ def shape_problems(plan: dict, stages: dict, pos: dict) -> list[dict]:
 
 def checks_none_problems(sid: str, s: dict) -> list[dict]:
     """Check whether the stage's checks run code it changes."""
-    return []
+    brief = s["brief"]
+    if "internals" not in brief.get("kind", "").split("+"):
+        return []
+    files = [f for f in brief["files"] if f["action"] in {"create", "edit"} and not no_load(f)]
+    if is_small({**brief, "files": files}):
+        return []
+    checks = brief["checks"]
+    paths = [f["path"] for f in files]
+    if any(check_covers(checks, path) for path in paths) or direct_check_covers(checks, paths):
+        return []
+    return [problem(s["file"], sid, "checks-none", f"stage {sid} has no check that runs code it changes")]
 
 
 def _built(stages):

@@ -142,7 +142,7 @@ def kinds(k1, k2):
 def work(title, path, uses=(), provides=(), action="create"):
     # estimated over 150 lines, so a phase of one such stage stands for a real phase (small-phase rule)
     s = stage(title, "first", "over 150", [{"path": path, "action": action, "role": "r"}], list(provides), list(uses))
-    s["brief"]["kind"] = "internals"
+    s["brief"].update(kind="internals", checks=[f"python -m {path.removesuffix('.py').replace('/', '.')}"])
     return s
 
 
@@ -167,6 +167,7 @@ def phased(depends, stages):
         # stands for a real phase beside the others (small-phase rule)
         brief(f, "01.1")["kind"], brief(f, "01.2")["kind"] = "skeleton+interfaces", "internals"
         brief(f, "01.2")["files"] = [{**x, "lines": "over 150"} for x in brief(f, "01.2")["files"]]
+        brief(f, "01.2")["checks"] = ["python -c 'from app import views'"]
         for sid, s in stages.items():
             f[f"{sid[:2]}-p/phase.json"] = PHASE
             f[f"{sid[:2]}-p/{sid}.json"] = s
@@ -261,7 +262,7 @@ def _tests_stage(order, extra, phase_kind):
     def change(f):
         work_phase(f)
         f["plan.json"]["phases"][0]["kind"] = phase_kind
-        brief(f, "01.1").update(kind="internals")
+        brief(f, "01.1").update(kind="internals", checks=["python -m app.ratelimit"])
         three = copy.deepcopy(f[P1 + "01.2.json"])
         three["brief"].update(kind="integration", order="after 01.1" if order == "after 01.3" else "after 01.2", files=[
             {"path": "app/views.py", "action": "edit", "role": "login calls check_rate", "lines": "under 30"}])
