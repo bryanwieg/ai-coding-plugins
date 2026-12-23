@@ -72,15 +72,18 @@ def unanswered(path: str, files: list[str]) -> bool:
     return any(f not in named for f in files)
 
 
-def new_file_problems(path: str, repo: str, files: list[str]) -> str:
+def new_file_problems(path: str, repo: str, files: list[str], saved: bool = False) -> str:
     """The problems of the review file's new_files answers for files, as report_problems gives them, "" for none.
-    The file's findings must be valid."""
+    The file's findings must be valid. saved: the review may predate commits that removed a file it answered for, so
+    an answer for a file no longer in repo is no problem."""
     doc = load_json(path)
     answers = _answers(doc)
     named = _named(answers)
     miscounted = [f"/new_files: {f} needs one answer, has {named.count(f)}" for f in files if named.count(f) != 1]
-    unlisted = [f"/new_files/{i}: {f} is not one of the new code files" for i, f in enumerate(named) if f not in files]
-    checked = [(i, _answer_problem(a, repo, doc["findings"])) for i, a in enumerate(answers)]
+    gone = [f for f in named if saved and isinstance(f, str) and not os.path.isfile(os.path.join(repo, f))]
+    unlisted = [f"/new_files/{i}: {f} is not one of the new code files" for i, f in enumerate(named)
+                if f not in files and f not in gone]
+    checked = [(i, _answer_problem(a, repo, doc["findings"])) for i, a in enumerate(answers) if named[i] in files]
     return "; ".join([*miscounted, *unlisted, *(f"/new_files/{i}: {named[i]}: {msg}" for i, msg in checked if msg)])
 
 

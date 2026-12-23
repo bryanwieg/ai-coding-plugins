@@ -116,8 +116,8 @@ def _invalid(ctx, ask, res):
     return "; ".join(filter(None, (report_problems(path), _answer_problems(ctx, ask["kind"], path))))
 
 
-def _answer_problems(ctx, kind, path):
-    return new_file_problems(path, ctx.top, _new_files(ctx)) if kind == "conformance" else ""
+def _answer_problems(ctx, kind, path, saved=False):
+    return new_file_problems(path, ctx.top, _new_files(ctx), saved) if kind == "conformance" else ""
 
 
 def _new_files(ctx):
@@ -172,7 +172,7 @@ def _checked(ctx, key, old):
     name = NAMES[key]
     path = os.path.join(ctx.pdir, name)
     fresh = not _recorded(old, kind, rnd)
-    invalid = report_problems(path) or (fresh and _answer_problems(ctx, kind, path))
+    invalid = report_problems(path) or (fresh and _answer_problems(ctx, kind, path, saved=True))
     if invalid:
         raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]
