@@ -65,17 +65,18 @@ class Gate:
         """Validate the phase, drop built when a stage is not done, and write HEAD and the paths already changed into
         its record; on resume add the paths changed since."""
         pj, stages, problems = self._checked()
-        if problems:
-            raise Refused(problems, 5 if all(p["kind"] == "revision" for p in problems) else 1)
-        if "built" in pj["record"] and any(stage_status(s) != "done" for s in stages.values()):
-            del pj["record"]["built"]
+        loadable = all(p["kind"] == "revision" for p in problems)  # render_plan reads every file unchecked
+        if pj and "built" in pj["record"] and any(stage_status(s) != "done" for s in stages.values()):
+            del pj["record"]["built"]  # before the refusal: a halted run must not show the phase as built
             self._save_phase(pj)
-            render_plan(self.plan_dir)
+            if loadable:
+                render_plan(self.plan_dir)
+        if problems:
+            raise Refused(problems, 5 if loadable else 1)
         now, rec = self.git.changed_paths(), pj["record"]
         if pinned_start(rec, stages.values()):
             # resume: keep paths changed since the last run, so a restore never deletes or reverts them
-            new = self._outside(now, set(rec["preexisting"]).union(*map(_brief_files, stages.values())))[0]
-            if new:
+            if new := self._outside(now, set(rec["preexisting"]).union(*map(_brief_files, stages.values())))[0]:
                 self._save_phase(pj, preexisting=rec["preexisting"] + new)
             return
         name = os.path.basename(self.pdir)
@@ -469,8 +470,7 @@ def review_problems(path):
             data = json.load(f)
     except ValueError as e:
         return [{"file": label, "where": "/", "msg": f"not valid JSON: {e}"}]
-    errs = files.validate(data, schema("review"))
-    found = [{"file": label, "where": w or "/", "msg": m} for w, m in errs]
+    found = [{"file": label, "where": w or "/", "msg": m} for w, m in files.validate(data, schema("review"))]
     return found or list(itertools.chain.from_iterable(_practice_problems(label, i, f)
                                                    for i, f in enumerate(data["findings"])))
 
