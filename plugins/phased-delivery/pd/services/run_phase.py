@@ -1,6 +1,7 @@
 """The driver's loop: reads a phase's state, asks pd.rules.driver for the next action and carries it out, as
 run-phase.py's run did: prepare, revise, build, gate and commit here, review, fix and finish in review_fix."""
 
+import contextlib
 import json
 import os
 
@@ -9,7 +10,7 @@ from pd.data.records import set_halt
 from pd.data.settings import load_settings
 from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, outline_lines, prompt_inputs, slice_line, unbuilt_lines
-from pd.render.report import halted_line, report
+from pd.render.report import halt_lines, halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
@@ -26,8 +27,8 @@ from pd.services.load import dimensions
 from pd.services.phase_tests import test_step
 from pd.services.plan_check import draft_items, listed_items
 from pd.services.review_fix import NAMES, carry, revise, shelve
-from pd.services.run_context import (Halt, changed, gated, last_line, phase_number, phase_record, plan_check,
-                                     read_stages, restore, say, utc)
+from pd.services.run_context import (Halt, changed, claim, gated, last_line, mark_left, phase_number, phase_record,
+                                     plan_check, read_stages, restore, say, utc)
 from pd.services.stats import work_report
 
 # a module import: planner_call imports this module's load_json, so a name import here would be circular
@@ -48,16 +49,17 @@ def run(ctx) -> int:
 def configured(ctx, loop, keeper=None):
     """loop(ctx) with ctx.models.config at the run's own <work>/claude-config, closed on every exit, after closing
     the folders crashed runs left under the plan's runs/ folder. A keeper is called as keeper(ctx, None) once the
-    config is open and as keeper(ctx, the loop's exit code) before it is removed; a loop that raises gets no
-    second call."""
+    config is open and as keeper(ctx, the loop's exit code) before it is removed; a loop that raises, or ends on a
+    final halt that set ctx.final, gets no second call."""
     sweep_configs(os.path.join(ctx.plan_dir, "runs"))
     folder = open_config(ctx.work)
     ctx.models.config = folder
+    ctx.final = False
     try:
         if keeper:
             keeper(ctx, None)
         code = loop(ctx)
-        if keeper:
+        if keeper and not ctx.final:
             keeper(ctx, code)
         return code
     finally:
@@ -67,8 +69,9 @@ def configured(ctx, loop, keeper=None):
 def _loop(ctx):
     last = None
     while True:
-        phase = load_json(os.path.join(ctx.pdir, "phase.json"))
-        action = next_action(State(phase, read_stages(ctx), last, ctx.settings, utc(ctx.clock.now())))
+        halted = last and last.get("halt")  # decided from last alone: after a final halt a record may be unreadable
+        phase = {} if halted else load_json(os.path.join(ctx.pdir, "phase.json"))
+        action = next_action(State(phase, {} if halted else read_stages(ctx), last, ctx.settings, utc(ctx.clock.now())))
         if action.kind == "halt" or action.args.get("step") == "report":
             return _end(ctx, action)
         last = {"kind": action.kind, "stage": action.stage, **action.args, **_carry(ctx, action)}
@@ -81,13 +84,16 @@ def _carry(ctx, action):
         say(args["say"])
     if args.get("clean"):
         restore(ctx)
+        mark_left(ctx)
     if args.get("restore"):
         restore(ctx, args["restore"])
+        mark_left(ctx)
     try:
         found = STEPS.get(action.kind, carry)(ctx, action)
+        mark_left(ctx)
     except Halt as h:
         where = {k: v for k, v in (("step", h.step), ("stage", h.stage)) if v}  # else the rules name them
-        return {"halt": {"reason": h.reason, "detail": h.detail, **where}}
+        return {"halt": {"reason": h.reason, "detail": h.detail, "final": h.final, **where}}
     if action.kind == "finish" and args["step"] == "finish":
         say("finish: built")
     return found
@@ -98,6 +104,8 @@ def _end(ctx, action):
     a = action.args
     halt = {"step": a["step"], "stage": action.stage, "reason": a["reason"], "detail": a["detail"],
             "next": a["next"]} if action.kind == "halt" else None
+    if a.get("final"):  # no restore and no rendering
+        return end_final(halt, lambda: _save_halt(ctx, halt, False), lambda: _report(ctx, halt))
     if halt and halt["step"] in ("build", "fix"):
         restore(ctx)  # a rerun starts from a clean tree
     if halt:
@@ -105,6 +113,19 @@ def _end(ctx, action):
         say(halted_line(halt))
     print("\n".join(_report(ctx, halt)))
     return 10 if halt else 0
+
+
+def end_final(halt: dict, save, lines_of) -> int:
+    """End a driver on a final halt, with exit 10: the feed gives it, save() writes it into its record and lines_of()
+    is the report. A failed restore may leave records unreadable: then nothing is saved and the halt alone reported."""
+    say(f"{halted_line(halt)}: {halt['detail']}")
+    with contextlib.suppress(Exception):
+        save()
+    lines = halt_lines(halt)
+    with contextlib.suppress(Exception):
+        lines = lines_of()
+    print("\n".join(lines))
+    return 10
 
 
 def _report(ctx, halt):
@@ -177,7 +198,8 @@ def _brief(ctx, action, picked=None):
     if not picked and not args["tries"] and _by_driver(ctx, sid, path):
         return {"problems": []}
     previous = args.get("pair")
-    pair = picked or route(ctx, "brief", needs(dims), {"up": args["up"]}, held=run_tool(previous) if previous else None)
+    pair = picked or _waited(ctx, lambda: route(ctx, "brief", needs(dims), {"up": args["up"]},
+                                                held=run_tool(previous) if previous else None))
     args = {**args, "after": args.get("after") if not previous or run_tool(previous) == pair["tool"] else None}
     say(f"brief {sid}: role brief, up {args['up']}, {pair['name']}: {pair['why']}")
     kept = _kept(args.get("after")) if args["tries"] else None
@@ -207,7 +229,16 @@ def _called(ctx, job, kept):
 def _restarted(ctx, job, res):
     """The brief taken again from the stage's outline on the pair reroute gives for the refused call's work."""
     save_json(job["path"], job["outline"])  # before reroute, which may wait or halt
-    return _brief(ctx, job["action"], reroute(ctx, res["label"], job["pair"], res["refusal"]))
+    return _brief(ctx, job["action"], _waited(ctx, lambda: reroute(ctx, res["label"], job["pair"], res["refusal"])))
+
+
+def _waited(ctx, choose):
+    """choose()'s pair, which may wait for a tool: the driver's own writes marked before the wait, the user's edits
+    claimed after it."""
+    mark_left(ctx)
+    pair = choose()
+    claim(ctx)
+    return pair
 
 
 def _outline_block(ctx, sid, args):
@@ -289,11 +320,11 @@ def _drafted(ctx, job, res):
     items = [] if problems else _union(ctx, job["path"])
     if problems or not items:
         return _brief_gated(ctx, job, problems or _phase_errors(ctx))
-    _amend_run(ctx, {"result": "drafted"})
+    planner.amend_last_run(ctx, {"result": "drafted"})
     pair = job["pair"]
     asked = pair["asked"]
-    choice = route(ctx, asked["role"], asked["needs"],
-                   {"up": 0, "pinned": pair["name"], "pin_from": "session"}, held=pair["tool"])
+    choice = _waited(ctx, lambda: route(ctx, asked["role"], asked["needs"],
+                                        {"up": 0, "pinned": pair["name"], "pin_from": "session"}, held=pair["tool"]))
     if choice["tool"] != pair["tool"]:
         save_json(job["path"], job["outline"])
         return _brief(ctx, job["action"], choice)
@@ -323,15 +354,8 @@ def _brief_gated(ctx, job, problems):
         save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline, not a brief that failed
     else:
         _answer_items(job["path"], job["pair"])
-    _amend_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
+    planner.amend_last_run(ctx, {"gate": problems, "result": "failed" if problems else "accepted"})
     return {"problems": problems, "folder": job["folder"], "pair": job["pair"]}
-
-
-def _amend_run(ctx, fields):
-    """planning.json's last run, the brief step just made, with the gate's fields."""
-    path = os.path.join(ctx.plan_dir, "planning.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "runs": [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]})
 
 
 def _bullets(head, rows):
@@ -463,11 +487,12 @@ def _with_patch(ctx, run, sid, res):
 
 # ---- shared
 
-def _save_halt(ctx, halt):
-    """Write the halt, or None to clear it, into phase.json's record and render the plan again."""
+def _save_halt(ctx, halt, render=True):
+    """Write the halt, or None to clear it, into phase.json's record and, with render, render the plan again."""
     path = os.path.join(ctx.pdir, "phase.json")
     save_json(path, set_halt(load_json(path), halt, utc(ctx.clock.now())))
-    ctx.planning.render_plan(ctx.plan_dir)
+    if render:
+        ctx.planning.render_plan(ctx.plan_dir)
 
 
 STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,

@@ -71,7 +71,9 @@ remaining hotspots as not reviewed instead.
 
 ## When a tool refuses a call
 
-The driver undoes what the call changed, marks the tool out and runs the
+The driver puts the files, the index and the plan folder the call changed
+back as they were before it, uncommitted work included; a failed restore halts
+`build-error`, naming the kept backup. It then marks the tool out and runs the
 work again on the tool the choice then gives, as a new session with the full
 input. The feed says `LABEL moved: TOOL REASON, returns TIME; again on TOOL
 MODEL EFFORT`. The refused call is recorded as `moved` with the tokens and

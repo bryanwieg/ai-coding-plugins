@@ -25,10 +25,10 @@ from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.plan_revise import amend_run, answer_lines, answered, call_args, items_call, plan_docs, reviewed
 from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
                                        resumable, stamp_runs)
-from pd.services.planner_call import LAYER_ROLES, planner_call
+from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, plan_rel, say, utc
-from pd.services.run_phase import configured, load_json, save_json, set_halt
+from pd.services.run_phase import configured, end_final, load_json, save_json, set_halt
 
 PLANNED, HALTED = 0, 10
 KEPT_SECONDS = 3600  # D10: a kept session older than this is removed when a run starts
@@ -75,6 +75,8 @@ def _loop(ctx):
 
 
 def _state(ctx, last):
+    if last and last.get("halt"):  # decided from last alone: after a final halt a record may be unreadable
+        return PlanState(None, {}, {}, last, ctx.args.size, ctx.settings, ctx.clock.now(), {})
     plan = read_json(ctx.plan_dir, "plan.json")
     return PlanState(plan, phase_stages(ctx.plan_dir, plan), read_planning(ctx.plan_dir), last, ctx.args.size,
                      ctx.settings, ctx.clock.now(), plan_hashes(ctx.plan_dir, plan_docs(ctx)))
@@ -83,25 +85,22 @@ def _state(ctx, last):
 def _carry(ctx, action):
     """What carrying out action found, a Halt raised in it as {halt}."""
     try:
-        found = _final_check(ctx) if action.kind == "finish" else _call(ctx, action)
+        return _final_check(ctx) if action.kind == "finish" else _call(ctx, action)
     except Halt as h:
         return {"halt": {"reason": h.reason, "detail": h.detail}}
-    return found
 
 
 def _call(ctx, action):
     """Carry out a planning action and stamp its runs after the last write."""
     a, held = call_args(ctx, action.args), len(read_planning(ctx.plan_dir)["runs"])
     pair = _pair(ctx, a)
-    try:
+    with unless_final(ctx, lambda: stamp_runs(ctx.plan_dir, plan_docs(ctx), held, a.get("step_up"))):
         while True:
             found = _step(ctx, a, pair)
             if "restart" not in found and found.get("result") != "moved":
                 return {"pair": pair, **found}
             again = found.get("restart") or reroute(ctx, found["label"], found.get("pair", pair), found["refusal"])
             pair, a = again, {**a, "restart_draft": True}
-    finally:
-        stamp_runs(ctx.plan_dir, plan_docs(ctx), held, a.get("step_up"))
 
 
 def _step(ctx, a, pair):
@@ -482,8 +481,7 @@ def _save_planning(ctx, doc):
 
 def _save_halt(ctx, halt):
     """Raise halt in planning.json, or with None clear it, closing the open entry of its halts history."""
-    held = set_halt({"record": read_planning(ctx.plan_dir)}, halt, utc(ctx.clock.now()))["record"]
-    _save_planning(ctx, held)
+    _save_planning(ctx, set_halt({"record": read_planning(ctx.plan_dir)}, halt, utc(ctx.clock.now()))["record"])
 
 
 def _end(ctx, action):
@@ -491,6 +489,8 @@ def _end(ctx, action):
     a = action.args
     halt = {k: a[k] for k in ("step", "stage", "reason", "detail", "next", "layer", "phase")} \
         if action.kind == "halt" else None
+    if ctx.final:
+        return end_final(halt, lambda: _save_halt(ctx, halt), lambda: planning_report(ctx.plan_dir))
     if halt:
         if "questions" in a:
             save_json(os.path.join(ctx.plan_dir, "questions.json"),

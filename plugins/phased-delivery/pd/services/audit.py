@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from pd.data.files import validate
 from pd.data.plan import call_schema, is_test
 from pd.effects.models import CallResult, Models
-from pd.effects.system import Clock, Runner
+from pd.effects.system import Clock, Git, Runner
 from pd.effects.usage import tool_refusal
 from pd.measure import git, measure
 from pd.measure.helper_candidates import helper_candidates
@@ -18,6 +18,7 @@ from pd.measure.lint import linted_by
 from pd.render.audit import finding_line
 from pd.services.calls import call_folder, call_limits, reroute, route
 from pd.services.models import Routing
+from pd.services.planner_call import undone
 from pd.services.run_context import Halt
 from pd.services.tools import RunTools
 
@@ -63,7 +64,8 @@ def _ranked(findings: list[dict]) -> list[dict]:
 
 def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[str]]:
     """Per hotspot, the lines of its structure pass, run in one temporary copy of top's listed files, a git repository;
-    once no tool is left and none has a time it returns at, the lines of the hotspots left say so."""
+    once no tool is left and none has a time it returns at, or the copy cannot be captured or put back after a pass, the
+    lines of the hotspots left say so."""
     with tempfile.TemporaryDirectory(prefix="audit-") as tmp:
         copy = os.path.join(tmp, "repo")
         git(tmp, "init", "-q", copy)  # codex exec refuses a folder outside a git repository
@@ -74,7 +76,7 @@ def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[
             for spot in spots:
                 reviews.append(_pass_lines(_reviewed(ctx, spot)))
         except Halt as halt:
-            if halt.reason != "no-tool":
+            if halt.reason != "no-tool" and not halt.final:
                 raise
             reviews += [[f"- {KIND}: not reviewed ({halt})"]] * (len(spots) - len(reviews))
         return reviews
@@ -83,23 +85,27 @@ def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[
 def _context(tmp: str, copy: str, offered: tuple[str, str]) -> SimpleNamespace:
     """What route, reroute and the calls read of a run's context, for reviews of copy with their files in tmp."""
     available, table = offered
-    held = os.path.join(tmp, "models-available.json")  # the name route reads in the plan folder
+    plan = os.path.join(tmp, "plan")  # apart from copy, whose baseline counts the plan folder's files too
+    os.makedirs(plan)
+    held = os.path.join(plan, "models-available.json")  # the name route reads in the plan folder
     shutil.copyfile(available, held)
     work = os.path.join(tmp, "calls")
     os.makedirs(work)
     clock = Clock()
-    tools = RunTools(held, table, work, clock)
-    return SimpleNamespace(plan_dir=tmp, work=work, clock=clock, models=Models(Runner(clock), clock, copy), tools=tools,
-                           routing=Routing(tmp, tmp, table, False, work, tools))
+    runner, tools = Runner(clock), RunTools(held, table, work, clock)
+    return SimpleNamespace(plan_dir=plan, work=work, clock=clock, git=Git(copy, runner),
+                           models=Models(runner, clock, copy), tools=tools,
+                           routing=Routing(plan, plan, table, False, work, tools))
 
 
 def _reviewed(ctx, spot: dict) -> CallResult:
-    """The result of spot's structure pass, run again on the tool the choice gives after each refusal."""
+    """The result of spot's structure pass, run again on the tool the choice gives after each refusal, each pass's
+    changes to the copy undone."""
     pair = {**route(ctx, "pass", {}, {}), "json_schema": call_schema(KIND)}
     while True:
         folder = call_folder(ctx.work, KIND)
         os.makedirs(folder)
-        result = ctx.models.call(KIND, _pass_inputs(spot), None, pair, folder, call_limits())
+        result, _ = undone(ctx, lambda: ctx.models.call(KIND, _pass_inputs(spot), None, pair, folder, call_limits()))
         refusal = tool_refusal(pair["tool"], result.exit, folder)
         if refusal is None:
             return result
