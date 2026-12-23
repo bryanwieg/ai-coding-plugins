@@ -94,3 +94,39 @@ def test_claude_that_is_off_or_signed_out_is_not_asked_for_usage(monkeypatch, ru
     assert claude.reason == reason
     if off:
         assert not log.exists()
+
+
+@pytest.mark.parametrize("resets_at, until", [
+    (NOW - 1, NOW + 900), (NOW, NOW + 900), (None, NOW + 900), (float("nan"), NOW + 900), (float("inf"), NOW + 900),
+    (NOW + 3600, NOW + 3600),
+], ids=["passed", "now", "absent", "not-a-number", "infinite", "future"])
+def test_a_usage_refusal_holds_the_tool_until_a_usable_return_time(run_tools, stub_claude, resets_at, until):
+    stub_claude(True)
+    run_tools.mark_out("claude-code", "exhausted", resets_at)
+    assert run_tools.status()["claude-code"].until == until
+
+
+def limit_event(status, **windows):
+    return json.dumps({"type": "rate_limit_event",
+                       "rate_limit_info": {"status": status, "unifiedWindows": windows}}) + "\n"
+
+
+FULL = {"utilization": 1, "resetsAt": NOW + 3600}
+AFTER = (json.dumps({"type": "result", "result": "no rate_limit_event here"}) + "\nnot json\n"
+         + '{"type": "rate_limit_event", "rate_li')
+
+
+@pytest.mark.parametrize("stream, refused", [
+    (limit_event("rejected", five_hour=FULL) + AFTER, ("exhausted", NOW + 3600)),
+    (limit_event("rejected"), ("exhausted", None)),
+    (limit_event("rejected", five_hour={"utilization": 1}), ("exhausted", None)),
+    (limit_event("rejected", five_hour={"utilization": "full", "resetsAt": NOW + 7200}, seven_day=FULL), ("exhausted", NOW + 3600)),
+    (limit_event("rejected", five_hour=FULL) + limit_event("allowed"), None),
+    (json.dumps({"type": "result", "result": "You've hit your usage limit."}) + "\n", None),
+], ids=["noise-after", "no-windows", "no-reset", "broken-window", "later-allowed", "printed-phrase"])
+def test_a_failed_claude_call_is_a_usage_refusal_only_by_its_last_typed_event(tmp_path, monkeypatch, stream, refused):
+    monkeypatch.setattr(usage, "claude_sign_in", lambda: None)
+    (tmp_path / "stream.jsonl").write_text(stream)
+    found = usage.tool_refusal("claude-code", 1, str(tmp_path))
+    assert (found and (found["reason"], found["resets_at"])) == refused
+
