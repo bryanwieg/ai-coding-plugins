@@ -292,12 +292,12 @@ REVISES = [  # required file, command, output, exit code, lines shown beyond no 
 ]
 
 
-def revise(ctx, monkeypatch, path, command, **call):
-    """The gated outcome and the beyond_pack of a revise of a finding listing path whose fake codex ran command, a
+def revise(ctx, monkeypatch, paths, command, **call):
+    """The gated outcome and the beyond_pack of a revise of a finding listing paths whose fake codex ran command, a
     (command, output, exit code)."""
     found = codex_call(ctx, monkeypatch, "plan", DISPUTED, [command], **call)
     ctx.args = SimpleNamespace(spec=None, design=None)
-    now = [{"id": "AR1", "files": [path]}]
+    now = [{"id": "AR1", "files": paths}]
     got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
     return got, measures(ctx.top, found["folder"])["beyond_pack"]
 
@@ -308,7 +308,7 @@ def test_codex_revise_requires_supported_completed_reads(ctx, monkeypatch, excer
                                                          lines):
     (Path(ctx.top) / path).write_text("é\né\n" if path == "é" else "abc\ndef\n")
     excerpt = f"### {path}:1-1" if excerpted else ""
-    got, beyond = revise(ctx, monkeypatch, path, (command, output, code), excerpt=excerpt)
+    got, beyond = revise(ctx, monkeypatch, [path], (command, output, code), excerpt=excerpt)
     assert beyond == (lines[excerpted] if lines else 0)
     assert got["result"] == ("accepted" if lines else "failed")
     if lines:
@@ -317,12 +317,26 @@ def test_codex_revise_requires_supported_completed_reads(ctx, monkeypatch, excer
     hint = f"cat -- {shlex.quote(path)}"
     assert msg.startswith(f"AR1: the step did not open {path}; no supported completed read was found")
     assert f"`{hint}`" in msg
-    retried, _ = revise(ctx, monkeypatch, path, (hint, "abc\ndef\n", 0))
+    retried, _ = revise(ctx, monkeypatch, [path], (hint, "abc\ndef\n", 0))
     assert retried["result"] == "accepted"
-    elsewhere, _ = revise(ctx, monkeypatch, path, ("echo x", "x\n", 0), thread=OTHER_THREAD)
+    elsewhere, _ = revise(ctx, monkeypatch, [path], ("echo x", "x\n", 0), thread=OTHER_THREAD)
     assert elsewhere["result"] == "failed"
-    resumed, _ = revise(ctx, monkeypatch, path, ("echo x", "x\n", 0))
+    resumed, _ = revise(ctx, monkeypatch, [path], ("echo x", "x\n", 0))
     assert resumed["result"] == "accepted"  # the retry's read is credited to a later try of its session
+    if command == "echo x":
+        quoted_retry(ctx, monkeypatch, ["a b", "it's"])
+
+
+def quoted_retry(ctx, monkeypatch, paths):
+    """A revise that read none of paths fails, and passes on running the command its message suggests."""
+    for path in paths:
+        (Path(ctx.top) / path).write_text("abc\ndef\n")
+    got, _ = revise(ctx, monkeypatch, paths, ("echo x", "x\n", 0))
+    [msg] = [p["msg"] for p in got["problems"]]
+    hint = msg.split("`")[1]
+    assert shlex.split(hint) == ["cat", "--", *paths]
+    retried, _ = revise(ctx, monkeypatch, paths, (hint, "abc\ndef\n" * len(paths), 0))
+    assert retried["result"] == "accepted"
 
 
 def test_revise_preflight_rejects_denied_required_file(ctx, monkeypatch):
@@ -338,12 +352,13 @@ def test_revise_preflight_rejects_denied_required_file(ctx, monkeypatch):
     (top.parent / "bin" / "codex").write_text(f'#!/bin/sh\necho codex >> "{top.parent / "claude.log"}"\n')
     (top.parent / "bin" / "codex").chmod(0o755)
     for tool, pair in (("claude-code", PAIR), ("codex", CODEX)):
-        for path in ("claude/projects/repo/t.jsonl", "alias/x"):
+        for path, glob in (("claude/projects/repo/t.jsonl", "claude/projects/*/*.jsonl"),
+                           ("alias/x", "plan/runs/sessions")):
             with pytest.raises(Halt) as halt:
                 _step(ctx, {"layer": "plan", "phase": None, "now": [{"id": "AR1", "files": [path]}]}, pair)
             assert halt.value.reason == "build-error"
-            assert f"finding AR1 lists {path}, which the {tool} revise may not read" in halt.value.detail
-            assert "it matches the denied path /" in halt.value.detail
+            assert halt.value.detail == (f"finding AR1 lists {path}, which the {tool} revise may not read: "
+                                         f"it matches the denied path {top.resolve() / glob}")
     assert not (top.parent / "claude.log").exists() and not (top / "plan/planning.json").exists()
     [found], _ = run(ctx, monkeypatch, steps, [{"layer": "plan", "phase": None, "stage": None,
                                                 "inputs": ["- Layer: plan"], "step": "draft"}])
