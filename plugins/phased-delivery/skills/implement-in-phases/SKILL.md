@@ -54,9 +54,11 @@ works this way is in
    with phase commits, else 2 in total. On `adds <n> test cases, ...`, remove
    cases of the tests it names until the count is within the allowance. On
    `test cases not counted: <reason>`, remove the cause it gives, then give
-   `git commit` with its message in `-m` or `-F`. Before it in the same
-   command only `cd`, `git add` with its paths written out, and `git status`,
-   `diff`, `log` and `show` may stand, joined by `&&`, `;` or a new line.
+   `git commit` with its message in `-m` or `-F <file>`. Before it in the same
+   command only `cd`, `git add` (`-A`, `-u`, `.` or paths, no variable or
+   unquoted glob) and `git status`, `diff`, `log` and `show` may stand, without
+   a redirect to a file, joined by `&&`, `;` or a new line. When `&&` follows
+   one of those four, join a later `git add` or `cd` to the commit by `&&` too.
 
 ## Each phase
 
