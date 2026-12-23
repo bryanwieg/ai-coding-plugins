@@ -9,7 +9,8 @@ check  counts the surviving new test cases of --head (by default HEAD) against
        default the current folder). Exit 0 within the allowance; 1 over it,
        with a line for each excess; 2 when the cases cannot be counted.
 hook   reads a PreToolUse event for Bash as JSON on stdin and prints the
-       denial of a git commit over the allowance as JSON, else nothing. Exit 0.
+       denial of a git commit over the allowance as JSON, or a warning when
+       there is no branch to compare it with, else nothing. Exit 0.
 """
 
 import argparse
@@ -65,9 +66,9 @@ def cmd_hook(_: argparse.Namespace) -> int:
         return 0
     cwd = event.get("cwd")
     folder = cwd if isinstance(cwd, str) else ""
-    denial = hook_decision({**event, "cwd": folder}, Git(folder, Runner()))
-    if denial:
-        print(json.dumps(denial))
+    answer = hook_decision({**event, "cwd": folder}, Git(folder, Runner()))
+    if answer:
+        print(json.dumps(answer))
     return 0
 
 

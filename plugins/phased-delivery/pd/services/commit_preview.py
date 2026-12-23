@@ -72,9 +72,13 @@ class _Asked(NamedTuple):
     args: list[str]  # git's, its signature left out
 
 
+class _NoTarget(RuntimeError):
+    """No branch to compare the commit with: it is let through with a warning, as a new local repository has none."""
+
+
 def hook_decision(event: dict, git: Git) -> dict | None:
-    """The denial of a PreToolUse Bash event whose commit would pass the branch allowance or cannot be counted, None
-    to let it run; git is the repository at the event's cwd."""
+    """The answer to a PreToolUse Bash event, git the repository at its cwd: the denial of a commit over the branch
+    allowance or not countable, a warning for one with no branch to compare with, else None."""
     given = event.get("tool_input")
     text = given.get("command") if isinstance(given, dict) else None
     if event.get("tool_name") != "Bash" or not isinstance(text, str):
@@ -87,6 +91,8 @@ def hook_decision(event: dict, git: Git) -> dict | None:
             commands = parse_commands(text, folder)
             found = [at for at, command in enumerate(commands) if _commits(command.words)]
             lines = _refusals(commands[:found[-1] + 1], git) if found else []
+    except _NoTarget as error:
+        return {"systemMessage": f"test cases not counted: {error}"}
     except Exception as error:  # noqa: BLE001 -- an error that left the hook would let the commit run
         # a command that cannot be read is taken to commit when it says so
         lines = [f"test cases not counted: {error}"] if found or "commit" in text else []
@@ -316,7 +322,8 @@ def _target(repo: Git) -> str:
                                  f"{ref}^{{commit}}"], repo.top)
         if found.code == 0:
             return found.out.strip()
-    raise RuntimeError(f"no commit to compare with ({', '.join(refs)}); set git config {SETTING} to one")
+    missing = f"no commit to compare with ({', '.join(refs)}); set git config {SETTING} to one"
+    raise _NoTarget(missing) if asked.code else RuntimeError(missing)
 
 
 def _default_refs(repo: Git, branch: str) -> list[str]:
