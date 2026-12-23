@@ -32,12 +32,19 @@ class _Lexer:
             if not quote and c in ' \t\r\n;|&<>()':
                 break
             self.pos += 1
-            if c in "'\"" and (not quote or quote == c):
+            if c == '$' and not quote and self.text[self.pos:self.pos + 1] in ("'", '"'):
+                quote = "A" if self.text[self.pos] == "'" else '"'
+                self.pos += 1
+                continue
+            if (c == "'" and quote == "A") or (c in "'\"" and (not quote or quote == c)):
                 quote = '' if quote else c
+                continue
+            if c == '\\' and quote == 'A':
+                known = self.ansi_escape(text, pattern) and known
                 continue
             if c == '\\' and quote != "'" and self.escape(quote, text, pattern):
                 continue
-            if c in '$`' and quote != "'":
+            if c in '$`' and quote not in ("'", "A"):
                 known = False
                 part = self.expansion(c)
                 text.append(part)
@@ -49,7 +56,18 @@ class _Lexer:
         value = ''.join(text)
         if re.search(r'\{[^{}]*[,\.][^{}]*\}', value) and braces:
             known = False
-        return Word(value, ''.join(pattern) if known else None, known)
+        return Word(value, ''.join(pattern).replace('[^', '[!') if known else None, known)
+
+    def ansi_escape(self, text, pattern):
+        if self.pos >= len(self.text):
+            text.append('\\')
+            pattern.append('\\')
+            return False
+        c = self.text[self.pos]
+        self.pos += 1
+        text.append(c if c in "'\\" else '\\' + c)
+        pattern.append(glob.escape(text[-1]))
+        return c in "'\\"
 
     def escape(self, quote, text, pattern):
         if self.pos >= len(self.text):
@@ -67,42 +85,59 @@ class _Lexer:
         if c == '$' and self.text[self.pos:self.pos + 1] == '(':
             return c + self.substitution()
         if c == '$' and self.text[self.pos:self.pos + 1] == '{':
-            end = self.text.find('}', self.pos + 1)
-            end = len(self.text) if end < 0 else end + 1
-            part = self.text[self.pos:end]
-            self.pos = end
-            return c + part
+            return c + self.parameter()
         if c == '`':
-            start = self.pos
-            while self.pos < len(self.text):
-                char = self.text[self.pos]
-                self.pos += 1
-                if char == '`':
-                    break
-                if char == '\\' and self.pos < len(self.text):
-                    self.pos += 1
-            return c + self.text[start:self.pos]
+            return c + self.backquote()
         return c
 
-    def substitution(self):
+    def backquote(self):
+        start = self.pos
+        while self.pos < len(self.text):
+            char = self.text[self.pos]
+            self.pos += 1
+            if char == '`':
+                break
+            if char == '\\' and self.pos < len(self.text):
+                self.pos += 1
+        return self.text[start:self.pos]
+
+    def parameter(self):
         start, depth, quote = self.pos, 0, ''
         while self.pos < len(self.text):
             c = self.text[self.pos]
             self.pos += 1
-            if c == '\\' and quote != "'" and self.pos < len(self.text):
-                self.pos += 1
-                continue
-            if c in "'\"" and (not quote or c == quote):
+            if c == '\\' and quote != "'":
+                self.pos += self.pos < len(self.text)
+            elif c == '$' and quote != "'" and self.text[self.pos:self.pos + 1] in ('(', '{'):
+                self.expansion(c)
+            elif c in "'\"" and (not quote or quote == c):
                 quote = '' if quote else c
-                continue
-            if quote:
-                continue
-            if c == '(':
+            elif not quote and c == '{':
                 depth += 1
-            elif c == ')':
+            elif not quote and c == '}':
                 depth -= 1
                 if not depth:
                     break
+        return self.text[start:self.pos]
+
+    def substitution(self):
+        start, depth, target = self.pos, 0, ''
+        nested = _Lexer(self.text)
+        nested.pos = start
+        for token in nested.tokens():
+            if isinstance(token, Word):
+                if target:
+                    nested.heredocs.append((token.text, target == '<<-'))
+                target = ''
+            elif token in ('<<', '<<-'):
+                target = token
+            elif token == '(':
+                depth += 1
+            elif token == ')':
+                depth -= 1
+                if not depth:
+                    break
+        self.pos = nested.pos
         return self.text[start:self.pos]
 
     def skip_heredocs(self):
@@ -151,6 +186,7 @@ class _Parser:
         self.result = []
 
     def finish(self):
+        self.target = ''
         if not (self.words or self.reads or self.writes):
             return
         words = self.words
@@ -162,7 +198,6 @@ class _Parser:
         command = Command(words, self.reads, self.writes, before, self.folder)
         self.add(command)
         self.words, self.reads, self.writes = [], [], []
-        self.target = ''
 
     def executable(self, words):
         index = 0
@@ -190,10 +225,10 @@ class _Parser:
     def move(self, words):
         pattern = words[1].glob if len(words) == 2 else None
         literal = (pattern or '').replace('[[]', '').replace('[*]', '').replace('[?]', '').replace('[~]', '_')
-        if len(words) != 2 or not words[1].known or words[1].text == '-' or literal.startswith('~') or glob.has_magic(literal) or self.folder is None:
+        if len(words) != 2 or not words[1].known or words[1].text == '-' or literal.startswith('~') or glob.has_magic(literal) or (self.folder is None and not os.path.isabs(words[1].text)):
             self.folder = None
         else:
-            self.folder = os.path.normpath(os.path.join(self.folder, words[1].text))
+            self.folder = os.path.normpath(os.path.join(self.folder or '', words[1].text))
 
     def operand(self, word):
         if not self.target:
@@ -216,11 +251,12 @@ class _Parser:
             self.operand(Word(op, op, True))
             return
         self.finish()
-        if op == '\n' and not ended and self.before in ('&&', '||', '|'):
+        if op == '\n' and not ended:
             return
         if op == '(':
             self.stack.append(self.folder)
         elif op == ')':
+            self.before = ';'
             if self.stack:
                 self.folder = self.stack.pop()
         elif op not in ('{', '}'):
@@ -240,12 +276,7 @@ def parse_commands(text: str, folder: str) -> list[Command]:
 
 def word_paths(word: Word, folder: str) -> list[str]:
     if not word.known:
-        fragments = re.findall(r'''(['"])((?:\\.|[^\\\n])*?)\1''', word.text)
-        values = [s for _, s in fragments if '/' in s and not re.search(r'[\\$`{}]', s)]
-        brace = re.match(r'^([^$`{}]*?/)(?=\{[^{}]*[,\.])', word.text)
-        if brace:
-            values.append(brace.group(1))
-        return [os.path.abspath(os.path.join(folder, value)) for value in values]
+        return _unsettled_paths(word.text, folder)
     if '=' in word.text and not word.text.startswith('-'):
         left, right = word.text.split('=', 1)
         if re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', left) and right:
@@ -262,3 +293,12 @@ def word_paths(word: Word, folder: str) -> list[str]:
     path = os.path.abspath(os.path.join(folder, value))
     matches = glob.glob(os.path.join(glob.escape(folder), pattern))
     return [os.path.abspath(p) for p in matches] or [path]
+
+
+def _unsettled_paths(text, folder):
+    fragments = re.findall(r'''(['"])((?:\\.|[^\\\n])*?)\1''', text)
+    values = [s for _, s in fragments if '/' in s and not re.search(r'[\\$`{}]', s)]
+    brace = re.match(r'^([^$`{}]*?/)(?=\{[^{}]*[,\.])', text)
+    if brace:
+        values.append(brace.group(1))
+    return [os.path.abspath(os.path.join(folder, value)) for value in values]
