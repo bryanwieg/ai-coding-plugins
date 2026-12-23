@@ -641,9 +641,8 @@ its pytest, or with the command in `PHASED_DELIVERY_PYTEST`.
   changes are undone.
 - **The commit hook** refuses before git runs. It compares with the merge base
   of the target named by the git setting `phased-delivery.base`, or without it
-  the remote's default branch, then local `main` or `master`, and refuses when
-  none resolves. Only `cd`, `git add` and `git status`, `diff`, `log` or
-  `show` may precede the commit in the command. It acts only on the agent's
+  the remote's default branch, then local `main` or `master`.
+  Only `cd`, `git add` and `git status`, `diff`, `log` or `show` may precede the commit in the command. It acts only on the agent's
   `Bash` commands, misses a subcommand held in a variable (`git $verb`,
   `$GIT commit`) and does not see what the repository's git hooks change.
 - **The pull request check**, `case-gate.py check --base REV [--head REV]`,
