@@ -21,6 +21,7 @@ from pd.services.branch_cases import open_charges
 from pd.services.case_count import count_cases
 from pd.services.load import by_driver, dimensions
 from pd.services.plan_check import LAYERED, render_plan
+from pd.services.review_report import review_problems
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
@@ -29,9 +30,6 @@ TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-r2.json", "review-structure-r2.json",
                 "review-tests.json")
-PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
-                  "leftover": {"orphan", "unreferenced", "residue"},
-                  "reuse": {"duplicate", "forbidden", "existing"}}
 
 
 class Refused(ValueError):
@@ -63,16 +61,21 @@ class Gate:
         self.plan_dir = os.path.dirname(self.pdir)
 
     def start(self) -> None:
-        """Validate the phase and write HEAD and the paths already changed into its record; on resume add the
-        paths changed since."""
+        """Validate the phase, drop built when a stage is not done, and write HEAD and the paths already changed into
+        its record; on resume add the paths changed since."""
         pj, stages, problems = self._checked()
+        loadable = all(p["kind"] == "revision" for p in problems)  # render_plan reads every file unchecked
+        if pj and "built" in pj["record"] and any(stage_status(s) != "done" for s in stages.values()):
+            del pj["record"]["built"]  # before the refusal: a halted run must not show the phase as built
+            self._save_phase(pj)
+            if loadable:
+                render_plan(self.plan_dir)
         if problems:
-            raise Refused(problems, 5 if all(p["kind"] == "revision" for p in problems) else 1)
+            raise Refused(problems, 5 if loadable else 1)
         now, rec = self.git.changed_paths(), pj["record"]
         if pinned_start(rec, stages.values()):
             # resume: keep paths changed since the last run, so a restore never deletes or reverts them
-            new = self._outside(now, set(rec["preexisting"]).union(*map(_brief_files, stages.values())))[0]
-            if new:
+            if new := self._outside(now, set(rec["preexisting"]).union(*map(_brief_files, stages.values())))[0]:
                 self._save_phase(pj, preexisting=rec["preexisting"] + new)
             return
         name = os.path.basename(self.pdir)
@@ -141,8 +144,7 @@ class Gate:
         found = self._measured(pj, brief)
         for line in render.measure_lines(sid, found):
             print(line, file=sys.stderr, flush=True)
-        commands_dir = os.environ.get("CLAUDE_BUILD_COMMANDS")
-        if commands_dir:
+        if commands_dir := os.environ.get("CLAUDE_BUILD_COMMANDS"):
             files.save_json(os.path.join(os.path.dirname(os.path.normpath(commands_dir)), "checks.json"),
                             {"stage": sid, "checks": checks, "fingerprint": tree, "started": started})
         return 1 if any(c["exit"] for c in checks) or self.measurer.is_high(found) else 0
@@ -161,8 +163,7 @@ class Gate:
         """Mark stage sid's accepted, uncommitted attempt rejected for why."""
         _, stages = self._started()
         s = _stage_of(stages, sid)
-        x = _open_attempt(s, sid)
-        self._save_stage(sid, _with_attempts(s, _replaced(s, [x], result="rejected", why=why)))
+        self._save_stage(sid, _with_attempts(s, _replaced(s, [_open_attempt(s, sid)], result="rejected", why=why)))
 
     def commit(self, sid: str, suffix: str, trailers: list[str]) -> str:
         """Commit stage sid's changed files with its trailers and the extra trailers; the commit."""
@@ -414,9 +415,8 @@ class Gate:
 
     def _measured(self, pj, brief):
         """The measurer's result for the stage's uncommitted change against HEAD."""
-        existing = self.measurer.plan_existing(self.plan_dir)
-        return self.measurer.measure_stage(self.top, "HEAD", self.plan_dir, pj["record"]["preexisting"], brief,
-                                           existing)
+        preexisting, existing = pj["record"]["preexisting"], self.measurer.plan_existing(self.plan_dir)
+        return self.measurer.measure_stage(self.top, "HEAD", self.plan_dir, preexisting, brief, existing)
 
     def _utc(self):
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.runner.clock.now()))
@@ -457,31 +457,6 @@ def _replaced(s, marked, **fields):
 
 def _with_attempts(s, attempts, **fields):
     return {**s, "record": {**s["record"], "attempts": attempts, **fields}}
-
-
-def review_problems(path):
-    """One review file's problems: its schema, then the practice finding rules the schema cannot state."""
-    label = os.path.basename(path)
-    if not os.path.isfile(path):
-        raise ValueError(f"missing {path}")
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except ValueError as e:
-        return [{"file": label, "where": "/", "msg": f"not valid JSON: {e}"}]
-    errs = files.validate(data, schema("review"))
-    found = [{"file": label, "where": w or "/", "msg": m} for w, m in errs]
-    return found or list(itertools.chain.from_iterable(_practice_problems(label, i, f)
-                                                   for i, f in enumerate(data["findings"])))
-
-
-def _practice_problems(label, i, f):
-    """A practice finding's problems: its type's kind, a level, and high only as blocking."""
-    kinds = PRACTICE_KINDS.get(f["type"], set())
-    broken = [(kinds and f.get("kind") not in kinds, f"kind {f.get('kind')!r} is not one of {sorted(kinds)}"),
-              (kinds and "level" not in f, f"a {f['type']} finding needs a level"),
-              (f.get("level") == "high" and f["severity"] != "blocking", "a high finding needs severity blocking")]
-    return [{"file": label, "where": f"/findings/{i}", "msg": m} for hit, m in broken if hit]
 
 
 def _brief_files(s):

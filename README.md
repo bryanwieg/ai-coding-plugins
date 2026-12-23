@@ -741,6 +741,14 @@ also kept in `phase.json`'s `record.halts` list, oldest first, with its
 `step`, `stage`, `reason`, `detail`, `raised` and `cleared` times (`cleared`
 is null while the halt is open), so the history survives deleting `runs/`.
 
+A phase is finished when its record has `built` and every stage is done. A run
+on a finished phase prints the report, exits 0 and changes nothing outside
+`runs/`. Raising the `revision` of a built stage's brief, or adding a stage file
+with a full brief, leaves a stage not done. The next run then removes `built`,
+builds each such stage, a committed one as a fix, reviews the phase again, runs
+the suite and finishes it. The phase does not read as built until that finish,
+also after a halt.
+
 Between the last stage's commit and review round 1 the driver runs the test
 step, whose records are in the phase's `record.tests`. One `test-writer` call
 (`test-writer.md`, sonnet medium, with a dollar cap) writes tests for the

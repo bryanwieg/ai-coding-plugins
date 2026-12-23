@@ -31,7 +31,8 @@ start     validates phase.json and the stage files and writes HEAD and the
           files and the plan's, so the driver never restores them. Exit 5
           when the only problem is a brief changed without a higher
           revision; exit 1 on other invalid JSON or, on the first start, a
-          stage's file already modified.
+          stage's file already modified. When a stage is not done, it also
+          removes built from phase.json's record and re-renders the plan.
 can-try   exit 1 when the pair is used up at the brief's current revision: by
           three failed or rejected attempts, or one accepted or stopped; an
           error or blocked attempt does not count.
