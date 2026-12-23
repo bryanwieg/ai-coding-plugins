@@ -42,9 +42,12 @@ def make_ctx(tmp_path, monkeypatch, script):
                  "order": "first"}
         (phase / f"01.{n}.json").write_text(json.dumps({"brief": brief, "record": {}}))
     (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}], "existing": []}))
-    (phase / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": [], "start_commit": ""}}))
     git(top, "add", "-A")
     git(top, "commit", "-q", "-m", "start")
+    record = {"preexisting": [], "start_commit": git(top, "rev-parse", "HEAD")}
+    (phase / "phase.json").write_text(json.dumps({"brief": {}, "record": record}))
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "phase")
     args = SimpleNamespace(phase_dir=str(phase), repo=str(top), table=None, allow_fable=False, work=None,
                            build={"instructions": [], "subject_suffix": "", "trailers": ["T: 1"], "suite": ""})
     ctx = context(args, Runner(), FakeClock(START), None)

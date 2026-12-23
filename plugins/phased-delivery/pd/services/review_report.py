@@ -4,10 +4,13 @@ problems."""
 import itertools
 import json
 import os
+import re
 
-from pd.data.files import save_json, validate
+from pd.data.files import load_json, save_json, validate
 from pd.data.plan import read_review, schema
 from pd.effects.system import Git
+from pd.rules.gate import scope
+from pd.rules.load import is_code
 
 OPTIONAL = ("size", "kind", "level")  # null in a report, absent in a review file
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
@@ -15,11 +18,12 @@ PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary",
 
 
 def write_review(path: str, report: dict) -> None:
-    """Write the review file at path: the report's findings, each without `by` or a null optional field, and its
-    verdict."""
+    """Write the review file at path: the report's findings, each without `by` or a null optional field, its
+    verdict, and its new_files as given."""
     findings = [{k: v for k, v in f.items() if k != "by" and not (k in OPTIONAL and v is None)}
                 for f in report["findings"]]
-    save_json(path, {"findings": findings, "verdict": report["verdict"]})
+    answers = {k: report[k] for k in ("new_files",) if k in report}
+    save_json(path, {"findings": findings, "verdict": report["verdict"], **answers})
 
 
 def waive(at: list, waived: dict) -> None:
@@ -31,19 +35,69 @@ def waive(at: list, waived: dict) -> None:
         save_json(path, {**doc, "findings": findings})
 
 
+def is_test_note(f: dict) -> bool:
+    """Whether finding f is the driver's note of a test a fix removed."""
+    return f.get("by") == "driver" and (f["type"], f["action"], f.get("level")) == ("test", "note", "medium")
+
+
+def carried_notes(pdir: str, name: str, fs: list) -> list[dict]:
+    """The removed-test notes of the review file name's shelved copies in pdir, once each, that fs lacks."""
+    shelved = re.compile(re.escape(name[:-5]) + r"-\d+\.json")
+    found = itertools.chain.from_iterable(load_json(os.path.join(pdir, n))["findings"]
+                                          for n in sorted(os.listdir(pdir)) if shelved.fullmatch(n))
+    notes = {json.dumps(f, sort_keys=True): f for f in found if is_test_note(f)}
+    return [f for f in notes.values() if f not in fs]
+
+
 def report_problems(path: str) -> str:
     """The written review file's problems as `<where>: <msg>; ...`, "" for none."""
     return "; ".join(f"{p['where']}: {p['msg']}" for p in review_problems(path))
 
 
 def new_code_files(git: Git, base: str, plan_rel: str) -> list[str]:
-    """The repo-relative code files added since base, less those under plan_rel."""
-    return []
+    """The repo-relative code files the commits since base added, a renamed file's new path too, less those under
+    plan_rel."""
+    added = git.output("diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", base, "HEAD").split("\0")
+    return [p for p in scope(added, {"files": []}, False, [], plan_rel)[0] if p and is_code(p)]
 
 
 def new_file_problems(path: str, repo: str, files: list[str]) -> str:
-    """The problems of the review file's new_files answers for files, as report_problems gives them, "" for none."""
-    return ""
+    """The problems of the review file's new_files answers for files, as report_problems gives them, "" for none.
+    The file's findings must be valid."""
+    doc = load_json(path)
+    given = doc.get("new_files", [])
+    answers = given if isinstance(given, list) else []
+    named = [a.get("file") if isinstance(a, dict) else None for a in answers]
+    miscounted = [f"/new_files: {f} needs one answer, has {named.count(f)}" for f in files if named.count(f) != 1]
+    unlisted = [f"/new_files/{i}: {f} is not one of the new code files" for i, f in enumerate(named) if f not in files]
+    checked = [(i, _answer_problem(a, repo, doc["findings"])) for i, a in enumerate(answers)]
+    return "; ".join([*miscounted, *unlisted, *(f"/new_files/{i}: {named[i]}: {msg}" for i, msg in checked if msg)])
+
+
+def _answer_problem(answer, repo, findings):
+    """What a new_files answer lacks for its verdict, "" for nothing."""
+    if validate(answer, schema("review")["properties"]["new_files"]["items"]):
+        return "the answer does not match its schema"
+    file, closest, index = answer["file"], answer["closest_file"], answer["finding"]
+    if answer["verdict"] == "merge":
+        cited = findings[index] if index is not None and index < len(findings) else {}
+        blocks = (cited.get("type"), cited.get("severity"), cited.get("file")) == ("unneeded-code", "blocking", file)
+        return "" if blocks and answer["requirement"] is None and closest is None else (
+            "merge needs the index of a blocking `unneeded-code` finding on the file, and a null requirement and "
+            "closest_file")
+    given = (answer["requirement"] or "").strip() and index is None
+    return "" if given and _other_file(repo, file, closest or "") else (
+        "needed needs a requirement, a closest_file that is another existing file, relative to the repository and "
+        "inside it, and a null finding")
+
+
+def _other_file(repo, file, closest):
+    """Whether closest names a file of repo, relative to it and links followed, other than file."""
+    full, root = os.path.join(repo, closest), os.path.realpath(repo)
+    if os.path.isabs(closest) or not os.path.isfile(full):
+        return False
+    real = os.path.realpath(full)
+    return os.path.commonpath([root, real]) == root and real != os.path.realpath(os.path.join(repo, file))
 
 
 def review_problems(path):

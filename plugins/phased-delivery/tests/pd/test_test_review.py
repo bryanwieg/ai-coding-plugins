@@ -74,6 +74,9 @@ def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path)
     assert [(x["kind"], x["file"], x["line"]) for x in found] == [("lint", "tests/test_new.py", 2)]
 
 
+# the review of required_repo's phase, which adds the code file src/one.py
+NEEDED = {"file": "src/one.py", "verdict": "needed", "requirement": "O1", "closest_file": "src/base.txt", "finding": None}
+ANSWERED = [{"structured": {**HAPPY[3]["structured"], "new_files": [NEEDED]}}, *HAPPY[4:]]
 REQUIRED = "import src.one\n\n\ndef test_req():\n    assert src.one.X == 1\n"
 
 
@@ -105,7 +108,7 @@ def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_pa
     test["outcomes"] = ["O2"]
     writer = writer_step("def test_a():\n    assert 1 == 1\n", test)
     reviewed = {"structured": {"tests": [verdict("test_a", "keep")], "process": None}}
-    built(drive(repo, [*steps, writer, reviewed, *HAPPY[3:]]))
+    built(drive(repo, [*steps, writer, reviewed, *ANSWERED]))
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer"]
     for label in ("test-writer", "test-reviewer"):
@@ -147,7 +150,7 @@ def test_writer_changing_a_tests_stage_file_is_undone(tmp_path):
     test["outcomes"] = ["O2"]
     writer = writer_step("def test_a():\n    assert 1 == 1\n", test)
     writer["files"]["tests/test_req.py"] = REQUIRED + "\n\ndef test_more():\n    assert src.one.X\n"
-    built(drive(repo, [*steps, writer, *HAPPY[3:]]))
+    built(drive(repo, [*steps, writer, *ANSWERED]))
     assert read(repo, "phase.json")["record"]["tests"]["writer"]["rejected"] == (
         "it changed a tests stage's test file: tests/test_req.py")
     assert (repo / "tests/test_req.py").read_text() == REQUIRED

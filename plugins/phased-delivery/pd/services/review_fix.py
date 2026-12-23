@@ -1,6 +1,5 @@
-"""The review, fix and finish actions of the driver, carried out as run-phase.py's review_and_fix and finish did:
-review passes and their recorded findings, fixes up the ladder, the reviser for what a fix cannot reach, the suite
-and the settling of what is left open."""
+"""The review, fix and finish actions of the driver: review passes and their recorded findings, fixes up the ladder,
+the reviser for what a fix cannot reach, the suite and the settling of what is left open."""
 
 import itertools
 import json
@@ -11,7 +10,7 @@ from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_plan, read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
-from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
+from pd.render.inputs import failed_patch_line, nested, previous_lines, prompt_inputs
 from pd.rules.gate import TRIES
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line, stop_why
@@ -21,7 +20,8 @@ from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_c
 from pd.services.gate import Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.load import by_driver, dimensions
-from pd.services.review_report import PRACTICE_KINDS, report_problems, waive, write_review
+from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, new_code_files, new_file_problems,
+                                       report_problems, waive, write_review)
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
                                      plan_check, plan_rel, read_stages, restore, review_suite, say, suite_after_fixes)
 
@@ -63,7 +63,7 @@ def _review(ctx, rnd, passes):
     fresh = {p: [] if p in ("conformance", "tests") else _driver_findings(ctx, rulings[p]) for p in names
              if not _recorded(old, p, rnd)}
     # a shelved pass's removed-test notes come back after its other findings
-    loaded = {p: fs + fresh[p] + _carried(ctx, names[p], fs) if p in fresh else fs for p, fs in reviewed.items()}
+    loaded = {p: fs + fresh[p] + carried_notes(ctx.pdir, names[p], fs) if p in fresh else fs for p, fs in reviewed.items()}
     found = {}
     for p, fs in loaded.items():
         found.update({(p, rnd, i): f for i, f in enumerate(fs)})
@@ -88,7 +88,7 @@ def _pass(ctx, stages, kind, rnd, standard=None):
     pair = route(ctx, "review", {}, steps, held=standard) if standard else routed
     ask = {**_ask(LABELS.get(kind, name[:-5]), kind, None, lines, "review"), "file": name}
     res = _review_call(ctx, ask, pair)
-    invalid = _invalid(res, path)
+    invalid = _invalid(ctx, ask, res)
     if invalid:
         say(f"{name[:-5]}: invalid report; again, told its problems")
         if os.path.exists(path):  # not written for a call that changed a protected path
@@ -96,7 +96,7 @@ def _pass(ctx, stages, kind, rnd, standard=None):
         ran = res["pair"]
         res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]},
                            route(ctx, **ran["asked"], held=ran["tool"]))
-        again = _invalid(res, path)
+        again = _invalid(ctx, ask, res)
         if again:
             raise Halt("review-invalid", again)
     if res["exit"] == 8 and res["pair"]["premium"] and not standard:
@@ -106,10 +106,21 @@ def _pass(ctx, stages, kind, rnd, standard=None):
         raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
 
 
-def _invalid(res, path):
+def _invalid(ctx, ask, res):
     """Why an exit-0 call's review does not stand: the protected paths it changed, else its report's problems."""
-    touched = f"the call changed {', '.join(res['protected'])}: a review may change nothing" if res["protected"] else ""
-    return "" if res["exit"] else touched or report_problems(path)
+    if res["exit"]:
+        return ""
+    if res["protected"]:
+        return f"the call changed {', '.join(res['protected'])}: a review may change nothing"
+    path = os.path.join(ctx.pdir, ask["file"])
+    return "; ".join(filter(None, (report_problems(path), _answer_problems(ctx, ask["kind"], path))))
+
+
+def _answer_problems(ctx, kind, path):
+    """The problems of a conformance review's answers for the phase's new code files; no other pass gives any."""
+    if kind != "conformance":
+        return ""
+    return new_file_problems(path, ctx.top, new_code_files(ctx.git, phase_record(ctx)["start_commit"], plan_rel(ctx)))
 
 
 def _review_call(ctx, ask, pair):
@@ -138,7 +149,8 @@ def _conformance(ctx, stages, steps):
              f"{'; '.join(f['evidence'] for f in failing)}")] if failing else []
     lines = ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
-             f"- {suite}", *told, *changed_tests_lines(ctx, base)]
+             f"- {suite}", *told, *changed_tests_lines(ctx, base),
+             *nested("New code files", new_code_files(ctx.git, base, plan_rel(ctx)), str)]
     pinned = ctx.settings.get("review_pair")
     if pinned:
         return lines, route(ctx, "review", {}, {**steps, "pinned": pinned})
@@ -173,34 +185,22 @@ def _measure(ctx, stages):
 
 def _checked(ctx, key, old):
     """The findings of the pass key, its (kind, round), checked; only the driver writes `by`, so a conformance file
-    or a new one has none."""
+    or a new one has none. The fixes of recorded findings may add code files, so those answers stay as they were."""
     kind, rnd = key
     name = NAMES[key]
     path = os.path.join(ctx.pdir, name)
-    invalid = report_problems(path)
+    fresh = not _recorded(old, kind, rnd)
+    invalid = report_problems(path) or (fresh and _answer_problems(ctx, kind, path))
     if invalid:
         raise Halt("review-invalid", invalid)
     findings = read_review(path)["findings"]
-    if (kind in ("conformance", "tests") or not _recorded(old, kind, rnd)) and not all(_test_note(f) for f in findings if "by" in f):
+    if (kind in ("conformance", "tests") or fresh) and not all(is_test_note(f) for f in findings if "by" in f):
         raise Halt("review-invalid", f"{name} has `by` entries: only the driver writes `by`")
     return findings
 
 
 def _recorded(old, kind, rnd):
     return any(review.entry_key(x)[:2] == (kind, rnd) for x in old)
-
-
-def _test_note(f):
-    return f.get("by") == "driver" and (f["type"], f["action"], f.get("level")) == ("test", "note", "medium")
-
-
-def _carried(ctx, name, fs):
-    """The removed-test notes of the review file name's shelved copies, once each, that fs lacks."""
-    shelved = re.compile(re.escape(name[:-5]) + r"-\d+\.json")
-    found = itertools.chain.from_iterable(load_json(os.path.join(ctx.pdir, n))["findings"]
-                                          for n in sorted(os.listdir(ctx.pdir)) if shelved.fullmatch(n))
-    notes = {json.dumps(f, sort_keys=True): f for f in found if _test_note(f)}
-    return [f for f in notes.values() if f not in fs]
 
 
 def _driver_findings(ctx, reviewed):

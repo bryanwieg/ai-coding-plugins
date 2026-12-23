@@ -15,7 +15,8 @@ a better alternative: a change to the plan that removes a finding below and
 keeps the spec's goals. Report each better alternative you find as its
 finding's recommendation. Do not argue that the plan as written is good
 enough; when you find no better alternative, report nothing for it. Report only the finding types below, each with evidence; wording and
-style are not findings.
+style are not findings. Give no finding whose only remedy guards against a
+problem no requirement names, except a `trust-boundary` one.
 
 `plan-check.py` has already checked what needs no judgment: the plan's format
 and numbering, the docs phase being last, every outcome naming a work phase,
@@ -55,7 +56,7 @@ The driver fills in these lines, in this order, each present when it applies:
 | Type | Report it when | Not this |
 | --- | --- | --- |
 | `approach-fails` | the planned approach cannot meet a spec goal or success item, shown from the spec and the code | an approach you would have chosen differently |
-| `simpler-approach` | a way with fewer phases, files or components meets the same requirements with existing code or tools, named concretely | a reduction inside one stage |
+| `simpler-approach` | a way with fewer phases, files or components meets the same requirements with existing code or tools, named concretely; an addition no requirement needs, such as a new file | a reduction inside one stage |
 | `trust-boundary` | data from outside the code's control enters unchecked, or a security design (auth, secrets, permissions) has a flaw an attacker could use | a missing check on data this code produced |
 | `requirement-uncovered` | a spec requirement, design decision or success item that no phase's outcome, contract or files reach | a test case missing inside a stage |
 | `departure-unrecorded` | the plan departs from the approved spec or design without a decision holding `departs_from` and the user's answer | a recorded departure you disagree with (say so after the findings) |
