@@ -447,9 +447,8 @@ def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> 
     preference = _preference(ctx, routed_role, configured)
     try:
         tool, split = choose_tool(ctx, routed_role, configured, held)
-    except Halt:
-        claim(ctx)  # the driver restores to HEAD after this halt, and the user may have edited during the wait
-        raise
+    finally:
+        claim(ctx)  # the user may have edited during a wait, and a restore to HEAD may come before the next call
     pin_on = preference[1] if configured else held
     routed_steps = steps
     if pin and tool != pin_on:
