@@ -37,7 +37,7 @@ GATE_ROWS = [  # case, findings, answers, changed, opened, the gate's problem ms
                          ids=[r[0] for r in GATE_ROWS])
 def test_revise_gate_names_each_finding_left_unanswered(findings, answers, changed, opened, msgs):
     required = ["app/views.py", "app/other.py"]
-    got = revise_problems(findings, answers, changed, required, opened)
+    got = revise_problems(findings, answers, changed, required, opened, "codex")
     assert [m["msg"][:len(want)] for m, want in zip(got, msgs)] == msgs and len(got) == len(msgs)
 
 

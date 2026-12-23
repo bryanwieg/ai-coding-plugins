@@ -15,10 +15,10 @@ def first_verdicts(verdicts: list[dict]) -> dict:
 
 
 def revise_problems(findings: list[dict], answers: list[dict], changed: list[str], required: list[str],
-                    opened: list[str]) -> list[dict]:
+                    opened: list[str], tool: str) -> list[dict]:
     """The gate's problems with answers, each naming a finding id: findings the now findings the revise answers,
     answers its finding_answers, changed the entry keys changed since the review, required the repository files the
-    findings list, opened the files the step read."""
+    findings list, opened the files the step read, tool the tool of the revise's call."""
     first = {}
     for a in answers:
         first.setdefault(a["id"], a)

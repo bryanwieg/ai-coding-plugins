@@ -7,7 +7,7 @@ import re
 from itertools import chain
 
 from pd.data.plan import OPTIONAL
-from pd.effects.stream_reads import opened_files, tool_uses
+from pd.effects.stream_reads import opened_files
 from pd.rules.plan_driver import mark_unlisted
 from pd.rules.plan_entries import last_run, review_layer, session_tries
 from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
@@ -124,6 +124,11 @@ def _fit(answer, verdict):
     return {"id": answer["id"], "verdict": allowed[1], "reason": f"the check {gave}"}
 
 
+def check_reads(ctx, a: dict, tool: str) -> None:
+    """Halt, before the call, a revise of action args a with a finding listing a file tool is denied to read."""
+    return None  # shortcut: checks nothing, until 04.4
+
+
 def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
     """found, the outcome of the revise of action args a whose draft call was res, resuming the after folder or, for
     None, a new session, with its finding answers gated and, with the revise record, stored on its run, when a holds
@@ -132,7 +137,8 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
     opened = _opened(ctx.top, [*_earlier_tries(ctx, a), res["folder"], found["folder"]])
-    problems = revise_problems(a["now"], answers, _changed(ctx, a), _required(ctx, a["now"]), opened)
+    tool = run_tool(read_planning(ctx.plan_dir)["runs"][-1])  # the draft's call, or its items fork on the same tool
+    problems = revise_problems(a["now"], answers, _changed(ctx, a), _required(ctx, a["now"]), opened, tool)
     failed = {"gate": problems, "result": "failed"} if problems else {}
     amend_run(ctx.plan_dir, {"answers": answers, "revise": _revise_record(a, after), **failed})
     return {**found, "result": "failed" if problems else "accepted", "problems": problems, "answers": answers}
@@ -176,8 +182,7 @@ def _earlier_tries(ctx, a):
 def _opened(top, folders):
     """The repository paths the Read tool uses in the folders' stream.jsonl read, a subagent's too."""
     streams = [os.path.join(f, "stream.jsonl") for f in dict.fromkeys(folders)]
-    uses = chain.from_iterable(tool_uses(s) for s in streams if os.path.isfile(s))
-    reads = chain.from_iterable(opened_files(top, b) for b in uses)
+    reads = chain.from_iterable(opened_files(top, s) for s in streams if os.path.isfile(s))
     return sorted(set(reads))
 
 

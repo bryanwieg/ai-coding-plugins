@@ -22,7 +22,8 @@ from pd.services.calls import reroute, route
 from pd.services.inputs import conventions_line
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
-from pd.services.plan_revise import amend_run, answer_lines, answered, call_args, items_call, plan_docs, reviewed
+from pd.services.plan_revise import (amend_run, answer_lines, answered, call_args, check_reads, items_call,
+                                     plan_docs, reviewed)
 from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
                                        resumable, stamp_runs)
 from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
@@ -106,6 +107,7 @@ def _call(ctx, action):
 def _step(ctx, a, pair):
     """Run the layer's step with the input for its session and gate the result."""
     layer, phase = a["layer"], a["phase"]
+    check_reads(ctx, a, pair["tool"])
     other_tool = a.get("restart_draft") or ("resume" in a and run_tool(a["resume"]) != pair["tool"])
     after = None if other_tool else resumable(ctx.plan_dir, ctx.models.config, a)
     step = a.get("step") or ("retry" if a.get("retry") else "draft")
@@ -143,8 +145,7 @@ def _requested(ctx, phase, res):
 
 
 def _list_files(ctx, phase, asked):
-    """Add each asked path phase's files lack to them in plan.json: True when that plan passes its own check, else
-    plan.json is as it was."""
+    """Add the asked paths phase's files lack to plan.json: True when it passes its check, else it is as it was."""
     path = os.path.join(ctx.plan_dir, "plan.json")
     held = load_json(path)
     save_json(path, {**held, "phases": [_with_asked(ph, asked) if ph["phase"] == phase else ph
@@ -470,8 +471,7 @@ def _noted(ctx, phase, brief):
 
 
 def _standalone(note, decisions):
-    """note with each plan.json decision id a reviewer cited replaced by the decision's text: a phase file stands
-    alone, and plan-check refuses the ids in it."""
+    """note with each cited plan.json decision id replaced by its text: a phase file stands alone, without ids."""
     return PLAN_IDS.sub(lambda m: f"the decision \"{decisions[m[0]]}\"" if m[0] in decisions else m[0], note)
 
 

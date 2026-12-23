@@ -3,6 +3,8 @@
 import os
 import re
 import shlex
+from collections.abc import Iterator
+from itertools import chain
 
 from pd.data.files import json_object
 from pd.effects.commands import blocks
@@ -23,7 +25,18 @@ SEARCH_VALUES = {
 }
 
 
-def opened_files(top: str, use: dict) -> list[str]:
+def opened_files(top: str, stream: str) -> list[str]:
+    """The repository files the completed tool uses of the stream file read."""
+    found = chain.from_iterable(_use_files(top, b) for b in completed_uses(stream))
+    return list(dict.fromkeys(found))
+
+
+def completed_uses(stream: str) -> Iterator[dict]:
+    """The tool_use blocks of the stream whose tool_result is not is_error."""
+    yield from tool_uses(stream)  # shortcut: passes every use through, until 04.3 matches results
+
+
+def _use_files(top, use):
     args = use.get("input") or {}
     if use.get("name") == "Read":
         paths = [args.get("file_path", "")]
