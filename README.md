@@ -610,11 +610,11 @@ are never allowed.
 
 A branch may add few test cases: 2 new surviving cases per phase. A case is
 each id pytest collects (each parametrized row), or one per Go test function
-and none per subtest. A phase is the repository-relative folder in a commit's
-`Plan:` trailer, or without one its `Phase:` trailer; a value that is
-absolute, starts `./` or ends `/` counts as unphased. On a branch with phase
-commits unphased work may add none; on a branch without them it may add 2 in
-total.
+and none per subtest. A phase is the repository-relative folder, its last part
+of the form `NN-name`, in a commit's `Plan:` trailer, or without one its
+`Phase:` trailer; any other value, such as one that is absolute, starts `./`
+or ends `/`, counts as unphased. On a branch with phase commits unphased work
+may add none; on a branch without them it may add 2 in total.
 
 Builders and fixers add none, except that a `tests` stage's first or reopened
 build adds the cases of the tests its brief lists as `writes`. The test
@@ -625,6 +625,10 @@ The `test_limit` setting in build.json defaults to 2 and can lower the
 phase's limit to 1; a higher value counts as 2. It applies to plan-check, the
 build gate and the writer. The commit hook and the pull request check always
 use 2.
+
+In a repository with `.py` files the build gate, the test step, the commit
+hook and the pull request check all collect with the Python that runs them and
+its pytest, or with the command in `PHASED_DELIVERY_PYTEST`.
 
 - **plan-check** reports `tests-limit` when a phase's unbuilt `tests` stages
   declare more writes than the limit.
