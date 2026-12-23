@@ -196,13 +196,12 @@ def test_moved_writer_retry_does_not_duplicate_tests(tmp_path, claude_first):
 MOVING = (("test-writer", 3), ("test-reviewer", 4), ("test-writer", 5))
 
 
+@pytest.mark.parametrize(("label", "at"), MOVING)
+@pytest.mark.parametrize("how", ["refused", "stalled"])
+@pytest.mark.parametrize("tool", TOOL_NAMES)
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_writer_and_reviewer_move_between_tools(tmp_path, monkeypatch, claude_first):
-    for tool in TOOL_NAMES:
-        for how in ("refused", "stalled"):
-            for label, at in MOVING:
-                with monkeypatch.context() as patched:
-                    _moves(tmp_path / f"{tool}-{how}-{at}", patched, claude_first, (tool, how, label, at))
+def test_writer_and_reviewer_move_between_tools(tmp_path, monkeypatch, claude_first, tool, how, label, at):
+    _moves(tmp_path / "run", monkeypatch, claude_first, (tool, how, label, at))
 
 
 def _moves(tmp, monkeypatch, offer, case):

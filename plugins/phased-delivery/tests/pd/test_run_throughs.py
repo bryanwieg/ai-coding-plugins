@@ -417,15 +417,18 @@ def assert_totals(repo, output):
 FIX_ONE = {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}
 
 
+@pytest.mark.parametrize(("target", "at"), [("build-01.1", 1), ("fix-01.1", 3 + len([REVIEW, *PRACTICE]))])
+@pytest.mark.parametrize("how", ["refused", "stalled"])
+@pytest.mark.parametrize("tool", TOOL_NAMES)
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_phase_build_and_fix_move_between_tools(tmp_path, monkeypatch, claude_first):
-    for tool in TOOL_NAMES:
-        for how in ("refused", "stalled"):
-            for target, at in (("build-01.1", 1), ("fix-01.1", 3 + len([REVIEW, *PRACTICE]))):
-                with monkeypatch.context() as patched:
-                    _phase_moves(tmp_path / f"{tool}-{how}-{target}", patched, claude_first, (tool, how, target, at))
-        with monkeypatch.context() as patched:
-            _both_out(tmp_path / f"{tool}-both", patched, claude_first, tool)
+def test_phase_build_and_fix_move_between_tools(tmp_path, monkeypatch, claude_first, tool, how, target, at):
+    _phase_moves(tmp_path / "run", monkeypatch, claude_first, (tool, how, target, at))
+
+
+@pytest.mark.parametrize("tool", TOOL_NAMES)
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_phase_build_waits_once_when_both_tools_refuse(tmp_path, monkeypatch, claude_first, tool):
+    _both_out(tmp_path / "run", monkeypatch, claude_first, tool)
 
 
 def _offered(tmp, monkeypatch, offer, tool):

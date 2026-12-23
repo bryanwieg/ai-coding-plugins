@@ -433,14 +433,12 @@ EXCHANGES = {"draft": ("plan", 0, ("- Plan folder: ", "- Spec: ")),
              "items": ("brief-01.1-items", 1, ("- Plan slice: ",))}
 
 
+@pytest.mark.parametrize("exchange", EXCHANGES)
+@pytest.mark.parametrize("how", ["refused", "stalled"])
+@pytest.mark.parametrize("tool", TOOL_NAMES)
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_planning_exchange_moves_between_tools(base, tmp_path, monkeypatch, claude_first):
-    for tool in TOOL_NAMES:
-        for how in ("refused", "stalled"):
-            for exchange in EXCHANGES:
-                repo = Path(shutil.copytree(base, tmp_path / f"{tool}-{how}-{exchange}" / "repo", symlinks=True))
-                with monkeypatch.context() as patched:
-                    _exchange_moves(repo, patched, claude_first, (tool, how, exchange))
+def test_planning_exchange_moves_between_tools(repo, monkeypatch, claude_first, tool, how, exchange):
+    _exchange_moves(repo, monkeypatch, claude_first, (tool, how, exchange))
 
 
 def _exchange_moves(repo, monkeypatch, offer, case):
