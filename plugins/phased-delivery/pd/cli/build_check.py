@@ -39,7 +39,7 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           scope rule, every check command of the stage passes and pd.measure
           finds nothing high in the stage's change (why "measured"; the
           attempt holds the findings as measured). Prints one JSON line
-          {stage, attempt, result, outside, checks, measured}. Exit 0
+          {stage, attempt, result, why, outside, checks, measured}. Exit 0
           accepted; 1 failed; 3 budget stop (build exit 8); 4 error (any
           other build exit: not a try of the pair); 6 blocked (a failed
           check broken by an earlier stage: the attempt's blamed names its
@@ -62,7 +62,6 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           $ <cmd>" for each). --before TREE names the tree before the call, by
           default HEAD with the preexisting paths as they stand; --role says who
           made the change, by default fixer with --fix and builder otherwise.
-          The gate does not act on these two yet.
 checks    runs the stage's checks like record --live, printing each command,
           its output and exit, then pd.measure's findings and unmeasured
           paths ("[measure-<stage>-script] ..."); exit 0 when all pass and no
