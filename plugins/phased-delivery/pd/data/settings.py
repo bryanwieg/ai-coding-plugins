@@ -28,10 +28,8 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     plan_limits = {}
     if plan_dir is not None:
-        path = os.path.join(plan_dir, "build.json")
-        found.append(_read(path))
+        found.append(_read(os.path.join(plan_dir, "build.json")))
         plan_limits = found[-1].get("plan_limits", {})
-        _check_limits(path, "plan_limits", plan_limits, PLAN_LIMITS)
     helpers, limits = {}, {}
     for settings in found:
         for helper in settings.get("helpers", []):
@@ -64,6 +62,7 @@ def _read(path):
     if not isinstance(data, dict):
         raise ValueError(f"{path}: not a JSON object")
     _check_limits(path, "limits", data.get("limits", {}), LIMIT_KEYS)
+    _check_limits(path, "plan_limits", data.get("plan_limits", {}), PLAN_LIMITS)
     helpers = data.get("helpers", [])
     if not isinstance(helpers, list):
         raise ValueError(f"{path}: helpers must be a list")
