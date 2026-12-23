@@ -5,6 +5,7 @@ import contextlib
 import os
 
 from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
+from pd.effects import codex
 from pd.effects.baseline import Baseline
 from pd.effects.commands import write
 from pd.rules.driver import call_verdict
@@ -54,7 +55,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     job = {"ask": ask, "step": step, "label": label, "folder": folder,
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
-                    "deny_reads": _denied(ctx), **_denied_files(ctx), "session": begun}}
+                    **_deny_rules(ctx), "session": begun}}
     say(choice_line(label, pair["split"], pair.get("preference")))
     result, tried = _tries(ctx, job)
     outside = [*tried["outside"], *result.denied]
@@ -82,19 +83,28 @@ def _exchange(after):
         return f.read().strip() or None
 
 
-def _denied(ctx):
-    """The folders a planning call may not read: this run's call folders, in the work folder, which a --work option
-    may put outside runs/, every run's under the plan folder's runs/, then the kept layer sessions. The run's
-    claude-config, where Claude Code saves oversized tool results for the call to read, stays readable."""
+def denied_reads(ctx, tool: str) -> tuple[list[str], list[str]]:
+    """(folder globs, file globs) that a planning call of tool may not read."""
+    rules = _deny_rules(ctx)
+    if tool == "codex":
+        return codex.barred(rules)
+    return rules["deny_reads"], rules.get("deny_files", [])
+
+
+def _deny_rules(ctx):
+    """The pair's deny_reads and deny_files.
+
+    deny_reads are the folders a planning call may not read: this run's call folders, in the work folder, which a
+    --work option may put outside runs/, every run's under the plan folder's runs/, then the kept layer sessions. The
+    run's claude-config, where Claude Code saves oversized tool results for the call to read, stays readable.
+
+    deny_files are the transcripts in that config folder, none when no config is set; the <session id>/ folders beside
+    them, which hold the call's own saved tool results, stay readable."""
     runs = os.path.join(ctx.plan_dir, "runs")
-    return list(dict.fromkeys([*_forms([(ctx.work, "[0-9]*"), (runs, "*/*/[0-9]*")]), *_forms([(runs, "sessions")])]))
-
-
-def _denied_files(ctx):
-    """The pair's deny_files: the transcripts in the run's config folder, none when no config is set; the
-    <session id>/ folders beside them, which hold the call's own saved tool results, stay readable."""
+    folders = [*_forms([(ctx.work, "[0-9]*"), (runs, "*/*/[0-9]*")]), *_forms([(runs, "sessions")])]
     config = ctx.models.config
-    return {"deny_files": _forms([(config, os.path.join("projects", "*", "*.jsonl"))])} if config else {}
+    files = {"deny_files": _forms([(config, os.path.join("projects", "*", "*.jsonl"))])} if config else {}
+    return {"deny_reads": list(dict.fromkeys(folders)), **files}
 
 
 def _forms(folders):

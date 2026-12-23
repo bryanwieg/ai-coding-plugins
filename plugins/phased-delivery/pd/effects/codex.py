@@ -65,7 +65,7 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
 
 def denied_note(pair: dict) -> str:
     """What the prompt says of the paths a call of pair may not read; empty when there are none."""
-    folders, files = _barred(pair)
+    folders, files = barred(pair)
     if not folders:
         return ""
     paths = [*(f"- {x} and everything under it" for x in folders), *(f"- {x}" for x in files)]
@@ -74,7 +74,7 @@ def denied_note(pair: dict) -> str:
     return "\n".join(["", rule, *paths, ""])
 
 
-def _barred(pair: dict) -> tuple[list[str], list[str]]:
+def barred(pair: dict) -> tuple[list[str], list[str]]:
     """(folder globs, file globs) a call of pair may not read, Codex's session logs among the folders; both empty for
     a pair that denies nothing."""
     folders, files = pair.get("deny_reads") or (), pair.get("deny_files") or ()
@@ -85,11 +85,13 @@ def _barred(pair: dict) -> tuple[list[str], list[str]]:
     return [*folders, *dict.fromkeys(logs)], [*files]
 
 
-def _is_barred(path: str, barred: tuple) -> bool:
-    folders, files = barred
+def denied_by(path: str, denied: tuple) -> str | None:
+    """The first glob of denied, (folder globs, file globs), that the absolute path matches, a folder glob also
+    matching everything under it; else None."""
+    folders, files = denied
     parts = path.split("/")
-    return any(_fits(parts, x.split("/")) for x in folders) or any(
-        _fits(parts, x.split("/")) for x in files if x.count("/") == len(parts) - 1)
+    of_depth = (x for x in files if x.count("/") == len(parts) - 1)
+    return next((x for x in (*folders, *of_depth) if _fits(parts, x.split("/"))), None)
 
 
 def _fits(parts: list[str], wanted: list[str]) -> bool:
@@ -115,7 +117,7 @@ def _printed(line: str, place: str, barred: tuple) -> list[str]:
     number>-`, where a search ends the path, or all of it. A path that exists is taken first, then the shortest."""
     cuts = [re.split(end, line, maxsplit=1)[0] for end in (r"\s", ":", r"-\d+-")]
     paths = [os.path.normpath(os.path.join(place, x)) for x in (*cuts, line)]
-    hits = [p for p in paths if _is_barred(p, barred)]
+    hits = [p for p in paths if denied_by(p, barred)]
     return sorted(hits, key=lambda p: (not os.path.lexists(p), len(p)))[:1]
 
 
@@ -134,7 +136,7 @@ def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
     found = []
     for place in places:
         words = chain.from_iterable(_named(c, place) for c in parsed if place in (top, c.folder))
-        named = [p for p in words if _is_barred(p, barred) or _is_barred(os.path.realpath(p), barred)]
+        named = [p for p in words if denied_by(p, barred) or denied_by(os.path.realpath(p), barred)]
         printed = chain.from_iterable(_printed(line, place, barred) for line in lines)
         found = [*found, *(p for p in (*named, *printed) if place == top or os.path.lexists(p))]
     return found
@@ -239,7 +241,7 @@ class CodexProc:
     def __init__(self, proc: Proc, folder: str, pair: dict, repo: str, earlier: tuple | None = (0, 0, 0)):
         """repo is where the call runs; earlier is earlier_usage of the call's step."""
         self.proc, self.folder, self.repo = proc, folder, repo
-        self.barred = _barred(pair)
+        self.barred = barred(pair)
         self.denied = ()  # the paths of barred its commands named or printed, absolute, each once
         self.schema = pair.get("json_schema")
         self.prices = (pair["price_in"], pair["price_cached_in"], pair["price_out"])
