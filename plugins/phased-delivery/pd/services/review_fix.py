@@ -12,6 +12,7 @@ from pd.data.plan import planned_names, read_plan, read_review
 from pd.data.records import set_findings
 from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
+from pd.rules.gate import TRIES
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line, stop_why
 from pd.rules.load import needs
@@ -31,7 +32,7 @@ LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its rev
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "tests", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
-_FIRST = {"up": 0, "high": [], "patch": None, "stopped": False, "outside": [], "named": None}  # a fix's first try: no step up, no try before it
+_FIRST = {"up": 0, "high": [], "tried": [], "patch": None, "stopped": False, "outside": [], "named": None}  # a fix's first try: no step up, no try before it
 
 
 def carry(ctx, action) -> dict:
@@ -309,6 +310,9 @@ def _ladder(ctx, fix):
         why, at = _fix_try(ctx, fix, at)
         mark_left(ctx)  # its checks, commit and restore are no edits of the user's
         verdict, what = review.after_fix({**fix, **at}, why, at["high"], stages)
+        if verdict == "up" and _same(_fix_pair(ctx, fix, 1, _prompt(ctx, fix, at)), at["pair"]):
+            # no step above the top row: decided as after the tries one step up
+            verdict, what = review.after_fix({**fix, **at, "tries": 2 * TRIES - 1}, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
             return what, at["named"]
         if verdict == "halt":
@@ -318,35 +322,44 @@ def _ladder(ctx, fix):
                 "owns: fixing there")
             fix, at = what, _FIRST
             continue
-        up = 1 if verdict == "up" else _rung(ctx, fix, at)
+        up = {"again": at["up"], "up": 1}[verdict] if verdict != "climb" else _rung(ctx, fix, at)
         if up is None:
             return what, at["named"]
-        say(f"fix {fix['stage']}: {why}; " + ("again one step up" if verdict == "up" else "up the stage's ladder"))
+        say(f"fix {fix['stage']}: {why}; " + {"again": "again on the same pick", "up": "again one step up",
+                                              "climb": "up the stage's ladder"}[verdict])
         fix, at = {**fix, "tries": fix["tries"] + 1}, {**at, "up": up}
+
+
+def _prompt(ctx, fix, at):
+    """The prompt inputs of the fix's next try, after at."""
+    return prompt_inputs(call_inputs(ctx, fix["stage"], "fix", _fix_lines(fix["found"], at)), "fix", fix["stage"])[0]
+
+
+def _same(pair, other):
+    return (pair["model"], pair["effort"]) == (other["model"], other["effort"])
 
 
 def _rung(ctx, fix, at):
     """The next step up the ladder above the last try at whose pair the stage may try, or None when the ladder is
     used up: a ladder moved fewer steps than asked repeats its last pair."""
     sid, up, below = fix["stage"], at["up"] + 1, at["pair"]
-    record = call_inputs(ctx, sid, "fix", _fix_lines(fix["found"], at["high"], at["patch"]))
-    inputs = prompt_inputs(record, "fix", sid)[0]
+    inputs = _prompt(ctx, fix, at)
     while True:
         pair = _fix_pair(ctx, fix, up, inputs)
-        if (pair["model"], pair["effort"]) == (below["model"], below["effort"]):
+        if _same(pair, below):
             return None
-        # a pair the stage's build already took at this revision is passed over, not the end of the ladder
+        # a pair the stage used up at this revision is passed over, not the end of the ladder
         if gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
             return up
         below, up = pair, up + 1
 
 
 def _fix_try(ctx, fix, at):
-    """One fix build of the stage for its findings, committed, at: its step up and the last try's high findings and
-    failed.patch. (why it failed or '', at with this try's high findings, pair and failed.patch or None); a failed or
-    rejected one keeps its diff and is undone."""
+    """One fix build of the stage for its findings, committed, at: its step up and the last try's high findings,
+    recorded attempt and failed.patch. (why it failed or '', at with this try's own and its pair); a failed or rejected
+    one keeps its diff and is undone."""
     sid, found = fix["stage"], fix["found"]
-    extra = _fix_lines(found, at["high"], at["patch"])
+    extra = _fix_lines(found, at)
     prepared = call_inputs(ctx, sid, "fix", extra)
     pair = _fix_pair(ctx, fix, at["up"], prompt_inputs(prepared, "fix", sid)[0])
     flags = {"fix": True, "fix_tests": review.fix_tests(found)}
@@ -369,7 +382,8 @@ def _fix_try(ctx, fix, at):
         gated("reject", ctx.gate.reject, sid, why)
         say(f"stage {sid}: rejected after its checks passed: {why}")
     restore(ctx)
-    return why, {**at, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
+    tried = read_stages(ctx)[sid]["record"].get("attempts", [])[-1:]
+    return why, {**at, "tried": tried, "high": [f for f in logged["measured"] if f["level"] == "high"], "pair": pair, "patch": kept,
                  "stopped": bool(stopped), "outside": reason.get("paths", []), "named": decision and {"decision": decision, "why": stopped}}
 
 
@@ -380,10 +394,12 @@ def _fix_pair(ctx, fix, up, inputs):
     return stage_pair(ctx, sid, read_stages(ctx)[sid], inputs, steps, fix["found"])
 
 
-def _fix_lines(found, high, patch):
+def _fix_lines(found, at):
+    """The findings, then why the last try failed and its diff, from at."""
     listed = [f"  - `{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
               f"    - Action: {f['action']}" for f in found]
-    return ["- Findings:", *listed, *previous_lines(high), *([failed_patch_line(patch)] if patch else [])]
+    return ["- Findings:", *listed, *previous_lines(at["high"], at["tried"]),
+            *([failed_patch_line(at["patch"])] if at["patch"] else [])]
 
 
 def _commit(ctx, sid):

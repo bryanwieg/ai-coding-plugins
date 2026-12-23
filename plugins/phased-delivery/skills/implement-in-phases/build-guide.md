@@ -207,12 +207,14 @@ parallel. For each:
    (SKILL.md, "A session-only stage").
 2. **Route.** `route --tool <tool> --role build` with the stage's needs (computed from
    its brief at the phase's `start_commit` and the prompt estimate), its
-   change lines and the prompt tokens, moved `--up` one ladder step per failed or
-   rejected attempt at the brief's current revision, or `--down` one step
-   per budget stop. The premium model is offered only within its weekly room (route
+   change lines and the prompt tokens, moved `--up` one ladder step per three
+   failed or rejected attempts, or `--down` one step per budget stop at the
+   brief's current revision. A revised brief keeps the count of failed and
+   rejected attempts; an accepted build ends it. The premium model is offered only within its weekly room (route
    does this; see "Limits").
-3. **`can-try`.** A pair already tried at this revision, or a stage that has
-   both failed and hit its cap, is not dispatched: the stage is revised
+3. **`can-try`.** A pair used up at this revision (three failed or rejected
+   attempts, or one accepted or stopped), or a stage that has both failed and
+   hit its cap at this revision, is not dispatched: the stage is revised
    (below).
 4. **Dispatch.** [stage-builder.md](stage-builder.md) unchanged, then the
    project instructions, the stage packet (`plan-check.py --packet`), the
@@ -285,7 +287,7 @@ parallel. For each:
      and the blamed commit as the problem (a halt `revise-capped` if it
      leaves the plan unchanged), then builds the stage again;
    - failed: the paths outside the stage are restored and the stage is
-     routed again;
+     routed again, on the same pick until its third failure;
    - budget stop: the first of a stage at its revision runs the reviser,
      which may split an `internals` stage (revise-guide.md); if it leaves
      the brief unchanged the stage is routed again one step down, and if it
@@ -395,7 +397,7 @@ Other rules of `route`:
 
 | Rule | Pick |
 | --- | --- |
-| `--up N`, `--down N` | Move N ladder steps from the `build` pick, effort first: up, a medium pick takes its model step's high row and a high pick, or step 0's row, the next step's high row; down, a high pick takes its step's medium row when offered, else the previous step's high row, a medium pick the previous step's high row, and the lowest row stays; a pick reached by stepping down is not moved to the fast row. Past the top standard row, a second step up (the second failure, with a premium cap above 0) takes the cheapest premium row meeting the needs, else the highest; else the pick stays at the top standard row. N is 0 or more; not both at once. |
+| `--up N`, `--down N` | Move N ladder steps from the `build` pick, effort first: up, a medium pick takes its model step's high row and a high pick, or step 0's row, the next step's high row; down, a high pick takes its step's medium row when offered, else the previous step's high row, a medium pick the previous step's high row, and the lowest row stays; a pick reached by stepping down is not moved to the fast row. Past the top standard row, a second step up (with a premium cap above 0) takes the cheapest premium row meeting the needs, else the highest; else the pick stays at the top standard row. N is 0 or more; not both at once. |
 | Fast row | A step-0 pick takes the tool's row flagged `fast` (on the shipped table Claude's step 1 medium; Codex has none) while the week's remaining percent is at least 40% times the share of the week still to run, from the newest usage reading (the status line's `claude-usage.json`, or for the driver a recent call's rate-limit event); it stays at step 0 otherwise, and with no reading. A pick reached by stepping down (`--down` above `--up`) is not moved to the fast row. |
 | Thinking | The needs' thinking count is met by a row's thinking rating like the other two, and sets the pick's effort: high at 3 or more, else medium. |
 
@@ -645,11 +647,13 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   is carried into the pass's new review file when the review restarts.
   Each fix routes as a build with `--role build` and the stage's needs, its
   change lines from its findings (15 per `local` finding, plus the stage's
-  change lines when any is not `local`), then once more one ladder step up
-  (`--up 1`). In round 1 a fix that
-  fails with a practice finding or a high measured finding is routed by
-  kind: a size kind goes to the reviser at once, any other kind first
-  climbs the stage's ladder, one step at a time, then goes to the reviser.
+  change lines when any is not `local`). A fix gets three tries on that pick,
+  each told why the last one failed, then three one ladder step up (`--up 1`);
+  on the top standard row the first three count as all six.
+  A size kind, in its findings or measured high, ends this at the second
+  failure: in round 1 it goes to the reviser. In round 1 a fix that fails all
+  six tries with any other practice finding or high measured finding climbs the
+  stage's ladder, three tries a step, then goes to the reviser.
   When the reviser revises, the review restarts: once per phase, only the
   files of the passes whose fix failed are set aside, the stage is rebuilt
   and the phase reviewed again. After that one restart a failed fix is

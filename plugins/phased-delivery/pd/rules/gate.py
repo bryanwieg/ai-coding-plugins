@@ -66,10 +66,17 @@ def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[s
         (True, "accepted", "")) if hit)
 
 
+TRIES = 3  # tries on one pick before one step up: a planning layer's, a build's and a review fix's
+FAILED = ("failed", "rejected")
+
+
 def can_try(attempts: list[dict], model: str, effort: str, revision: int) -> dict | None:
-    """The attempt that already tried the pair at revision with a result other than error or blocked, or None."""
-    return next((x for x in attempts if (x["model"], x["effort"], x["revision"]) == (model, effort, revision)
-                 and x["result"] not in ("error", "blocked")), None)
+    """The last attempt of a pair that is used up at revision, by TRIES failed or rejected attempts or by one that was
+    accepted or stopped, or None when the pair may try; an error or blocked attempt counts for nothing."""
+    tried = [x for x in attempts if (x["model"], x["effort"], x["revision"]) == (model, effort, revision)
+             and x["result"] not in ("error", "blocked")]
+    used = len(tried) >= TRIES or any(x["result"] not in FAILED for x in tried)
+    return tried[-1] if used else None
 
 
 def spend(spent: list[dict]) -> float:

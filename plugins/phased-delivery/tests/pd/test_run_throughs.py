@@ -26,7 +26,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
-# One pair only, so a stage's ladder is used up by its first failed build.
+# One pair only, so a stage's ladder is used up by three failed builds.
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": "gpt-9-sol", "efforts": ["high"], "match": "Model C"}]}
 

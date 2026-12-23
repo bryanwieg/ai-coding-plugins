@@ -103,7 +103,7 @@ def reference_text(sid: str, sections: list[tuple[str, str]]) -> str:
 def previous_lines(high: list[dict], tried: list[dict] | tuple = ()) -> list[str]:
     """The lines naming why the last of tried, this revision's tries, failed, with each failed check's command and
     output tail, then the previous attempt's high measured findings; each or none."""
-    last = tried[-1] if tried and tried[-1]["result"] == "failed" else {}
+    last = tried[-1] if tried and tried[-1]["result"] in ("failed", "rejected") else {}
     tails = ["\n    ".join([f"  - {c['cmd']}", *c["tail"].splitlines()]) for c in last.get("checks", []) if c["exit"]]
     failed = [f"- Previous try failed: {last['why']}", *tails] if last else []
     return failed + (["- Previous attempt measured:", *map(finding_line, high)] if high else [])

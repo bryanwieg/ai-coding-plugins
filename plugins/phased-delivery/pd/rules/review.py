@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pd.data.plan import is_test
 from pd.rules.driver import SIZE_KINDS, practice_line
-from pd.rules.gate import scope
+from pd.rules.gate import TRIES, scope
 
 PRACTICE_TYPES = ("structure", "leftover", "reuse")  # the finding types of build-check's PRACTICE_KINDS
 MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "unreferenced", "residue", "duplicate",
@@ -145,9 +145,9 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
     phase it named or None; WHY is the try's failure ('' when it was committed), HIGH its high measured findings.
 
     Returns ('fixed', None); ('move', the fix moved to the one other stage whose files hold every path of
-    outside); ('up', None), once more one step up; ('climb', problem lines), further up the
-    ladder and, when it is used up, the lines to the reviser; ('revise', problem lines); or ('halt', the
-    fix-failed detail).
+    outside); ('again', None), once more on the same pick, up to TRIES tries; ('up', None), one step
+    up; ('climb', problem lines), further up the ladder and, when it is used up, the lines to the reviser;
+    ('revise', problem lines); or ('halt', the fix-failed detail).
     """
     if not why:
         return "fixed", None
@@ -158,16 +158,19 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
         if fix["routed"]:
             return "revise", [*_stopped(fix, why), *map(_practiced_line, fix["found"])]
         return "halt", _failed(_stopped(fix, why)[0], fix["found"])
-    if not fix["tries"]:
-        return "up", None
+    failed = fix["tries"] + 1
     practiced = [f for f in fix["found"] if f["type"] in PRACTICE_TYPES]
     lines = [*map(practice_line, high), *map(_practiced_line, practiced)]
     kinds = {f["kind"] for f in [*practiced, *high]}
-    if fix["tries"] > 1:  # climbing already: the ladder decides when it ends
-        return "climb", lines
-    if not (fix["routed"] and kinds):
+    climbing = failed > 2 * TRIES  # the ladder decides when it ends
+    sized = failed > 1 and not climbing and kinds & set(SIZE_KINDS)  # retrying seldom resolves a size kind
+    if failed % TRIES and not sized:
+        return "again", None
+    if failed == TRIES and not sized:
+        return "up", None
+    if not climbing and not (fix["routed"] and kinds):
         return "halt", _failed(f"{fix['stage']}: {why}", fix["found"])
-    return ("revise" if kinds & set(SIZE_KINDS) else "climb"), lines
+    return ("revise" if sized else "climb"), lines
 
 
 def _stopped(fix, why):

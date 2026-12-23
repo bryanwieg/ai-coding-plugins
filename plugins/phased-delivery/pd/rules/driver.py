@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 from pd.data.plan import is_outline
 from pd.data.records import stage_status
+from pd.rules.gate import FAILED, TRIES
 
 # The steps an action names, in the order a phase takes them.
 KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "finish", "halt")
@@ -326,9 +327,12 @@ def _uncommitted(stages, sid):
 
 
 def _tries(stage):
-    """(this revision's attempts, its failed or rejected count, its budget stops, the last one's high findings)."""
-    tried = [x for x in stage["record"].get("attempts", []) if x["revision"] == stage["brief"]["revision"]]
-    up = sum(x["result"] in ("failed", "rejected") for x in tried)
+    """(this revision's attempts, the steps up, its budget stops, the last one's high findings). One step up per TRIES
+    failed or rejected attempts, counted over every revision after the last accepted one: a revised brief keeps them."""
+    attempts = stage["record"].get("attempts", [])
+    tried = [x for x in attempts if x["revision"] == stage["brief"]["revision"]]
+    built = max((x["revision"] for x in attempts if x["result"] == "accepted"), default=0)
+    up = sum(x["result"] in FAILED for x in attempts if x["revision"] > built) // TRIES
     down = sum(x["result"] == "stopped" for x in tried)
     return tried, up, down, _high(tried[-1]) if tried else []
 
@@ -345,7 +349,7 @@ def _build(state, sid, run):
     if stage["brief"].get("session_only"):
         return _halt("session-only", f"stage {sid} is built in the session", "build", sid)
     tried, up, down, high = _tries(stage)
-    if up and down:
+    if down and any(x["result"] in FAILED for x in tried):
         return _failed(sid, run, "revise-capped", "its builds both failed and reached their budget", high)
     if _practice_now(stage["brief"], tried, high):
         return _failed(sid, run, None, "measured", high)

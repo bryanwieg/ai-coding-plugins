@@ -7,6 +7,7 @@ from itertools import chain
 from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
+from pd.rules.gate import TRIES
 from pd.rules.plan import brief_items
 from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_paths, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
@@ -15,7 +16,6 @@ from pd.rules.split import run_tool
 # The steps an action names, in the order a plan takes them.
 KINDS = ("plan", "architecture", "revise", "check", "outline", "outline-review", "finish", "halt")
 REVIEW_KINDS = ("architecture", "outline-review")
-TRIES = 3  # D6: a layer's tries on its pick under one key; the third failure is followed by one step-up try
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
           "outline-review": "outline-failed"}
 
