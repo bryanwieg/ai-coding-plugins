@@ -43,7 +43,8 @@ def _unopened_msg(f, unread, tool):
     unopened = [p for p in f.get("files", []) if p in unread]
     if not unopened:
         return ""
-    command = f"run `cat -- {shlex.join(unopened)}` as its own command"
+    named = shlex.join("./-" if p == "-" else p for p in unopened)  # cat reads `-` as its input
+    command = f"run `cat -- {named}` as its own command"
     how = command if tool == "codex" else "read each with the Read tool"
     return f"the step did not open {', '.join(unopened)}; no supported completed read was found, so {how}"
 

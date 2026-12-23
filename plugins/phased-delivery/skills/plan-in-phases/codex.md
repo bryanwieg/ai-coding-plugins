@@ -132,16 +132,20 @@ earns that credit when it succeeds and is:
 - either of these after literal `cd DIR` commands joined by `&&`.
 
 Quoting and unquoted wildcards are read as the shell reads them. A search of a
-named file that finds nothing counts, except after a `cd`.
+named file that finds nothing counts, except after a `cd`. The byte ranges of
+`head` and `tail`, `-c N` and `--bytes`, count outside a numbered pipeline.
 
 These earn nothing:
 
 - other programs, such as `echo`, `ls`, `test` or `python`;
 - commands joined by `;`, `&&` or `|` in any other way;
 - output redirections, `2>/dev/null` included;
+- `<` given to `git grep`, or to a search with `-r`, `-R` or `--recursive`;
 - substitutions, variables, grouping, background commands and here-documents;
-- options that list files or silence a search, such as `-l` or `-q`, and any
-  other option the reader does not support, such as `-m`, `-c` or `--include`;
+- an option the reader does not support; for a search these include the ones
+  that list files or silence it, such as `-l` or `-q`, and `-m`, `-c`, `-f` and
+  `--include`;
+- a `head` or `tail` count of zero or written with `-`, as in `head -n -3`;
 - a folder search that names no file;
 - a command with a file that is missing or cannot be read.
 

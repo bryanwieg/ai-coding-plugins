@@ -133,7 +133,9 @@ def check_reads(ctx, a: dict, tool: str) -> None:
     for f in a["now"]:
         for path in _required(ctx, [f]):
             full = os.path.join(ctx.top, path)
-            glob = denied_by(os.path.abspath(full), denied) or denied_by(os.path.realpath(full), denied)
+            # a `..` after a link makes the spelling's real file another than the normalized path's
+            named = (os.path.abspath(full), os.path.realpath(os.path.abspath(full)), os.path.realpath(full))
+            glob = next(filter(None, (denied_by(x, denied) for x in named)), None)
             if glob:
                 raise Halt("build-error", f"finding {f['id']} lists {path}, which the {tool} revise may not read: "
                                           f"it matches the denied path {glob}")
@@ -147,7 +149,7 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
     opened = _opened(ctx.top, [*_earlier_tries(ctx, a), res["folder"], found["folder"]])
-    unread = [p for p in _required(ctx, a["now"]) if os.path.relpath(os.path.join(ctx.top, p), ctx.top) not in opened]
+    unread = [p for p in _required(ctx, a["now"]) if _rel(ctx, p) not in opened]
     tool = run_tool(read_planning(ctx.plan_dir)["runs"][-1])  # the draft's call, or its items fork on the same tool
     problems = revise_problems(a["now"], answers, _changed(ctx, a), unread, tool)
     failed = {"gate": problems, "result": "failed"} if problems else {}
@@ -177,11 +179,17 @@ def _changed(ctx, a):
     return changed_keys(ctx.plan_dir, plan_docs(ctx), seen)
 
 
+def _rel(ctx, path):
+    """path, as a finding spells it, normalized and relative to the repository."""
+    return os.path.relpath(os.path.join(ctx.top, path), ctx.top)
+
+
 def _required(ctx, findings):
-    """The paths findings list that are files of the repository outside the plan folder."""
-    inside = plan_rel(ctx) + "/"
+    """The paths findings list, as spelled, that are files of the repository outside the plan folder."""
+    skipped = (plan_rel(ctx) + "/", "../")
     paths = dict.fromkeys(chain.from_iterable(f.get("files", []) for f in findings))
-    return [p for p in paths if not p.startswith(inside) and os.path.isfile(os.path.join(ctx.top, p))]
+    rels = {p: _rel(ctx, p) for p in paths}
+    return [p for p, rel in rels.items() if not rel.startswith(skipped) and os.path.isfile(os.path.join(ctx.top, rel))]
 
 
 def _earlier_tries(ctx, a):
