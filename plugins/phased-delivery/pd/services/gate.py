@@ -21,6 +21,7 @@ from pd.services.branch_cases import open_charges
 from pd.services.case_count import count_cases
 from pd.services.load import by_driver, dimensions
 from pd.services.plan_check import LAYERED, render_plan
+from pd.services.review_report import review_problems
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
@@ -29,8 +30,6 @@ TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-r2.json", "review-structure-r2.json",
                 "review-tests.json")
-PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
-                  "leftover": {"orphan", "unreferenced", "residue"}, "reuse": {"duplicate", "forbidden", "existing"}}
 
 
 class Refused(ValueError):
@@ -458,30 +457,6 @@ def _replaced(s, marked, **fields):
 
 def _with_attempts(s, attempts, **fields):
     return {**s, "record": {**s["record"], "attempts": attempts, **fields}}
-
-
-def review_problems(path):
-    """One review file's problems: its schema, then the practice finding rules the schema cannot state."""
-    label = os.path.basename(path)
-    if not os.path.isfile(path):
-        raise ValueError(f"missing {path}")
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except ValueError as e:
-        return [{"file": label, "where": "/", "msg": f"not valid JSON: {e}"}]
-    found = [{"file": label, "where": w or "/", "msg": m} for w, m in files.validate(data, schema("review"))]
-    return found or list(itertools.chain.from_iterable(_practice_problems(label, i, f)
-                                                   for i, f in enumerate(data["findings"])))
-
-
-def _practice_problems(label, i, f):
-    """A practice finding's problems: its type's kind, a level, and high only as blocking."""
-    kinds = PRACTICE_KINDS.get(f["type"], set())
-    broken = [(kinds and f.get("kind") not in kinds, f"kind {f.get('kind')!r} is not one of {sorted(kinds)}"),
-              (kinds and "level" not in f, f"a {f['type']} finding needs a level"),
-              (f.get("level") == "high" and f["severity"] != "blocking", "a high finding needs severity blocking")]
-    return [{"file": label, "where": f"/findings/{i}", "msg": m} for hit, m in broken if hit]
 
 
 def _brief_files(s):
