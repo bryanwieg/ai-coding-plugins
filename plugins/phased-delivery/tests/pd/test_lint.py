@@ -60,4 +60,4 @@ def test_unchanged_lines_give_no_finding(tmp_path, monkeypatch):
     added = {"tools/run.sh": 3, "app.py": 2, "main.go": 2}
     report = "".join(f"{path}:1:1: {SC2086}\n{path}:{line}:1: {SC2086}\n" for path, line in added.items())
     fake_shellcheck(tmp_path, monkeypatch, report)
-    assert {f["file"]: f["line"] for f in lint(measured(root, list(added)))} == added
+    assert [(f["file"], f["line"]) for f in lint(measured(root, list(added)))] == list(added.items())
