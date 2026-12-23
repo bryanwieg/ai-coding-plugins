@@ -26,6 +26,10 @@ class _Charge(NamedTuple):
     row: str
 
 
+# each charge of a test to whether it still holds its row id: an id that went and came back is a new row
+_Held = dict[_Charge, bool]
+
+
 class _Change(NamedTuple):
     """One test as a commit leaves it."""
 
@@ -83,7 +87,7 @@ class _History:
         total = {sel: now - was for sel, (was, now) in excess.items()}
         if not (total and any(grouped)):  # nothing to attribute, so the commits in between stay uncounted
             return {**grouped, "": total} if total else grouped
-        walked: dict[str, dict[str, list[_Charge]]] = {}
+        walked: dict[str, dict[str, _Held]] = {}
         for place, commit in enumerate(commits):
             walked[commit.rev] = self._charged(commit, place, walked)
         for sel, charges in walked[commits[-1].rev].items():
@@ -96,7 +100,7 @@ class _History:
         base = self.base if self.empty else self.git.output("merge-base", self.base, commit.line).strip()
         return self.count(base)
 
-    def _charged(self, commit: _Commit, place: int, walked: dict) -> dict[str, list[_Charge]]:
+    def _charged(self, commit: _Commit, place: int, walked: dict) -> dict[str, _Held]:
         """The charges by selector after commit: as many for a test as its cases exceed those at the merge base."""
         cases, base_cases = self.count(commit.rev), self._base_cases(commit)
         held, before = self._inherited(commit, walked)
@@ -106,13 +110,13 @@ class _History:
         for sel in held.keys() | excess.keys():
             was, now = excess.get(sel, (0, 0))
             change = _Change(place, cases.get(sel, []), before.get(sel, set()), base.get(sel, set()))
-            charged[sel] = _settled(held.get(sel, set()), now - was, change)
+            charged[sel] = _settled(held.get(sel, {}), now - was, change)
         return charged
 
     def _inherited(self, commit: _Commit, walked: dict) -> tuple[dict, dict]:
         """The parents' charges, each once, and their row ids, both by the selectors commit has."""
         cases = self.count(commit.rev)
-        held: dict[str, set[_Charge]] = {}
+        held: dict[str, _Held] = {}
         before: dict[str, set[str]] = {}
         for parent in commit.parents:
             old = self.count(parent)
@@ -120,14 +124,17 @@ class _History:
             for sel, rows in _rows_as(old, cases).items():
                 before.setdefault(sel, set()).update(rows)
             for sel, charges in walked.get(parent, {}).items():
-                held.setdefault(moved.get(sel, sel), set()).update(charges)
+                kept = held.setdefault(moved.get(sel, sel), {})
+                for charge, holds in charges.items():
+                    kept[charge] = holds or kept.get(charge, False)
         return held, before
 
 
 def _phase_folder(value: str) -> str:
-    """The first trailer value when it names a phase folder, `NN-name` last, else empty."""
+    """The first trailer value when it is a repository-relative phase folder, `NN-name` last, else empty."""
     path = next(iter(value.splitlines()), "").strip()
-    return path if re.fullmatch(r"\d\d-.+", posixpath.basename(path)) else ""
+    relative = path == posixpath.normpath(path) and not posixpath.isabs(path) and path.split("/")[0] != ".."
+    return path if relative and re.fullmatch(r"\d\d-.+", posixpath.basename(path)) else ""
 
 
 def _moved(old: dict[str, list[str]], new: dict[str, list[str]]) -> dict[str, str]:
@@ -145,15 +152,16 @@ def _rows_as(old: dict[str, list[str]], new: dict[str, list[str]]) -> dict[str, 
     return {moved.get(sel, sel): set(rows) for sel, rows in old.items()}
 
 
-def _settled(held: set[_Charge], excess: int, change: _Change) -> list[_Charge]:
+def _settled(held: _Held, excess: int, change: _Change) -> _Held:
     """held brought to excess charges. Released first: those whose row id the commit removed, then those whose row id
     was gone already, then the latest added. Added: for row ids the parents lack, those the base lacks too first."""
+    holding = {charge for charge, holds in held.items() if holds and charge.row in change.rows}
     if excess < len(held):
-        removed = change.before - set(change.rows)
         latest = sorted(held, reverse=True)
-        ordered = sorted(latest, key=lambda c: (c.row in change.rows, c.row not in removed))
-        return ordered[len(held) - excess:]
-    taken = {charge.row for charge in held}
+        ordered = sorted(latest, key=lambda c: (c in holding, not held[c]))
+        return {charge: charge in holding for charge in ordered[len(held) - excess:]}
+    taken = {charge.row for charge in holding}
     free = sorted((row for row in change.rows if row not in taken),
                   key=lambda row: (row in change.before, row in change.base))
-    return [*held, *(_Charge(change.place, row) for row in free[:excess - len(held)])]
+    added = {_Charge(change.place, row): True for row in free[:excess - len(held)]}
+    return {**{charge: charge in holding for charge in held}, **added}
