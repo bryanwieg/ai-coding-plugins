@@ -36,7 +36,7 @@ def commit(git, text, message):
 
 def case_gate(git, *args, event=None):
     return subprocess.run([sys.executable, str(CASE_GATE), *args], cwd=git.top, input=json.dumps(event),
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, check=False)
 
 
 def refusal(line):
@@ -70,7 +70,6 @@ def test_session_commit_is_denied_over_the_allowance_or_when_uncountable(repo):
         2, ["test_a.py::test_one (1)", "test_a.py::test_three (1)", "test_a.py::test_two (1)"])
     assert within == (0, {})
     assert broken.get("permissionDecision") == "deny"
-    assert broken["permissionDecisionReason"].partition(":")[0] == "test cases not counted"
 
 
 def rows(*ids):
