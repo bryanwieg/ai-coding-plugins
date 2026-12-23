@@ -6,7 +6,8 @@ Usage:
   python3 -m pd.cli.build_check record PHASE_DIR STAGE|review|prepare|revise --tool claude-code|codex --model M
                                 --effort E --exit N --tokens X --cost Y [--cap USD]
                                 [--tool-calls N] [--premium] [--fix [--fix-test PATH]...] [--started ISO8601]
-                                [--seconds N] [--reuse FILE] [--repo DIR]
+                                [--seconds N] [--reuse FILE] [--before TREE]
+                                [--role builder|fixer] [--repo DIR]
   python3 -m pd.cli.build_check checks PHASE_DIR STAGE [--repo DIR]
   python3 -m pd.cli.build_check reject PHASE_DIR STAGE WHY
   python3 -m pd.cli.build_check commit PHASE_DIR STAGE [--subject-suffix TEXT]
@@ -58,7 +59,10 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           brief's, every exit is 0 and its fingerprint is the tree's now,
           its checks are recorded instead of a run, with checks_reused
           true and check_seconds 0 (--live prints "[check-<stage>-script] reused
-          $ <cmd>" for each).
+          $ <cmd>" for each). --before TREE names the tree before the call, by
+          default HEAD with the preexisting paths as they stand; --role says who
+          made the change, by default fixer with --fix and builder otherwise.
+          The gate does not act on these two yet.
 checks    runs the stage's checks like record --live, printing each command,
           its output and exit, then pd.measure's findings and unmeasured
           paths ("[measure-<stage>-script] ..."); exit 0 when all pass and no
@@ -187,6 +191,8 @@ def record_options(sub, staged):
         s.add_argument(k, type=whole)
     for k in ("--started", "--reuse", "--feedback"):
         s.add_argument(k)
+    s.add_argument("--before", metavar="TREE", help="the tree before the call")
+    s.add_argument("--role", choices=("builder", "fixer"), help="who made the change")
     s.add_argument("--routed", type=json.loads, help="the needs and dimensions the attempt was routed with")
     s.add_argument("--split", type=json.loads, help="the split that picked the attempt's tool: {tool, figures, "
                    "override, kept, unavailable}, and tie when the final tie rule decided")
@@ -223,7 +229,10 @@ def parse_args(argv):
         s.add_argument(k)
     record_options(sub, staged)
     other_options(sub, phased, staged)
-    return p.parse_args(argv)
+    a = p.parse_args(argv)
+    if a.cmd == "record" and a.role is None:
+        a.role = "fixer" if a.fix else "builder"
+    return a
 
 
 COMMANDS = {"start": cmd_start, "can-try": cmd_can_try, "record": cmd_record, "checks": cmd_checks,

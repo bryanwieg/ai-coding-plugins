@@ -439,11 +439,11 @@ def _build(ctx, action):
     if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}
     say(f"stage {sid}: build")
+    flags = {"fix": args["fix"], "fix_tests": [], "role": "builder"}  # no findings name a build's outside tests
     ask = {"label": f"build-{sid}", "kind": "build", "sid": sid, "extra": extra, "keep_briefs": True, "what": sid,
-           "flags": {"fix": args["fix"]}, "prepared": prepared, "session": {"mode": "new"}}
+           "flags": flags, "prepared": prepared, "session": {"mode": "new"}}
     res = call(ctx, ask, pair)
     rest = {k: v for k, v in patches.items() if k != sid}
-    flags = {"fix": args["fix"], "fix_tests": []}  # no findings name the outside tests a build may change
     return {"call": {**res, "flags": flags}, "run": {**args["run"], "patches": rest}}
 
 
