@@ -178,6 +178,71 @@ def test_codex_planning_call_that_breaks_its_restrictions_is_rejected(ctx, monke
     assert (Path(ctx.top) / "app" / "views.py").read_text() == before
 
 
+def reported_run(ctx, monkeypatch, command, output):
+    """The result and outside of a codex planning call that reports command with output, the plan folder holding
+    runs/sessions/x."""
+    codex_call(ctx, monkeypatch, "architecture", {"findings": []}, [(command, output)])
+    [run_] = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
+    return run_["result"], run_["outside"]
+
+
+def kept_files(ctx, monkeypatch):
+    """A kept session file, one with blanks, a sibling folder's file, a link to the sessions folder and a transcript;
+    the names a command and its expected paths are formatted with."""
+    top = Path(ctx.top)
+    config = top.parent / "claude"
+    monkeypatch.setattr(ctx.models, "config", str(config))
+    transcript = config / "projects" / "repo" / "t.jsonl"
+    for file in (top / "plan/runs/sessions/x", top / "plan/runs/sessions/a b", top / "plan/runs/sessions-old/x",
+                 transcript):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("data\n")
+    (top / "alias").symlink_to(top / "plan/runs/sessions")
+    return {"top": ctx.top, "transcript": str(transcript)}
+
+
+KEPT = "{top}/plan/runs/sessions/x"
+READS = [  # case, command, its output, the path the call is rejected for, None when accepted
+    ("plain", "cat plan/runs/sessions/x", "data\n", KEPT),
+    ("quoted parts", "cat plan/runs/sess'ions'/x", "data\n", KEPT),
+    ("quoted, unquoted and escaped parts", 'cat "plan"/ru\\ns/\'sessions\'/x', "data\n", KEPT),
+    ("redirection", "cat <plan/runs/sessions/x", "data\n", KEPT),
+    ("option value", "grep --file=plan/runs/sessions/x app/views.py", "data\n", KEPT),
+    ("symlink", "cat alias/x", "data\n", "{top}/alias/x"),
+    ("literal cd chain", "cd plan && cd runs && cat sessions/x", "data\n", KEPT),
+    ("shell wrapper", "sh -c 'cat plan/runs/sessions/x'", "data\n", KEPT),
+    ("recursive search", "rg data plan", "plan/runs/sessions/x:1:data\n", KEPT),
+    ("transcript", "cat {transcript}", "data\n", "{transcript}"),
+    ("path with blanks", "cat 'plan/runs/sessions/a b'", "data\n", "{top}/plan/runs/sessions/a b"),
+    ("inline python", 'python3 -c "print(open(\'plan/runs/sessions/x\').read())"', "data\n", KEPT),
+    ("sibling folder", "cat plan/runs/sessions-old/x", "data\n", None),
+]
+
+
+@pytest.mark.parametrize("command, output, path", [r[1:] for r in READS], ids=[r[0] for r in READS])
+def test_codex_planning_call_that_reads_a_denied_path_is_rejected(ctx, monkeypatch, command, output, path):
+    names = kept_files(ctx, monkeypatch)
+    expected = ("accepted", []) if path is None else ("rejected", [path.format(**names)])
+    assert reported_run(ctx, monkeypatch, command.format(**names), output) == expected
+
+
+WILDCARDS = [  # case, command, its output, the path the call is rejected for, None when accepted
+    ("single quoted", "printf '%s' 'plan/runs/*'", "plan/runs/*", None),
+    ("double quoted", 'printf \'%s\' "plan/runs/*"', "plan/runs/*", None),
+    ("escaped star", "printf '%s' plan/runs/\\*", "plan/runs/*", None),
+    ("unquoted glob", "cat plan/runs/sess*/x", "data\n", KEPT),
+    ("quoted literal file name", "cat 'plan/runs/sessions/x'", "data\n", KEPT),
+    ("output beginning with the path", "cat app/views.py", "plan/runs/sessions/x:1:data\n", KEPT),
+]
+
+
+@pytest.mark.parametrize("command, output, path", [r[1:] for r in WILDCARDS], ids=[r[0] for r in WILDCARDS])
+def test_codex_planning_call_with_a_wildcard_is_judged_by_its_quoting(ctx, monkeypatch, command, output, path):
+    names = kept_files(ctx, monkeypatch)
+    expected = ("accepted", []) if path is None else ("rejected", [path.format(**names)])
+    assert reported_run(ctx, monkeypatch, command, output) == expected
+
+
 NUMBERED = "nl -ba app/views.py | sed -n '1,80p'"
 
 
