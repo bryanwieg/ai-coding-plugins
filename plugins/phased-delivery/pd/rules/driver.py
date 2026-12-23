@@ -418,7 +418,14 @@ def _after_gate(state, last, run):
         return _failed(sid, run, "revise-capped", state.stages[sid]["record"]["attempts"][-1]["why"], [])
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
         return _failed(sid, run, None, "its build reached its budget", [])
-    return _stages(state, run, restore=last["attempt"]["outside"])
+    return _tried_again(state, run, last["attempt"])
+
+
+def _tried_again(state, run, attempt):
+    """The step after a failed or budget-stopped attempt, on a clean tree when it has no check or finding to repair: a
+    refused edit left in the tree would count as there before the next try."""
+    unchecked = not attempt["checks"] and not attempt["measured"]
+    return _stages(state, run, **({"clean": True} if unchecked else {}))
 
 
 def stop_why(report: dict) -> str | None:

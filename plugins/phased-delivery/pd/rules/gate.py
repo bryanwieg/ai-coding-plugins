@@ -1,6 +1,6 @@
 """The gate's decisions: which changed paths fall outside a stage, an attempt's result, whether a pair may
-try a stage again, the premium spend, whether a builder's checks may be reused, which stage made a commit and a
-stage commit's usage lines. Pure functions of records and paths."""
+try a stage again, the premium spend, whether a builder's checks may be reused and which stage made a commit.
+Pure functions of records and paths."""
 import ast
 import itertools
 import re
@@ -132,25 +132,3 @@ def carried_by(stages: dict[str, dict], commit: str) -> str | None:
         if any(x["commit"] and commit.startswith(x["commit"]) for x in s["record"].get("attempts", [])):
             return sid
     return None
-
-
-def usage_trailers(x: dict) -> list[str]:
-    """The stage commit's usage trailers for its accepted attempt x."""
-    return [f"Tokens: {_count(x['tokens'])}", f"Cost: {_amount(x['cost'])}", f"Tool-Calls: {_count(x['tool_calls'])}",
-            f"Seconds: {_count(x.get('seconds'))}", f"Beyond-Pack: {_count(x.get('beyond_pack'))}",
-            f"Test-Runs: {_count(x.get('test_runs'))}", f"Output-Tokens: {_count(x.get('output_tokens'))}",
-            f"Model-Seconds: {_count(x.get('model_seconds'))}"]
-
-
-def earlier_line(y: dict) -> str:
-    """The stage commit's trailer for its earlier, not accepted attempt y."""
-    return f"Earlier-Attempt: {y['model']} {y['effort']} {_count(y['tokens'])} {y.get('seconds', '?')}s " \
-        f"{' '.join(y['why'].split())}"
-
-
-def _amount(x):
-    return "unknown" if x is None else f"{x:.2f}"
-
-
-def _count(x):
-    return "unknown" if x is None else str(int(x))

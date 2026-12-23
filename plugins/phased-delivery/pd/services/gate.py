@@ -178,8 +178,8 @@ class Gate:
         needs = self._needs(x, s, pj["record"]["start_commit"])
         lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",
                  f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
-                 f"Attempt: {len(earlier) + 1}", *rules.usage_trailers(x),
-                 *map(rules.earlier_line, earlier), *trailers]
+                 f"Attempt: {len(earlier) + 1}", *render.usage_trailers(x),
+                 *map(render.earlier_line, earlier), *trailers]
         subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
         sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines))
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))

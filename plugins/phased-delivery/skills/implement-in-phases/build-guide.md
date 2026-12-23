@@ -287,13 +287,18 @@ parallel. For each:
      driver runs the reviser on the blamed stage's phase, with the check
      and the blamed commit as the problem (a halt `revise-capped` if it
      leaves the plan unchanged), then builds the stage again;
-   - failed: the paths outside the stage are restored and the stage is
-     routed again, on the same pick until its third failure. An attempt also
-     fails, before any check runs, for the test cases its call added. The
-     gate counts the cases pytest collects, parametrized rows included, and
-     one per Go test function, in the tree as it stood before the call and as
-     the call left it; cases under the plan folder do not count. The `why`,
-     also in the feed line, is one of:
+   - failed: the stage is routed again, on the same pick until its third
+     failure, and the retry gets the failed try's diff (`failed.patch` in
+     its call folder) as its `Failed try's diff` input. After a failed check
+     or a measured finding the try's edits stay in the tree. An attempt
+     refused before any check runs has all its uncommitted edits restored
+     first, those in the stage's own files included; `preexisting` paths,
+     plan files and caches are kept. It is refused for paths outside the
+     stage and for the test cases its call added. The gate counts the cases
+     pytest collects, parametrized rows included, and one per Go test
+     function, in the tree as it stood before the call and as the call left
+     it; cases under the plan folder do not count. Besides the outside
+     paths, the `why`, also in the feed line, is one of:
      - `adds <n> test cases, builder may add 0: <path::name (count), ...>`,
        or `fixer`: only a build, or a reopened stage's rebuild, of a stage of
        kind `tests` may add cases;
@@ -312,7 +317,8 @@ parallel. For each:
      which may split an `internals` stage (revise-guide.md); if it leaves
      the brief unchanged the stage is routed again one step down, and if it
      revises it the new revision is built. A later budget stop at the same
-     revision is restored and routed again;
+     revision is routed again. After every budget stop the edits are
+     restored as after a refused attempt, and the next build gets no diff;
    - stalled (exit 7: no progress for
      `CLAUDE_BUILD_STALL` seconds while the model worked or a command ran):
      the call's folder is kept as `NN-label.stalled-K`, its edits are
