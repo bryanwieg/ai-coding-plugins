@@ -191,8 +191,10 @@ def _said(kind: str, text: str) -> list[dict]:
 
 
 def _command_started(item: dict) -> list[dict]:
-    key, text = item.get("id"), unwrapped(str(item.get("command") or ""))
-    return [_assistant({"type": "tool_use", "id": key, "name": "Bash", "input": {"command": text}}),
+    key, run = item.get("id"), str(item.get("command") or "")
+    text = unwrapped(run)  # shell_command keeps the quoting that tells whether the wrapper's shell changed the script
+    use = {"type": "tool_use", "id": key, "name": "Bash", "input": {"command": text}, "shell_command": run}
+    return [_assistant(use),
             {"type": "system", "subtype": "task_started", "task_id": key, "tool_use_id": key, "description": text,
              "task_type": "local_bash", "is_backgrounded": False}]
 

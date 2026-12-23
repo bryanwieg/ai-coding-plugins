@@ -1,27 +1,29 @@
 """What a call read, in all and beyond its inputs' excerpts, and how often it ran tests, read from its stream.jsonl."""
 
+import glob
 import math
 import os
 import re
 import shlex
 from collections.abc import Iterator
-from fnmatch import fnmatchcase
 from getopt import GetoptError, gnu_getopt
-from itertools import chain, dropwhile
+from itertools import chain, dropwhile, takewhile
 from typing import NamedTuple
 
 from pd.data.files import json_object
 from pd.effects.commands import blocks
-from pd.effects.shell import Command, Word, parse_commands, word_paths
+from pd.effects.shell import Command, Word, parse_commands
+from pd.effects.system import Git, Runner
 
 RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
 SHELLS = ("sh", "bash", "dash", "ksh", "zsh")
 SEARCHES = ("rg", "grep", "git grep")
 ENDS = ("0123456789n:c:qv", "lines= bytes= quiet silent verbose")
 MATCHES = ("ignore-case line-number word-regexp line-regexp invert-match fixed-strings with-filename no-filename "
-           "only-matching text after-context= before-context= context= regexp= color=")
-# The supported readers' options, as getopt takes them. Any other option may keep a reader from reading its files (a
-# listing, a quiet search, `--include`, `-m 0`) or changes what it prints, so a command with one earns nothing.
+           "only-matching text after-context= before-context= context= regexp=")
+# The supported readers' options, as getopt takes them, `=?` for a value that only `--name=value` gives. Any other
+# option may keep a reader from reading its files (a listing, a quiet search, `--include`, `-m 0`) or changes what it
+# prints, so a command with one earns nothing.
 READERS = {
     "cat": ("AbeEntTuv", "number number-nonblank show-all"),
     "nl": ("b:w:s:", ""),
@@ -30,16 +32,20 @@ READERS = {
     "tail": ENDS,
     "rg": ("inwxvFPHIosSNUuapA:B:C:e:g:t:T:M:r:",
            f"{MATCHES} case-sensitive smart-case no-line-number multiline hidden no-ignore no-heading heading column "
-           "pretty trim pcre2 glob= iglob= type= type-not= sort= max-columns= replace="),
-    "grep": ("0123456789inwxvFEGPHhosarRA:B:C:e:", f"{MATCHES} extended-regexp perl-regexp recursive no-messages"),
-    "git grep": ("0123456789inwvFEGPHhoapWA:B:C:e:", f"{MATCHES} extended-regexp perl-regexp show-function"),
+           "color= pretty trim pcre2 glob= iglob= type= type-not= sort= max-columns= replace="),
+    "grep": ("0123456789inwxvFEGPHhosarRA:B:C:e:",
+             f"{MATCHES} extended-regexp perl-regexp recursive no-messages color=?"),
+    "git grep": ("0123456789inwvFEGPHhoapWA:B:C:e:", f"{MATCHES} extended-regexp perl-regexp show-function color=?"),
 }
 NUMBERED = (("nl", [("-b", "a")]), ("cat", [("-n", "")]), ("cat", [("--number", "")]))  # number each source line
 # A quoted part that stays one word whatever its variables hold.
 QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\`$]|\$(?![@({]))*\"""", re.DOTALL)
 # What parse_commands does not tell apart, in a command as _unquoted leaves it: an unsettled expansion, grouping, a
-# background command, an input redirection by descriptor or of no file, and a shell's operands from its script's.
-LOST = re.compile(r"""["'`$(){}]|(?<![&>])&(?![&>])|\d<|<[<&>]|(?:sh|\0)(?=[\s<>]).*\s-l?c\b""", re.DOTALL)
+# background command and an input redirection by descriptor or of no file.
+LOST = re.compile(r"""["'`$(){}]|(?<![&>])&(?![&>])|\d<|<[<&>]""")
+# The word after `timeout` when it is the time and no option; one a variable gives counts for test runs alone, as
+# _unquoted hides it from a read.
+LIMIT = re.compile(r"(?:\d+\.?\d*|\.\d+)[smhd]?|[$`].*", re.DOTALL)
 # A here-document whose body the shell takes literally, as its delimiter is quoted.
 LITERAL = re.compile(r"""((?<!<)<<-?[ \t]*(['"\\])([\w.-]+)[^\n]*\n)(?:[^\n]*\n)*?\t*\3(?=\n|$)""")
 IN_QUOTES = re.compile(r'\\.|\$\(|"', re.DOTALL)
@@ -51,7 +57,7 @@ class _Reader(NamedTuple):
     name: str
     options: list[tuple[str, str]]
     script: str  # sed's
-    paths: list[str]
+    paths: list[str | None]  # in the order read; None for an input that names no file
 
 
 def opened_files(top: str, stream: str) -> list[str]:
@@ -122,14 +128,14 @@ def _given(use, name):
 def _use_spans(top, use):
     """[(path, first, last)] of each repository file the completed tool use read, as span takes them; a file read with
     no line known to be shown is (path, 1, 0)."""
-    path, command = _given(use, "file_path"), _given(use, "command")
+    path, command = _given(use, "file_path"), use.get("shell_command") or _given(use, "command")
     try:
         if use.get("name") == "Read" and isinstance(path, str):
             return _file_spans(top, os.path.join(top, path), use)
         if use.get("name") == "Bash" and isinstance(command, str):
             return _bash_spans(top, command, use["result"])
-    except (OverflowError, TypeError, ValueError):
-        return []  # the model wrote a path that can be none, such as one with a NUL, or a number int does not take
+    except (OSError, OverflowError, RuntimeError, TypeError, ValueError):
+        return []  # a file or git could not be read, or the model wrote no valid path or number
     return []
 
 
@@ -142,8 +148,13 @@ def _bash_spans(top, command, result):
     """The spans of a shell command of literal `cd`s joined by `&&`, then one reader or a numbered pipeline; none for
     any other, as its success does not prove each part ran."""
     # shortcut: each command starts in top; follow the tool's own folder when a `cd` is seen to last between its calls
-    text = unwrapped(command)
-    if LOST.search(QUOTED.sub(_unquoted, text)):
+    text = command
+    while (script := unwrapped(text)) != text:
+        text = script
+    masked = QUOTED.sub(_unquoted, text)
+    # without its `-c`, a shell's command keeps the words parse_commands would replace with its script's
+    plain = parse_commands(re.sub(r"(?<=\s)-(?=l?c\b)", "\0", masked), top)
+    if LOST.search(masked) or not {program(bare(c.words)) for c in plain} <= {"cd", *READERS}:
         return []
     commands = parse_commands(command, top)  # a wrapper's script keeps what its own quotes left unsettled
     run = [*dropwhile(_moves, commands)]
@@ -195,70 +206,90 @@ def _output(result):
 
 
 def _reader(command: Command) -> _Reader | None:
-    """The supported reader command runs with its output shown; None for any other command or an unsettled file."""
-    words = bare(command.words)
+    """The supported reader command runs with its output shown; None for any other command, an unsettled file or a
+    glob whose names' order, which is the shell's locale's, changes what is read."""
+    words, folder = bare(command.words), command.folder
     name = program(words)
-    if name not in READERS or command.writes or command.folder is None:
+    if name not in READERS or command.writes or folder is None:
         return None
+    args = words[len(name.split()):]
+    inputs = _arguments(command.reads[-1:], folder, None)
+    source = inputs[0] if len(inputs) == 1 else None
+    found, other = (_parsed(name, _arguments(args, folder, key), source) for key in (None, _collated))
+    if found is None or not _same_reading(found, other):
+        return None
+    paths = _operand_paths(found.paths, folder)
+    return None if paths is None else found._replace(paths=paths)
+
+
+def _arguments(words, folder, key):
+    """The arguments the shell makes of words in folder, the names a glob matches sorted by key; one that it leaves
+    unsettled ends in a NUL."""
+    found = []
+    for word in words:
+        if word.known and not word.glob.startswith("~"):
+            found += sorted(glob.glob(word.glob, root_dir=folder), key=key) or [word.text]
+        else:
+            found.append(f"{word.text}\0")
+    return found
+
+
+def _collated(name):
+    """The key that sorts name as a locale does that compares letters and digits first, whatever their case."""
+    return "".join(filter(str.isalnum, name.casefold())), name
+
+
+def _same_reading(one, other):
+    """Whether two parses of a command read the same; only sed counts lines through its files in their order."""
+    return one == other or (None not in (one, other) and one.name != "sed" and one[:3] == other[:3]
+                            and {*one.paths} == {*other.paths})
+
+
+def _parsed(name, args, source):
+    """The reader name runs with args, its paths as args spell them and `-` as source, the file its input is; None
+    for an argument that is or may be an unsupported option."""
     shorts, longs = READERS[name]
-    # the glob keeps what was quoted, the NUL an unsettled word apart from a literal one
-    tokens = [w.glob if w.known else f"{w.text}\0" for w in words]
-    given = dict(zip(tokens, words))
     try:
-        options, rest = gnu_getopt(tokens[len(name.split()):], shorts, longs.split())
+        options, operands = gnu_getopt(args, shorts, longs.split())
     except GetoptError:
         return None
     names = {key for key, _ in options}
-    operands = [given[x] for x in rest]
-    if any(map(_may_be_option, [*command.words[:-len(words)], *operands])):
-        return None
     scripted = name == "sed" or (name in SEARCHES and not names & {"-e", "--regexp"})
-    script = operands[0].text if operands else ""
-    # these search the folder, not their input
-    no_input = name == "git grep" or names & {"-r", "-R", "--recursive"}
-    inputs = [] if no_input else command.reads[-1:]
-    named = operands[scripted:]
-    files = [w for w in named if w.text != "-"]  # `-` is the reader's input
-    if name == "sed" and 0 < len(files) < len(named):
-        return None  # sed counts its input's lines, which nothing here tells, with the files'
-    paths = _operand_paths(files or inputs, command.folder)
-    return None if paths is None else _Reader(name, options, script, paths)
-
-
-def _may_be_option(word):
-    """Whether word begins with an unsettled expansion, which may make it any option."""
-    return not word.known and word.text.startswith(("$", "`"))
-
-
-def _operand_paths(words, folder):
-    """The paths the file operands words name from folder; None when one is unsettled or cannot be read."""
-    if not all(w.known and not w.glob.startswith("~") for w in words):
+    files = operands[scripted:]
+    # an operand that begins with an expansion may be any option; what a second `-` gets depends on the reader
+    if any(x.endswith("\0") and x.startswith(("$", "`")) for x in operands) or files.count("-") > 1:
         return None
-    named = [os.path.join(folder, w.text) for w in words]
+    # these search the folder, not their input
+    given = None if name == "git grep" or names & {"-r", "-R", "--recursive"} else source
+    return _Reader(name, options, "".join(operands[:scripted]), [given if x == "-" else x for x in files] or [given])
+
+
+def _operand_paths(files, folder):
+    """The paths files name from folder, None kept; None when one is unsettled or cannot be read."""
+    named = [os.path.join(folder, x) for x in files if x is not None]
+    if any(p.endswith("\0") for p in named):
+        return None
     if any(os.path.realpath(p) != os.path.realpath(os.path.normpath(p)) for p in named):
         return None  # a `..` after a link
-    if any(_globs_input(w, folder) for w in words):
+    if not all(os.access(p, os.R_OK) for p in named):
         return None
-    paths = [*chain.from_iterable(word_paths(_whole(w), folder) for w in words)]
-    return paths if all(os.access(p, os.R_OK) for p in paths) else None
+    return [None if x is None else os.path.normpath(os.path.join(folder, x)) for x in files]
 
 
-def _globs_input(word, folder):
-    """Whether word is a glob the shell expands to a plain `-`, which a reader takes as its input, not as that file."""
-    return word.text != "-" and fnmatchcase("-", word.glob) and os.path.lexists(os.path.join(folder, "-"))
-
-
-def _whole(word: Word) -> Word:
-    """word as a path only, where word_paths would also take the value of `NAME=value` or `--name=value`."""
-    return word if os.path.isabs(word.text) else Word(f"./{word.text}", f"./{word.glob}", True)
+def _tracked(top, files):
+    """Those of files that git grep searches: the regular files of the index, no link and no untracked file."""
+    rels = {p: os.path.relpath(p, top) for p in files}
+    entries = Git(top, Runner()).output("--literal-pathspecs", "ls-files", "-s", "-z", "--", *rels.values())
+    regular = {x.partition("\t")[2] for x in entries.split("\0") if x.startswith("100")}
+    return [p for p in files if rels[p] in regular]
 
 
 def _reader_spans(top, reader):
-    files = [p for p in reader.paths if _in_repository(top, p)]
+    files = [p for p in reader.paths if p is not None and _in_repository(top, p)]
     if reader.name in SEARCHES:
-        return [(p, 1, 0) for p in files]
+        return [(p, 1, 0) for p in (_tracked(top, files) if reader.name == "git grep" else files)]
     if reader.name == "sed":
-        return [x for x in _sed_spans(reader) if x[0] in files]
+        return _sed_spans(reader, files)
     if reader.name in ("head", "tail"):
         return _end_spans(reader, files)
     return [(p, 1, math.inf) for p in files]
@@ -268,10 +299,10 @@ def _numbered_spans(top, readers, output):
     """The spans of a pipeline that numbers a file's lines and then selects some: each selected line whose number its
     output shows, as the pipeline's exit is the last command's and does not tell that the first one ran."""
     first, last = readers if len(readers) == 2 else (None, None)
-    if first is None or (first.name, first.options) not in NUMBERED or len(first.paths) != 1:
+    if first is None or (first.name, first.options) not in NUMBERED or None in first.paths:
         return []
     by_bytes = any(key in ("-c", "--bytes") for key, _ in last.options)
-    if last.name not in ("sed", "head", "tail") or last.paths or by_bytes:
+    if len(first.paths) != 1 or last.name not in ("sed", "head", "tail") or last.paths != [None] or by_bytes:
         return []
     [path] = first.paths
     selected = [*chain.from_iterable(span(top, *x) for x in _reader_spans(top, last._replace(paths=[path])))]
@@ -279,16 +310,20 @@ def _numbered_spans(top, readers, output):
     return [(path, n, n) for n in shown if excerpted(os.path.relpath(path, top), n, selected)]
 
 
-def _sed_spans(reader):
-    """The spans `sed -n` prints by line ranges; sed counts the lines of all its files as one text's."""
+def _sed_spans(reader, files):
+    """The spans `sed -n` prints by line ranges of the paths up to the first that is not in files or has no length, as
+    sed counts the lines of all its paths as one text's."""
     parts = [re.fullmatch(r"\s*(\d+)(?:,(\d+|\$))?p\s*", x) for x in reader.script.split(";")]
     if not reader.options or not all(parts):
         return []
     ranges = [(int(m[1]), math.inf if m[2] == "$" else max(int(m[1]), int(m[2] or 0))) for m in parts]
     found, before = [], 0
-    for path in reader.paths:
+    for path in takewhile(files.__contains__, reader.paths):
+        size = length(path)
+        if size is None:
+            break
         found += [(path, max(1, first - before), last - before) for first, last in ranges]
-        before += length(path) or 0
+        before += size
     return found
 
 
@@ -296,14 +331,14 @@ def _end_spans(reader, files):
     digits = "".join(key[1:] for key, _ in reader.options if key[1:].isdigit())
     counts = [(key in ("-c", "--bytes"), value) for key, value in reader.options if value]
     by_bytes, count = counts[-1] if counts else (False, digits or "10")
-    if not re.fullmatch(r"[1-9]\d*" if by_bytes else r"\+?[1-9]\d*", count):
+    if not re.fullmatch(r"\d+" if by_bytes else r"\+?\d+", count) or int(count) == 0:
         return []
     n = int(count)
     if by_bytes:
         return [(p, *_byte_lines(p, reader.name, n)) for p in files]
     if reader.name == "head":
         return [(p, 1, n) for p in files]
-    return [(p, n if count.startswith("+") else max(1, (length(p) or 0) - n + 1), math.inf) for p in files]
+    return [(p, n if count.startswith("+") else max(1, (length(p) or math.inf) - n + 1), math.inf) for p in files]
 
 
 def _byte_lines(path, name, n):
@@ -344,9 +379,15 @@ def span(top, path, first, last):
 
 def bare(words: list[Word]) -> list[Word]:
     """The words after leading VAR=value assignments and 'timeout N'."""
-    if words and re.match(r"[A-Za-z_]\w*=", words[0].text):
-        return bare(words[1:])
-    return bare(words[2:]) if words and words[0].text == "timeout" else words
+    at = 0
+    while at < len(words):
+        if re.match(r"[A-Za-z_]\w*=", words[at].text):
+            at += 1
+        elif words[at].text == "timeout" and any(LIMIT.fullmatch(w.text) for w in words[at + 1:at + 2]):
+            at += 2
+        else:
+            break
+    return words[at:]
 
 
 def program(words: list[Word]) -> str:
