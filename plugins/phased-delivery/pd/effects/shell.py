@@ -26,10 +26,10 @@ class _Lexer:
         self.heredocs = []
 
     def word(self):
-        text, pattern, known, quote = [], [], True, ''
+        text, pattern, known, quote, braces = [], [], True, '', False
         while self.pos < len(self.text):
             c = self.text[self.pos]
-            if not quote and (c.isspace() or c in ';|&<>(){}'):
+            if not quote and c in ' \t\r\n;|&<>()':
                 break
             self.pos += 1
             if c in "'\"" and (not quote or quote == c):
@@ -43,9 +43,13 @@ class _Lexer:
                 text.append(part)
                 pattern.append(glob.escape(part))
                 continue
+            braces = braces or (not quote and c == '{')
             text.append(c)
-            pattern.append(glob.escape(c) if quote else c)
-        return Word(''.join(text), ''.join(pattern) if known else None, known)
+            pattern.append({'~': '[~]'}.get(c, glob.escape(c)) if quote else c)
+        value = ''.join(text)
+        if re.search(r'\{[^{}]*[,\.][^{}]*\}', value) and braces:
+            known = False
+        return Word(value, ''.join(pattern) if known else None, known)
 
     def escape(self, quote, text, pattern):
         if self.pos >= len(self.text):
@@ -56,7 +60,7 @@ class _Lexer:
         self.pos += 1
         if nxt != '\n':
             text.append(nxt)
-            pattern.append(glob.escape(nxt))
+            pattern.append('[~]' if nxt == '~' else glob.escape(nxt))
         return True
 
     def expansion(self, c):
@@ -115,12 +119,14 @@ class _Lexer:
     def tokens(self):
         while self.pos < len(self.text):
             c = self.text[self.pos]
-            if c in ' \t\r':
+            if self.text[self.pos:self.pos + 2] == '\\\n':
+                self.pos += 2
+            elif c in ' \t\r':
                 self.pos += 1
             elif c == '#':
                 end = self.text.find('\n', self.pos)
                 self.pos = len(self.text) if end < 0 else end
-            elif c in ';|&<>(){}\n':
+            elif c in ';|&<>()\n' or (c in '{}' and (self.pos + 1 == len(self.text) or self.text[self.pos + 1] in ' \t\r\n;|&<>()')):
                 yield self.operator()
                 if c == '\n' and self.heredocs:
                     self.skip_heredocs()
@@ -128,7 +134,7 @@ class _Lexer:
                 yield self.word()
 
     def operator(self):
-        match = re.match(r'<<-|<<|>>|<<|<>|>&|<&|&&|\|\||\|&|[;|&<>(){}\n]', self.text[self.pos:])
+        match = re.match(r'<<<|<<-|&>>|&>|>\||>>|<<|<>|>&|<&|&&|\|\||\|&|[;|&<>(){}\n]', self.text[self.pos:])
         op = match.group()
         self.pos += len(op)
         return op
@@ -148,31 +154,43 @@ class _Parser:
         if not (self.words or self.reads or self.writes):
             return
         words = self.words
-        if len(words) > 2 and os.path.basename(words[0].text) in ('python', 'python2', 'python3') and words[1].text == '-c':
-            words[2] = Word(words[2].text, None, False)
+        index = self.executable(words)
+        run = words[index:]
+        if len(run) > 2 and os.path.basename(run[0].text) in ('python', 'python2', 'python3') and run[1].text == '-c':
+            words[index + 2] = Word(run[2].text, None, False)
         before = self.before if self.result else ''
         command = Command(words, self.reads, self.writes, before, self.folder)
         self.add(command)
         self.words, self.reads, self.writes = [], [], []
         self.target = ''
 
+    def executable(self, words):
+        index = 0
+        while index < len(words):
+            text = words[index].text
+            if text not in ('if', 'then', 'elif', 'else', 'while', 'until', 'do', '!') and not re.match(r'^[A-Za-z_][A-Za-z_0-9]*=', text):
+                break
+            index += 1
+        return index
+
     def add(self, command):
-        words = command.words
+        index = self.executable(command.words)
+        words = command.words[index:]
         if len(words) > 2 and os.path.basename(words[0].text) in ('sh', 'bash', 'dash', 'ksh', 'zsh') and words[1].text in ('-c', '-lc') and words[2].known:
             inner = parse_commands(words[2].text, command.folder)
             if inner:
-                inner[0] = inner[0]._replace(before=command.before, reads=command.reads + inner[0].reads,
+                inner[0] = inner[0]._replace(words=command.words[:index] + inner[0].words + words[3:], before=command.before, reads=command.reads + inner[0].reads,
                                            writes=command.writes + inner[0].writes)
                 self.result.extend(inner)
-            return
+                return
         self.result.append(command)
         if words and words[0].text == 'cd':
             self.move(words)
 
     def move(self, words):
         pattern = words[1].glob if len(words) == 2 else None
-        literal = (pattern or '').replace('[[]', '').replace('[*]', '').replace('[?]', '')
-        if len(words) != 2 or not words[1].known or glob.has_magic(literal) or self.folder is None:
+        literal = (pattern or '').replace('[[]', '').replace('[*]', '').replace('[?]', '').replace('[~]', '_')
+        if len(words) != 2 or not words[1].known or words[1].text == '-' or literal.startswith('~') or glob.has_magic(literal) or self.folder is None:
             self.folder = None
         else:
             self.folder = os.path.normpath(os.path.join(self.folder, words[1].text))
@@ -182,18 +200,24 @@ class _Parser:
             self.words.append(word)
         elif self.target in ('<<', '<<-'):
             self.lex.heredocs.append((word.text, self.target == '<<-'))
-        elif self.target not in ('>&', '<&', '<<<'):
+        elif self.target != '<<<' and not (self.target in ('>&', '<&') and (word.text.isdigit() or word.text == '-')):
             (self.reads if self.target.startswith('<') else self.writes).append(word)
         self.target = ''
 
     def operator(self, op):
-        if op in ('<', '>', '>>', '<<', '<<-', '<<<', '<>', '>&', '<&'):
+        if op in ('<', '>', '>>', '<<', '<<-', '<<<', '<>', '>&', '<&', '>|', '&>', '&>>'):
             adjacent = self.lex.pos - len(op) > 0 and self.lex.text[self.lex.pos - len(op) - 1].isdigit()
             if adjacent and self.words and self.words[-1].text.isdigit():
                 self.words.pop()
             self.target = op
             return
+        ended = bool(self.words or self.reads or self.writes)
+        if op in ('{', '}') and self.words:
+            self.operand(Word(op, op, True))
+            return
         self.finish()
+        if op == '\n' and not ended and self.before in ('&&', '||', '|'):
+            return
         if op == '(':
             self.stack.append(self.folder)
         elif op == ')':
@@ -215,12 +239,20 @@ def parse_commands(text: str, folder: str) -> list[Command]:
 
 
 def word_paths(word: Word, folder: str) -> list[str]:
-    if folder is None:
-        return []
     if not word.known:
         fragments = re.findall(r'''(['"])((?:\\.|[^\\\n])*?)\1''', word.text)
-        values = [s for _, s in fragments if '/' in s and not any(c in s for c in '\\$`{}')]
+        values = [s for _, s in fragments if '/' in s and not re.search(r'[\\$`{}]', s)]
+        brace = re.match(r'^([^$`{}]*?/)(?=\{[^{}]*[,\.])', word.text)
+        if brace:
+            values.append(brace.group(1))
         return [os.path.abspath(os.path.join(folder, value)) for value in values]
+    if '=' in word.text and not word.text.startswith('-'):
+        left, right = word.text.split('=', 1)
+        if re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', left) and right:
+            pattern = (word.glob or word.text).split('=', 1)[1]
+            extra = word_paths(Word(right, pattern, True), folder)
+            whole = glob.glob(os.path.join(folder, word.glob or word.text))
+            return list(dict.fromkeys(extra + [os.path.abspath(p) for p in (whole or [os.path.join(folder, word.text)])]))
     value = word.text.split('=', 1)[1] if word.text.startswith('-') and '=' in word.text else word.text
     if not value:
         return []
