@@ -366,8 +366,8 @@ def test_revise_preflight_rejects_denied_required_file(ctx, monkeypatch):
     now = [{"id": "AR1", "files": ["app/views.py"]}]
     got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
     assert [p["msg"] for p in got["problems"]] == [
-        "AR1: the step did not open app/views.py; no supported completed read was found, so read each with the Read "
-        "tool"]
+        ("AR1: the step did not open app/views.py; no supported completed read was found, so read each with the Read "
+         "tool")]
 
 
 def held(top):

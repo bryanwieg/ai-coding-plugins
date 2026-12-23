@@ -31,8 +31,8 @@ READERS = {
     "head": ENDS,
     "tail": ENDS,
     "rg": ("inwxvFPHIosSNUuapA:B:C:e:g:t:T:M:r:",
-           f"{MATCHES} case-sensitive smart-case no-line-number multiline hidden no-ignore no-heading heading column "
-           "color= pretty trim pcre2 glob= iglob= type= type-not= sort= max-columns= replace="),
+           (f"{MATCHES} case-sensitive smart-case no-line-number multiline hidden no-ignore no-heading heading column "
+            "color= pretty trim pcre2 glob= iglob= type= type-not= sort= max-columns= replace=")),
     "grep": ("0123456789inwxvFEGPHhosarRA:B:C:e:",
              f"{MATCHES} extended-regexp perl-regexp recursive no-messages color=?"),
     "git grep": ("0123456789inwvFEGPHhoapWA:B:C:e:", f"{MATCHES} extended-regexp perl-regexp show-function color=?"),
