@@ -165,9 +165,10 @@ def phased(depends, stages):
                                     for n, d in sorted(depends.items())]
         # 01.1 opens the work phase 01, so its internals stage passes the layers rule, and 01.2 over 150 lines
         # stands for a real phase beside the others (small-phase rule)
-        brief(f, "01.1")["kind"], brief(f, "01.2")["kind"] = "skeleton+interfaces", "internals"
-        brief(f, "01.2")["files"] = [{**x, "lines": "over 150"} for x in brief(f, "01.2")["files"]]
-        brief(f, "01.2")["checks"] = ["python -c 'from app import views'"]
+        brief(f, "01.1")["kind"] = "skeleton+interfaces"
+        brief(f, "01.2").update(kind="internals",
+                               files=[{**x, "lines": "over 150"} for x in brief(f, "01.2")["files"]],
+                               checks=["python -c 'from app import views'"])
         for sid, s in stages.items():
             f[f"{sid[:2]}-p/phase.json"] = PHASE
             f[f"{sid[:2]}-p/{sid}.json"] = s

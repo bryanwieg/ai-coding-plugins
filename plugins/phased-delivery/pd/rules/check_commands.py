@@ -13,6 +13,10 @@ HEREDOC = re.compile(
 )
 SEPARATORS = frozenset("\n;&|()")
 PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
+PYTHON_MODE = re.compile(r"-[bBdEiIOPqRsSuvx]*([cm])")
+COMMAND_PREFIXES = {"!", "if", "elif", "then", "else", "while", "until", "do"}
+NO_CODE = {"cd", "echo", "printf", "test", "[", "grep", "rg", "ls", "find", "cat", "head",
+           "tail", "wc", "diff", "mkdir", "rm", "cp", "mv", "touch", "git"}
 
 
 def direct_check_covers(checks: list[str], paths: list[str]) -> bool:
@@ -24,10 +28,13 @@ def direct_check_covers(checks: list[str], paths: list[str]) -> bool:
 def _module_suffixes(path):
     module, _ = posixpath.splitext(path)
     parts = module.split("/")
-    for suffix in range(len(parts)):
-        yield "/".join(parts[suffix:])
-        if suffix < len(parts) - 1:
-            yield "/".join(parts[suffix:-1])
+    yield from _suffixes(parts)
+    yield from _suffixes(parts[:-1] or ["."])
+
+
+def _suffixes(parts):
+    for index in range(len(parts)):
+        yield "/".join(parts[index:])
 
 
 def _heredoc_arg(match):
@@ -60,23 +67,52 @@ def _targets(command):
 
 
 def _command_targets(words):
-    args = iter(itertools.dropwhile(lambda word: "=" in word, words))
-    executable = next(args, "")
-    if posixpath.basename(executable) in {"cd", "echo", "printf", "test", "["}:
+    command = itertools.dropwhile(_command_prefix, words)
+    executable = next(command, "")
+    if posixpath.basename(executable) in NO_CODE:
         return
-    python = PYTHON.fullmatch(posixpath.basename(executable))
-    yield from _qualified_target(executable)
+    args = itertools.chain([executable], command)
+    for arg in _arguments(args):
+        if PYTHON.fullmatch(posixpath.basename(arg)):
+            yield from _python_targets(args)
+            return
+        yield from _qualified_target(arg)
+
+
+def _command_prefix(word):
+    return word in COMMAND_PREFIXES or re.match(r"[A-Za-z_]\w*=", word)
+
+
+def _arguments(args):
     for arg in args:
-        if python and arg in {"-c", "<<", "<<-"}:
-            yield from (name.replace(".", "/") for name in python_imports(next(args, "")))
-            break
         if arg.startswith(("<", ">")) or arg in {"-k", "-run"}:
             next(args, None)
         else:
+            yield arg
+
+
+def _python_targets(args):
+    for arg in args:
+        mode = PYTHON_MODE.fullmatch(arg)
+        if arg in {"<<", "<<-"} or (mode and mode[1] == "c"):
+            yield from (name.replace(".", "/") for name in python_imports(next(args, "")))
+            return
+        if mode and mode[1] == "m":
+            yield next(args, "").replace(".", "/")
+            yield from itertools.chain.from_iterable(map(_qualified_target, _arguments(args)))
+            return
+        if arg in {"-W", "-X"}:
+            next(args, None)
+        elif not arg.startswith("-"):
             yield from _qualified_target(arg)
+            return
 
 
 def _qualified_target(word):
+    if word.endswith("/..."):
+        word = word.removesuffix("...")
+    if word in {".", "./"}:
+        return ["."]
     if word.startswith(("-", "/")) or not re.fullmatch(r"(?:\./|\.\./)*[\w-]+(?:[./][\w-]+)*/?", word):
         return []
     if "/" in word:
