@@ -13,14 +13,13 @@ import glob
 import json
 import os
 import re
-import shlex
 from fnmatch import fnmatchcase
 from itertools import chain
 
 from pd.data.files import json_object, save_json
 from pd.data.strict import strict_schema, without_added_nulls
-from pd.effects import stream_reads
 from pd.effects.shell import Command, parse_commands, word_paths
+from pd.effects.stream_reads import SEARCHES, bare, program, unwrapped
 from pd.effects.system import Proc
 
 UNKNOWN = "unknown"  # as pd.effects.models holds it; that module imports this one
@@ -30,7 +29,6 @@ SANDBOX_FAILS = "bwrap: No permissions to create a new namespace"
 MODEL_REFUSED = "model is not supported"  # in Codex's error for a model the account does not offer
 TURN_USAGE = ("input_tokens", "cached_input_tokens", "output_tokens")
 CONTINUES = ("resume", "fork")  # the session modes whose thread holds earlier steps' usage
-SHELLS = ("sh", "bash", "dash", "ksh", "zsh")
 HIDDEN_ENV = ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS")
 
 
@@ -126,7 +124,7 @@ def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
     from a folder it moves to, only those that exist, as any word or line would make a path there."""
     # shortcut: a folder given to codex as the command's working folder, which its events do not show, is not
     # followed; follow it when codex reports it
-    command = _bare(str(item.get("command") or ""))
+    command = unwrapped(str(item.get("command") or ""))
     top = os.path.abspath(repo)
     # as written, a value with blanks or quotes stays in its word; expanded, a `cd` or a wrapper can use it
     texts = dict.fromkeys((command, _expanded(command)))
@@ -181,16 +179,6 @@ def _plus(before, own):
     return before + own if number(before) and number(own) else UNKNOWN
 
 
-def _bare(command: str) -> str:
-    """command without the `<shell> -lc` or `<shell> -c` wrapper codex runs it in."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return command
-    wrapped = len(words) == 3 and words[1] in ("-lc", "-c") and os.path.basename(words[0]) in SHELLS
-    return words[2] if wrapped else command
-
-
 def _assistant(block: dict) -> dict:
     return {"type": "assistant", "message": {"role": "assistant", "content": [block]}, "parent_tool_use_id": None}
 
@@ -203,7 +191,7 @@ def _said(kind: str, text: str) -> list[dict]:
 
 
 def _command_started(item: dict) -> list[dict]:
-    key, text = item.get("id"), _bare(str(item.get("command") or ""))
+    key, text = item.get("id"), unwrapped(str(item.get("command") or ""))
     return [_assistant({"type": "tool_use", "id": key, "name": "Bash", "input": {"command": text}}),
             {"type": "system", "subtype": "task_started", "task_id": key, "tool_use_id": key, "description": text,
              "task_type": "local_bash", "is_backgrounded": False}]
@@ -214,18 +202,17 @@ def _command_done(item: dict) -> list[dict]:
     failed = code != 0 and not (code == 1 and _ends_in_search(item))
     head = f"Exit code {code}\n" if failed and code is not None else ""  # as a failed Bash result begins
     result = {"type": "tool_result", "tool_use_id": key, "content": head + str(item.get("aggregated_output") or ""),
-              "is_error": failed}
+              "is_error": failed, "exit_code": code}
     return [{"type": "user", "message": {"role": "user", "content": [result]}, "parent_tool_use_id": None},
             {"type": "system", "subtype": "task_notification", "task_id": key, "tool_use_id": key,
              "status": "completed"}]
 
 
 def _ends_in_search(item: dict) -> bool:
-    """Whether the item's command ends in rg or grep, whose exit 1 says it found nothing: claude's Bash calls that no
+    """Whether the item's command ends in a search, whose exit 1 says it found nothing: claude's Bash calls that no
     failure either."""
-    ran = stream_reads.commands(_bare(str(item.get("command") or "")))
-    last = stream_reads.bare(ran[-1][0]) if ran else []
-    return bool(last) and os.path.basename(last[0]) in ("rg", "grep")
+    ran = parse_commands(unwrapped(str(item.get("command") or "")), os.sep)
+    return bool(ran) and program(bare(ran[-1].words)) in SEARCHES
 
 
 def _edited(item: dict) -> list[dict]:

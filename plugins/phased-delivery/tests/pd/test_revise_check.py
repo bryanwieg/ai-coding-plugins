@@ -75,8 +75,10 @@ def test_check_verdicts_let_planning_go_on_or_send_the_revise_to_a_fresh_one_or_
 
 
 def read_event(path):
-    use = {"type": "tool_use", "name": "Read", "input": {"file_path": path, "offset": 1, "limit": 5}}
-    return json.dumps({"type": "assistant", "message": {"content": [use]}}) + "\n"
+    use = {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": path, "offset": 1, "limit": 5}}
+    done = {"type": "tool_result", "tool_use_id": "t1", "content": "1\tx = 1", "is_error": False}
+    events = [{"type": "assistant", "message": {"content": [use]}}, {"type": "user", "message": {"content": [done]}}]
+    return "".join(json.dumps(e) + "\n" for e in events)
 
 
 @pytest.mark.parametrize("first_session, problems", [

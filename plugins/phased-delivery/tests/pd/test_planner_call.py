@@ -243,18 +243,18 @@ def test_codex_planning_call_with_a_wildcard_is_judged_by_its_quoting(ctx, monke
     assert reported_run(ctx, monkeypatch, command, output) == expected
 
 
-NUMBERED = "nl -ba app/views.py | sed -n '1,80p'"
+NUMBERED = ("nl -ba app/views.py | sed -n '1,80p'", "     1\tdef login():\n     2\t    return render()\n")
 
 
 @pytest.mark.parametrize("commands, result", [
-    ([NUMBERED, "rg render app/other.py"], "accepted"),
+    ([NUMBERED, ("rg render app/other.py", "1:def render():\n")], "accepted"),
     ([NUMBERED], "failed"),
 ])
 def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch, commands, result):
     (Path(ctx.top) / "app" / "other.py").write_text("def render():\n    pass\n")
     given = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
                                                 "line": "app/views.py:1", "why": "w"}]}
-    found = codex_call(ctx, monkeypatch, "plan", given, [(c, "") for c in commands])
+    found = codex_call(ctx, monkeypatch, "plan", given, commands)
     now = [{"id": "AR1", "files": ["app/views.py", "app/other.py"]}]
     ctx.args = SimpleNamespace(spec=None, design=None)
     got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
