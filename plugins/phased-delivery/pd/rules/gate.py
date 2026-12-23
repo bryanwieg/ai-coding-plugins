@@ -74,7 +74,7 @@ def refused_cases(role: str, brief: dict, added: dict[str, int]) -> str:
     stage only cases of the tests the brief writes, any other call none."""
     if role != "builder" or brief.get("kind") != "tests":
         return case_refusal(role, 0, added)
-    listed = {t["test"] for t in brief["tests"] if t["action"] == "writes"}
+    listed = {t["test"].strip("`") for t in brief["tests"] if t["action"] == "writes"}
     return case_refusal("an unlisted test", 0, {sel: n for sel, n in added.items() if sel not in listed})
 
 
