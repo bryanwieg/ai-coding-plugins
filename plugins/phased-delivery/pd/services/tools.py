@@ -43,8 +43,9 @@ class RunTools:
         if ends == "reading":
             return
         until = None if ends == "run" else now + _OUT_DELAY
-        if ends == "reset" and resets_at is not None:
-            until = resets_at
+        reset = _finite(resets_at)
+        if ends == "reset" and reset is not None and reset > now:
+            until = reset
         held = self._held.get(tool)
         if held is None or (held.until is not None and (until is None or until > held.until)):
             self._held[tool] = ToolStatus(reason, until, {})
@@ -105,11 +106,18 @@ def _is_off(tool: str) -> bool:
     return os.environ.get(_ENABLE[tool]) == "off"
 
 
+def _finite(resets_at: float | None) -> float | None:
+    return resets_at if resets_at is not None and math.isfinite(resets_at) else None
+
+
 def _window_status(readings: list[tuple[float, dict]], now: float) -> ToolStatus:
     windows = {}
     until = None
     for key in usage.WINDOWS:
-        entries = [(written, reading[key]) for written, reading in readings if key in reading]
+        read = [(written, reading[key]) for written, reading in readings if key in reading]
+        timed = [(written, (used, _finite(resets_at))) for written, (used, resets_at) in read]
+        live = [(written, window) for written, window in timed if window[1] is None or window[1] > now]
+        entries = live or timed  # a passed reading hides no other one; alone, it ranks as a window with no usage
         if not entries:
             continue
         known = next((window for _, window in entries if window[1] is not None), None)

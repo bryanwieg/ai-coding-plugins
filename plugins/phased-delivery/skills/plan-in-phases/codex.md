@@ -59,7 +59,11 @@ choice, or from its newest session log when the server gives none.
 | `no-row` | `models-available.json` offers no standard row of the tool | at a later reading | none | none |
 | `sandbox` | Codex's own sandbox cannot start | with the run | does not occur | CODEX_BUILD_SANDBOX=danger-full-access |
 
-`exhausted` and `at-limit` end after 15 minutes when no reset time is known.
+A refusal for usage holds its tool until the reset when that is a finite time
+still to come, else for 15 minutes; a later refusal or reading may move the
+return later, never earlier. A usage window whose reset has passed counts for
+nothing and clears no hold. A window 95 percent used with no finite reset holds
+its tool `at-limit` until 15 minutes after the reading.
 The feed says `TOOL unavailable: REASON; returns TIME; fix: FIX` once per
 tool and reason, without `returns` when no time is known, and says nothing
 for `off`.

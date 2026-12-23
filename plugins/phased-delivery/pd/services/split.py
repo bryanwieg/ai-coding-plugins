@@ -60,5 +60,7 @@ def _wait_for_tool(clock, statuses):
     detail = " | ".join(unavailable_line(tool, status.reason, status.until) for tool, status in statuses.items())
     if until is None:
         raise Halt("no-tool", detail)
+    if until <= clock.now():
+        return  # it passed while the tools were read: they are read again at once
     say(f"Waiting for a tool to return. {detail}")
     clock.sleep(max(0.0, until - clock.now() + 1))
