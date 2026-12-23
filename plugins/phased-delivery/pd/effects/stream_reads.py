@@ -36,9 +36,13 @@ READERS = {
 NUMBERED = (("nl", [("-b", "a")]), ("cat", [("-n", "")]), ("cat", [("--number", "")]))  # number each source line
 # A quoted part that stays one word whatever its variables hold.
 QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\`$]|\$(?![@({]))*\"""", re.DOTALL)
-# What parse_commands does not tell apart, in a command whose QUOTED parts are NULs: an unsettled expansion, grouping, a
+# What parse_commands does not tell apart, in a command as _unquoted leaves it: an unsettled expansion, grouping, a
 # background command, an input redirection by descriptor or of no file, and a shell's operands from its script's.
-LOST = re.compile(r"""["'`$(){}]|(?<![&>])&(?![&>])|\d<|<[<&>]|(?:sh|\0)\S*\s+-l?c\b""")
+LOST = re.compile(r"""["'`$(){}]|(?<![&>])&(?![&>])|\d<|<[<&>]|(?:sh|\0)(?=[\s<>]).*\s-l?c\b""", re.DOTALL)
+# A here-document whose body the shell takes literally, as its delimiter is quoted.
+LITERAL = re.compile(r"""((?<!<)<<-?[ \t]*(['"\\])([\w.-]+)[^\n]*\n)(?:[^\n]*\n)*?\t*\3(?=\n|$)""")
+IN_QUOTES = re.compile(r'\\.|\$\(|"', re.DOTALL)
+OUTSIDE_QUOTES = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|(?<!\S)\#[^\n]*|\$\(|[()"]""", re.DOTALL)
 
 
 class _Reader(NamedTuple):
@@ -52,8 +56,7 @@ class _Reader(NamedTuple):
 def opened_files(top: str, stream: str) -> list[str]:
     """The repository files the completed tool uses of the stream file read."""
     spans = chain.from_iterable(_use_spans(top, b) for b in completed_uses(stream))
-    paths = dict.fromkeys(path for path, _, _ in spans)
-    return list(dict.fromkeys(os.path.relpath(p, top) for p in paths if _in_repository(top, p)))
+    return list(dict.fromkeys(os.path.relpath(path, top) for path, _, _ in spans))
 
 
 def completed_uses(stream: str) -> Iterator[dict]:
@@ -62,10 +65,10 @@ def completed_uses(stream: str) -> Iterator[dict]:
     waiting = {}
     for kind, block in _stream_blocks(stream):
         if (kind, block.get("type")) == ("assistant", "tool_use") and block.get("id"):
-            waiting[block["id"]] = block
+            waiting[str(block["id"])] = block
         elif (kind, block.get("type")) == ("user", "tool_result"):
-            use = waiting.pop(block.get("tool_use_id"), None)
-            if use and not block.get("is_error") and not (use.get("input") or {}).get("run_in_background"):
+            use = waiting.pop(str(block.get("tool_use_id")), None)
+            if use and not block.get("is_error") and not _given(use, "run_in_background"):
                 yield {**use, "result": block}
 
 
@@ -75,7 +78,7 @@ def tool_uses(stream):
 
 
 def _stream_blocks(stream):
-    with open(stream) as f:
+    with open(stream, encoding="utf-8", errors="replace") as f:
         for event in map(json_object, f):
             yield from ((event.get("type"), b) for b in blocks(event or {}))
 
@@ -109,20 +112,29 @@ def tool_reads(top, b):
     return [*chain.from_iterable(span(top, *read) for read in _use_spans(top, b))], _use_tests(b)
 
 
+def _given(use, name):
+    """The value the tool use's input gives name, else None."""
+    args = use.get("input")
+    return args.get(name) if isinstance(args, dict) else None
+
+
 def _use_spans(top, use):
-    """[(path, first, last)] of each file the completed tool use read, as span takes them; a file read with no line
-    known to be shown is (path, 1, 0)."""
-    args = use.get("input") or {}
-    if use.get("name") == "Read" and args.get("file_path"):
-        return _file_spans(top, args)
-    if use.get("name") == "Bash" and args.get("command"):
-        return _bash_spans(top, args["command"], use.get("result") or {})
+    """[(path, first, last)] of each repository file the completed tool use read, as span takes them; a file read with
+    no line known to be shown is (path, 1, 0)."""
+    path, command = _given(use, "file_path"), _given(use, "command")
+    try:
+        if use.get("name") == "Read" and isinstance(path, str):
+            return _file_spans(top, os.path.join(top, path), use)
+        if use.get("name") == "Bash" and isinstance(command, str):
+            return _bash_spans(top, command, use["result"])
+    except (OverflowError, TypeError, ValueError):
+        return []  # the model wrote a path that can be none, such as one with a NUL, or a number int does not take
     return []
 
 
-def _file_spans(top, args):
-    path, first, limit = os.path.join(top, args["file_path"]), int(args.get("offset") or 1), args.get("limit")
-    return [(path, first, first + int(limit or 2000) - 1)] if limit or length(path) is not None else []
+def _file_spans(top, path, use):
+    first, limit = int(_given(use, "offset") or 1), int(_given(use, "limit") or 2000)
+    return [(path, first, first + limit - 1)] if first > 0 and limit > 0 and _in_repository(top, path) else []
 
 
 def _bash_spans(top, command, result):
@@ -130,7 +142,7 @@ def _bash_spans(top, command, result):
     any other, as its success does not prove each part ran."""
     # shortcut: each command starts in top; follow the tool's own folder when a `cd` is seen to last between its calls
     text = unwrapped(command)
-    if LOST.search(QUOTED.sub("\0", text)):
+    if LOST.search(QUOTED.sub(_unquoted, text)):
         return []
     commands = parse_commands(text, top)
     run = [*dropwhile(_moves, commands)]
@@ -139,8 +151,8 @@ def _bash_spans(top, command, result):
     if [c.before for c in commands] != ["", *["&&"] * moved, *["|"] * (len(run) - 1)] or None in readers:
         return []
     if len(readers) == 1:
-        return _reader_spans(readers[0]) if _ran(readers[0], moved, result) else []
-    return _numbered_spans(readers, _output(result))
+        return _reader_spans(top, readers[0]) if _ran(readers[0], moved, result) else []
+    return _numbered_spans(top, readers, _output(result))
 
 
 def unwrapped(command: str) -> str:
@@ -151,6 +163,13 @@ def unwrapped(command: str) -> str:
         return command
     wrapped = len(words) == 3 and words[1] in ("-lc", "-c") and os.path.basename(words[0]) in SHELLS
     return words[2] if wrapped else command
+
+
+def _unquoted(part: re.Match) -> str:
+    """What a QUOTED part adds to its word when that can be a part of a program's or an option's name, else a NUL."""
+    text = part[0].replace("\\\n", "")
+    plain = text[1:] if text.startswith("\\") else text[1:-1]
+    return plain if re.fullmatch(r"[\w./-]*", plain) else "\0"
 
 
 def _moves(command):
@@ -181,13 +200,17 @@ def _reader(command: Command) -> _Reader | None:
     if name not in READERS or command.writes or command.folder is None:
         return None
     shorts, longs = READERS[name]
-    given = {w.glob or w.text: w for w in words}  # the glob keeps what was quoted
+    # the glob keeps what was quoted, the NUL an unsettled word apart from a literal one
+    tokens = [w.glob if w.known else f"{w.text}\0" for w in words]
+    given = dict(zip(tokens, words))
     try:
-        options, rest = gnu_getopt([w.glob or w.text for w in words[len(name.split()):]], shorts, longs.split())
+        options, rest = gnu_getopt(tokens[len(name.split()):], shorts, longs.split())
     except GetoptError:
         return None
     names = {key for key, _ in options}
     operands = [given[x] for x in rest]
+    if any(map(_may_be_option, [*command.words[:-len(words)], *operands])):
+        return None
     scripted = name == "sed" or (name in SEARCHES and not names & {"-e", "--regexp"})
     script = operands[0].text if operands else ""
     # these search the folder, not their input
@@ -195,6 +218,11 @@ def _reader(command: Command) -> _Reader | None:
     inputs = [] if no_input else command.reads[-1:]
     paths = _operand_paths(operands[scripted:] or inputs, command.folder)
     return None if paths is None else _Reader(name, options, script, paths)
+
+
+def _may_be_option(word):
+    """Whether word begins with an unsettled expansion, which may make it any option."""
+    return not word.known and word.text.startswith(("$", "`"))
 
 
 def _operand_paths(words, folder):
@@ -213,37 +241,40 @@ def _whole(word: Word) -> Word:
     return word if os.path.isabs(word.text) else Word(f"./{word.text}", f"./{word.glob}", True)
 
 
-def _reader_spans(reader):
-    files = [p for p in reader.paths if os.path.isfile(p)]
+def _reader_spans(top, reader):
+    files = [p for p in reader.paths if _in_repository(top, p)]
     if reader.name in SEARCHES:
         return [(p, 1, 0) for p in files]
     if reader.name == "sed":
-        return _sed_spans(reader, files)
+        return [x for x in _sed_spans(reader) if x[0] in files]
     if reader.name in ("head", "tail"):
         return _end_spans(reader, files)
-    return [(p, 1, None) for p in files]
+    return [(p, 1, math.inf) for p in files]
 
 
-def _numbered_spans(readers, output):
-    """The spans of a pipeline that numbers a file's lines and then selects some; none unless a numbered line in its
-    output shows that the first command ran, as the pipeline's exit is the last one's."""
+def _numbered_spans(top, readers, output):
+    """The spans of a pipeline that numbers a file's lines and then selects some: each selected line whose number its
+    output shows, as the pipeline's exit is the last command's and does not tell that the first one ran."""
     first, last = readers if len(readers) == 2 else (None, None)
     if first is None or (first.name, first.options) not in NUMBERED or len(first.paths) != 1:
         return []
     by_bytes = any(key in ("-c", "--bytes") for key, _ in last.options)
     if last.name not in ("sed", "head", "tail") or last.paths or by_bytes:
         return []
-    return _reader_spans(last._replace(paths=first.paths)) if re.search(r"^ *\d+\t", output, re.MULTILINE) else []
+    [path] = first.paths
+    selected = [*chain.from_iterable(span(top, *x) for x in _reader_spans(top, last._replace(paths=[path])))]
+    shown = sorted(set(map(int, re.findall(r"^ *(\d+)\t", output, re.MULTILINE))))
+    return [(path, n, n) for n in shown if excerpted(os.path.relpath(path, top), n, selected)]
 
 
-def _sed_spans(reader, files):
+def _sed_spans(reader):
     """The spans `sed -n` prints by line ranges; sed counts the lines of all its files as one text's."""
     parts = [re.fullmatch(r"\s*(\d+)(?:,(\d+|\$))?p\s*", x) for x in reader.script.split(";")]
     if not reader.options or not all(parts):
         return []
     ranges = [(int(m[1]), math.inf if m[2] == "$" else max(int(m[1]), int(m[2] or 0))) for m in parts]
     found, before = [], 0
-    for path in files:
+    for path in reader.paths:
         found += [(path, max(1, first - before), last - before) for first, last in ranges]
         before += length(path) or 0
     return found
@@ -260,7 +291,7 @@ def _end_spans(reader, files):
         return [(p, *_byte_lines(p, reader.name, n)) for p in files]
     if reader.name == "head":
         return [(p, 1, n) for p in files]
-    return [(p, n if count.startswith("+") else max(1, (length(p) or 0) - n + 1), None) for p in files]
+    return [(p, n if count.startswith("+") else max(1, (length(p) or 0) - n + 1), math.inf) for p in files]
 
 
 def _byte_lines(path, name, n):
@@ -280,7 +311,7 @@ def outside(read, excerpts):
 
 
 def excerpted(path, n, excerpts):
-    """Whether line N of PATH is in an excerpt (path, first, last)."""
+    """Whether line N of PATH is in one of EXCERPTS, each (path, first, last)."""
     return any(p == path and x <= n <= y for p, x, y in excerpts)
 
 
@@ -293,15 +324,10 @@ def length(path):
 
 
 def span(top, path, first, last):
-    """[(path, first, last)] of lines read, the path repository-relative when inside it and LAST clipped to the
-    file's length when it can be read; LAST None is the file's last line, so nothing for a file not readable."""
-    full, size = os.path.normpath(path), length(path)
-    rel = os.path.relpath(full, top)
-    key = full if _above(rel) else rel
-    if size is None:
-        return [] if last is None else [(key, first, last)]
-    end = size if last is None else min(last, size)
-    return [(key, first, end)] if first <= end else []
+    """[(path, first, last)] of lines read of a repository file, the path repository-relative and LAST clipped to the
+    file's length; nothing when no line is left or the file cannot be read."""
+    end = min(last, length(path) or 0)
+    return [(os.path.relpath(path, top), first, end)] if first <= end else []
 
 
 def bare(words: list[Word]) -> list[Word]:
@@ -318,16 +344,29 @@ def program(words: list[Word]) -> str:
 
 
 def _use_tests(use):
-    command = (use.get("input") or {}).get("command")
-    return _tests(command) if use.get("name") == "Bash" and command else 0
+    """The test commands of a Bash use, those in its command substitutions included."""
+    command = _given(use, "command")
+    if use.get("name") != "Bash" or not isinstance(command, str):
+        return 0
+    text = unwrapped(command)
+    commands = chain.from_iterable(parse_commands(x, os.sep) for x in (text, *_substitutions(text)))
+    return sum(tested(c.words) for c in commands)
 
 
-def _tests(text):
-    """The test commands in a shell text, those in its words' substitutions included."""
-    commands = parse_commands(text, os.sep)
-    words = chain.from_iterable(c.words for c in commands)
-    inner = [w.text.partition("$(")[2] for w in words if not w.known]
-    return sum(tested(c.words) for c in commands) + sum(map(_tests, filter(None, inner)))
+def _substitutions(command):
+    """The text of each `$(...)` the shell runs in command, nested ones too; none in single quotes or in the body of a
+    here-document with a quoted delimiter, as the shell does not read those."""
+    text = LITERAL.sub(r"\1", command)
+    found, opened, at = [], [], 0  # opened: each open `"`, `(` and, as the start of its text, `$(`
+    while part := (IN_QUOTES if opened[-1:] == ['"'] else OUTSIDE_QUOTES).search(text, at):
+        at = part.end()
+        closes = opened[-1:] == ['"'] if part[0] == '"' else part[0] == ")" and opened
+        if closes:
+            start = opened.pop()
+            found += [text[start:part.start()]] if isinstance(start, int) else []
+        elif part[0] in ("$(", "(", '"'):
+            opened.append(at if part[0] == "$(" else part[0])
+    return found
 
 
 def tested(words):
