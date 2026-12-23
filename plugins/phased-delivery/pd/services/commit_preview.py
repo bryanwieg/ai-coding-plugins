@@ -9,7 +9,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from getopt import GetoptError, getopt, gnu_getopt
-from itertools import chain
+from itertools import chain, pairwise
 from typing import NamedTuple
 
 from pd.effects.shell import Command, Word, executable_index, parse_commands
@@ -191,8 +191,8 @@ def _refusals(commands: list[Command], git: Git) -> list[str]:
     joins = {c.before for c in commands[1:]}
     if any(_program(c.words) == "cd" for c in before) and {"|", "&"} & joins:
         raise _unclear("the commit's folder is not known")
-    if adds and joins - {"&&", ";"}:
-        raise _unclear("whether git add is done before the commit is not known")
+    if adds and joins - {"&&", ";"} or _may_skip(commands):
+        raise _unclear("whether git add or cd is done before the commit is not known")
     asked = _asked(commit)
     runner = _QuietRunner(git.runner)
     top = Git(asked.folder, runner).toplevel()
@@ -207,6 +207,16 @@ def _refusals(commands: list[Command], git: Git) -> list[str]:
     if repo.head_state()[1] and repo.runner.run(["git", "-C", top, "merge-base", base, tip], top).code:
         raise RuntimeError(f"the commit has no history in common with {base}; set git config {SETTING} to one that has")
     return branch_refusals(phase_charges(repo, base, tip))
+
+
+def _may_skip(commands: list[Command]) -> bool:
+    """Whether the commit may be made with a git add or cd skipped, as after a git diff that failed."""
+    for at, (one, after) in enumerate(pairwise(commands), 1):
+        reads = not _adds(one) and _program(one.words) != "cd"  # a failing add or cd fails the preview too
+        if reads and after.before in ("&&", "||") and any(_adds(c) or _program(c.words) == "cd" for c in commands[at:]):
+            # a group's end is not told, so only && up to the commit skips the commit as well
+            return {c.before for c in commands[at:]} != {"&&"}
+    return False
 
 
 def _harmless(command: Command) -> bool:
