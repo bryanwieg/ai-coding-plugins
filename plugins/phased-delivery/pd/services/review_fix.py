@@ -20,7 +20,7 @@ from pd.services.gate import Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.load import by_driver, dimensions
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, new_code_files, new_file_problems,
-                                       report_problems, structure_measured, waive, write_review)
+                                       report_problems, structure_measured, unanswered, waive, write_review)
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
                                      plan_check, plan_rel, read_stages, restore, review_suite, say, suite_after_fixes)
 
@@ -49,6 +49,8 @@ def _review(ctx, rnd, passes):
     """Run round rnd of the passes not yet written and record their findings: {found: {(pass, round, index): f}}."""
     stages = read_stages(ctx)
     names = {p: NAMES[(p, rnd)] for p in passes}
+    if "conformance" in names and unanswered(os.path.join(ctx.pdir, names["conformance"]), _new_files(ctx)):
+        shelve(ctx, ["conformance"])
     for p, name in names.items():
         if not os.path.isfile(os.path.join(ctx.pdir, name)):
             say(f"{name[:-5]}: start")
@@ -115,10 +117,11 @@ def _invalid(ctx, ask, res):
 
 
 def _answer_problems(ctx, kind, path):
-    """The problems of a conformance review's answers for the phase's new code files; no other pass gives any."""
-    if kind != "conformance":
-        return ""
-    return new_file_problems(path, ctx.top, new_code_files(ctx.git, phase_record(ctx)["start_commit"], plan_rel(ctx)))
+    return new_file_problems(path, ctx.top, _new_files(ctx)) if kind == "conformance" else ""
+
+
+def _new_files(ctx):
+    return new_code_files(ctx.git, phase_record(ctx)["start_commit"], plan_rel(ctx))
 
 
 def _review_call(ctx, ask, pair):
@@ -147,8 +150,7 @@ def _conformance(ctx, stages, steps):
              f"{'; '.join(f['evidence'] for f in failing)}")] if failing else []
     lines = ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
-             f"- {suite}", *told, *changed_tests_lines(ctx, base),
-             *nested("New code files", new_code_files(ctx.git, base, plan_rel(ctx)), str)]
+             f"- {suite}", *told, *changed_tests_lines(ctx, base), *nested("New code files", _new_files(ctx), str)]
     pinned = ctx.settings.get("review_pair")
     if pinned:
         return lines, route(ctx, "review", {}, {**steps, "pinned": pinned})
@@ -165,7 +167,7 @@ def _practice(ctx, stages, rnd):
 
 def _checked(ctx, key, old):
     """The findings of the pass key, its (kind, round), checked; only the driver writes `by`, so a conformance file
-    or a new one has none. The fixes of recorded findings may add code files, so those answers stay as they were."""
+    or a new one has none. A fix may delete a file, so answers are checked only until the findings are recorded."""
     kind, rnd = key
     name = NAMES[key]
     path = os.path.join(ctx.pdir, name)

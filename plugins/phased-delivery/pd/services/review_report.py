@@ -63,17 +63,34 @@ def new_code_files(git: Git, base: str, plan_rel: str) -> list[str]:
     return [p for p in scope(added, {"files": []}, False, [], plan_rel)[0] if p and is_code(p)]
 
 
+def unanswered(path: str, files: list[str]) -> bool:
+    """Whether the review file at path has no new_files answer for one of files; False for no file, and for one with
+    other faults than its answers, which report_problems gives."""
+    if not os.path.isfile(path) or any(not p["where"].startswith("/new_files") for p in review_problems(path)):
+        return False
+    named = _named(_answers(load_json(path)))
+    return any(f not in named for f in files)
+
+
 def new_file_problems(path: str, repo: str, files: list[str]) -> str:
     """The problems of the review file's new_files answers for files, as report_problems gives them, "" for none.
     The file's findings must be valid."""
     doc = load_json(path)
-    given = doc.get("new_files", [])
-    answers = given if isinstance(given, list) else []
-    named = [a.get("file") if isinstance(a, dict) else None for a in answers]
+    answers = _answers(doc)
+    named = _named(answers)
     miscounted = [f"/new_files: {f} needs one answer, has {named.count(f)}" for f in files if named.count(f) != 1]
     unlisted = [f"/new_files/{i}: {f} is not one of the new code files" for i, f in enumerate(named) if f not in files]
     checked = [(i, _answer_problem(a, repo, doc["findings"])) for i, a in enumerate(answers)]
     return "; ".join([*miscounted, *unlisted, *(f"/new_files/{i}: {named[i]}: {msg}" for i, msg in checked if msg)])
+
+
+def _answers(doc):
+    given = doc.get("new_files")
+    return given if isinstance(given, list) else []
+
+
+def _named(answers):
+    return [a.get("file") if isinstance(a, dict) else None for a in answers]
 
 
 def _answer_problem(answer, repo, findings):
