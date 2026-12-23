@@ -36,8 +36,8 @@ GATE_ROWS = [  # case, findings, answers, changed, opened, the gate's problem ms
 @pytest.mark.parametrize("findings, answers, changed, opened, msgs", [r[1:] for r in GATE_ROWS],
                          ids=[r[0] for r in GATE_ROWS])
 def test_revise_gate_names_each_finding_left_unanswered(findings, answers, changed, opened, msgs):
-    required = ["app/views.py", "app/other.py"]
-    got = revise_problems(findings, answers, changed, required, opened, "codex")
+    unread = [p for p in ["app/views.py", "app/other.py"] if p not in opened]
+    got = revise_problems(findings, answers, changed, unread, "codex")
     assert [m["msg"][:len(want)] for m, want in zip(got, msgs)] == msgs and len(got) == len(msgs)
 
 

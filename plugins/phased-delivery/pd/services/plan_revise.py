@@ -147,8 +147,9 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
     opened = _opened(ctx.top, [*_earlier_tries(ctx, a), res["folder"], found["folder"]])
+    unread = [p for p in _required(ctx, a["now"]) if os.path.relpath(os.path.join(ctx.top, p), ctx.top) not in opened]
     tool = run_tool(read_planning(ctx.plan_dir)["runs"][-1])  # the draft's call, or its items fork on the same tool
-    problems = revise_problems(a["now"], answers, _changed(ctx, a), _required(ctx, a["now"]), opened, tool)
+    problems = revise_problems(a["now"], answers, _changed(ctx, a), unread, tool)
     failed = {"gate": problems, "result": "failed"} if problems else {}
     amend_run(ctx.plan_dir, {"answers": answers, "revise": _revise_record(a, after), **failed})
     return {**found, "result": "failed" if problems else "accepted", "problems": problems, "answers": answers}
@@ -190,7 +191,7 @@ def _earlier_tries(ctx, a):
 
 
 def _opened(top, folders):
-    """The repository paths the Read tool uses in the folders' stream.jsonl read, a subagent's too."""
+    """The repository files the completed tool uses in the folders' stream.jsonl read, a subagent's too."""
     streams = [os.path.join(f, "stream.jsonl") for f in dict.fromkeys(folders)]
     reads = chain.from_iterable(opened_files(top, s) for s in streams if os.path.isfile(s))
     return sorted(set(reads))

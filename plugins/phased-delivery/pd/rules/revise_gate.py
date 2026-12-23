@@ -16,16 +16,15 @@ def first_verdicts(verdicts: list[dict]) -> dict:
     return {v["id"]: v for v in reversed(verdicts)}
 
 
-def revise_problems(findings: list[dict], answers: list[dict], changed: list[str], required: list[str],
-                    opened: list[str], tool: str) -> list[dict]:
+def revise_problems(findings: list[dict], answers: list[dict], changed: list[str], unread: list[str],
+                    tool: str) -> list[dict]:
     """The gate's problems with answers, each naming a finding id: findings the now findings the revise answers,
-    answers its finding_answers, changed the entry keys changed since the review, required the repository files the
-    findings list, opened the files the step read, tool the tool of the revise's call."""
+    answers its finding_answers, changed the entry keys changed since the review, unread the listed repository files the
+    step did not read, as the findings spell them, tool the tool of the revise's call."""
     first = {}
     for a in answers:
         first.setdefault(a["id"], a)
     msgs = []
-    unread = set(required) - set(opened)
     for f in findings:
         found = (_answer_msg(first.get(f["id"]), changed), _unopened_msg(f, unread, tool))
         msgs += [f"{f['id']}: {m}" for m in found if m]
