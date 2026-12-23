@@ -54,11 +54,16 @@ def hook(git, text, command="git commit -am x"):
     Path(git.top, "test_a.py").write_text(text)
     event = {"tool_name": "Bash", "cwd": git.top, "tool_input": {"command": command}}
     run = case_gate(git, "hook", event=event)
-    return run.returncode, json.loads(run.stdout)["hookSpecificOutput"] if run.stdout else {}
+    answer = json.loads(run.stdout) if run.stdout else {}
+    return run.returncode, answer.get("hookSpecificOutput", answer)
 
 
 def test_session_commit_is_denied_over_the_allowance_or_when_uncountable(repo):
     commit(repo, module_with(), "base")
+    _, alone = hook(repo, module_with("test_one", "test_two", "test_three"))
+    repo.output("config", "phased-delivery.base", "gone")
+    _, unset = hook(repo, module_with())
+    repo.output("config", "--unset", "phased-delivery.base")
     repo.output("checkout", "-q", "-b", "feature")
 
     _, over = hook(repo, module_with("test_one", "test_two", "test_three"))
@@ -68,6 +73,8 @@ def test_session_commit_is_denied_over_the_allowance_or_when_uncountable(repo):
     repo.output("add", "test_a.py")
     _, skipped = hook(repo, module_with("test_one"), "git diff --cached --quiet && git add -A; git commit -m x")
 
+    assert list(alone) == ["systemMessage"]  # on main with no remote no branch can be compared, so the commit runs
+    assert unset.get("permissionDecision") == "deny"
     assert over.get("permissionDecision") == "deny"
     assert refusal(over["permissionDecisionReason"]) == (
         2, ["test_a.py::test_one (1)", "test_a.py::test_three (1)", "test_a.py::test_two (1)"])
