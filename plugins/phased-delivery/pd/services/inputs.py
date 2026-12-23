@@ -7,11 +7,13 @@ import os
 from pd.data.files import load_json
 from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
+from pd.rules.case_limit import phase_limit
 from pd.rules.driver import PASSES
-from pd.rules.gate import scope
+from pd.rules.gate import outside_folder, scope
 from pd.rules.phase_tests import stage_tests
+from pd.services.branch_cases import phase_charges
 from pd.services.load import by_driver, concerns
-from pd.services.run_context import phase_number, phase_record, plan_rel, read_stages, say
+from pd.services.run_context import gated, phase_number, phase_record, plan_rel, read_stages, say
 from pd.services.sources import imported
 
 BY_DRIVER = "- Brief written by: the driver, from the outline"  # format contract: stage-builder.md lists the line
@@ -205,7 +207,7 @@ def changed_tests_lines(ctx, base):
 
 
 def _test_writer(ctx, sid, extra):
-    """The test writer's items: the phase's outcomes, brief lines and diff, the test command, test_limit, the
+    """The test writer's items: the phase's outcomes, brief lines and diff, the test command, places_left, the
     existing tests of the phase's changed code, the Conventions line and, in a resumed call, the driver's send-back
     problems or the reviewer's cuts; no context sections."""
     del sid
@@ -218,10 +220,21 @@ def _test_writer(ctx, sid, extra):
         _diff(pj["record"]),
         ("test command", "build.json test_command",
          [f"- Test command: `{command}`" if command else "- Test command: none; the driver runs no new test afterwards"]),
-        ("test limit", "build.json test_limit", [f"- Test limit: {ctx.settings.get('test_limit', 3)}"]),
+        ("test limit", "build.json test_limit less the phase's new cases", [f"- Test limit: {places_left(ctx)}"]),
         ("existing tests", "tracked test files importing changed code",
          render.nested("Existing tests", _existing_tests(ctx, pj["record"]["start_commit"]), render.importer_line)),
         _conventions(ctx), ("loop", "driver loop", extra)), []
+
+
+def places_left(ctx) -> int:
+    """The number of cases the test writer's tests may hold in all: the phase's allowance less the surviving new cases
+    of the phase's commits before the writer's own, never below 0. Halts when a commit cannot be counted."""
+    record = phase_record(ctx)
+    writer = record.get("tests", {}).get("writer")
+    tip = f"{writer['commit']}^" if writer and writer["commit"] else "HEAD"
+    charges = gated("count the phase's test cases", phase_charges, ctx.git, record["start_commit"], tip)
+    others = outside_folder(charges.get(os.path.relpath(ctx.pdir, ctx.top), {}), plan_rel(ctx))
+    return max(0, phase_limit(ctx.settings) - sum(others.values()))
 
 
 def _existing_tests(ctx, base):

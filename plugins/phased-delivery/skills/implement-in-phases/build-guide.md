@@ -24,9 +24,8 @@ stage, where that stage's builds and fixes start the ladder instead of the
 needs' pick (a premium pin applies only while the premium cap has room, else
 the ladder starts at the top standard row); a `stage_pairs` that is not an object of strings is a
 `build.json` error. `build.json` may also hold `test_limit`, an integer above 0:
-the most new test cases the phase may have when a `tests` stage adds one (2 when
-absent or above 2), and the most tests the phase's test step may write (default
-3); and `test_command`,
+the most new test cases a phase may have, one allowance that its `tests` stages
+and its test step share (default 2, and 2 for any higher value); and `test_command`,
 a string: a command run through `sh -c` from the repository root, with the new
 tests' `file::name` ids appended, each shell-quoted (such as
 `cd app && python -m pytest -q -p no:cacheprovider`); unset, no new test is run; and `test_review`, a boolean (default true): false
@@ -537,8 +536,11 @@ one line per event.
 ## Test step
 
 After the last stage commit and before review round 1, the driver makes one
-capped `test-writer` call ([test-writer.md](test-writer.md)) that writes at
-most `test_limit` tests from the phase's outcomes and diff. Tests are
+capped `test-writer` call ([test-writer.md](test-writer.md)) that writes tests
+from the phase's outcomes and diff. Its `Test limit` input is the number of
+cases, each parametrized row one, that its tests may hold in all: `test_limit`
+less the new cases since `start_commit` of the phase's other commits that still
+exist. With none left, no writer or reviewer call is made. Tests are
 optional: no phase requires one of the step's own. A test a `tests` stage
 wrote is required by the plan: the writer counts the outcomes those stages
 cover as covered and writes no test for them, the inputs of the writer and the
@@ -550,7 +552,18 @@ passes its value rules, and the test reviewer may give every new test
 `remove`; a phase that ends with no new test is built as any other, and its
 report lists each outcome without a test with the reason. Its report is
 checked and sent back once to the resumed session, or to a new one told which
-tests the tree holds when the call goes to the other tool; a call that changes a
+tests the tree holds when the call goes to the other tool. That check also
+refuses, and a second failure undoes and rejects the call for:
+
+- `adds <n> test cases, a test the writer did not define may add 0: <path::name (count), ...>`:
+  it gave an existing test more cases, or added a case that no test function it
+  wrote defines;
+- `adds <n> test cases, <phase folder> may add <limit>: ...`: the phase's new
+  cases that still exist are more than `test_limit`;
+- `test cases not counted: <reason>`: the tree it left cannot be collected. When
+  a commit cannot, the driver halts `build-error`.
+
+A call that changes a
 non-test file other than `CONVENTIONS.md` is undone and rejected, and the
 phase goes on with no new tests. The tests are committed alone. Then, unless
 `test_review` is false, one read-only `test-reviewer` call
@@ -562,7 +575,9 @@ itself. Each `linters` entry whose `files` glob matches a test file the writer
 created or changed, `.py` and `.go` included, runs on those files; with no
 matching entry nothing is linted. The `cut` verdicts and the report lines on
 added lines go to the writer's one resumed call, together or either alone,
-also when `test_review` is false. The result is committed as test files only,
+also when `test_review` is false. That call gets the same case checks, a removed
+test's cases giving their places back, but no send-back: refused, it is undone
+and the removals are applied again. The result is committed as test files only,
 and the reviewer is not called again: there is one round. `test_command` then
 runs once through `sh -c` from the repository root, with each new test's
 `file::name` id appended and shell-quoted, so shell syntax in it works; unset,
@@ -570,7 +585,7 @@ no new test runs. Each failing test becomes a `test` / `fix` finding, and each
 line a linter still reports a `structure` finding of kind `lint`, in
 `review-tests.json`, the `tests` pass of round 1, which the driver writes
 without a model call and the fix ladder takes. The writer is null
-and no call is made when no outcome names the phase. The steps done are kept in
+and no call is made when no outcome names the phase or no place is left. The steps done are kept in
 `record.tests.done` of `phase.json`.
 `record.tests.writer` sums tokens, cost and seconds over every writer call,
 including the resumed call for cuts or lint, and records their count in `calls`.

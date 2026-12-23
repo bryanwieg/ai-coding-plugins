@@ -19,14 +19,12 @@ def stage_tests(stages: dict) -> tuple[list[str], list[str]]:
     return sorted({t["test"].strip("`").split("::", 1)[0] for t in written}), outcomes
 
 
-def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], limit: int,
+def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], refused: list[str],
                     covered: tuple[str, ...] | list[str] = ()) -> list[str]:
-    """One line per test over limit, per reported test that is no new test, per assertion of a test (assertions:
-    {selector: [line]}) no part lists, and per outcome in none of the tests, covered and skipped lists of the
-    writer's report nor in covered, the outcomes the phase's tests stages cover."""
-    tests = report.get("tests", [])
-    listed = {t["test"]: _asserted(t) for t in tests}
-    over = [f"more tests than the limit of {limit}: {t['test']}" for t in tests[limit:]]
+    """The refusals of the cases the writer added, then one line per reported test that is no new test, per assertion
+    of a test (assertions: {selector: [line]}) no part lists, and per outcome in none of the tests, covered and
+    skipped lists of the writer's report nor in covered, the outcomes the phase's tests stages cover."""
+    listed = {t["test"]: _asserted(t) for t in report.get("tests", [])}
     # a wrong id makes every assertion of the real test look unlisted, so name the ids the driver expects
     unlisted = [f"no new test is named {t}; name each test as one of: {', '.join(assertions) or 'none'}"
                 for t in listed if t not in assertions]
@@ -35,7 +33,7 @@ def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, lis
                      if line.strip() not in listed.get(key, set())]
     named = _named(report) | set(covered)
     missing = [f"outcome in none of tests, covered or skipped: {o}" for o in outcomes if o not in named]
-    return over + unlisted + missing
+    return refused + unlisted + missing
 
 
 def reviewer_verdicts(report: dict, tests: list[str]) -> dict[str, dict]:

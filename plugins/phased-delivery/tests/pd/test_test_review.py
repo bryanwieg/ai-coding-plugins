@@ -11,8 +11,8 @@ from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, TABLE, built, bui
                                read, stage)
 
 NEW = "tests/test_new.py"
-BODY = "def test_a():\n    assert 1 == 1\n\n\ndef test_b():\n    assert 2 == 2\n\n\ndef test_c():\n    assert 3 == 3\n    assert 4 == 4\n"
-CUT = "def test_a():\n    assert 1 == 1\n\n\ndef test_c():\n    assert 3 == 3\n"
+BODY = "def test_a():\n    assert 1 == 1\n    assert 4 == 4\n\n\ndef test_b():\n    assert 2 == 2\n"
+CUT = "def test_a():\n    assert 1 == 1\n"
 
 
 def written(name, *lines):
@@ -35,14 +35,13 @@ def verdict(name, kind, cut=()):
 def test_reviewer_removes_and_cuts_reach_the_commit(tmp_path):
     plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
     repo = make_repo(tmp_path, plan=plan)
-    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
-             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    tests = [written("test_a", "assert 1 == 1", "assert 4 == 4"), written("test_b", "assert 2 == 2")]
     reviewed = {"structured": {"tests": [verdict("test_b", "remove"),
-                                         verdict("test_c", "cut", ["assert 4 == 4"])], "process": None}}
-    steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, {**writer_step(BODY, *tests[::2]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}, *HAPPY[3:]]
+                                         verdict("test_a", "cut", ["assert 4 == 4"])], "process": None}}
+    steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, {**writer_step(BODY, *tests[:1]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}, *HAPPY[3:]]
     built(drive(repo, steps))
     assert (repo / NEW).read_text() == CUT
-    assert read(repo, "phase.json")["record"]["tests"]["reviewer"]["verdicts"] == {"keep": 1, "cut": 1, "remove": 1}
+    assert read(repo, "phase.json")["record"]["tests"]["reviewer"]["verdicts"] == {"keep": 0, "cut": 1, "remove": 1}
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer", "test-writer"]
 
@@ -52,11 +51,10 @@ def test_removed_tests_stay_removed_when_the_writers_resumed_call_moves(tmp_path
     plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
     repo = make_repo(tmp_path, plan=plan)
     table = claude_first(repo, repo / "docs/plan", TABLE)
-    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
-             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    tests = [written("test_a", "assert 1 == 1", "assert 4 == 4"), written("test_b", "assert 2 == 2")]
     reviewed = {"structured": {"tests": [verdict("test_b", "remove"),
-                                         verdict("test_c", "cut", ["assert 4 == 4"])], "process": None}}
-    cut = {**writer_step(BODY, *tests[::2]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}
+                                         verdict("test_a", "cut", ["assert 4 == 4"])], "process": None}}
+    cut = {**writer_step(BODY, *tests[:1]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}
     steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, refused_for_usage(), cut, *HAPPY[3:]]
     built(drive(repo, steps, table=table))
     assert (repo / NEW).read_text() == CUT
@@ -161,8 +159,7 @@ def test_review_that_changes_the_plan_is_rejected(tmp_path):
     repo = make_repo(tmp_path, plan=plan, more={"spec.md": "Goals: one and two exist."})
     spec = repo / "docs/plan/spec.md"
     before = spec.read_bytes()
-    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
-             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    tests = [written("test_a", "assert 1 == 1", "assert 4 == 4"), written("test_b", "assert 2 == 2")]
     reviewed = {"files": {"docs/plan/spec.md": "overwritten\n"},
                 "structured": {"tests": [verdict("test_b", "remove")], "process": None}}
     result = drive(repo, [*HAPPY[:3], writer_step(BODY, *tests), reviewed, *HAPPY[3:]])

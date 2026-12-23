@@ -48,8 +48,11 @@ a way of meeting these four checks. When a step and a check seem to differ, the 
 
 ## Step 1: choose at most `Test limit` behaviours
 
-A phase gets a few tests of high value, not one per outcome. Writing fewer than the limit is right when fewer
-qualify; a report with more tests than the limit is rejected.
+A phase gets a few tests of high value, not one per outcome. `Test limit` counts cases, as pytest collects them:
+a test without rows is one case, each row of a parametrized test is one, and a Go test function is one. It is the
+number your tests may hold in all, those of an earlier call of yours included. Writing fewer than the limit is right
+when fewer qualify. Give no existing test more rows or cases: add cases only in test functions you write. The driver
+counts the cases and refuses a report whose tests break either rule.
 
 Tests are optional: no phase requires one. A test exists only when its behaviour is left after item 2 below and
 its parts pass the four checks. When item 2 drops every behaviour, write no test and no test file, skip steps 2
@@ -201,8 +204,9 @@ report again as the structured reply.
 ## Report
 
 Give the report as your structured reply, one object of the `test-writer` kind. The driver
-checks it and sends it back once, with the problems, when a test's assertion appears in no part, when there are
-more tests than the limit, or when an outcome is missing.
+checks it and sends it back once, with the problems, when a test's assertion appears in no part, when your tests
+hold more cases than the limit, when an existing test gained cases, when the tests cannot be collected, or when an
+outcome is missing.
 
 Every test id the report gives is a qualified selector: the file's path from the repository root, then
 `::name` for a top-level or Go test, or `::Class::name` for a Python method, each enclosing class named, with
