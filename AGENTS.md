@@ -26,6 +26,18 @@ All under `plugins/phased-delivery/`:
 - The code, for how something works. No document describes it.
 - `README.md` is for people. Do not use it as a reference; read the code.
 
+## Writing code: high priority
+
+Before you write or review code, read two sections of
+`plugins/phased-delivery/skills/implement-in-phases/stage-builder.md`: "Build within the measured limits" and "Write it the
+way the phase review measures it". They are this project's code practice, and they apply outside a plan too. Above all:
+
+- Reuse first: this codebase, then the standard library, then an installed dependency. Write new code only for the rest.
+- Add no abstraction, option, fallback or retry that no requirement asks for.
+- Keep functions and files within the measured limits, and keep the layers of `pd/`.
+- Fix a bug once, at its root, after checking every caller.
+- Comment only what the code cannot say.
+
 ## Do
 
 - Make the smallest change that meets the request, and reuse what exists.
