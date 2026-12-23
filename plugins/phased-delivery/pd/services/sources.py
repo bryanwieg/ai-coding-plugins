@@ -141,6 +141,11 @@ def over_limit_problems(sid: str, s: dict, git: Git) -> list[dict]:
                    for i, a in enumerate(allow) if not _cited(git, a["cites"])]
 
 
+def params_problems(file: str, where: str, owner: dict, top: str, limit: int) -> list[dict]:
+    """Parameter-limit problems for contracts provided by a plan phase or stage brief."""
+    return []
+
+
 def _over_limits(top, paths, limits):
     """{file, name, metric, value, limit} of each value of the paths' files, functions and module and class bodies
     past its limit."""

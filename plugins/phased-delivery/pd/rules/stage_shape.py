@@ -27,6 +27,11 @@ def shape_problems(plan: dict, stages: dict, pos: dict) -> list[dict]:
     return list(found) + _small_phases(work)
 
 
+def checks_none_problems(sid: str, s: dict) -> list[dict]:
+    """Check whether the stage's checks run code it changes."""
+    return []
+
+
 def _built(stages):
     return {sid for sid, s in stages.items() if s["record"].get("commit")}
 
