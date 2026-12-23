@@ -9,7 +9,6 @@ import re
 from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_plan, read_review
 from pd.data.records import set_findings
-from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, nested, previous_lines, prompt_inputs
 from pd.rules.gate import TRIES
 from pd.rules import review
@@ -21,7 +20,7 @@ from pd.services.gate import Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.load import by_driver, dimensions
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, new_code_files, new_file_problems,
-                                       report_problems, waive, write_review)
+                                       report_problems, structure_measured, waive, write_review)
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
                                      plan_check, plan_rel, read_stages, restore, review_suite, say, suite_after_fixes)
 
@@ -29,7 +28,6 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
          ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
          ("tests", 1): "review-tests.json"}
 LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name (D5)
-STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "tests", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 _FIRST = {"up": 0, "high": [], "tried": [], "patch": None, "stopped": False, "outside": [], "named": None}  # a fix's first try: no step up, no try before it
@@ -159,28 +157,10 @@ def _conformance(ctx, stages, steps):
 
 def _practice(ctx, stages, rnd):
     """The input lines of the structure pass's round rnd."""
-    mine, unmeasured = _measure(ctx, stages)
+    mine, unmeasured = structure_measured(ctx, stages, phase_record(ctx), plan_rel(ctx))
     listed = [finding_line(f) for f in mine]
     return [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
             "- Not measured: " + (", ".join(unmeasured) or "none")]
-
-
-def _measure(ctx, stages):
-    """(findings of the structure pass's kinds, paths not measured): the phase's brief files measured from its
-    start."""
-    rec, inside = phase_record(ctx), plan_rel(ctx) + "/"
-    briefs = [s["brief"] for s in stages.values()]
-    files = itertools.chain.from_iterable(b["files"] for b in briefs)
-    paths = list(dict.fromkeys(f["path"] for f in files
-                               if f["path"] not in rec["preexisting"] and not (f["path"] + "/").startswith(inside)))
-    measurer = ctx.gate.measurer
-    existing = measurer.plan_existing(ctx.plan_dir)
-    scopes = [measurer.stage_scope(b, existing) for b in briefs]
-    scope = {"allow": list(itertools.chain.from_iterable(s["allow"] for s in scopes)),
-             "contract_paths": sorted(set(itertools.chain.from_iterable(s["contract_paths"] for s in scopes))),
-             "provided": sorted(set(itertools.chain.from_iterable(s["provided"] for s in scopes)))}
-    result = measurer.measure(ctx.top, rec["start_commit"], paths, load_settings(ctx.top, ctx.plan_dir), scope)
-    return [f for f in result["findings"] if f["kind"] in STRUCTURE_MEASURED], result["not_measured"]
 
 
 def _checked(ctx, key, old):
@@ -208,7 +188,8 @@ def _driver_findings(ctx, reviewed):
     kind; a reviewed mismeasured or plan-gap entry drops one."""
     stages = read_stages(ctx)
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
-    kept = [m for m in _measure(ctx, stages)[0] if (m["file"], m["line"], m["kind"]) not in wrong]
+    measured = structure_measured(ctx, stages, phase_record(ctx), plan_rel(ctx))[0]
+    kept = [m for m in measured if (m["file"], m["line"], m["kind"]) not in wrong]
     types = {}
     for t, ks in PRACTICE_KINDS.items():
         types.update(dict.fromkeys(ks, t))
@@ -236,7 +217,8 @@ def _fix(ctx, args):
         status = {review.entry_key(x): x["status"] for x in phase_record(ctx).get("findings", [])}
         still = {k: f for k, f in args["found"].items() if status.get(k) == "open"}
         stages = read_stages(ctx)
-        shown = ({(m["file"], m["kind"]) for m in _measure(ctx, stages)[0]}
+        shown = ({(m["file"], m["kind"])
+                  for m in structure_measured(ctx, stages, phase_record(ctx), plan_rel(ctx))[0]}
                  if review.measured(still) else None)
         steps = review.fix_plan(still, stages, None if shown is None else review.still_measured(still, shown),
                                 planned_names(ctx.plan_dir), plan_rel(ctx))

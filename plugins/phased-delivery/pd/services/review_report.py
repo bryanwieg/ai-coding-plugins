@@ -1,5 +1,5 @@
-"""The review file the driver writes from a conformance or structure pass's checked report, the findings it waives, and its
-problems."""
+"""The review file the driver writes from a conformance or structure pass's checked report, the findings it waives, its
+problems, and the measured findings the structure pass rules on."""
 
 import itertools
 import json
@@ -8,6 +8,7 @@ import re
 
 from pd.data.files import load_json, save_json, validate
 from pd.data.plan import read_review, schema
+from pd.data.settings import load_settings
 from pd.effects.system import Git
 from pd.rules.gate import scope
 from pd.rules.load import is_code
@@ -15,6 +16,7 @@ from pd.rules.load import is_code
 OPTIONAL = ("size", "kind", "level")  # null in a report, absent in a review file
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
                   "leftover": {"orphan", "unreferenced", "residue"}, "reuse": {"duplicate", "forbidden", "existing"}}
+STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 
 
 def write_review(path: str, report: dict) -> None:
@@ -98,6 +100,24 @@ def _other_file(repo, file, closest):
         return False
     real = os.path.realpath(full)
     return os.path.commonpath([root, real]) == root and real != os.path.realpath(os.path.join(repo, file))
+
+
+def structure_measured(ctx, stages: dict, rec: dict, plan_rel: str) -> tuple[list[dict], list[str]]:
+    """(findings of the structure pass's kinds, paths not measured): the phase's brief files measured from the
+    start_commit of rec, its record, less rec's preexisting ones and those under plan_rel."""
+    inside = plan_rel + "/"
+    briefs = [s["brief"] for s in stages.values()]
+    files = itertools.chain.from_iterable(b["files"] for b in briefs)
+    paths = list(dict.fromkeys(f["path"] for f in files
+                               if f["path"] not in rec["preexisting"] and not (f["path"] + "/").startswith(inside)))
+    measurer = ctx.gate.measurer
+    existing = measurer.plan_existing(ctx.plan_dir)
+    scopes = [measurer.stage_scope(b, existing) for b in briefs]
+    merged = {"allow": list(itertools.chain.from_iterable(s["allow"] for s in scopes)),
+              "contract_paths": sorted(set(itertools.chain.from_iterable(s["contract_paths"] for s in scopes))),
+              "provided": sorted(set(itertools.chain.from_iterable(s["provided"] for s in scopes)))}
+    result = measurer.measure(ctx.top, rec["start_commit"], paths, load_settings(ctx.top, ctx.plan_dir), merged)
+    return [f for f in result["findings"] if f["kind"] in STRUCTURE_MEASURED], result["not_measured"]
 
 
 def review_problems(path):
