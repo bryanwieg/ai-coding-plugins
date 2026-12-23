@@ -180,7 +180,7 @@ def _final(detail):
 
 def mark_left(ctx) -> None:
     """Keep the tree's state as the one the driver's last step or call left."""
-    ctx.left = tree_state(ctx.git)
+    ctx.left = gated("claim", tree_state, ctx.git)
 
 
 def claim(ctx) -> None:
