@@ -94,3 +94,9 @@ def test_claude_that_is_off_or_signed_out_is_not_asked_for_usage(monkeypatch, ru
     assert claude.reason == reason
     if off:
         assert not log.exists()
+
+
+def test_a_usage_refusal_whose_reset_has_passed_still_holds_the_tool(run_tools, stub_claude):
+    stub_claude(True)
+    run_tools.mark_out("claude-code", "exhausted", NOW - 1)
+    assert run_tools.status()["claude-code"].until == NOW + 900

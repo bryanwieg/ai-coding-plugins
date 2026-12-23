@@ -79,7 +79,7 @@ def only_codex(request, monkeypatch, tmp_path, no_usage_screen, no_claude_sign_i
         available = plan_dir / "models-available.json"
         codex = {"tool": "codex", "subagent_model_choice": "allowed",
                  "models": [{"id": f"gpt-{m}", "efforts": ["low", "medium", "high"]}
-                            for m in ("6.1-terra", "6.2-sol", "6.3-astra")]}
+                            for m in ("6.2-sol", "6.3-astra")]}
         available.write_text(json.dumps({"tools": [json.loads(available.read_text()), codex]}))
         rows = json.loads(claude_table.read_text())
         codex_rows = json.loads((Path(__file__).parents[1] / "models.json").read_text())["candidates"]

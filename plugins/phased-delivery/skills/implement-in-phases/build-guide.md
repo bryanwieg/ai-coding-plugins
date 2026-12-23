@@ -78,21 +78,49 @@ measurer's findings.
   choice gives, among the tools that are not out: the tool of a pinned row,
   then of `build_tool`; else the tool the exchange already uses; else the one
   with the lower usage figure, then the less used fullest window, then the
-  cheaper offered row. A pin or `build_tool` (`claude-code` or `codex`, an
+  cheaper offered row, then, in a complete tie, the one drawn from the
+  exchange's key. A pin or `build_tool` (`claude-code` or `codex`, an
   optional key of build.json, for builds and fixes) is a preference: while
   its tool is out, the other one takes the call. `AI_CLAUDE=off` and
   `AI_CODEX=off` put a tool out. A call a tool refuses is undone, recorded as
-  `moved`, counted as no try and run again on the other tool. With both tools
-  out the driver waits for the first to return, and halts `no-tool` when
-  neither has a return time. See [codex.md](../plan-in-phases/codex.md).
+  `moved`, counted as no try and run again on the other tool. A tool refused
+  for usage stays out until its return: a future reset, else 15 minutes. With
+  both tools out the driver waits for the first to return, and halts `no-tool`
+  when neither has a return time. See [codex.md](../plan-in-phases/codex.md).
 - `scripts/build-check.py` keeps the attempts, gates each build, records
   the needs each attempt was routed with and makes the commits, so nothing is counted or written by
   hand.
-- After every model call the driver restores what the call may not change
-  in the plan: any `record`, and for a builder or fixer also the briefs and
-  any file it added to the plan folder. A change of only a stage record's
-  `items[].answer` is restored without a halt; any other record change halts
-  `record-changed`. Only the reviser may edit briefs.
+- Before every try of a model call the driver takes a baseline: private
+  copies, under the git directory, of the index, the tracked and untracked
+  files git does not ignore, and the plan folder without `runs/` and the
+  work folder. A refused or stalled try is put back to it exactly, your
+  uncommitted work and the index included, before the try is recorded.
+  Python and pytest cache files are never compared or restored.
+- After a completed call the driver puts back what its role may not leave
+  changed, names those paths in the feed, and then:
+
+  | Call | May leave changed | When it changed anything else |
+  | --- | --- | --- |
+  | builder, fixer, test writer | the repository, but no `preexisting` path and nothing in the plan | the attempt, or the writer's call, is rejected |
+  | test reviewer | nothing | its verdicts are discarded and every test is kept |
+  | conformance, structure review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
+  | prepare, revise | the plan, but no `record` | halts `build-error` naming the paths |
+
+  A change of only a stage record's `items[].answer` is put back without a
+  rejection by a builder, fixer or test writer and without a halt by any call;
+  any other record change halts `record-changed`.
+- You may edit files while the driver waits between two calls. Before the
+  next call it compares the repository with the state its last step left and
+  adds each path you changed to `preexisting`, so no gate counts it and no
+  restore touches it. A path that is a file of a stage not yet built, or that
+  an earlier call left changed and uncommitted, could be yours or the call's:
+  the driver then makes no call and halts. Do not edit while a call, a check
+  or the suite runs: the driver cannot tell such an edit from theirs.
+- That halt, a baseline that cannot be taken, compared or put back, and a
+  call that moved `HEAD` are final `build-error` halts: the run ends in any
+  step and review round, and the driver restores, commits and records nothing
+  after it but the halt. After a failed restore the detail names the folder
+  `pd-base-*` under the git directory that keeps the copies.
 
 `CLAUDE_BUILD_PERMISSIONS` unset gives each call `acceptEdits`: file edits,
 and commands the project's allow rules permit. A session already in a
@@ -280,8 +308,8 @@ parallel. For each:
    - error (a build exit other than 0, 7, 8 and 10; not a try of the
      pair): halt `build-error`;
    - the builder's report has `result` `stopped`: the attempt is rejected
-     and the stage revised, with `reason.why` as the problem. A builder that edited the plan is rejected and
-     the stage routed again.
+     and the stage revised, with `reason.why` as the problem. A builder that edited the plan or a
+     `preexisting` path is rejected and the stage routed again.
 6. **Commit.** Only the stage's changed files, with the subject `NN.n
    <title>` and the trailers `stage-stats.sh` reads (Stage, Plan, Needs
    (the needs the attempt was routed with, recorded by `build-check.py
@@ -304,8 +332,8 @@ raised revision starts the pairs afresh and the stage is built again.
 higher revision (exit 5 of any `build-check.py` call) halts
 `brief-changed`.
 
-A halt during a build restores every uncommitted path but the plan's and
-the preexisting ones, so a rerun starts with no uncommitted
+A halt during a build, except a final one (see "The parts"), restores every
+uncommitted path but the plan's and the preexisting ones, so a rerun starts with no uncommitted
 change left by the halted build. Any build puts
 every review file present aside as `<name>-N.json` and clears the
 findings, so the phase is reviewed again; the restart (below) puts aside
@@ -341,8 +369,9 @@ cap.
 
 Standard rows of `models.json` carry a model step, dearer and stronger as it
 rises: step 0 holds one row, and steps 1 and 2 each a medium row and a high
-row. Codex also has step 3, rated as step 2 and dearer. Premium rows carry
-none. Each row has three ratings (comprehension, context, thinking) that meet
+row. The step 1 rows of Codex are rated for every need, so a role the table
+below gives step 2 takes step 1 at the same effort on Codex, and only `top` and
+steps up reach its step 2. Premium rows carry none. Each row has three ratings (comprehension, context, thinking) that meet
 every need at or below them; the router leaves out a row the tool's
 `models-available.json` does not offer. A pick is a model step and an effort,
 named `model effort`; a step's high row is its row rated highest in thinking.
@@ -497,7 +526,8 @@ writes none when no behaviour
 passes its value rules, and the test reviewer may give every new test
 `remove`; a phase that ends with no new test is built as any other, and its
 report lists each outcome without a test with the reason. Its report is
-checked and sent back once to the resumed session; a call that changes a
+checked and sent back once to the resumed session, or to a new one told which
+tests the tree holds when the call goes to the other tool; a call that changes a
 non-test file other than `CONVENTIONS.md` is undone and rejected, and the
 phase goes on with no new tests. The tests are committed alone. Then, unless
 `test_review` is false, one read-only `test-reviewer` call
@@ -575,7 +605,7 @@ entry, into `review-structure-r2.json`, and
 makes no call: the driver measures again and rules on what is left, keeping
 round 1's `mismeasured` and `plan-gap` entries. Conformance runs once. In
 round 2 only a `local` fix or remove is built: every other finding there is
-noted, and so is a round-2 fix that fails.
+noted, and so is a round-2 fix that fails, but not one that ends in a final halt.
 
 Each finding's status is kept in `record.findings` of `phase.json`, keyed
 by its pass, round and index. Every finding carries `fix_paths`, the paths
@@ -634,7 +664,7 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   `decision_confirmed` true on a named decision, the findings are noted
   with `waived` {decision, why} in their review file, and the review
   neither restarts nor uses up its restart. A fix that
-  fails with no such finding, edits the plan or changes none of the
+  fails with no such finding, edits the plan or a `preexisting` path or changes none of the
   stage's files halts `fix-failed`, naming the stage and its findings.
 - `note`: marked `noted`, listed in the reports, and the phase goes on;
   nothing is changed.

@@ -43,7 +43,7 @@ def run_split(monkeypatch, *, env=None, claude_off=False, claude_used=60, build_
     ctx = SimpleNamespace(settings={"build_tool": build_tool} if build_tool else {}, clock=clock,
                           plan_dir="p", routing=SimpleNamespace(table="t"),
                           tools=tools.RunTools("a", "t", "w", clock))
-    return split.choose_tool(ctx, role, pinned, last)
+    return split.choose_tool(ctx, role, pinned, last, "01:01.1")
 
 
 def shown(answer):
@@ -125,6 +125,7 @@ def test_feed_says_unavailable_once_and_the_split_line_names_its_key(monkeypatch
     monkeypatch.setattr(calls, "read_stages", lambda ctx: {"01.1": {"record": {"attempts": [{"tool": CLAUDE}]}}})
     monkeypatch.setattr(calls, "stage_load", lambda *a: {"needs": {}, "dims": {"change_lines": 1}})
     monkeypatch.setattr(calls, "phase_record", lambda ctx: {"start_commit": "c"})
+    monkeypatch.setattr(calls, "phase_number", lambda ctx: "01")
     monkeypatch.setattr(calls, "prompt_tokens", lambda text: 1)
     run_tools = SimpleNamespace(status=lambda: {
         CLAUDE: tools.ToolStatus(None, None, {}), CODEX: tools.ToolStatus(*next(answers), {})})

@@ -6,6 +6,9 @@ FITS pairs each kind of answer with the reviewer check's verdicts for it.
 Pure: no file, process or clock access; pd.services reads the plan's entries and the step's tool uses.
 """
 
+import shlex
+from os.path import normpath
+
 FITS = {"changed": ("resolved", "not resolved"), "disputed": ("withdrawn", "upheld")}  # (settles it, leaves it open)
 
 
@@ -14,17 +17,17 @@ def first_verdicts(verdicts: list[dict]) -> dict:
     return {v["id"]: v for v in reversed(verdicts)}
 
 
-def revise_problems(findings: list[dict], answers: list[dict], changed: list[str], required: list[str],
-                    opened: list[str]) -> list[dict]:
+def revise_problems(findings: list[dict], answers: list[dict], changed: list[str], unread: list[str],
+                    tool: str) -> list[dict]:
     """The gate's problems with answers, each naming a finding id: findings the now findings the revise answers,
-    answers its finding_answers, changed the entry keys changed since the review, required the repository files the
-    findings list, opened the files the step read."""
+    answers its finding_answers, changed the entry keys changed since the review, unread the listed repository files the
+    step did not read, as the findings spell them, tool the tool of the revise's call."""
     first = {}
     for a in answers:
         first.setdefault(a["id"], a)
     msgs = []
     for f in findings:
-        found = (_answer_msg(first.get(f["id"]), changed), _unopened_msg(f, required, opened))
+        found = (_answer_msg(first.get(f["id"]), changed), _unopened_msg(f, unread, tool))
         msgs += [f"{f['id']}: {m}" for m in found if m]
     known = {f["id"] for f in findings}
     seen = set()
@@ -37,9 +40,16 @@ def revise_problems(findings: list[dict], answers: list[dict], changed: list[str
     return [{"file": "", "where": "finding_answers", "kind": "answers", "level": "error", "msg": m} for m in msgs]
 
 
-def _unopened_msg(f, required, opened):
-    unopened = [p for p in f.get("files", []) if p in required and p not in opened]
-    return f"the step did not open {', '.join(unopened)}; read each file the finding lists" if unopened else ""
+def _unopened_msg(f, unread, tool):
+    unopened = [p for p in f.get("files", []) if p in unread]
+    if not unopened:
+        return ""
+    # a spelling such as `missing/../x` names a file that cat would not open
+    operands = map(normpath, unopened)
+    named = shlex.join("./-" if p == "-" else p for p in operands)  # cat reads `-` as its input
+    command = f"run `cat -- {named}` as its own command"
+    how = command if tool == "codex" else "read each with the Read tool"
+    return f"the step did not open {', '.join(unopened)}; no supported completed read was found, so {how}"
 
 
 def _answer_msg(answer, changed):

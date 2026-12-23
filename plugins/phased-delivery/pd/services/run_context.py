@@ -6,9 +6,11 @@ import time
 from types import SimpleNamespace
 
 from pd.data.files import load_json, save_json
+from pd.effects.baseline import BaselineError, tree_state
 from pd.effects.models import Models
 from pd.effects.system import Git
 from pd.render.feed import feed_label
+from pd.rules.driver import build_order
 from pd.rules.gate import scope
 from pd.rules.review import suite_reused
 from pd.data.plan import STAGE_FILE
@@ -21,8 +23,8 @@ from pd.services.tools import RunTools
 
 
 class Halt(Exception):
-    """A halt of the run: reason (a key of the halts' next texts), its detail, and the step and stage it stopped at
-    when known."""
+    """A halt of the run: reason (a key of the halts' next texts), its detail, the step and stage it stopped at
+    when known, and whether it is final: nothing but the halt itself is written or restored after it."""
 
     def __init__(self, reason: str, detail: str):
         super().__init__(f"{reason}: {detail}")
@@ -30,6 +32,7 @@ class Halt(Exception):
         self.detail = detail
         self.step: str | None = None
         self.stage: str | None = None
+        self.final = False
 
     def at(self, step: str, stage: str | None) -> "Halt":
         """This halt, placed at step and stage."""
@@ -90,6 +93,48 @@ def read_stages(ctx) -> dict:
     return {n[:-5]: load_json(os.path.join(ctx.pdir, n)) for n in names}
 
 
+def file_owners(stages: dict) -> dict:
+    """{path: the stage owning it}: several stages may edit a path, and the last of them in build order built it as it
+    is now."""
+    owner = {}
+    for sid in build_order(stages):
+        owner.update({f["path"]: sid for f in stages[sid]["brief"]["files"]})
+    return owner
+
+
+def plan_doc(path: str) -> dict | None:
+    """The plan's document at path; None when it is gone or no JSON object."""
+    try:
+        doc = load_json(path)
+    except ValueError:  # load_json raises ValueError for a missing file too
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def plan_docs(plan_dir: str) -> dict[str, dict]:
+    """{path: content} of every phase.json and stage file of the plan."""
+    dirs = [os.path.join(plan_dir, ph["dir"]) for ph in load_json(os.path.join(plan_dir, "plan.json"))["phases"]]
+    docs = {}
+    for d in dirs:
+        names = ["phase.json", *sorted(filter(STAGE_FILE.fullmatch, os.listdir(d)))]
+        docs.update({os.path.join(d, n): load_json(os.path.join(d, n)) for n in names})
+    return docs
+
+
+def record_changed(old: dict, doc: dict | None) -> bool:
+    """Whether doc, the plan file after the call (None: gone or unreadable), holds a record other than old, a stage
+    record's items[].answer apart."""
+    return doc is None or _unanswered(doc.get("record")) != _unanswered(old)
+
+
+def _unanswered(record):
+    items = record.get("items") if isinstance(record, dict) else None
+    if not isinstance(items, list):
+        return record
+    return {**record, "items": [{k: v for k, v in i.items() if k != "answer"} if isinstance(i, dict) else i
+                                for i in items]}
+
+
 def plan_check(ctx) -> str | None:
     """The phase check's lines when it fails, else None."""
     code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, phase_number(ctx))
@@ -116,6 +161,52 @@ def gated(what: str, fn, *args):
         if isinstance(e, Refused) and e.code == 5:
             raise Halt("brief-changed", str(e).strip()) from e
         raise Halt("build-error", f"{what}: {last_line(str(e))}") from e
+
+
+def guarded(fn, *args):
+    """fn(*args); a BaselineError becomes a final build-error halt naming its paths, the recovery and the backup."""
+    try:
+        return fn(*args)
+    except BaselineError as e:
+        kept = f"; copies from before the call are kept in {e.backup}" if e.backup else ""
+        raise _final(f"{e}; restore these paths before running again: {', '.join(e.paths) or 'none'}{kept}") from e
+
+
+def _final(detail):
+    halt = Halt("build-error", detail)
+    halt.final = True
+    return halt
+
+
+def mark_left(ctx) -> None:
+    """Keep the tree's state as the one the driver's last step or call left."""
+    ctx.left = gated("claim", tree_state, ctx.git)
+
+
+def claim(ctx) -> None:
+    """Add the paths changed since mark_left to the phase's preexisting ones, as the user's; a final build-error halt
+    when a path's ownership is unclear. Nothing before the first mark_left."""
+    left = getattr(ctx, "left", None)
+    if left is None:
+        return
+    now = gated("claim", tree_state, ctx.git)
+    moved = [p for p in sorted({*now, *left}) if now.get(p) != left.get(p) and not _in_work(ctx, p)]
+    edited = scope(moved, {"files": []}, False, [], plan_rel(ctx))[0]
+    if not edited:
+        return
+    unclear = gated("claim", ctx.gate.claim, edited, list(left))
+    if unclear:
+        raise _final(f"changed between two calls: {', '.join(unclear)}; each is a file of a stage not yet built or was "
+                     "left changed by an earlier call, so whose change it is cannot be told, and nothing was restored; "
+                     "keep a copy of your edits, settle these paths and run again")
+    say(f"kept as your edits: {', '.join(edited)}")
+    ctx.left = now
+
+
+def _in_work(ctx, path):
+    """Whether path lies in the work folder; as for the baseline, one that holds the plan is not left out."""
+    work = os.path.relpath(os.path.realpath(ctx.work), ctx.top) + "/"
+    return (path + "/").startswith(work) and not (plan_rel(ctx) + "/").startswith(work)
 
 
 def restore(ctx, paths: list[str] | None = None) -> None:
@@ -174,6 +265,7 @@ def _run_suite(ctx, when):
     doc = load_json(path)
     save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
     say("suite: " + ("passed" if not code else f"failed, exit {code}"))
+    mark_left(ctx)  # what the suite wrote is no edit of the user's
     return entry, lines
 
 

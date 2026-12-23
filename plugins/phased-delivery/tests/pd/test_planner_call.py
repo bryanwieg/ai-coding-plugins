@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import refused_for_usage
+from test_run_plan import LEVEL1, base, plan, repo  # noqa: F401  (base and repo are fixtures)
 from test_run_throughs import fake_env, git
 
 from pd.effects.models import Models
@@ -113,7 +115,7 @@ def codex_call(ctx, monkeypatch, layer, answer, commands=(), act=""):
               *({"type": kind, "item": item} for item in ran_ for kind in ("item.started", "item.completed")),
               {"type": "item.completed", "item": said}, {"type": "turn.completed", "usage": usage}]
     bin_dir = top.parent / "bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(exist_ok=True)
     (top.parent / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     (bin_dir / "codex").write_text(f"#!/bin/sh\ncat >/dev/null\n{act}\ncat {shlex.quote(str(top.parent / 'events.jsonl'))}\n")
     (bin_dir / "codex").chmod(0o755)
@@ -135,6 +137,8 @@ def not_required(rule):
 
 
 STAGE = {"id": "01.1", "brief": {"title": "t", "tests": [{"test": "t", "why_unit": None}]}}
+FINDING = {"type": "issue", "when": "now", "phase": "01", "stage": None, "files": ["app/views.py"],
+           "evidence": "evidence", "recommendation": "recommendation"}
 ANSWERED = [  # layer, codex's answer with null for what it leaves out, the answer as accepted
     ("plan", {"plan": {"goal": "g", "outcomes": [{"id": "O1", "phase": None}], "docs": None}, "reader_answers": None,
               "finding_answers": None, "questions": None},
@@ -144,8 +148,8 @@ ANSWERED = [  # layer, codex's answer with null for what it leaves out, the answ
      {"phase": {"role": "r"}, "stages": [{"id": "01.1", "brief": {"title": "t", "tests": [{"test": "t"}]}}]}),
     ("brief", {"brief": {"title": "t", "kind": None, "model_basis": None}, "item_answers": None, "questions": None},
      {"brief": {"title": "t"}}),
-    ("architecture", {"findings": [], "verdicts": None}, {"findings": []}),
-    ("outline-review", {"findings": [], "verdicts": None}, {"findings": []}),
+    ("architecture", {"findings": [FINDING], "verdicts": None}, {"findings": [FINDING]}),
+    ("outline-review", {"findings": [FINDING], "verdicts": None}, {"findings": [FINDING]}),
 ]
 
 
@@ -176,19 +180,87 @@ def test_codex_planning_call_that_breaks_its_restrictions_is_rejected(ctx, monke
     assert (Path(ctx.top) / "app" / "views.py").read_text() == before
 
 
-NUMBERED = "nl -ba app/views.py | sed -n '1,80p'"
+@pytest.mark.parametrize("command, path", [
+    ("cat plan/runs/sess'ions'/x", "plan/runs/sessions/x"),
+    ("cat alias/x", "alias/x"),
+], ids=["quoted-parts", "symlink"])
+def test_codex_planning_call_that_reads_a_denied_path_is_rejected(ctx, monkeypatch, command, path):
+    top = Path(ctx.top)
+    (top / "plan/runs/sessions").mkdir(parents=True)
+    (top / "plan/runs/sessions/x").write_text("data\n")
+    (top / "alias").symlink_to(top / "plan/runs/sessions")
+    codex_call(ctx, monkeypatch, "architecture", {"findings": []}, [(command, "data\n")])
+    [run_] = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
+    assert (run_["result"], run_["outside"]) == ("rejected", [str(top / path)])
+
+
+NUMBERED = ("nl -ba app/views.py | sed -n '1,80p'", "     1\tdef login():\n     2\t    return render()\n")
 
 
 @pytest.mark.parametrize("commands, result", [
-    ([NUMBERED, "rg render app/other.py"], "accepted"),
+    ([NUMBERED, ("rg render app/other.py", "1:def render():\n")], "accepted"),
     ([NUMBERED], "failed"),
 ])
 def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch, commands, result):
     (Path(ctx.top) / "app" / "other.py").write_text("def render():\n    pass\n")
     given = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
                                                 "line": "app/views.py:1", "why": "w"}]}
-    found = codex_call(ctx, monkeypatch, "plan", given, [(c, "") for c in commands])
+    found = codex_call(ctx, monkeypatch, "plan", given, commands)
     now = [{"id": "AR1", "files": ["app/views.py", "app/other.py"]}]
     ctx.args = SimpleNamespace(spec=None, design=None)
     got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
     assert got["result"] == result
+
+
+def test_revise_that_only_printed_a_file_name_fails_until_it_runs_the_suggested_read(ctx, monkeypatch):
+    (Path(ctx.top) / "a b").write_text("abc\n")
+    ctx.args = SimpleNamespace(spec=None, design=None)
+    given = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
+                                                "line": "app/views.py:1", "why": "w"}]}
+
+    def revised(command, output):
+        found = codex_call(ctx, monkeypatch, "plan", given, [(command, output)])
+        ask = {"layer": "plan", "phase": None, "now": [{"id": "AR1", "files": ["a b"]}]}
+        return answered(ctx, ask, None, found, found)
+
+    failed = revised("echo 'a b'", "a b\n")
+    assert failed["result"] == "failed"
+    [problem] = failed["problems"]
+    assert revised(problem["msg"].split("`")[1], "abc\n")["result"] == "accepted"
+
+
+def held(top):
+    """Each file under top, git's own and planning.json left out, to its bytes; then the index."""
+    found = {str(p.relative_to(top)): p.read_bytes() for p in top.rglob("*")
+             if p.is_file() and ".git" not in p.parts and p.name != "planning.json"}
+    return found, git(top, "ls-files", "-s")
+
+
+def test_refused_planning_call_leaves_repository_and_plan_as_they_were(ctx, monkeypatch):
+    top, folder = Path(ctx.top), Path(ctx.plan_dir)
+    (folder / "01-x").mkdir()
+    (folder / "01-x" / "01.1.json").write_text('{"brief": {}}\n')
+    (folder / "spec.md").write_text("the spec\n")
+    (top / "app" / "views.py").write_text("mine\n")
+    before = held(top)
+    charged = []
+    monkeypatch.setattr(ctx.routing, "charge", lambda *a: charged.append(a))
+    step = refused_for_usage(files={"plan/spec.md": "changed\n", "plan/plan.json": "{", "plan/added.md": "added\n",
+                                    "app/views.py": "call\n"}, run=["rm plan/01-x/01.1.json"])
+    ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"], "step": "draft"}
+    [found], argvs = run(ctx, monkeypatch, [step], [ask])
+    assert found["result"] == "moved" and len(argvs) == 1
+    assert held(top) == before
+    runs = json.loads((folder / "planning.json").read_text())["runs"]
+    assert [r["result"] for r in runs] == ["moved"] and len(charged) == 1
+
+
+def test_failed_restore_halts_the_planning_run(repo):  # noqa: F811
+    commands = ["echo call >> app/views.py", "echo new > app/new.py", "git add app/views.py app/new.py",
+                "touch .git/index.lock"]
+    found = plan(repo, [{**LEVEL1, "run": commands}])
+    output = found.stdout + found.stderr
+    assert found.returncode == 10 and "build-error" in output
+    assert len((repo.parent / "steps.json.calls").read_text().splitlines()) == 1
+    [backup] = (repo / ".git").glob("pd-base-*")
+    assert all(part in output for part in ("app/views.py", "app/new.py", str(backup.resolve())))

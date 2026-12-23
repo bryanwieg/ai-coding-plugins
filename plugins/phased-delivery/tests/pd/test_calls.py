@@ -21,7 +21,7 @@ from pd.services.run_context import Halt, context, gated
 START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.UTC).timestamp()
 RESETS = START + 3600
 PAIR = {"name": "M high", "tool": "claude-code", "model": "m", "effort": "high", "cap_usd": 3.0, "premium": True,
-        "asked": {"role": "build", "needs": {}, "steps": {"up": 1}},
+        "asked": {"role": "build", "needs": {}, "steps": {"up": 1, "work": "01:01.1"}},
         "split": {"tool": "claude-code", "figures": {"claude-code": None, "codex": None},
                   "override": False, "kept": False, "unavailable": None}}
 REPORT = "built\n\nProcess: the packet was long\nResult: done"
@@ -200,7 +200,7 @@ def test_call_writes_inputs_json(tmp_path, monkeypatch, capsys, tool, other, rea
     ctx, top, _, recorded = make_ctx(tmp_path, monkeypatch, [lambda f: refused(f, tool), done])
     split = {**PAIR["split"], "tool": tool}
     monkeypatch.setattr("pd.services.tools.offered_rows", lambda *a: [])
-    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held: (other, {**split, "tool": other}))
+    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held, work: (other, {**split, "tool": other}))
     ctx.routing = SimpleNamespace(route=lambda role, needs, steps, tool: {**PAIR, "tool": tool, "model": f"m{steps['up']}"},
                                   charge=lambda *a: None)
     keys = {"tools": ("Read",), "deny_reads": ["private"], "deny_files": ["logs"], "load": {"needs": {}, "dims": {}}}
@@ -270,7 +270,7 @@ def test_a_call_moved_after_two_stalls_is_rerun_after_a_first_stall_on_the_new_t
     ctx, *_ = make_ctx(tmp_path, monkeypatch, [lambda folder: (7, "")] * 3 + [done])
     status = {tool: SimpleNamespace(reason=None, until=None) for tool in ("claude-code", "codex")}
     ctx.tools = SimpleNamespace(status=lambda: status, mark_out=lambda *a: None)
-    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held: ("codex", {**PAIR["split"], "tool": "codex"}))
+    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held, work: ("codex", {**PAIR["split"], "tool": "codex"}))
     ctx.routing = SimpleNamespace(route=lambda role, needs, steps, tool: {**PAIR, "tool": tool}, charge=lambda *a: None)
     assert calls.call(ctx, ask(), PAIR)["exit"] == 0
     assert [pair["tool"] for pair in ctx.models.pairs] == ["claude-code"] * 2 + ["codex"] * 2

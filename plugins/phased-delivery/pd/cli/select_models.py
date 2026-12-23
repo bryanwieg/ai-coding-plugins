@@ -15,7 +15,8 @@ build, fix, review, top, pass, prepare, brief, revise, plan, outline, test-write
 writes models.md (to stdout without --out), a section per tool of AVAILABLE.json in its order;
 check compares a models.md's Table line with the table's fingerprint;
 available keeps the file's entries and adds one for each tool the table names that the file lacks,
-printing the tools added; route prints one JSON line with the pick: {name, tool, model, effort, step, premium,
+printing the tools added; a tool switched off by AI_CLAUDE=off or AI_CODEX=off is not run, and its added entry has
+tool_version unknown; route prints one JSON line with the pick: {name, tool, model, effort, step, premium,
 levels, needs, cap_tokens, cap_usd, price_in, price_out, why}, a codex pick also with price_cached_in; step 0
 takes its fast row while the week's usage reading leaves room. models.md's top row shows the premium row a
 tool offers and names the top standard row the driver takes without premium room, as the selector reads no plan's room.
@@ -38,6 +39,7 @@ from pd.rules.split import TOOL_COMMANDS, TOOLS
 from pd.rules.tiers import choose
 from pd.services.models import (MODELS_TABLE, fingerprint, load_available, load_models, offered_rows,
                                 pair_for, week_reading)
+from pd.services.tools import is_off
 
 PROG = "python3 -m pd.cli.select_models"
 VERSION_TIMEOUT = 20  # seconds a tool's --version may take
@@ -162,7 +164,7 @@ def tool_version(tool: str) -> str:
 def tool_entry(tool: str, rows: list[dict], table: str) -> dict:
     """The models-available.json entry of tool built from its rows of the models table at table."""
     models = list(dict.fromkeys(r["model"] for r in rows))
-    return {"tool": tool, "tool_version": tool_version(tool),
+    return {"tool": tool, "tool_version": "unknown" if is_off(tool) else tool_version(tool),
             "looked_up_from": f"the {tool} rows of the models table {os.path.basename(table)}, by `{PROG} available`",
             "subagent_model_choice": "allowed",
             "models": [{"id": m, "efforts": list(dict.fromkeys(r["effort"] for r in rows if r["model"] == m))}

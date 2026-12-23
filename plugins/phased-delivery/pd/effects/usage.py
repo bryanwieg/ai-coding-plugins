@@ -8,6 +8,8 @@ import select
 import subprocess
 import time
 
+from pd.data.files import json_object
+from pd.effects.codex import number
 from pd.effects.system import ENTRYPOINT
 from pd.rules.usage import usage_screen
 
@@ -69,15 +71,13 @@ def claude_sign_in() -> str | None:
 
 def last_event(stream: str) -> dict | None:
     """The last rate-limit event of a stream.jsonl, or None when it holds none or cannot be read."""
-    found = None
     try:
-        with open(stream, encoding="utf-8") as f:
-            for line in f:
-                if '"rate_limit_event"' in line:
-                    found = line
-        return json.loads(found) if found is not None else None
-    except (OSError, ValueError):
+        # errors="replace": a last line cut off inside a character must not hide the events before it
+        with open(stream, encoding="utf-8", errors="replace") as f:
+            events = [e for e in map(json_object, f) if e and e.get("type") == "rate_limit_event"]
+    except OSError:
         return None
+    return events[-1] if events else None
 
 
 def stream_reading(stream: str):
@@ -93,10 +93,21 @@ def stream_reading(stream: str):
 
 
 def windows_of(event: dict) -> dict:
-    """{window: (percent used, resets_at)} of one rate-limit event; {} when it holds no window."""
-    windows = (event.get("rate_limit_info") or {}).get("unifiedWindows") or {}
-    return {k: (100 * float(windows[k]["utilization"]), float(windows[k]["resetsAt"]))
-            for k in WINDOWS if isinstance(windows.get(k), dict)}
+    """{window: (percent used, resets_at)} of one rate-limit event's readable windows; {} when it holds none."""
+    info = event.get("rate_limit_info")
+    windows = info.get("unifiedWindows") if isinstance(info, dict) else None
+    if not isinstance(windows, dict):
+        return {}
+    readings = {k: _window_reading(windows.get(k)) for k in WINDOWS}
+    return {k: reading for k, reading in readings.items() if reading}
+
+
+def _window_reading(window) -> tuple | None:
+    """(percent used, resets_at) of one window of a rate-limit event, None unless both are numbers."""
+    if not isinstance(window, dict):
+        return None
+    used, resets = window.get("utilization"), window.get("resetsAt")
+    return (100 * float(used), float(resets)) if number(used) and number(resets) else None
 
 
 def newest(streams):
@@ -130,8 +141,7 @@ def tool_refusal(tool: str, exit: int, folder: str) -> dict | None:
         reason = refusal["reason"]
         resets = None
         if reason == "exhausted":
-            hit = _codex_over(time.time())
-            resets = hit[2] if hit else None
+            resets = _blocking_reset(codex_reading(time.time())[1])
         elif reason == "signed-out" and codex_reading(time.time())[0] is None:
             reason = "cannot-run"
         return {"reason": reason, "resets_at": resets, "message": refusal["message"]}
@@ -139,23 +149,18 @@ def tool_refusal(tool: str, exit: int, folder: str) -> dict | None:
 
 
 def rejected(stream: str) -> dict | None:
-    """The usage refusal the stream's last rate-limit event reports: its fullest window, percent used and reset time.
-
-    window, used and resets_at are None when the refusal names no window."""
+    """The usage refusal the stream's last rate-limit event reports, as {"resets_at": its blocking reset}, else None."""
     event = last_event(stream)
-    if event is None:
+    info = event.get("rate_limit_info") if event else None
+    if not isinstance(info, dict) or info.get("status") != "rejected":
         return None
-    try:
-        if event["rate_limit_info"].get("status") != "rejected":
-            return None
-        windows = windows_of(event)
-    except (KeyError, TypeError, AttributeError, ValueError):
-        return None
-    if not windows:
-        return {"window": None, "used": None, "resets_at": None}
-    key = max(windows, key=lambda k: windows[k][0])
-    used, resets = windows[key]
-    return {"window": WINDOWS[key], "used": used, "resets_at": resets}
+    return {"resets_at": _blocking_reset(windows_of(event))}
+
+
+def _blocking_reset(windows: dict) -> float | None:
+    """The latest reset among the windows at LIMIT or more, else None. A passed one is given too: the run's clock,
+    not this process's, judges it."""
+    return max((resets for used, resets in windows.values() if used >= LIMIT), default=None)
 
 
 CODEX_TIMEOUT = 20  # seconds; the app server answers at once
@@ -262,9 +267,3 @@ def codex_reading(now: float) -> tuple[str | None, dict]:
     if status.returncode != 0:
         return "signed-out", {}
     return None, _app_server_windows() or _log_windows()
-
-
-def _codex_over(now: float):
-    _, windows = codex_reading(now)
-    hits = [(WINDOWS[k], used, resets) for k, (used, resets) in windows.items() if used >= LIMIT and resets > now]
-    return max(hits, key=lambda hit: hit[2], default=None)

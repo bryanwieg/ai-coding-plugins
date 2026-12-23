@@ -154,3 +154,20 @@ def test_writer_changing_a_tests_stage_file_is_undone(tmp_path):
         "it changed a tests stage's test file: tests/test_req.py")
     assert (repo / "tests/test_req.py").read_text() == REQUIRED
     assert not (repo / NEW).exists()
+
+
+def test_review_that_changes_the_plan_is_rejected(tmp_path):
+    plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
+    repo = make_repo(tmp_path, plan=plan, more={"spec.md": "Goals: one and two exist."})
+    spec = repo / "docs/plan/spec.md"
+    before = spec.read_bytes()
+    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
+             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    reviewed = {"files": {"docs/plan/spec.md": "overwritten\n"},
+                "structured": {"tests": [verdict("test_b", "remove")], "process": None}}
+    result = drive(repo, [*HAPPY[:3], writer_step(BODY, *tests), reviewed, *HAPPY[3:]])
+    built(result)
+    assert spec.read_bytes() == before
+    assert "docs/plan/spec.md" in result.stdout + result.stderr
+    assert "docs/plan/spec.md" in read(repo, "phase.json")["record"]["tests"]["reviewer"]["rejected"]
+    assert (repo / NEW).read_text() == BODY

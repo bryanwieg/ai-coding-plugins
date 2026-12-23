@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 from typing import TYPE_CHECKING
 
 from pd.rules.availability import UNAVAILABLE
@@ -26,20 +27,26 @@ def figure(windows: dict, now: float) -> float:
     return max(paces, default=0.0)
 
 
-def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float], preferred: str | None,
-               held: str | None, now: float) -> str | None:
+def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float],
+               keep: tuple[str | None, str | None], now: float, exchange: str) -> tuple[str | None, bool]:
+    """The tool of the call keyed exchange and whether the final tie rule decided it; keep is (preferred, held)."""
     candidates = {tool: status.windows for tool, status in statuses.items() if status.reason is None}
-    if preferred in candidates:
-        return preferred
-    if held in candidates:
-        return held
+    for tool in keep:
+        if tool in candidates:
+            return tool, False
 
     def rank(tool: str) -> tuple[float, float, float]:
         windows = candidates[tool]
         fullest = max((used for used, end in windows.values() if end > now), default=0.0)
         return figure(windows, now), fullest, costs[tool]
 
-    return min(candidates, key=rank, default=None)
+    def draw(tool: str) -> bytes:
+        return hashlib.sha256(f"{exchange}:{tool}".encode()).digest()
+
+    order = sorted(candidates, key=lambda tool: (rank(tool), draw(tool)))
+    if not order:
+        return None, False
+    return order[0], len(order) > 1 and rank(order[0]) == rank(order[1])
 
 
 def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> str:
@@ -51,12 +58,14 @@ def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> 
         if tool == split["tool"]:
             return f"{line}; override build.json {key}"
         return f"{line}; build.json {key} passed over: {tool} {split['unavailable'][tool]}"
+    if "tie" in split:
+        return f"{line}; final tie rule"
     return f"{line}; kept" if split["kept"] else line
 
 
-def unavailable_line(tool: str, reason: str, until: float | None) -> str:
+def unavailable_line(tool: str, reason: str, until: float | None, fix: str | None) -> str:
     line = f"{tool} unavailable: {reason}"
-    return f"{line}{_returns(until, '; ')}; fix: {UNAVAILABLE[tool][reason].fix}"
+    return f"{line}{_returns(until, '; ')}; fix: {fix or UNAVAILABLE[tool][reason].fix}"
 
 
 def moved_line(label: str, tool: str, reason: str, until: float | None, pair: dict) -> str:

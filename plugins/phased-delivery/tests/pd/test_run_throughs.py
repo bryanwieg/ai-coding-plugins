@@ -5,13 +5,16 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import time
 from unittest import mock
 
 import pytest
 
 from conftest import refused_for_usage
 from pd.cli import plan_check, run_phase, select_models
+from pd.effects.system import Clock
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -254,3 +257,47 @@ def test_a_build_its_tool_cannot_finish_moves_to_codex(tmp_path, claude_first, e
     assert [(x["tool"], x["result"]) for x in read(repo, "01.1.json")["record"]["attempts"]] == attempts
     runs = read(repo, "phase.json")["record"]["runs"]
     assert [(x["tool"], x["exit"]) for x in runs if x["result"] == "moved"] == [("claude-code", exit)]
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_phase_run_keeps_the_users_uncommitted_work(tmp_path, claude_first):
+    """A refused build that overwrote the user's uncommitted work is undone before the call moves to Codex."""
+    (tmp_path / "repo" / "src").mkdir(parents=True)
+    (tmp_path / "repo" / "src/user.txt").write_text("base\n")
+    repo = make_repo(tmp_path)
+    table = claude_first(repo, repo / PLAN_DIR, TABLE)
+    (repo / "src/user.txt").write_text("staged\n")
+    git(repo, "add", "src/user.txt")
+    (repo / "src/user.txt").write_text("user\n")
+    (repo / "notes.txt").write_text("mine\n")
+    agent = refused_for_usage(files={"src/user.txt": "agent\n", "notes.txt": "agent\n", "added.txt": "agent\n"},
+                              run=["git add src/user.txt"])
+    seen = shlex.quote(str(tmp_path))
+    retry = {**HAPPY[1], "run": [(f"cp src/user.txt {seen}/entry-user; cp notes.txt {seen}/entry-notes; "
+                                  f"git show :src/user.txt > {seen}/entry-index; "
+                                  f"ls added.txt > {seen}/entry-added 2>/dev/null || true")]}
+    result = drive(repo, [HAPPY[0], agent, retry, *HAPPY[2:]], table=table)
+    assert [(tmp_path / f"entry-{x}").read_bytes() for x in ("user", "notes", "index", "added")] == [
+        b"user\n", b"mine\n", b"staged\n", b""]
+    assert (repo / "src/user.txt").read_bytes() == b"user\n" and (repo / "notes.txt").read_bytes() == b"mine\n"
+    assert git(repo, "show", ":src/user.txt") == "staged\n" and not (repo / "added.txt").exists()
+    built(result)
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_phase_build_waits_once_when_both_tools_refuse(tmp_path, monkeypatch, claude_first):
+    repo = make_repo(tmp_path)
+    table = claude_first(repo, repo / PLAN_DIR, TABLE)
+    slept = []
+    monkeypatch.setattr(Clock, "now", lambda self: time.time() + sum(slept))
+    monkeypatch.setattr(Clock, "sleep", lambda self, seconds: slept.append(seconds))
+    claude_refused = refused_for_usage()
+    window = claude_refused["events"][0]["rate_limit_info"]["unifiedWindows"]["five_hour"]
+    window["resetsAt"] = time.time() + 300
+    codex_refused = {"exit": 1, "run": ["echo 'You hit your usage limit'"]}
+    built(drive(repo, [HAPPY[0], claude_refused, codex_refused, *HAPPY[1:]], table=table))
+    # until Claude's own reset; Codex's refusal names none, so it is held for 900 seconds
+    assert len(slept) == 1 and slept[0] < 600
+    moved = [x["tool"] for x in read(repo, "phase.json")["record"]["runs"] if x["result"] == "moved"]
+    assert moved == ["claude-code", "codex"]
+    assert [x["tool"] for x in read(repo, "01.1.json")["record"]["attempts"]] == ["claude-code"]

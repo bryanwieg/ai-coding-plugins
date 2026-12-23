@@ -133,7 +133,9 @@ shared-guidance files that `AGENTS` in `pd/data/agents.py` declares for it:
 [outline-format.md](../../shared-guidance/outline-format.md), and [layer-brief.md](layer-brief.md); each also gets the
 reading file, [reading.md](../../shared-guidance/reading.md). A planning call
 may not read the call folders under the plan folder's `runs/` or of its own
-run; the run's `claude-config` stays readable. It writes `plan.json`, gates it
+run, the layer sessions kept in `runs/sessions/` or its run's transcripts, nor
+a Codex call Codex's session logs. Claude is barred by Read deny rules; Codex
+is checked after the fact ([codex.md](codex.md)). It writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
 writes each phase's outline, gates it and runs the outline review. A phase
 whose own `plan.json` entries (its phase entry, a decision or an outcome of

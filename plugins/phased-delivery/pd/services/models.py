@@ -38,6 +38,14 @@ SCREEN_KEEP = 300  # seconds a /usage reading is used before it is read again
 LOCAL_FIX_LINES = 15  # a fix's finding of size 'local' changes about this many lines
 
 
+class NoEntry(ValueError):
+    """The available file, or its entry for the tool, does not exist."""
+
+
+class NoStandardRow(ValueError):
+    """The tool's entry offers no standard row of the table."""
+
+
 class Routing:
     """Routes the calls of one run over plan_dir's models-available.json, with the models table at table (None
     for the plugin's), the Fable checks lifted when allow_fable, and the feed's notes in the work folder."""
@@ -218,9 +226,10 @@ def load_models(path: str) -> dict:
 
 def offered_rows(available_path: str, table_path: str, tool: str) -> list[dict]:
     """The table rows tool's entry offers, each with the tool's model name as tool_model."""
-    available = next((e for e in load_available(available_path)["tools"] if e["tool"] == tool), None)
+    entries = load_available(available_path)["tools"] if os.path.exists(available_path) else []
+    available = next((e for e in entries if e["tool"] == tool), None)
     if available is None:
-        raise ValueError(f"{available_path}: no entry for tool {tool}")
+        raise NoEntry(f"{available_path}: no entry for tool {tool}")
     rows = []
     for row in (r for r in load_models(table_path)["candidates"] if r["tool"] == tool):
         entry = next((e for e in available["models"] if names_row(e, row)), None)
@@ -229,8 +238,8 @@ def offered_rows(available_path: str, table_path: str, tool: str) -> list[dict]:
         rows += [{**row, "tool_model": entry["id"]}] if entry else []
     kept = session_rows(available, rows)
     if all(r["premium"] for r in kept):
-        raise ValueError(f"{available_path}: the session offers no standard model of {table_path}; premium-only"
-                         " sessions are not supported, so use a standard session model")
+        raise NoStandardRow(f"{available_path}: the session offers no standard model of {table_path}; premium-only"
+                            " sessions are not supported, so use a standard session model")
     return kept
 
 

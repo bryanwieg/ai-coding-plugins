@@ -118,9 +118,15 @@ that loop and the session only runs it and answers its halts.
   always sets `CLAUDE_CODE_ENTRYPOINT=phased-delivery`: `claude -p`
   without a label was measured to use about 25% more subscription quota.
   A session-only stage is built from the same packet.
-- **Model calls cannot change what is not theirs.** After each call the
-  driver restores every record, and for builders and fixers the briefs
-  too; a changed record is a halt.
+- **Model calls cannot change what is not theirs.** The driver takes an
+  exact baseline before each try and puts back to it whatever the call's
+  role may not leave changed: everything after a refusal or a stall, or by a
+  reviewer; the plan and the user's own edits by a builder, fixer or test
+  writer; the records and the repository by a reviser. A restore to `HEAD`
+  would lose the user's uncommitted work. The answer of a call that
+  overstepped is rejected, as build-guide.md ("The parts") says for each
+  role; a changed record is a halt. When the driver cannot tell or restore
+  what is whose, it stops and writes nothing but the halt.
 - **Failures revise, twice at most.** A stage whose pairs are used up, or
   whose builder stopped, goes to the reviser with the failure as the
   problem; after two such revisions in one run the user is asked.

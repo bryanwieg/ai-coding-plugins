@@ -42,10 +42,16 @@ and no other. Each item is `{id, answer, entries, line}`:
 The driver's gate fails the revise, with a problem naming the finding's id,
 when a `now` finding has no item, when an entry of a `changed` answer is not
 a changed entry, when a `disputed` answer has no `line`, or when no step of
-the revise's session since the review opened, with the Read tool or a shell command that names it, a
-repository file outside the plan folder that the finding lists in `files`. A
-retry that resumes the session need not read again a file an earlier try of
-that session read; a new session reads each listed file itself.
+the revise's session since the review made a completed read of a repository
+file outside the plan folder that the finding lists in `files`. A read is a
+successful use of the Read tool or of a supported shell reader (for Codex, the
+forms in [codex.md](../skills/plan-in-phases/codex.md)); naming a file, as
+`echo` or a listing does, reads nothing.
+
+Credit carries only across tries of one session: a retry that resumes it need
+not read a file again, while a new session, a moved call or a step-up reads
+each listed file itself. A listed file that the revise's tool may not read
+halts the run `build-error` before the revise is called.
 
 A revise for findings marked `plan`, or for file requests the driver could
 not list, returns no `finding_answers`.

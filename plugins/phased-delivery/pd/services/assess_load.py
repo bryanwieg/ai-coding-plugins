@@ -7,7 +7,7 @@ import re
 
 from pd.data.files import json_object
 from pd.data.plan import RecordedPhase
-from pd.effects.stream_reads import tool_reads, tool_uses
+from pd.effects.stream_reads import completed_uses, tool_reads
 from pd.effects.system import Git, Runner
 from pd.effects.usage import windows_of
 from pd.rules.assess import clean, first_build, headings_read, load_body, rates_learned
@@ -115,7 +115,7 @@ def _context_read(folder):
     with open(path, encoding="utf-8") as f:
         text = f.read()
     stream = os.path.join(folder, "stream.jsonl")
-    uses = tool_uses(stream) if os.path.isfile(stream) else []
+    uses = completed_uses(stream) if os.path.isfile(stream) else []
     found = itertools.chain.from_iterable(tool_reads(folder, b)[0] for b in uses)
     return headings_read(text, [(x, y) for p, x, y in found if p == "context.md"])
 

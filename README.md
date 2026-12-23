@@ -84,10 +84,10 @@ keeping existing entries. `select-models.py` writes `models.md` from it and
 `plugins/phased-delivery/models.json` is the routing table, kept by hand, in
 format 3: each row names its tool (`claude-code` or `codex`), model and effort.
 Claude rows are haiku high, sonnet medium and high,
-opus medium and high, and fable low and medium. Codex has seven non-premium,
-non-fast rows: gpt-6.1-terra low, medium and high (steps 0, 1, 1),
-gpt-6.2-sol medium and high (step 2), and gpt-6.3-astra medium and high
-(step 3). Each row holds its model step (none for premium), its effort, three one-sided
+opus medium and high, and fable low and medium. Codex has five non-premium,
+non-fast rows: gpt-6.2-sol low, medium and high (steps 0, 1, 1), and
+gpt-6.3-astra medium and high (step 2). Its step 1 is rated for every need, so
+only the `top` role and steps up reach its step 2. Each row holds its model step (none for premium), its effort, three one-sided
 ratings (`comprehension`, `context`, `thinking`, the most concerns the row
 takes; a rating meets every need at or below it), its cost and time relative
 to the cheapest and fastest row, its list prices per million tokens (a Codex
@@ -303,7 +303,7 @@ plan.json stores `readers`. Prepare lists no reader items: it keeps the
 may not change the outline's title, kind, order, files, provides, uses or
 tests (the locked fields); a stage file that already holds a full
 brief gets no brief call. Each layer gets three tries; a try that fails its
-gate, gives no usable output or changes a file outside the plan folder (undone,
+gate, gives no usable output or changes a file in the repository or plan folder (undone,
 recorded as rejected with the paths) is retried by resuming the failed session
 with the problems, on the same model and effort; while that session's tool is
 out, a new session on the other tool gets the full input instead. A retry that creates new
@@ -328,7 +328,16 @@ an id (`AR1`, `OR02-1`). The revise after a review answers every now finding as
 `changed` or `disputed`, and the driver gates the answers by script (a missing
 answer, a `changed` entry that did not change, a `disputed` answer without
 `path:line`, or a listed repository file that no try of the revise's session
-opened since the review fails it). A
+opened since the review fails it). Credit requires a completed, successful Read
+or supported shell read: `cat`, `nl`, `sed`, `head`, `tail`, `rg`, `grep` or
+`git grep` with supported options. For example, `cat -- FILE`, `head -c 2 FILE`,
+`rg PATTERN FILE` and `nl -ba FILE | sed -n '1,80p'` count; `echo FILE`,
+a failed or skipped read and an unfinished command do not. Shell credit is
+limited to a reader after literal `cd` commands or a supported numbered
+pipeline; unsupported options and unsettled expansions earn none. `sed -n`
+credits supported line ranges and counts across its input files, stopping at
+an uncreditable input. `git grep` credits only tracked regular files, and paths
+outside the repository cannot earn credit. A
 passing revise is judged by the reviewer check, a step of the review's session,
 which gives each answer a verdict and may add new now findings. A `not resolved`
 or `upheld` verdict, or a new finding, gives a fresh revise (a new session with
@@ -336,6 +345,16 @@ its own tries and step-up try) and one more check; a second failure halts
 `plan-failed` or `outline-failed`. A revise for `plan` findings, or of a review
 stored before ids, takes no answers and no check. The formats are in
 `shared-guidance/revise-answers.md`.
+
+For Codex planning calls, the denied-path check rejects the call after a command
+has run if it named a denied path or printed a line beginning with one. This
+cannot take back what was seen and is not filesystem isolation. It resolves symlinks, literal
+`cd` chains, shell wrappers and unquoted globs; quoted wildcards remain literal.
+It checks command words and output rather than proving a file was opened, and
+cannot follow a working directory supplied separately from the command because
+Codex events do not report it. Other unseen forms are listed in
+[What a call may not read](plugins/phased-delivery/skills/plan-in-phases/codex.md#what-a-call-may-not-read).
+This check is separate from revise read credit.
 
 Of the Claude calls, plan, outline, architecture and outline-review calls run with
 `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` and every other one with 5m, an exported
@@ -674,7 +693,10 @@ undone and recorded as rejected. The tests are committed alone: every path of
 that commit is a test file or `CONVENTIONS.md`. Unless build.json sets
 `test_review` to false, one read-only `test-reviewer` call (`test-reviewer.md`,
 opus medium) then reviews the test diff and gives each new test a verdict,
-`keep`, `cut` or `remove`; a call that changes any file is undone and rejected.
+`keep`, `cut` or `remove`; changes to protected repository or plan files are
+restored and the call is rejected, so its verdicts are not applied. Run artifacts,
+cache files and ignored repository files outside the plan are excluded from this
+comparison.
 The driver deletes the `remove` tests. Each `linters` entry (see Measuring
 practice) whose `files` glob matches a test file the writer created or changed,
 `.py` and `.go` included, runs on those files; with no matching entry nothing
@@ -709,7 +731,10 @@ review route, written by the driver as `review.json`) and structure
 (`code-reviewer.md`, shown as `code-reviewer` in its calls, written as
 `review-structure.json`; its internal key stays `structure`). The third
 makes no call: tests (`review-tests.json`, round 1 only, the driver's findings
-from the failing new tests). Each reviewer
+from the failing new tests). Conformance and structure review edits are restored;
+only changes to plan files or the user's preexisting paths reject the answer.
+The driver retries a rejected review once, then halts `review-invalid` if it
+is rejected again. Each reviewer
 returns its findings and verdict as structured output; a report breaking the
 practice finding rules is asked for once more, with a `- The last report's
 problems:` line naming the rule, and a second such report halts
@@ -845,6 +870,9 @@ tools that are not out, in this order:
    the window elapsed, over the five-hour and the weekly window.
 4. The tool whose fullest window is less used.
 5. The tool whose cheapest offered row costs less in `models.json`.
+6. On a complete tie, the tool with the lower SHA-256 digest of the exchange
+   key and tool name. The same work chooses the same tool across processes and
+   availability-file order; different work can choose either tool.
 
 A pin and `build_tool` are preferences: while the preferred tool is out, the
 other one takes the call, on the row its needs give there. The feed says
@@ -852,7 +880,8 @@ other one takes the call, on the row its needs give there. The feed says
 reading, then `; override build.json KEY` when a preference was followed,
 `; build.json KEY passed over: TOOL REASON` when its tool was out, and `; kept`
 when the exchange kept its tool. The call's `split` record holds `tool`,
-`figures`, `override`, `kept` and `unavailable`.
+`figures`, `override`, `kept` and `unavailable`; when the final tie rule decides,
+the feed says `final tie rule` and `split.tie` records the exchange key.
 
 A tool is out for one of these reasons;
 [codex.md](plugins/phased-delivery/skills/plan-in-phases/codex.md) gives each
@@ -871,25 +900,43 @@ one's fix for both tools:
 | `no-row` | `models-available.json` offers no standard row of the tool | at a later reading |
 | `sandbox` | Codex's own sandbox cannot start | with the run |
 
-`exhausted` and `at-limit` end after 15 minutes when no reset time is known.
+An `exhausted` refusal holds the tool until a future finite reset, or for 15
+minutes after the refusal if the reset is missing, non-finite or passed. An
+`at-limit` reading with a missing or non-finite reset holds it for 15 minutes
+after the reading; a future reset holds it until that time. A window whose reset
+has passed does not put the tool at limit or clear an existing hold.
 The feed says `TOOL unavailable: REASON; returns TIME; fix: FIX` once per tool
 and reason, without `returns` when no time is known, and nothing for `off`.
 
-When a tool refuses a call, or a call stalls twice on it while the other tool is
-not out, the driver undoes what the call changed, marks the
-tool out and runs the work again as a new session with the full input on the
-tool the choice then gives. The feed says `LABEL moved: TOOL REASON, returns
+After every refused or stalled try, including the first stall, the driver
+restores the per-try snapshot of protected repository files, their staged index
+entries and the plan folder, including ignored or external plans. It restores
+pre-existing worktree bytes, symlinks and untracked files and removes added
+files covered by the snapshot. Of mode changes, it detects only the owner's
+executable bit. Run artifacts, caches and ignored repository files outside the
+plan are excluded from comparison and restoration.
+A fresh snapshot before each try preserves edits made during a wait. If restore
+fails, the run halts `build-error`, names the affected paths and retained backup,
+and makes no further call, restore or commit. After a refusal, or a second stall
+while the other tool is not out, it marks the tool out and runs the work again
+as a new session with the full input on the tool the choice then gives. The feed says `LABEL moved: TOOL REASON, returns
 TIME; again on TOOL MODEL EFFORT`. The refused call is recorded as `moved` with
 the tokens and cost known, counts as no try, and keeps its call folder under a
 name ending in `.rejected-N`.
 
 With both tools out, the run waits for the earliest time a tool returns at, the
 weekly reset included. When neither has one, the driver halts `no-tool` with
-each tool's reason and fix; apply one, then rerun.
+each tool's reason and fix; apply one, then rerun. For `no-row`, the detail
+names the availability file and gives the command to add a missing entry, or
+identifies an entry without a standard row or a validation error to correct.
+It gives the command to write picks with the applicable paths and table, then
+says to rerun the stopped command.
 
 `AI_CLAUDE=off` and `AI_CODEX=off` each put that tool out: the drivers then
-never run it, not for a reading either, and the switch wins over a pin and
-`build_tool`.
+never run it, including version, sign-in and usage queries in model selection,
+and the switch wins over a pin and `build_tool`. A newly added entry for an off
+tool has version `unknown`; existing entries remain. Unset the switch to make
+the tool eligible again.
 
 Setup: for both tools to be used, install both CLIs and sign in
 (`claude auth login`, `codex login --device-auth`). Neither reading calls a

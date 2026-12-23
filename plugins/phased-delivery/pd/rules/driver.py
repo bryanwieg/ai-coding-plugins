@@ -64,7 +64,8 @@ session-only: Build, record and commit the stage in the session before rerunning
   stage files.
 
 build-error: The build failed for a reason that is not the model's (sign-in, service): clear the cause in the
-  detail, then rerun.
+  detail, then rerun. When the detail names paths to restore, first recover them from the kept backup folder it
+  names.
 
 stalled: A model call was stopped as stalled and its edits were undone: read the stall.md named in the detail
   first, then act on its What to check section, then rerun.
@@ -169,7 +170,8 @@ def _halt(reason, detail, step, stage=None):
 
 def _halt_from(last):
     h = last["halt"]
-    return _halt(h["reason"], h["detail"], h.get("step", _step_of(last)), h.get("stage", last.get("stage")))
+    found = _halt(h["reason"], h["detail"], h.get("step", _step_of(last)), h.get("stage", last.get("stage")))
+    return found._replace(args={**found.args, "final": True}) if h.get("final") else found
 
 
 def _step_of(last):

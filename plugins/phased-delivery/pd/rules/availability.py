@@ -11,7 +11,7 @@ class Out(NamedTuple):
 _SHARED = {
     "exhausted": Out("wait for the reset", "reset"),
     "at-limit": Out("wait for the reset", "reset"),
-    "no-row": Out("none", "reading"),
+    "no-row": Out("correct the tool's entry in models-available.json, then rerun select-models.py", "reading"),
     "stalled": Out("read the call's stall.md", "delay"),
 }
 _MODEL_FIX = "remove the model from the {} entry of models-available.json, then rerun select-models.py"

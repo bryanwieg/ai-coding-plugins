@@ -157,7 +157,8 @@ def test_matches_assess_run(tmp_path):
     now = int(time.time())
     write_jsonl(tmp_path / "transcripts" / "-proj" / "s1.jsonl",
                 [said(now - 3600, f"plan {plan_dir}"), answer(now - 3500, "r1", "m-a", 100)])
-    args = (plan_dir, "--repo", repo, "--transcripts", tmp_path / "transcripts")
+    args = (plan_dir, "--repo", repo, "--transcripts", tmp_path / "transcripts",
+            "--codex-sessions", tmp_path / "codex-sessions")
 
     def same(expected):
         new = pd_assess(*args)

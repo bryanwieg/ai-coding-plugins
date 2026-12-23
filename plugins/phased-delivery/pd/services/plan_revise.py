@@ -7,15 +7,16 @@ import re
 from itertools import chain
 
 from pd.data.plan import OPTIONAL
-from pd.effects.stream_reads import opened_files, tool_uses
+from pd.effects.codex import denied_by
+from pd.effects.stream_reads import opened_files
 from pd.rules.plan_driver import mark_unlisted
 from pd.rules.plan_entries import last_run, review_layer, session_tries
 from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
 from pd.rules.split import run_tool
 from pd.services.calls import route
 from pd.services.plan_sessions import changed_keys, changed_since, read_json, read_planning, resumable
-from pd.services.planner_call import planner_call
-from pd.services.run_context import plan_rel
+from pd.services.planner_call import denied_reads, planner_call
+from pd.services.run_context import Halt, plan_rel
 from pd.services.run_phase import save_json
 
 AUTHOR = ("- Revise rules: each finding is decided; change the entries so it no longer holds; open the lines it cites "
@@ -39,8 +40,8 @@ def items_call(ctx, call: dict, items: list, after: str) -> tuple[dict | None, d
     """Fork the draft for its items, or return the new route for a fresh draft."""
     draft, layer, phase = call["pair"], call["layer"], call["phase"]
     amend_run(ctx.plan_dir, {"result": "drafted"})
-    steps = {"up": 0, "pinned": draft["name"], "pin_from": "session"}
     asked = draft["asked"]
+    steps = {"work": asked["steps"]["work"], "up": 0, "pinned": draft["name"], "pin_from": "session"}
     pair = route(ctx, asked["role"], asked["needs"], steps, held=draft["tool"])
     if pair["tool"] != draft["tool"]:
         return None, pair
@@ -124,6 +125,22 @@ def _fit(answer, verdict):
     return {"id": answer["id"], "verdict": allowed[1], "reason": f"the check {gave}"}
 
 
+def check_reads(ctx, a: dict, tool: str) -> None:
+    """Halt, before the call, a revise of action args a with a finding listing a file tool is denied to read."""
+    if not a.get("now"):
+        return
+    denied = denied_reads(ctx, tool)
+    for f in a["now"]:
+        for path in _required(ctx, [f]):
+            full = os.path.join(ctx.top, path)
+            # a `..` after a link makes the spelling's real file another than the normalized path's
+            named = (os.path.abspath(full), os.path.realpath(os.path.abspath(full)), os.path.realpath(full))
+            glob = next(filter(None, (denied_by(x, denied) for x in named)), None)
+            if glob:
+                raise Halt("build-error", f"finding {f['id']} lists {path}, which the {tool} revise may not read: "
+                                          f"it matches the denied path {glob}")
+
+
 def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
     """found, the outcome of the revise of action args a whose draft call was res, resuming the after folder or, for
     None, a new session, with its finding answers gated and, with the revise record, stored on its run, when a holds
@@ -132,7 +149,9 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
     opened = _opened(ctx.top, [*_earlier_tries(ctx, a), res["folder"], found["folder"]])
-    problems = revise_problems(a["now"], answers, _changed(ctx, a), _required(ctx, a["now"]), opened)
+    unread = [p for p in _required(ctx, a["now"]) if _rel(ctx, p) not in opened and _creditable(ctx, p)]
+    tool = run_tool(read_planning(ctx.plan_dir)["runs"][-1])  # the draft's call, or its items fork on the same tool
+    problems = revise_problems(a["now"], answers, _changed(ctx, a), unread, tool)
     failed = {"gate": problems, "result": "failed"} if problems else {}
     amend_run(ctx.plan_dir, {"answers": answers, "revise": _revise_record(a, after), **failed})
     return {**found, "result": "failed" if problems else "accepted", "problems": problems, "answers": answers}
@@ -160,11 +179,24 @@ def _changed(ctx, a):
     return changed_keys(ctx.plan_dir, plan_docs(ctx), seen)
 
 
+def _rel(ctx, path):
+    """path, as a finding spells it, normalized and relative to the repository."""
+    return os.path.relpath(os.path.join(ctx.top, path), ctx.top)
+
+
 def _required(ctx, findings):
-    """The paths findings list that are files of the repository outside the plan folder."""
-    inside = plan_rel(ctx) + "/"
+    """The paths findings list, as spelled, that are files of the repository outside the plan folder."""
+    skipped = (plan_rel(ctx) + "/", "../")
     paths = dict.fromkeys(chain.from_iterable(f.get("files", []) for f in findings))
-    return [p for p in paths if not p.startswith(inside) and os.path.isfile(os.path.join(ctx.top, p))]
+    rels = {p: _rel(ctx, p) for p in paths}
+    return [p for p, rel in rels.items() if not rel.startswith(skipped) and os.path.isfile(os.path.join(ctx.top, rel))]
+
+
+def _creditable(ctx, path):
+    """Whether a read of path can earn credit: not when a link leads it out of the repository, where the gate asks for
+    none, though check_reads still judges it."""
+    real = os.path.realpath(os.path.join(ctx.top, _rel(ctx, path)))
+    return real.startswith(os.path.join(os.path.realpath(ctx.top), ""))
 
 
 def _earlier_tries(ctx, a):
@@ -174,10 +206,9 @@ def _earlier_tries(ctx, a):
 
 
 def _opened(top, folders):
-    """The repository paths the Read tool uses in the folders' stream.jsonl read, a subagent's too."""
+    """The repository files the completed tool uses in the folders' stream.jsonl read, a subagent's too."""
     streams = [os.path.join(f, "stream.jsonl") for f in dict.fromkeys(folders)]
-    uses = chain.from_iterable(tool_uses(s) for s in streams if os.path.isfile(s))
-    reads = chain.from_iterable(opened_files(top, b) for b in uses)
+    reads = chain.from_iterable(opened_files(top, s) for s in streams if os.path.isfile(s))
     return sorted(set(reads))
 
 

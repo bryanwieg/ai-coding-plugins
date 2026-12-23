@@ -13,13 +13,13 @@ import glob
 import json
 import os
 import re
-import shlex
 from fnmatch import fnmatchcase
 from itertools import chain
 
 from pd.data.files import json_object, save_json
 from pd.data.strict import strict_schema, without_added_nulls
-from pd.effects import stream_reads
+from pd.effects.shell import Command, parse_commands, word_paths
+from pd.effects.stream_reads import SEARCHES, bare, program, unwrapped
 from pd.effects.system import Proc
 
 UNKNOWN = "unknown"  # as pd.effects.models holds it; that module imports this one
@@ -63,7 +63,7 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
 
 def denied_note(pair: dict) -> str:
     """What the prompt says of the paths a call of pair may not read; empty when there are none."""
-    folders, files = _barred(pair)
+    folders, files = barred(pair)
     if not folders:
         return ""
     paths = [*(f"- {x} and everything under it" for x in folders), *(f"- {x}" for x in files)]
@@ -72,7 +72,7 @@ def denied_note(pair: dict) -> str:
     return "\n".join(["", rule, *paths, ""])
 
 
-def _barred(pair: dict) -> tuple[list[str], list[str]]:
+def barred(pair: dict) -> tuple[list[str], list[str]]:
     """(folder globs, file globs) a call of pair may not read, Codex's session logs among the folders; both empty for
     a pair that denies nothing."""
     folders, files = pair.get("deny_reads") or (), pair.get("deny_files") or ()
@@ -83,11 +83,13 @@ def _barred(pair: dict) -> tuple[list[str], list[str]]:
     return [*folders, *dict.fromkeys(logs)], [*files]
 
 
-def _is_barred(path: str, barred: tuple) -> bool:
-    folders, files = barred
+def denied_by(path: str, denied: tuple) -> str | None:
+    """The first glob of denied, (folder globs, file globs), that the absolute path matches, a folder glob also
+    matching everything under it; else None."""
+    folders, files = denied
     parts = path.split("/")
-    return any(_fits(parts, x.split("/")) for x in folders) or any(
-        _fits(parts, x.split("/")) for x in files if x.count("/") == len(parts) - 1)
+    of_depth = (x for x in files if x.count("/") == len(parts) - 1)
+    return next((x for x in (*folders, *of_depth) if _fits(parts, x.split("/"))), None)
 
 
 def _fits(parts: list[str], wanted: list[str]) -> bool:
@@ -95,23 +97,17 @@ def _fits(parts: list[str], wanted: list[str]) -> bool:
     return len(parts) >= len(wanted) and all(map(fnmatchcase, parts, wanted))
 
 
-def _words(command: str) -> list[str]:
-    """The pieces of a shell command between blanks, quotes and operators, so that the path in `sh -c "cat x"`, `<x`
-    or `--file=x` is one, and its quoted words that hold a blank; ~ and variables expanded."""
-    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lex.whitespace_split, lex.commenters = True, ""
-    try:
-        whole = [w for w in lex if re.search(r"\s", w)]
-    except ValueError:  # an open quote: the pieces alone
-        whole = []
-    pieces = re.findall(r"[^\s'\"`;&|<>(),=:]+", command)
-    return [os.path.expanduser(os.path.expandvars(w)) for w in dict.fromkeys([*whole, *pieces])]
+def _expanded(text: str) -> str:
+    """text with variables and `~` expanded, as a shell or a script may."""
+    home = r"(?<![^\s'\"=<>;&|(])~[\w.-]*"
+    return re.sub(home, lambda m: os.path.expanduser(m[0]), os.path.expandvars(text))
 
 
-def _named(words: list[str], place: str) -> list[str]:
-    """The path each word is from place, and each path a glob among them finds."""
-    found = chain.from_iterable(glob.glob(w, root_dir=place) or [w] for w in words)
-    return [os.path.normpath(os.path.join(place, x)) for x in found]
+def _named(command: Command, place: str) -> list[str]:
+    """The paths, from place, of command's words and redirections."""
+    words = (*command.words, *command.reads, *command.writes)
+    expanded = (w._replace(text=_expanded(w.text), glob=w.glob and _expanded(w.glob)) for w in words)
+    return [*chain.from_iterable(word_paths(w, place) for w in expanded)]
 
 
 def _printed(line: str, place: str, barred: tuple) -> list[str]:
@@ -119,24 +115,26 @@ def _printed(line: str, place: str, barred: tuple) -> list[str]:
     number>-`, where a search ends the path, or all of it. A path that exists is taken first, then the shortest."""
     cuts = [re.split(end, line, maxsplit=1)[0] for end in (r"\s", ":", r"-\d+-")]
     paths = [os.path.normpath(os.path.join(place, x)) for x in (*cuts, line)]
-    hits = [p for p in paths if _is_barred(p, barred)]
+    hits = [p for p in paths if denied_by(p, barred)]
     return sorted(hits, key=lambda p: (not os.path.lexists(p), len(p)))[:1]
 
 
 def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
     """The barred paths, absolute, that a command item names or that a line of its output begins with;
     from a folder it moves to, only those that exist, as any word or line would make a path there."""
-    # shortcut: a folder reached by two cd's in a row, or given to codex as the command's working folder, which its
-    # events do not show, is not followed; follow it when codex reports it
-    command = _bare(str(item.get("command") or ""))
-    words = _words(command)
-    moves = re.findall(r"\bcd\s+['\"]?([^\s'\";&|()]+)", command)
+    # shortcut: a folder given to codex as the command's working folder, which its events do not show, is not
+    # followed; follow it when codex reports it
+    command = unwrapped(str(item.get("command") or ""))
     top = os.path.abspath(repo)
-    places = [top, *(os.path.join(top, os.path.expanduser(os.path.expandvars(x))) for x in moves)]
+    # as written, a value with blanks or quotes stays in its word; expanded, a `cd` or a wrapper can use it
+    texts = dict.fromkeys((command, _expanded(command)))
+    parsed = [*chain.from_iterable(parse_commands(x, top) for x in texts)]
+    places = dict.fromkeys([top, *(c.folder for c in parsed if c.folder)])
     lines = dict.fromkeys(str(item.get("aggregated_output") or "").splitlines())
     found = []
     for place in places:
-        named = [p for p in _named(words, place) if _is_barred(p, barred) or _is_barred(os.path.realpath(p), barred)]
+        words = chain.from_iterable(_named(c, place) for c in parsed if place in (top, c.folder))
+        named = [p for p in words if denied_by(p, barred) or denied_by(os.path.realpath(p), barred)]
         printed = chain.from_iterable(_printed(line, place, barred) for line in lines)
         found = [*found, *(p for p in (*named, *printed) if place == top or os.path.lexists(p))]
     return found
@@ -181,15 +179,6 @@ def _plus(before, own):
     return before + own if number(before) and number(own) else UNKNOWN
 
 
-def _bare(command: str) -> str:
-    """command without the `<shell> -lc` or `<shell> -c` wrapper codex runs it in."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return command
-    return words[2] if len(words) == 3 and words[1] in ("-lc", "-c") else command
-
-
 def _assistant(block: dict) -> dict:
     return {"type": "assistant", "message": {"role": "assistant", "content": [block]}, "parent_tool_use_id": None}
 
@@ -202,8 +191,10 @@ def _said(kind: str, text: str) -> list[dict]:
 
 
 def _command_started(item: dict) -> list[dict]:
-    key, text = item.get("id"), _bare(str(item.get("command") or ""))
-    return [_assistant({"type": "tool_use", "id": key, "name": "Bash", "input": {"command": text}}),
+    key, run = item.get("id"), str(item.get("command") or "")
+    text = unwrapped(run)  # shell_command keeps the quoting that tells whether the wrapper's shell changed the script
+    use = {"type": "tool_use", "id": key, "name": "Bash", "input": {"command": text}, "shell_command": run}
+    return [_assistant(use),
             {"type": "system", "subtype": "task_started", "task_id": key, "tool_use_id": key, "description": text,
              "task_type": "local_bash", "is_backgrounded": False}]
 
@@ -213,18 +204,17 @@ def _command_done(item: dict) -> list[dict]:
     failed = code != 0 and not (code == 1 and _ends_in_search(item))
     head = f"Exit code {code}\n" if failed and code is not None else ""  # as a failed Bash result begins
     result = {"type": "tool_result", "tool_use_id": key, "content": head + str(item.get("aggregated_output") or ""),
-              "is_error": failed}
+              "is_error": failed, "exit_code": code}
     return [{"type": "user", "message": {"role": "user", "content": [result]}, "parent_tool_use_id": None},
             {"type": "system", "subtype": "task_notification", "task_id": key, "tool_use_id": key,
              "status": "completed"}]
 
 
 def _ends_in_search(item: dict) -> bool:
-    """Whether the item's command ends in rg or grep, whose exit 1 says it found nothing: claude's Bash calls that no
+    """Whether the item's command ends in a search, whose exit 1 says it found nothing: claude's Bash calls that no
     failure either."""
-    ran = stream_reads.commands(_bare(str(item.get("command") or "")))
-    last = stream_reads.bare(ran[-1][0]) if ran else []
-    return bool(last) and os.path.basename(last[0]) in ("rg", "grep")
+    ran = parse_commands(unwrapped(str(item.get("command") or "")), os.sep)
+    return bool(ran) and program(bare(ran[-1].words)) in SEARCHES
 
 
 def _edited(item: dict) -> list[dict]:
@@ -240,7 +230,7 @@ class CodexProc:
     def __init__(self, proc: Proc, folder: str, pair: dict, repo: str, earlier: tuple | None = (0, 0, 0)):
         """repo is where the call runs; earlier is earlier_usage of the call's step."""
         self.proc, self.folder, self.repo = proc, folder, repo
-        self.barred = _barred(pair)
+        self.barred = barred(pair)
         self.denied = ()  # the paths of barred its commands named or printed, absolute, each once
         self.schema = pair.get("json_schema")
         self.prices = (pair["price_in"], pair["price_cached_in"], pair["price_out"])
@@ -250,7 +240,7 @@ class CodexProc:
         self.usage = None  # the thread's running usage of the last completed turn, None until a turn completes
         self.spent = None  # the call's own dollars, None until a turn completes or when its own usage is unknown
         self.notes = []  # (text searched, message) of each error event and stderr line
-        self.sandboxed = ""  # a command's output line telling that the sandbox cannot start
+        self.sandboxed = ""  # a failed command's output line telling that the sandbox cannot start
 
     def lines(self, tick: float):
         with open(os.path.join(self.folder, "codex-events.jsonl"), "w", encoding="utf-8") as raw:
@@ -313,7 +303,9 @@ class CodexProc:
         kind = item.get("type")
         if kind == "command_execution":
             output = str(item.get("aggregated_output") or "")
-            self.sandboxed = self.sandboxed or (output.splitlines()[0] if output.startswith(SANDBOX_FAILS) else "")
+            # a command that succeeded only printed the diagnostic
+            broke = item.get("exit_code") != 0 and output.startswith(SANDBOX_FAILS)
+            self.sandboxed = self.sandboxed or (output.splitlines()[0] if broke else "")
             return _command_done(item)
         if kind == "agent_message":
             self.final = str(item.get("text") or "")

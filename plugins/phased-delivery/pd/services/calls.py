@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from pd.data.agents import AGENTS
 from pd.data.files import load_json, save_json, validate
 from pd.data.settings import load_settings
+from pd.effects.baseline import Baseline
 from pd.effects.models import UNKNOWN, write_inputs
 from pd.effects.sessions import session_log
 from pd.effects.usage import tool_refusal
@@ -20,7 +21,7 @@ from pd.rules.gate import scope
 from pd.rules.load import needs
 from pd.rules.split import choice_line, moved_line, run_tool
 from pd.rules.tiers import highest
-from pd.data.plan import STAGE_FILE, call_schema
+from pd.data.plan import call_schema
 from pd.render.call_report import report_text
 from pd.render.feed import feed_label
 from pd.render.inputs import prompt_inputs
@@ -29,13 +30,16 @@ from pd.services.inputs import call_inputs
 from pd.services.load import by_driver, dimensions
 from pd.services.models import prompt_tokens, stage_load
 from pd.services.split import choose_tool, pin_tool, tool_rows
-from pd.services.run_context import Halt, gated, last_line, phase_number, phase_record, plan_rel, read_stages, restore, say, utc
+from pd.services.run_context import (Halt, claim, gated, guarded, last_line, mark_left, phase_number, phase_record,
+                                     plan_doc, plan_docs, plan_rel, read_stages, record_changed, say, utc)
 
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
                           "test-reviewer"})
+REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records apart, and nothing else
+REVIEWS = ("conformance", "structure", "test-reviewer")  # the kinds whose calls may leave nothing changed
 
 
 def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
@@ -69,12 +73,14 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when
     the caller built it to route the call) on pair: {exit, tokens,
     cost, report (the checked report.json, None for a kind given no schema or a call cut short), feedback?, stderr,
-    edited, folder, started, seconds, session (the attempt session, None with no session), denied (the denied paths
-    it reached), pair (the pair that ran), ...counts}.
+    edited, protected (the paths it changed that its role may not leave, put back; for a conformance or structure
+    review only the plan's and the preexisting ones), folder, started, seconds, session (the attempt session, None
+    with no session), denied (the denied paths it reached), pair (the pair that ran), ...counts}.
 
     A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
     tool is not out, is undone and rerouted, starting a new session if one was requested.
-    Raises Halt stalled, no-tool, or record-changed when the call changed a record."""
+    Raises Halt stalled, no-tool, record-changed when the call changed a record, or build-error: final for a
+    baseline that failed or an edit of unclear ownership, else for a reviser that changed the repository."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
@@ -83,25 +89,27 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     job = {**ask, "inputs": inputs, "reference": reference, "folder": folder,
            "pair": pair | schema | session,
            "record": record, "handoffs": handoffs}
-    present = _plan_files(ctx.plan_dir)
-    marked = _unmarked(ctx) if ask["kind"] in ("prepare", "revise") else {}
+    marked = _unmarked(ctx) if ask["kind"] in REVISERS else {}
     say(choice_line(ask["label"], pair["split"], pair.get("preference")))
     try:
-        (result, timed, job), before = _tries(ctx, job, present)
-        records, briefs = _guard(before, ask["keep_briefs"])
+        (result, timed, job), (records, protected) = _tries(ctx, job)
+    except Halt as h:
+        marked = {} if h.final else marked  # after a final halt only the halt is written
+        raise
     finally:
         _remarked(marked)
-    added = sorted(_plan_files(ctx.plan_dir) - present) if ask["keep_briefs"] else []  # the reviser may add stages
-    restore(ctx, [os.path.relpath(p, ctx.top) for p in added])
     if records:
         raise Halt("record-changed",
                    f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
+    if protected and ask["kind"] in REVISERS:
+        raise Halt("build-error", f"the {ask['label']} call changed files outside the plan, now put back: "
+                                  f"{', '.join(protected)}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     pair = job["pair"]
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
-            "edited": briefs or bool(added), "folder": folder, "session": _session(pair, result, folder), **timed,
-            "denied": result.denied, "pair": pair, **_counts(result),
+            "edited": ask["keep_briefs"] and bool(protected), "protected": protected, "folder": folder,
+            "session": _session(pair, result, folder), **timed, "denied": result.denied, "pair": pair, **_counts(result),
             **_reported(ask, result, folder)}
 
 
@@ -148,36 +156,90 @@ def _reported(ask, result, folder):
     return {"report": output, **({"feedback": output["process"]} if output.get("process") else {})}
 
 
-def _tries(ctx, job, present):
-    """((result, timing, job), the guard's baseline) of the call's last try."""
+def _tries(ctx, job):
+    """((result, timing, job), _settled's answer) of the call's last try; every other try is undone, then recorded."""
     folder = job["folder"]
-    before, stalls, refusals = _plan_docs(ctx.plan_dir), 0, 0
+    stalls = refusals = 0
     earlier = 0  # the stalls on the tools the call has left
     while True:
         os.makedirs(folder)
-        result, timed = _one(ctx, job)
+        (result, timed), taken = _baselined(ctx, job)
         pair = job["pair"]
         refusal = refused(ctx, pair["tool"], result.exit, folder, stalls - earlier)
         verdict = call_verdict(result.exit, stalls - earlier, result.exit == 10, refusal)
         if verdict == "done":
-            return (result, timed, job), before
-        _undo(ctx, before, present)
+            return (result, timed, job), _settled(ctx, job, taken)
+        guarded(taken["baseline"].restore)
+        taken["baseline"].close()
+        mark_left(ctx)
         if verdict == "moved":
             refusals, earlier = refusals + 1, stalls
             os.rename(folder, f"{folder}.rejected-{refusals}")  # kept beside the rerun's folder
             why = f"{job['label']}: {pair['tool']} {refusal['reason']}"
             record_charged(ctx, "moved", pair, {"exit": result.exit, "tokens": result.tokens, "cost": result.cost,
                                                "why": why, **timed, **_counts(result)}, {})
-            before = _plan_docs(ctx.plan_dir)
             job = _moved_job(ctx, job, refusal)
             continue
-        # recorded after the undo, which puts the plan's files back as they were
         record_charged(ctx, job["what"], job["pair"], {"exit": result.exit, "tokens": UNKNOWN, "cost": UNKNOWN,
                                                        **timed, **_counts(result)}, job["flags"])
-        before = _plan_docs(ctx.plan_dir)  # the guard's baseline now holds that record
         _stall_halt(job, verdict, stalls - earlier)
         stalls += 1
         os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
+
+
+def _baselined(ctx, job):
+    """(_one's answer, {baseline, docs, preexisting}) of one try: the baseline, the plan's documents and the user's
+    paths as they were before it."""
+    claim(ctx)  # first: it may write into phase.json
+    taken = {"docs": plan_docs(ctx.plan_dir), "preexisting": phase_record(ctx).get("preexisting", []),
+             "baseline": guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work])}
+    try:
+        return _one(ctx, job), taken
+    except BaseException:  # an interrupted call too leaves nothing behind
+        guarded(taken["baseline"].restore)
+        taken["baseline"].close()
+        raise
+
+
+def _settled(ctx, job, taken):
+    """Put back what the completed call's role may not leave changed: (whether it changed a record, the paths call
+    gives as protected)."""
+    docs, baseline = taken["docs"], taken["baseline"]
+    changed = guarded(baseline.changed)
+    after = {p: plan_doc(p) for p in docs}
+    recorded = [os.path.relpath(p, ctx.top) for p, old in docs.items()
+                if after[p] is not None and {**after[p], "record": old["record"]} == old]
+    undo, protected = _unowned(ctx, job["kind"], (changed, recorded, taken["preexisting"]))
+    if undo:
+        say(f"{job['label']}: changed what it may not, putting back: {', '.join(undo)}")
+        guarded(baseline.restore, None if undo == changed else undo)
+    baseline.close()
+    if job["kind"] in REVISERS:
+        _keep_records(docs, after)
+    mark_left(ctx)
+    return any(record_changed(old["record"], after[p]) for p, old in docs.items()), protected
+
+
+def _unowned(ctx, kind, paths):
+    """(the paths a completed call of kind may not leave changed, those of them that reject its answer), from paths:
+    the changed ones, the plan files changed in their record alone, and the preexisting ones."""
+    changed, recorded, preexisting = paths
+    outside = scope(changed, {"files": []}, False, [], plan_rel(ctx))[0]
+    if kind in REVISERS:
+        return outside, outside
+    if kind == "test-reviewer":
+        return changed, changed
+    users = [p.rstrip("/") for p in preexisting]
+    own = [p for p in changed if p not in outside or p in users]
+    return (changed, own) if kind in REVIEWS else (own, [p for p in own if p not in recorded])
+
+
+def _keep_records(docs, after):
+    """Put back the records a reviser's call changed in docs, and each document it removed or broke."""
+    for p, old in docs.items():
+        right = old if after[p] is None else {**after[p], "record": old["record"]}
+        if right != after[p]:
+            save_json(p, right)
 
 
 def _moved_job(ctx, job, refusal):
@@ -356,7 +418,8 @@ def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found
     held = run_tool(attempts[-1]) if attempts else None
     text = "\n".join(inputs)
     load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
-    request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
+    request = {**steps, "work": f"{phase_number(ctx)}:{sid}", "change_lines": load["dims"]["change_lines"],
+               "prompt_tokens": prompt_tokens(text)}
     return {**route(ctx, "build", load["needs"], request, held=held), "load": load}
 
 
@@ -371,19 +434,22 @@ def premium_pair(ctx) -> dict | None:
     revise of the phase ran on that pair; Fable within its weekly room."""
     if not load_settings(ctx.top, ctx.plan_dir)["premium_reviser"]:
         return None
-    pair = route(ctx, "top", {}, {})
+    pair = route(ctx, "top", {}, {"work": phase_number(ctx)})
     runs = phase_record(ctx).get("runs", [])
     used = any(x["stage"] == "revise" and (x["model"], x["effort"]) == (pair["model"], pair["effort"]) for x in runs)
     return None if used else pair
 
 
 def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> dict:
-    """Choose the call's tool and route its work, keeping the original request for rerouting."""
+    """Choose the call's tool and route it, keeping the original request for rerouting; steps["work"] is required."""
     routed_role = rules.ROUTED_AS.get(role, role)
     pin = steps.get("pinned")
     configured = pin if steps.get("pin_from", "build.json") == "build.json" else None
     preference = _preference(ctx, routed_role, configured)
-    tool, split = choose_tool(ctx, routed_role, configured, held)
+    try:
+        tool, split = choose_tool(ctx, routed_role, configured, held, steps["work"])
+    finally:
+        claim(ctx)  # the user may have edited during a wait, and a restore to HEAD may come before the next call
     pin_on = preference[1] if configured else held
     routed_steps = steps
     if pin and tool != pin_on:
@@ -394,26 +460,18 @@ def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> 
 
 def _preference(ctx, role, pin):
     if pin is not None:
-        key = PIN_KEYS[role]
-        tool = pin_tool(tool_rows(ctx), pin)
-        if tool is None:
+        key, rows = PIN_KEYS[role], tool_rows(ctx)
+        tool = pin_tool(rows, pin)
+        if tool is None and any(rows.values()):  # with no row at all, the tool choice halts with the fixes
             raise Halt("build-error", f"route: {key} {pin!r} is not an offered row")
         return key, tool
     tool = ctx.settings.get("build_tool") if role == "build" else None
     return ("build_tool", tool) if tool else None
 
 
-def _undo(ctx, before, present):
-    """Put the plan's documents back as they were before the call and remove what it changed in the repository."""
-    for p, doc in before.items():
-        save_json(p, doc)
-    restore(ctx, [os.path.relpath(p, ctx.top) for p in sorted(_plan_files(ctx.plan_dir) - present)])
-    restore(ctx)
-
-
 def _unmarked(ctx):
     """Take brief_by off every stage of the phase for a model call that may rewrite briefs: {path: the brief
-    that held it}. This happens before the call and not in _guard after it (D10): the reviser runs plan-check on the
+    that held it}. This happens before the call and not after it (D10): the reviser runs plan-check on the
     phase during its call, and with the mark still on disk that check would judge a rewritten brief as the driver's
     and disagree with the driver's check after the call."""
     marked = {}
@@ -428,67 +486,9 @@ def _unmarked(ctx):
 def _remarked(marked):
     """Put brief_by back on each stage of marked whose brief the call left as it was."""
     for path, brief in marked.items():
-        stage = _doc(path)
+        stage = plan_doc(path)
         if stage is not None and stage.get("brief") == brief:
             save_json(path, {**stage, "record": {**stage["record"], "brief_by": "driver"}})
-
-
-def _guard(before, keep_briefs):
-    """Undo what a model call may not change in the plan: (a record changed, a brief changed and was restored).
-
-    keep_briefs keeps the briefs as they were (a builder), else as the call left them (the reviser)."""
-    after = {p: _doc(p) for p in before}
-    for p, old in before.items():
-        new = after[p]
-        right = old if new is None or keep_briefs else {**new, "record": old["record"]}
-        if right != new:
-            save_json(p, right)
-    records = any(_record_changed(old["record"], after[p]) for p, old in before.items())
-    briefs = keep_briefs and any(after[p] is not None and after[p].get("brief") != old["brief"]
-                                 for p, old in before.items())
-    return records, briefs
-
-
-def _record_changed(old: dict, doc: dict | None) -> bool:
-    """Whether doc, the plan file after the call (None: gone or unreadable), holds a record other than old, a stage
-    record's items[].answer apart."""
-    return doc is None or _unanswered(doc.get("record")) != _unanswered(old)
-
-
-def _unanswered(record):
-    items = record.get("items") if isinstance(record, dict) else None
-    if not isinstance(items, list):
-        return record
-    return {**record, "items": [{k: v for k, v in i.items() if k != "answer"} if isinstance(i, dict) else i
-                                for i in items]}
-
-
-def _doc(path):
-    try:
-        doc = load_json(path)
-    except ValueError:  # load_json raises ValueError for a missing file too
-        return None
-    return doc if isinstance(doc, dict) else None
-
-
-def _plan_docs(plan_dir):
-    """{path: content} of every phase.json and stage file of the plan."""
-    dirs = [os.path.join(plan_dir, ph["dir"]) for ph in load_json(os.path.join(plan_dir, "plan.json"))["phases"]]
-    docs = {}
-    for d in dirs:
-        names = ["phase.json", *sorted(filter(STAGE_FILE.fullmatch, os.listdir(d)))]
-        docs.update({os.path.join(d, n): load_json(os.path.join(d, n)) for n in names})
-    return docs
-
-
-def _plan_files(plan_dir):
-    """Every file under the plan folder but the driver's logs under runs/."""
-    runs = os.path.join(plan_dir, "runs")
-    found = set()
-    for d, _, names in os.walk(plan_dir):
-        if not (d + "/").startswith(runs + "/"):
-            found |= {os.path.join(d, n) for n in names}
-    return found
 
 
 def _counts(result):

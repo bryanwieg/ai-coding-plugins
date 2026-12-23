@@ -127,6 +127,8 @@
                 "figures": {"type": "object", "additionalProperties": false, "required": ["claude-code", "codex"],
                   "properties": {"claude-code": {"type": ["number", "null"]}, "codex": {"type": ["number", "null"]}}},
                 "override": {"type": "boolean"}, "kept": {"type": "boolean"},
+                "tie": {"type": "string", "pattern": "^[a-z-]+(:[^:]+)*$",
+                  "description": "The exchange key, role then work, present only when the final tie rule decided."},
                 "unavailable": {"anyOf": [
                   {"enum": [null, "off", "not-installed", "signed-out", "cannot-run", "exhausted", "at-limit", "sandbox", "no-row"]},
                   {"type": "object", "additionalProperties": false, "properties": {

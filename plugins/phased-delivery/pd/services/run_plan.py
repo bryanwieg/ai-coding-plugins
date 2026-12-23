@@ -22,13 +22,14 @@ from pd.services.calls import reroute, route
 from pd.services.inputs import conventions_line
 from pd.services.load import context_lines
 from pd.services.plan_check import check, check_outline_phase, check_plan
-from pd.services.plan_revise import amend_run, answer_lines, answered, call_args, items_call, plan_docs, reviewed
+from pd.services.plan_revise import (amend_run, answer_lines, answered, call_args, check_reads, items_call,
+                                     plan_docs, reviewed)
 from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
                                        resumable, stamp_runs)
-from pd.services.planner_call import LAYER_ROLES, planner_call
+from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, plan_rel, say, utc
-from pd.services.run_phase import configured, load_json, save_json, set_halt
+from pd.services.run_phase import configured, end_final, load_json, save_json, set_halt
 
 PLANNED, HALTED = 0, 10
 KEPT_SECONDS = 3600  # D10: a kept session older than this is removed when a run starts
@@ -75,6 +76,8 @@ def _loop(ctx):
 
 
 def _state(ctx, last):
+    if last and last.get("halt"):  # decided from last alone: after a final halt a record may be unreadable
+        return PlanState(None, {}, {}, last, ctx.args.size, ctx.settings, ctx.clock.now(), {})
     plan = read_json(ctx.plan_dir, "plan.json")
     return PlanState(plan, phase_stages(ctx.plan_dir, plan), read_planning(ctx.plan_dir), last, ctx.args.size,
                      ctx.settings, ctx.clock.now(), plan_hashes(ctx.plan_dir, plan_docs(ctx)))
@@ -83,30 +86,28 @@ def _state(ctx, last):
 def _carry(ctx, action):
     """What carrying out action found, a Halt raised in it as {halt}."""
     try:
-        found = _final_check(ctx) if action.kind == "finish" else _call(ctx, action)
+        return _final_check(ctx) if action.kind == "finish" else _call(ctx, action)
     except Halt as h:
         return {"halt": {"reason": h.reason, "detail": h.detail}}
-    return found
 
 
 def _call(ctx, action):
     """Carry out a planning action and stamp its runs after the last write."""
     a, held = call_args(ctx, action.args), len(read_planning(ctx.plan_dir)["runs"])
     pair = _pair(ctx, a)
-    try:
+    with unless_final(ctx, lambda: stamp_runs(ctx.plan_dir, plan_docs(ctx), held, a.get("step_up"))):
         while True:
             found = _step(ctx, a, pair)
             if "restart" not in found and found.get("result") != "moved":
                 return {"pair": pair, **found}
             again = found.get("restart") or reroute(ctx, found["label"], found.get("pair", pair), found["refusal"])
             pair, a = again, {**a, "restart_draft": True}
-    finally:
-        stamp_runs(ctx.plan_dir, plan_docs(ctx), held, a.get("step_up"))
 
 
 def _step(ctx, a, pair):
     """Run the layer's step with the input for its session and gate the result."""
     layer, phase = a["layer"], a["phase"]
+    check_reads(ctx, a, pair["tool"])
     other_tool = a.get("restart_draft") or ("resume" in a and run_tool(a["resume"]) != pair["tool"])
     after = None if other_tool else resumable(ctx.plan_dir, ctx.models.config, a)
     step = a.get("step") or ("retry" if a.get("retry") else "draft")
@@ -144,8 +145,7 @@ def _requested(ctx, phase, res):
 
 
 def _list_files(ctx, phase, asked):
-    """Add each asked path phase's files lack to them in plan.json: True when that plan passes its own check, else
-    plan.json is as it was."""
+    """Add the asked paths phase's files lack to plan.json: True when it passes its check, else it is as it was."""
     path = os.path.join(ctx.plan_dir, "plan.json")
     held = load_json(path)
     save_json(path, {**held, "phases": [_with_asked(ph, asked) if ph["phase"] == phase else ph
@@ -233,18 +233,18 @@ def _pair(ctx, a):
     at its pick with up 0; a step-up try's one step up from the pick it leaves, or the top role's when that gives the
     pick again or the pick is premium (D2)."""
     layer, phase, held = a["layer"], a["phase"], a.get("resume") or a.get("step_up") or {}
-    role, needs, left = LAYER_ROLES[layer], _needs(ctx, layer, phase), held.get("from")
+    role, needs, work = LAYER_ROLES[layer], _needs(ctx, layer, phase), ":".join(x for x in (layer, phase) if x)
+    left, tool = held.get("from"), held.get("tool")
     pin = held.get("pick") or left or ctx.settings.get(PINS.get(layer, ""))
     source = "step-up" if left else "build.json"
     if held.get("pick"):
         source = "session"
-    steps = {"up": 0 if "resume" in a else a["up"], **({"pinned": pin, "pin_from": source} if pin else {})}
-    tool = held.get("tool")
+    steps = {"work": work, "up": 0 if "resume" in a else a["up"], **({"pinned": pin, "pin_from": source} if pin else {})}
     pair = route(ctx, role, needs, steps, held=tool)
     if left and pair["tool"] == tool and (
-        pair["name"] == left or route(ctx, role, needs, {"pinned": left}, held=tool)["premium"]
+        pair["name"] == left or route(ctx, role, needs, {"work": work, "pinned": left}, held=tool)["premium"]
     ):
-        role, pair = "top", route(ctx, "top", None, {}, held=tool)
+        role, pair = "top", route(ctx, "top", None, {"work": work}, held=tool)
     say(f"{' '.join(x for x in (layer, phase) if x)}: role {role}, up {steps['up']}, {pair['name']}: {pair['why']}")
     if "step_up" in a:
         label = feed_label("-".join(x for x in (layer, phase) if x), None, pair["model"], pair["effort"])
@@ -471,8 +471,7 @@ def _noted(ctx, phase, brief):
 
 
 def _standalone(note, decisions):
-    """note with each plan.json decision id a reviewer cited replaced by the decision's text: a phase file stands
-    alone, and plan-check refuses the ids in it."""
+    """note with each cited plan.json decision id replaced by its text: a phase file stands alone, without ids."""
     return PLAN_IDS.sub(lambda m: f"the decision \"{decisions[m[0]]}\"" if m[0] in decisions else m[0], note)
 
 
@@ -482,8 +481,7 @@ def _save_planning(ctx, doc):
 
 def _save_halt(ctx, halt):
     """Raise halt in planning.json, or with None clear it, closing the open entry of its halts history."""
-    held = set_halt({"record": read_planning(ctx.plan_dir)}, halt, utc(ctx.clock.now()))["record"]
-    _save_planning(ctx, held)
+    _save_planning(ctx, set_halt({"record": read_planning(ctx.plan_dir)}, halt, utc(ctx.clock.now()))["record"])
 
 
 def _end(ctx, action):
@@ -491,6 +489,8 @@ def _end(ctx, action):
     a = action.args
     halt = {k: a[k] for k in ("step", "stage", "reason", "detail", "next", "layer", "phase")} \
         if action.kind == "halt" else None
+    if ctx.final:
+        return end_final(halt, lambda: _save_halt(ctx, halt), lambda: planning_report(ctx.plan_dir))
     if halt:
         if "questions" in a:
             save_json(os.path.join(ctx.plan_dir, "questions.json"),

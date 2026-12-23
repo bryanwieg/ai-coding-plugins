@@ -1,16 +1,18 @@
 """One planning call: a claude -p call with its layer's guide as its system prompt and the layer's JSON schema,
-on read-only tools, its repository changes outside the plan folder undone."""
+on read-only tools, every change it leaves in the repository or the plan folder undone."""
 
+import contextlib
 import os
 
 from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
+from pd.effects import codex
+from pd.effects.baseline import Baseline
 from pd.effects.commands import write
 from pd.rules.driver import call_verdict
-from pd.rules.gate import scope
 from pd.rules.split import choice_line
 from pd.render.feed import feed_label
 from pd.services.calls import call_folder, call_limits, following, refused
-from pd.services.run_context import Halt, plan_rel, restore, say, utc
+from pd.services.run_context import Halt, guarded, say, utc
 from pd.services.run_phase import load_json, save_json
 
 # D7: planning only, by its tools: the call reads the repository and the driver writes the plan JSON
@@ -36,6 +38,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     Every change the call leaves in the repository or the plan folder is undone and rejects it, as does each denied
     path a codex call reached; outside holds both, denied the latter. A first stall reruns; a second is a
     refusal while the other tool is not out, else it raises Halt stalled. Each try is appended to planning.json, its gate and findings None for the driver's gate to fill.
+    A try whose baseline cannot be taken or put back raises a final Halt build-error and appends no run.
 
     A call its tool refused is not rerun: its folder is kept as <folder>.rejected-1, its changes undone without
     rejecting it, and its result `moved` comes with label (the call's label) and refusal (tool_refusal's answer).
@@ -52,10 +55,10 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     job = {"ask": ask, "step": step, "label": label, "folder": folder,
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
-                    "deny_reads": _denied(ctx), **_denied_files(ctx), "session": begun}}
+                    **_deny_rules(ctx), "session": begun}}
     say(choice_line(label, pair["split"], pair.get("preference")))
     result, tried = _tries(ctx, job)
-    outside = sorted([*tried["outside"], *result.denied])
+    outside = [*tried["outside"], *result.denied]
     kept, refusal = tried["folder"], tried["refusal"]
     if refusal:
         verdict = "moved"
@@ -80,19 +83,28 @@ def _exchange(after):
         return f.read().strip() or None
 
 
-def _denied(ctx):
-    """The folders a planning call may not read: this run's call folders, in the work folder, which a --work option
-    may put outside runs/, every run's under the plan folder's runs/, then the kept layer sessions. The run's
-    claude-config, where Claude Code saves oversized tool results for the call to read, stays readable."""
+def denied_reads(ctx, tool: str) -> tuple[list[str], list[str]]:
+    """(folder globs, file globs) that a planning call of tool may not read."""
+    rules = _deny_rules(ctx)
+    if tool == "codex":
+        return codex.barred(rules)
+    return rules["deny_reads"], rules.get("deny_files", [])
+
+
+def _deny_rules(ctx):
+    """The pair's deny_reads and deny_files.
+
+    deny_reads are the folders a planning call may not read: this run's call folders, in the work folder, which a
+    --work option may put outside runs/, every run's under the plan folder's runs/, then the kept layer sessions. The
+    run's claude-config, where Claude Code saves oversized tool results for the call to read, stays readable.
+
+    deny_files are the transcripts in that config folder, none when no config is set; the <session id>/ folders beside
+    them, which hold the call's own saved tool results, stay readable."""
     runs = os.path.join(ctx.plan_dir, "runs")
-    return list(dict.fromkeys([*_forms([(ctx.work, "[0-9]*"), (runs, "*/*/[0-9]*")]), *_forms([(runs, "sessions")])]))
-
-
-def _denied_files(ctx):
-    """The pair's deny_files: the transcripts in the run's config folder, none when no config is set; the
-    <session id>/ folders beside them, which hold the call's own saved tool results, stay readable."""
+    folders = [*_forms([(ctx.work, "[0-9]*"), (runs, "*/*/[0-9]*")]), *_forms([(runs, "sessions")])]
     config = ctx.models.config
-    return {"deny_files": _forms([(config, os.path.join("projects", "*", "*.jsonl"))])} if config else {}
+    files = {"deny_files": _forms([(config, os.path.join("projects", "*", "*.jsonl"))])} if config else {}
+    return {"deny_reads": list(dict.fromkeys(folders)), **files}
 
 
 def _forms(folders):
@@ -108,10 +120,8 @@ def _tries(ctx, job):
     folder = job["folder"]
     stalls = 0
     while True:
-        before = set(ctx.git.changed_paths()), _plan_files(ctx.plan_dir)
         os.makedirs(folder)
-        result, timed = _one(ctx, job)
-        outside = _undo(ctx, before)
+        (result, timed), outside = undone(ctx, lambda: _one(ctx, job))
         refusal = refused(ctx, job["pair"]["tool"], result.exit, folder, stalls)
         verdict = call_verdict(result.exit, stalls, result.exit == 10, refusal)
         if verdict == "done":
@@ -138,37 +148,30 @@ def _one(ctx, job):
     return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
 
 
-def _undo(ctx, before):
-    """Restore the repository paths clean before the try and put the plan folder's files back; the paths changed,
-    relative to the repository, sorted."""
-    clean_before, plan_before = before
-    changed = [p for p in ctx.git.changed_paths() if p not in clean_before]
-    outside = scope(changed, {"files": []}, False, False, plan_rel(ctx))[0]
-    restore(ctx, outside)
-    plan_now = _plan_files(ctx.plan_dir)
-    for path in plan_now.keys() - plan_before.keys():
-        os.remove(path)
-    put_back = [p for p, data in plan_before.items() if plan_now.get(p) != data]
-    for path in put_back:
-        with open(path, "wb") as f:
-            f.write(plan_before[path])
-    undone = [*(plan_now.keys() - plan_before.keys()), *put_back]
-    return sorted(outside + [os.path.relpath(p, ctx.top) for p in undone])
+def undone(ctx, run) -> tuple:
+    """(run()'s result, the paths it changed), each change it left in ctx's repository and plan folder put back.
+    A baseline that cannot be taken, compared or put back raises a final Halt build-error."""
+    baseline = guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work])
+    try:
+        result = run()
+    finally:
+        changed = guarded(baseline.changed)
+        guarded(baseline.restore)
+        baseline.close()
+    return result, changed
 
 
-def _plan_files(plan_dir):
-    """{path: bytes} of every file under the plan folder but the driver's logs under runs/."""
-    runs = os.path.join(plan_dir, "runs")
-    paths = []
-    for d, _, names in os.walk(plan_dir):
-        if not (d + "/").startswith(runs + "/"):
-            paths += [os.path.join(d, n) for n in names]
-    return {p: _bytes(p) for p in paths}
-
-
-def _bytes(path):
-    with open(path, "rb") as f:
-        return f.read()
+@contextlib.contextmanager
+def unless_final(ctx, write_after):
+    """Call write_after() on leaving the block, but not after a final halt, which ctx.final then records."""
+    try:
+        yield
+    except Halt as h:
+        ctx.final = h.final
+        raise
+    finally:
+        if not ctx.final:
+            write_after()
 
 
 def _verdict(result, layer, step, kept=False):

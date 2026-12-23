@@ -67,8 +67,7 @@ class Gate:
         now, rec = self.git.changed_paths(), pj["record"]
         if pinned_start(rec, stages.values()):
             # resume: keep paths changed since the last run, so a restore never deletes or reverts them
-            known = set(rec["preexisting"]).union(*map(_brief_files, stages.values()))
-            new = self._outside(now, known)[0]
+            new = self._outside(now, set(rec["preexisting"]).union(*map(_brief_files, stages.values())))[0]
             if new:
                 self._save_phase(pj, preexisting=rec["preexisting"] + new)
             return
@@ -80,6 +79,18 @@ class Gate:
         if dirty:
             raise Refused(dirty, 1)
         self._save_phase(pj, start_commit=self.git.head(), preexisting=now)
+
+    def claim(self, paths: list[str], left: list[str]) -> list[str]:
+        """Add the user's paths to preexisting; when any is a file of a stage not done or one of left, only return those."""
+        pj, stages, problems = self._checked()
+        if pj is None:
+            raise Refused(problems, 2)
+        new = self._outside(paths, pj["record"]["preexisting"])[0]
+        unbuilt = set().union(*(_brief_files(s) for s in stages.values() if stage_status(s) != "done"))
+        unclear = [p for p in new if p in unbuilt or p in left]
+        if new and not unclear:
+            self._save_phase(pj, preexisting=pj["record"]["preexisting"] + new)
+        return unclear
 
     def record(self, args, on_checks) -> dict:
         """Log an attempt, or a review, prepare or revise run, from args (record's options); gate an attempt,

@@ -9,7 +9,8 @@ from pd.data.plan import is_test
 TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+(test_\w+)|^func[ \t]+(Test\w+)", re.MULTILINE)
 
 
-def _is_cache(path: str) -> bool:
+def is_cache(path: str) -> bool:
+    """Whether path is a Python or pytest cache file, which neither the gate nor the baseline counts as a change."""
     parts = path.split("/")
     return "__pycache__" in parts or ".pytest_cache" in parts or path.endswith(".pyc")
 
@@ -22,7 +23,7 @@ def scope(changed: list[str], brief: dict, fix: bool, fix_tests: list[str], plan
     """(outside, tests_outside): the changed paths the stage may not touch, and the test paths among them
     a fix with fix_tests, the test paths it may change outside brief, takes instead; caches and the plan folder at plan_rel are never outside."""
     allowed = {f["path"] for f in brief["files"]}
-    outside = [p for p in changed if p not in allowed and not _is_cache(p) and not _in_dir(p, plan_rel)]
+    outside = [p for p in changed if p not in allowed and not is_cache(p) and not _in_dir(p, plan_rel)]
     tests = [p for p in outside if p in fix_tests] if fix and fix_tests else []
     return [p for p in outside if p not in tests], tests
 

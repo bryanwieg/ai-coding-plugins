@@ -170,7 +170,9 @@ the matching need; no need is capped.
   otherwise. The effort follows thinking: high at 3 or more, else medium.
   On the shipped table, needs `0,0,1`, `1,0,1`, `1,1,3`, `2,2,2` and
   `2,2,3` (comprehension, context, thinking) give step 0's row,
-  step 1 medium, step 1 high, step 2 medium and step 2 high. A step-0 pick
+  step 1 medium, step 1 high, step 2 medium and step 2 high; Codex's step 1 is
+  rated for every need, so there the last two give step 1 medium and high, and
+  so for each role below that names step 2. A step-0 pick
   takes the tool's fast row while the week has room (below).
   `--up N` steps N times from there, effort first: a medium pick takes
   the same model step's high row, a high pick the next model step's high
@@ -258,9 +260,9 @@ stronger as it rises; premium rows carry none (`null`) and are reached only
 by the `top` role and the premium step. A step holds a row per effort. On the
 shipped table each tool has one row at step 0, rated `{0,0,1}`
 (comprehension, context, thinking), and a medium and a high row at step 1,
-`{1,1,2}` and `{1,1,5}`, and at step 2, `{2,2,2}` and `{2,2,5}`. Codex also
-has step 3, rated as step 2 and dearer, so only the `top` role and steps up
-reach it.
+and at step 2, `{2,2,2}` and `{2,2,5}`. Step 1 is rated `{1,1,2}` and
+`{1,1,5}` for Claude, and as step 2 for Codex, whose step 2 is dearer, so only
+the `top` role and steps up reach it.
 A step's high row is its row rated highest in thinking.
 
 **The fast row's weekly switch.** A tool's row flagged `fast` (on the
@@ -292,10 +294,11 @@ A `thinking` line names the concerns that hold in the order above;
 `untested` is named last, whether from empty checks or an untested edited
 file.
 It also finds the one routing candidate, `top-step`, which holds for a stage
-whose needs put its build at model step 2 (comprehension or context 2).
-Candidates and items follow from the model step, which equal needs put at the
-same number on either tool, so they are the same whichever tools the plan
-folder offers.
+with a comprehension or context need of 2.
+Candidates and items follow from the needs and from whether the build pick is
+above step 0, which equal needs decide alike on either tool, so they are the
+same whichever tools the plan folder offers. Only the step number a candidate's
+item names can differ: it is that of the first tool in the file.
 
 In a format-3 plan, on a stage above model step 0 that is not done and is in
 the checked scope (`--phase`), each candidate that holds needs an
@@ -367,8 +370,13 @@ python3 scripts/select-models.py <plan>/models-available.json --out <plan>/model
 `available` adds an entry, built from the table's rows, for each tool the
 file lacks, so a tool's rows are offered without a session of that tool
 listing them. Its `tool_version` is what the tool's `--version` prints (`unknown`
-when the tool cannot run) and its `looked_up_from` names the table. A tool
-with no entry offers no row.
+when the tool cannot run or is switched off by `AI_CLAUDE=off` or
+`AI_CODEX=off`, which also keeps its command from starting) and its
+`looked_up_from` names the table. A tool with no entry offers no row.
+
+A driver that finds no usable row for a tool gives these two commands with
+their real paths as its fix, `available` only for a missing entry, since it
+keeps existing entries; see "When a tool is out" in [codex.md](codex.md).
 
 What the code enforces, so the agent does not:
 
