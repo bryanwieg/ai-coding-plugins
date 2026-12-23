@@ -137,6 +137,8 @@ def not_required(rule):
 
 
 STAGE = {"id": "01.1", "brief": {"title": "t", "tests": [{"test": "t", "why_unit": None}]}}
+FINDING = {"type": "issue", "when": "now", "phase": "01", "stage": None, "files": ["app/views.py"],
+           "evidence": "evidence", "recommendation": "recommendation"}
 ANSWERED = [  # layer, codex's answer with null for what it leaves out, the answer as accepted
     ("plan", {"plan": {"goal": "g", "outcomes": [{"id": "O1", "phase": None}], "docs": None}, "reader_answers": None,
               "finding_answers": None, "questions": None},
@@ -146,8 +148,8 @@ ANSWERED = [  # layer, codex's answer with null for what it leaves out, the answ
      {"phase": {"role": "r"}, "stages": [{"id": "01.1", "brief": {"title": "t", "tests": [{"test": "t"}]}}]}),
     ("brief", {"brief": {"title": "t", "kind": None, "model_basis": None}, "item_answers": None, "questions": None},
      {"brief": {"title": "t"}}),
-    ("architecture", {"findings": [], "verdicts": None}, {"findings": []}),
-    ("outline-review", {"findings": [], "verdicts": None}, {"findings": []}),
+    ("architecture", {"findings": [FINDING], "verdicts": None}, {"findings": [FINDING]}),
+    ("outline-review", {"findings": [FINDING], "verdicts": None}, {"findings": [FINDING]}),
 ]
 
 
