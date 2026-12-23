@@ -23,8 +23,9 @@ from the repository root, or `""` for none. `build.json` may also hold
 stage, where that stage's builds and fixes start the ladder instead of the
 needs' pick (a premium pin applies only while the premium cap has room, else
 the ladder starts at the top standard row); a `stage_pairs` that is not an object of strings is a
-`build.json` error. `build.json` may also hold `test_limit`, an integer above 0
-(default 3): the most tests the phase's test step may write; and `test_command`,
+`build.json` error. `build.json` may also hold `test_limit`, an integer above 0:
+the most new test cases a phase may have, one allowance that its `tests` stages
+and its test step share (default 2, and 2 for any higher value); and `test_command`,
 a string: a command run through `sh -c` from the repository root, with the new
 tests' `file::name` ids appended, each shell-quoted (such as
 `cd app && python -m pytest -q -p no:cacheprovider`); unset, no new test is run; and `test_review`, a boolean (default true): false
@@ -286,13 +287,40 @@ parallel. For each:
      driver runs the reviser on the blamed stage's phase, with the check
      and the blamed commit as the problem (a halt `revise-capped` if it
      leaves the plan unchanged), then builds the stage again;
-   - failed: the paths outside the stage are restored and the stage is
-     routed again, on the same pick until its third failure;
+   - failed: the stage is routed again, on the same pick until its third
+     failure, and the retry gets the failed try's diff (`failed.patch` in
+     its call folder) as its `Failed try's diff` input. After a failed check
+     or a measured finding the try's edits stay in the tree. An attempt
+     refused before any check runs has all its uncommitted edits restored
+     first, those in the stage's own files included; `preexisting` paths,
+     plan files and caches are kept. It is refused for paths outside the
+     stage and for the test cases its call added. The gate counts the cases
+     pytest collects, parametrized rows included, and one per Go test
+     function, in the tree as it stood before the call and as the call left
+     it; cases under the plan folder do not count. Besides the outside
+     paths, the `why`, also in the feed line, is one of:
+     - `adds <n> test cases, builder may add 0: <path::name (count), ...>`,
+       or `fixer`: only a build, or a reopened stage's rebuild, of a stage of
+       kind `tests` may add cases;
+     - `adds <n> test cases, an unlisted test may add 0: ...`: such a build
+       may add cases only of the tests its brief lists with action `writes`;
+     - `adds <n> test cases, <phase folder> may add <limit>: ...`: such a
+       build added a case, and the phase's new cases since `start_commit`
+       that still exist are more than its limit, `test_limit` or 2, the
+       lower;
+     - `changes non-test files: <paths>`: a stage of kind `tests` changed
+       them;
+     - `test cases not counted: <reason>`: the tree the call left cannot be
+       collected or, when a `tests` stage adds a listed case, not without the
+       `preexisting` paths, which its commit leaves out. When the tree before
+       the call or an earlier commit of the phase cannot, nothing is recorded
+       and the driver halts `build-error`;
    - budget stop: the first of a stage at its revision runs the reviser,
      which may split an `internals` stage (revise-guide.md); if it leaves
      the brief unchanged the stage is routed again one step down, and if it
      revises it the new revision is built. A later budget stop at the same
-     revision is restored and routed again;
+     revision is routed again. After every budget stop the edits are
+     restored as after a refused attempt, and the next build gets no diff;
    - stalled (exit 7: no progress for
      `CLAUDE_BUILD_STALL` seconds while the model worked or a command ran):
      the call's folder is kept as `NN-label.stalled-K`, its edits are
@@ -516,8 +544,11 @@ one line per event.
 ## Test step
 
 After the last stage commit and before review round 1, the driver makes one
-capped `test-writer` call ([test-writer.md](test-writer.md)) that writes at
-most `test_limit` tests from the phase's outcomes and diff. Tests are
+capped `test-writer` call ([test-writer.md](test-writer.md)) that writes tests
+from the phase's outcomes and diff. Its `Test limit` input is the number of
+cases, each parametrized row one, that its tests may hold in all: `test_limit`
+less the new cases since `start_commit` of the phase's other commits that still
+exist. With none left, no writer or reviewer call is made. Tests are
 optional: no phase requires one of the step's own. A test a `tests` stage
 wrote is required by the plan: the writer counts the outcomes those stages
 cover as covered and writes no test for them, the inputs of the writer and the
@@ -529,7 +560,18 @@ passes its value rules, and the test reviewer may give every new test
 `remove`; a phase that ends with no new test is built as any other, and its
 report lists each outcome without a test with the reason. Its report is
 checked and sent back once to the resumed session, or to a new one told which
-tests the tree holds when the call goes to the other tool; a call that changes a
+tests the tree holds when the call goes to the other tool. That check also
+refuses, and a second failure undoes and rejects the call for:
+
+- `adds <n> test cases, a test that existed or that the writer did not define may add 0: <path::name (count), ...>`:
+  it gave an existing test more cases, an inherited one it overrides included,
+  or added a case that no test function it wrote defines;
+- `adds <n> test cases, <phase folder> may add <limit>: ...`: the phase's new
+  cases that still exist are more than `test_limit`;
+- `test cases not counted: <reason>`: the tree it left cannot be collected. When
+  a commit cannot, the driver halts `build-error`.
+
+A call that changes a
 non-test file other than `CONVENTIONS.md` is undone and rejected, and the
 phase goes on with no new tests. The tests are committed alone. Then, unless
 `test_review` is false, one read-only `test-reviewer` call
@@ -541,7 +583,10 @@ itself. Each `linters` entry whose `files` glob matches a test file the writer
 created or changed, `.py` and `.go` included, runs on those files; with no
 matching entry nothing is linted. The `cut` verdicts and the report lines on
 added lines go to the writer's one resumed call, together or either alone,
-also when `test_review` is false. The result is committed as test files only,
+also when `test_review` is false. A `remove` test that call brings back is deleted
+again. Then it gets the same case checks, a removed
+test's cases giving their places back, but no send-back: refused, it is undone
+and the removals are applied again. The result is committed as test files only,
 and the reviewer is not called again: there is one round. `test_command` then
 runs once through `sh -c` from the repository root, with each new test's
 `file::name` id appended and shell-quoted, so shell syntax in it works; unset,
@@ -549,7 +594,7 @@ no new test runs. Each failing test becomes a `test` / `fix` finding, and each
 line a linter still reports a `structure` finding of kind `lint`, in
 `review-tests.json`, the `tests` pass of round 1, which the driver writes
 without a model call and the fix ladder takes. The writer is null
-and no call is made when no outcome names the phase. The steps done are kept in
+and no call is made when no outcome names the phase or no place is left. The steps done are kept in
 `record.tests.done` of `phase.json`.
 `record.tests.writer` sums tokens, cost and seconds over every writer call,
 including the resumed call for cuts or lint, and records their count in `calls`.
@@ -631,11 +676,7 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   findings name in `file` or `fix_paths`: it may change those test files
   outside its brief, which are not counted as outside but saved as the
   attempt's `tests_outside`, committed with it and listed in the report's
-  `Fix test files:` section. An attempt, build or fix, whose change adds a
-  test function fails the gate with `adds tests: file::name`: builders
-  write no tests, except a stage of kind `tests`, whose attempt may add test
-  functions to test files and fails the gate with `changes non-test files:
-  <paths>` for any non-test path it changes. A first build and a reopened stage's rebuild
+  `Fix test files:` section. A fix may add no test case. A first build and a reopened stage's rebuild
   are recorded with no test paths: any outside test file they change fails
   with `changed files outside the stage`. A fix that removes a Python
   `test_*` function or `Test*` class's `test_*` method, or a Go

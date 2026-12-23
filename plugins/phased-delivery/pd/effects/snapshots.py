@@ -1,0 +1,75 @@
+"""Snapshots of a repository: its uncommitted files as a git tree, and a revision's files in a temporary folder."""
+
+import os
+import shutil
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from pd.effects.system import Completed, Git, Runner
+
+
+class _IndexRunner(Runner):
+    """runner, with git reading and writing the index file at index in place of the live one."""
+
+    def __init__(self, runner: Runner, index: str):
+        super().__init__(runner.clock)
+        self.runner = runner
+        self.index = index
+
+    def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
+            timeout: float | None = None) -> Completed:
+        own = {**(os.environ if env is None else env), "GIT_INDEX_FILE": self.index}
+        return self.runner.run(cmd, cwd, own, stdin, timeout)
+
+
+def working_tree(git: Git, paths: list[str] | None = None) -> str:
+    """Id of HEAD's tree with paths, None for all changed, as the files stand; index, files and refs stay unchanged.
+    Raises RuntimeError on failure."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="pd-index-", dir=git.common_dir()) as tmp:
+            own = Git(git.top, _IndexRunner(git.runner, os.path.join(tmp, "index")))
+            if paths is None:
+                if os.path.exists(git.index_file()):
+                    # git status refreshes the index it reads, so it gets a copy
+                    shutil.copyfile(git.index_file(), os.path.join(tmp, "index"))
+                paths = own.changed_paths()
+            own.output("read-tree", "HEAD" if git.head_state()[1] else "--empty")
+            _stage(own, paths)
+            return own.output("write-tree").strip()
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"the working files as a tree: {error}") from error
+
+
+def _stage(git: Git, paths: list[str]) -> None:
+    """Put paths into git's index as their files stand."""
+    # git status ends a nested repository's path with a slash: its files are not this repository's
+    files = sorted(p for p in paths if not p.endswith("/"))  # sorted: a file goes before the folder that replaced it
+    present = {p for p in files if _on_disk(git.top, p)}
+    git.output("update-index", "--force-remove", "-z", "--stdin", stdin=_listed(p for p in files if p not in present))
+    git.output("update-index", "--add", "--remove", "--replace", "-z", "--stdin",
+               stdin=_listed(p for p in files if p in present))
+
+
+def _listed(paths: Iterator[str]) -> str:
+    return "".join(f"{p}\0" for p in paths)
+
+
+def _on_disk(top: str, path: str) -> bool:
+    """Whether path exists under top with no link among its folders; git refuses a path beyond a link."""
+    folder = os.path.dirname(os.path.join(top, path))
+    straight = os.path.normpath(os.path.join(os.path.realpath(top), os.path.dirname(path)))
+    return os.path.lexists(os.path.join(top, path)) and os.path.realpath(folder) == straight
+
+
+@contextmanager
+def extracted(git: Git, rev: str) -> Iterator[str]:
+    """A new folder under the git common dir holding the files of rev, a commit or tree, removed on leaving."""
+    # under the common dir for the reasons Git.worktree gives; not git archive, which leaves export-ignore paths out
+    with tempfile.TemporaryDirectory(prefix="pd-snap-", dir=git.common_dir()) as tmp:
+        top = os.path.join(os.path.realpath(tmp), "tree")
+        os.mkdir(top)
+        own = Git(git.top, _IndexRunner(git.runner, os.path.join(tmp, "index")))
+        own.output(f"--work-tree={top}", "read-tree", "--reset", "-u", "--no-sparse-checkout",
+                   "--no-recurse-submodules", rev)
+        yield top

@@ -1,10 +1,13 @@
 """The gate's decisions: which changed paths fall outside a stage, an attempt's result, whether a pair may
-try a stage again, the premium spend and whether a builder's checks may be reused. Pure functions of records
-and paths."""
+try a stage again, the premium spend, whether a builder's checks may be reused and which stage made a commit.
+Pure functions of records and paths."""
+import ast
 import itertools
 import re
 
 from pd.data.plan import is_test
+from pd.measure.python_items import defs
+from pd.rules.case_limit import added_cases, case_refusal
 
 TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+(test_\w+)|^func[ \t]+(Test\w+)", re.MULTILINE)
 
@@ -29,27 +32,57 @@ def scope(changed: list[str], brief: dict, fix: bool, fix_tests: list[str], plan
 
 
 def added_tests(texts: dict[str, tuple[str, str]]) -> list[str]:
-    """The `path::name` of each test function the new text of a test file defines that no old text of texts
-    ({path: (old, new)}) defines: a test moved between files or kept under its name is not added."""
-    old = set(_test_names("\n".join(before for before, _ in texts.values())))
-    return sorted(itertools.chain.from_iterable(_added(p, texts[p][1], old) for p in texts))
+    """The qualified selector of each test function the change of the test files texts ({path: (old, new)}) adds: a
+    definition moved to another file under its qualified name is not added."""
+    old = _defined({p: before for p, (before, _) in texts.items()})
+    new = _defined({p: after for p, (_, after) in texts.items()})
+    return sorted(added_cases(old, new))
 
 
-def _added(path, text, old):
-    return [f"{path}::{n}" for n in _test_names(text) if n not in old]
+def _defined(texts):
+    """{selector: [selector]} of the test functions of texts ({path: text}), one case each, as added_cases takes them."""
+    selectors = itertools.chain.from_iterable(_selectors(p, t) for p, t in texts.items())
+    return {sel: [sel] for sel in selectors}
 
 
-def _test_names(text):
-    return list(dict.fromkeys(a or b for a, b in TEST_DEF.findall(text)))
+def _selectors(path, text):
+    """The selectors of the test functions path's text defines; none for Python that does not parse."""
+    if not path.endswith(".py"):
+        return [f"{path}::{a or b}" for a, b in TEST_DEF.findall(text)]
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    return [f"{path}::{q.replace('.', '::')}" for q, node in defs(tree.body, "")
+            if not isinstance(node, ast.ClassDef) and node.name.startswith("test_")]
 
 
-def barred(kind: str | None, changed: list[str], added: list[str]) -> str:
-    """The why of the changes a stage of kind may not make, else "": a `tests` stage's changed non-test paths, any
-    other stage's added tests (builders write none)."""
-    if kind == "tests":
-        others = [p for p in changed if not is_test(p)]
-        return f"changes non-test files: {', '.join(others)}" if others else ""
-    return f"adds tests: {', '.join(added)}" if added else ""
+def outside_folder(cases: dict, folder: str) -> dict:
+    """cases, by selector, without the tests under folder."""
+    return {sel: held for sel, held in cases.items() if not _in_dir(sel, folder)}
+
+
+def call_cases(old: dict[str, list[str]], new: dict[str, list[str]], plan_rel: str) -> dict[str, int]:
+    """Selector to the number of cases a call added, from the counts before and after it; the plan folder at plan_rel
+    left out."""
+    grown = added_cases(outside_folder(old, plan_rel), outside_folder(new, plan_rel))
+    return {sel: now - was for sel, (was, now) in grown.items()}
+
+
+def refused_cases(role: str, brief: dict, added: dict[str, int]) -> str:
+    """The case-refusal line of the added cases role may not add to brief's stage, else empty: a builder of a `tests`
+    stage only cases of the tests the brief writes, any other call none."""
+    if role != "builder" or brief.get("kind") != "tests":
+        return case_refusal(role, 0, added)
+    listed = {t["test"].strip("`") for t in brief["tests"] if t["action"] == "writes"}
+    return case_refusal("an unlisted test", 0, {sel: n for sel, n in added.items() if sel not in listed})
+
+
+def barred(kind: str | None, changed: list[str], refused: str) -> str:
+    """The why of the changes a stage of kind may not make, else empty: a `tests` stage's changed non-test paths, then
+    refused, the refusal of the added cases."""
+    others = [p for p in changed if not is_test(p)] if kind == "tests" else []
+    return f"changes non-test files: {', '.join(others)}" if others else refused
 
 
 def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[str],
@@ -91,3 +124,11 @@ def reused(run: dict, stage: str, commands: list[str], fingerprint: str) -> list
     matches = (run.get("stage") == stage and [c.get("cmd") for c in checks] == commands
                and all(c.get("exit") == 0 for c in checks) and run.get("fingerprint") == fingerprint)
     return [{**c, "tail": ""} for c in checks] if matches else []
+
+
+def carried_by(stages: dict[str, dict], commit: str) -> str | None:
+    """The stage one of whose attempts carries commit, which an attempt holds short, or None."""
+    for sid, s in stages.items():
+        if any(x["commit"] and commit.startswith(x["commit"]) for x in s["record"].get("attempts", [])):
+            return sid
+    return None

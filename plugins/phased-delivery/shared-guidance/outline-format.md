@@ -80,7 +80,10 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
   gate fails a build that adds a test function; a phase's tests are written
   after its stages. A `tests` stage lists one entry per test it writes:
   `test` (`path::name`), `kind`, `action` `writes`, `proves` and, for a test
-  of an outcome, `outcome` (`O<n>`).
+  of an outcome, `outcome` (`O<n>`). The `tests` stages of a phase that are
+  unbuilt or reopened may together declare at most 2 `writes`; `test_limit` in
+  build.json can only lower this, and plan-check reports `tests-limit` at the
+  phase's `phase.json` otherwise.
 - `load`: the facts each stage's needs are computed from, all six fields,
   recorded from the code you read:
   `pattern` (`{"where": "path:line-line", "shows": "..."}` for the existing

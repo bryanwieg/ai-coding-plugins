@@ -84,8 +84,11 @@ seen yet.
 - Change only the brief's files, and only for the brief's goal and the
   collapse scope under "Build within the measured limits".
 - Write no tests, except in a stage of kind `tests` (see "A stage of kind
-  `tests`"): add no test function, in a build or in a fix. The gate
-  fails an attempt whose change adds one (`adds tests: file::name`). A
+  `tests`"): add no test case, in a build or in a fix. A case is a new test
+  or a new parametrized row of an existing one; a renamed test is new, a test
+  moved to another file under its name is not. The gate fails an attempt that
+  adds one: `adds 1 test cases, builder may add 0: tests/test_a.py::test_x (1)`,
+  with `fixer` for a fix and each test's added cases in parentheses. A
   phase's tests are written after its stages, not by you. You may change
   an existing test in the brief's files that the stage's change breaks:
   repair it to check the new behaviour; never weaken or delete it to pass.
@@ -243,7 +246,13 @@ rules above hold where they do not say otherwise.
   test; follow that step.
 - Change no file the gate does not count as a test file: a path under a `test/` or `tests/` folder, or named
   `test_*`, `*_test.*`, `*.test.*` or `conftest.py`. The gate fails an attempt that does, with
-  `changes non-test files: <paths>`, and does not fail the test functions you add.
+  `changes non-test files: <paths>`.
+- Only a build of the stage may add cases, and only of the tests its `Tests` entries list with action `writes`,
+  parametrized rows included. The gate fails a case of any other test with
+  `adds <n> test cases, an unlisted test may add 0: <path::name (count), ...>`. It also fails a build that adds a case
+  when the phase's new cases, those of its earlier commits included, are then more than the phase may add:
+  `adds <n> test cases, <phase folder> may add 2: <path::name (count), ...>`. The limit is 2, or 1 when `test_limit` in
+  the plan's `build.json` is 1. Removing a case the phase added frees its place. A fix adds none.
 - When a listed test fails because non-test code is wrong, leave that code as it is and stop and report the
   test, its failure and the code. Do not change the code to make the test pass, and do not weaken the test.
 - A test the brief's `unrun_tests` lists with reason `passes_after_integration` is written here and run by the
@@ -298,7 +307,7 @@ Everything above applies, with these changes:
   and only inside the stage's files.
 - You may also change the test files outside the stage's files that your
   findings name in `file` or `fix_paths`, to repair the existing tests a
-  finding names; a fix adds no test function either, except a test the brief of a `tests` stage lists. Nothing else outside the stage's files: the gate fails a fix that
+  finding names; a fix adds no test case, not even on a `tests` stage. Nothing else outside the stage's files: the gate fails a fix that
   changes any other outside file, a test file too.
 - If a finding is wrong, stop and report. If its fix needs files outside
   the stage's files and those test files, stop with `result` `stopped` and

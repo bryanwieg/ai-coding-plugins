@@ -222,16 +222,44 @@ def fix_attempts(repo):
     return [x for x in read(repo, "01.1.json")["record"]["attempts"] if x["fix"]]
 
 
+def refused_build_is_undone(tmp_path, refused, why):
+    """A first build that also writes the files refused fails with why; the second, writing the source file alone, ends
+    the phase with none of them committed or left, the user's edit kept and the first's patch named to it."""
+    one = STAGES["01.1"]
+    tested = {"path": "tests/test_one.py", "action": "create", "role": "its test", "lines": "under 30"}
+    repo = make_repo(tmp_path, {"01.1": {**one, "brief": {**one["brief"], "files": [*one["brief"]["files"], tested]}}})
+    (repo / "src/base.txt").write_text("the user's edit\n")
+    adds = {"files": {"src/one.txt": "refused\n", **refused}, "structured": build_report("src/one.txt", *refused)}
+    built(drive(repo, [REVISED_NOTHING, adds, BUILD_ONE, REVIEW, *PRACTICE]))
+    first, second = read(repo, "01.1.json")["record"]["attempts"]
+    assert first["result"] == "failed" and first["why"].startswith(why), first
+    assert second["result"] == "accepted", second
+    committed = git(repo, "log", "--name-only", "--format=").splitlines()
+    assert "src/one.txt" in committed and not {*refused} & {*committed}, committed
+    assert not [p for p in refused if (repo / p).exists()]
+    assert (repo / "src/base.txt").read_text() == "the user's edit\n"
+    patch = next((repo.parent / "work").glob("*-build-01.1/failed.patch"))
+    assert f"`{patch}`" in call_inputs(repo.parent / "work", "build-01.1")[1]
+    assert all(f"+++ b/{p}" in patch.read_text() for p in refused)
+
+
 def test_attempt_adding_a_test_fails(tmp_path):
-    """A fix that adds a test function, even in a test file its finding names, fails the gate: builders write no
-    tests."""
+    """A fix or build that adds a test case, even in a test file it may change, fails the gate, and a build so refused
+    is undone before its retry."""
     repo = make_repo(tmp_path)
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
     adds = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
             "structured": build_report("src/one.txt", "tests/test_one.py")}
     drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, adds])
     assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
-        ("failed", "adds tests: tests/test_one.py::test_a")], fix_attempts(repo)
+        ("failed", "adds 1 test cases, fixer may add 0: tests/test_one.py::test_a (1)")], fix_attempts(repo)
+    rows = "import pytest\n\n\n@pytest.mark.parametrize('n', range(4))\ndef test_a(n):\n    pass\n"
+    refused_build_is_undone(tmp_path / "rows", {"tests/test_one.py": rows},
+                            "adds 4 test cases, builder may add 0: tests/test_one.py::test_a (4)")
+    refused_build_is_undone(tmp_path / "outside", {"tests/test_one.py": rows, "src/extra.txt": "extra\n"},
+                            "changed files outside the stage: src/extra.txt")
+    refused_build_is_undone(tmp_path / "uncollected", {"tests/test_one.py": "import no_such_module\n"},
+                            "test cases not counted: ")
 
 
 def test_a_phase_runs_to_its_end_on_codex_when_claude_cannot_take_calls(tmp_path, only_codex):

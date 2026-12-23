@@ -14,6 +14,7 @@ from pd.data.settings import load_settings
 from pd.effects.baseline import Baseline
 from pd.effects.models import UNKNOWN, write_inputs
 from pd.effects.sessions import session_log
+from pd.effects.snapshots import working_tree
 from pd.effects.usage import tool_refusal
 from pd.rules import routing as rules
 from pd.rules.driver import call_verdict
@@ -62,8 +63,7 @@ def refused(ctx, tool: str, exit: int, folder: str, stalls: int) -> dict | None:
 
 
 def call_folder(work: str, label: str) -> str:
-    """The next call folder in work: numbered by the entries named NN-..., so the run's claude-config shifts no
-    number."""
+    """The next call folder in work, numbered by the entries named NN-..., so claude-config shifts no number."""
     count = sum(1 for name in os.listdir(work) if re.match(r"\d+-", name))
     return os.path.join(work, f"{count + 1:02d}-{label}")
 
@@ -71,11 +71,11 @@ def call_folder(work: str, label: str) -> str:
 def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
     Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when
-    the caller built it to route the call) on pair: {exit, tokens,
-    cost, report (the checked report.json, None for a kind given no schema or a call cut short), feedback?, stderr,
-    edited, protected (the paths it changed that its role may not leave, put back; for a conformance or structure
-    review only the plan's and the preexisting ones), folder, started, seconds, session (the attempt session, None
-    with no session), denied (the denied paths it reached), pair (the pair that ran), ...counts}.
+    the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None for a
+    kind given no schema or a call cut short), feedback?, stderr, edited, protected (the paths it changed that its role
+    may not leave, put back; for a conformance or structure review only the plan's and the preexisting ones), folder,
+    started, seconds, before (the tree with the changed files as they stood before the last try), session (the attempt
+    session, None with no session), denied (the denied paths it reached), pair (the pair that ran), ...counts}.
 
     A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
     tool is not out, is undone and rerouted, starting a new session if one was requested.
@@ -254,15 +254,16 @@ def _moved_job(ctx, job, refusal):
 
 
 def _one(ctx, job):
-    """One try of the call, its progress.log followed into the feed: (CallResult, {started, seconds})."""
+    """One try of the call, its progress.log followed into the feed: (CallResult, {started, seconds, before})."""
     label, pair, folder = _feed_label(ctx, job), job["pair"], job["folder"]
     print(f"{label} {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log",
           file=sys.stderr, flush=True)
+    before = gated("the tree before the call", working_tree, ctx.git)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     _save_inputs(ctx, job, started)
     with following(label, folder):
         result = ctx.models.call(job["kind"], job["inputs"], job["reference"], pair, folder, call_limits())
-    return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun)}
+    return result, {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "before": before}
 
 
 def _feed_label(ctx, job):
@@ -353,13 +354,13 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
         if what not in RUNS and "load" in pair else None, session=res.get("session"), split=pair.get("split"),
-        **{k: res.get(k) for k in COUNTS})
+        before=res.get("before"), role=flags.get("role"), **{k: res.get(k) for k in COUNTS})
     # a build's or fix's try says when its checks start; a review, prepare or revise run has none
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
     logged = gated("record", ctx.gate.record, args, on_checks)
     if what not in RUNS:
         outside = f", outside: {', '.join(logged['outside'])}" if logged["outside"] else ""
-        say(f"stage {what}: {logged['result']}{outside}")
+        say(f"stage {what}: {logged['result']}{outside}{': ' + logged['why'] if logged['result'] == 'failed' else ''}")
     if not unpriced_move:
         ctx.routing.charge(pair, cost, what)
     return logged

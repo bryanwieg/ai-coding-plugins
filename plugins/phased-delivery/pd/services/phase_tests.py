@@ -8,12 +8,17 @@ import shlex
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
 from pd.data.settings import load_settings
+from pd.effects.snapshots import working_tree
 from pd.measure import test_assertions
 from pd.measure.lint import lint_findings
-from pd.rules.gate import scope
+from pd.rules.case_limit import added_cases, case_refusal, phase_limit
+from pd.rules.gate import added_tests, outside_folder, scope
 from pd.rules.phase_tests import drop_test, reviewer_verdicts, stage_tests, writer_problems
 from pd.rules.split import run_tool
+from pd.services.branch_cases import open_charges
 from pd.services.calls import call, record_charged, route
+from pd.services.case_count import count_cases
+from pd.services.inputs import places_left
 from pd.services.review_fix import NAMES, table_action
 from pd.services.review_report import write_review
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
@@ -35,7 +40,7 @@ LINT_REQUEST = ("- Lint request: a linter reports each line below, on lines you 
 
 def test_step(ctx, action) -> dict:
     """Carry the step action names of a `tests` action and add it to phase.json's record.tests.done; the `run` step
-    gives {failed: [file::name]}. Raises Halt."""
+    gives {failed: [selector]}. Raises Halt."""
     step = action.args["step"]
     tests = phase_record(ctx).get("tests", {"done": [], "writer": None, "reviewer": None})
     writer = _write(ctx) if step == "write" else tests["writer"]
@@ -91,7 +96,7 @@ def _reviewer_call(ctx, ask, pair):
 
 
 def _remove(ctx, removed):
-    """Delete each removed test, file::name, from its file."""
+    """Delete each removed test, a qualified selector, from its file."""
     for test in removed:
         path, name = test.split("::", 1)
         full = os.path.join(ctx.top, path)
@@ -125,22 +130,41 @@ def _amend(ctx, writer, verdicts, pair):
 
 
 def _cut(ctx, writer, extra, removed):
-    """The writer's later call, on its tests but the removed ones; a rejected call is undone."""
+    """The writer's later call, on its tests but the removed ones; one rejected, for the cases it leaves too, is
+    undone."""
     runs = [r for r in phase_record(ctx)["runs"] if r["stage"] == "test-writer"
             and r["model"] == writer["model"] and r["effort"] == writer["effort"]]
     held, folder = run_tool(runs[-1]), os.path.join(ctx.plan_dir, writer["folder"])
     pair = route(ctx, "test-writer", {}, {"work": phase_number(ctx)}, held=held)
     tests = [t["test"] for t in load_json(os.path.join(folder, "report.json"))["tests"] if t["test"] not in removed]
-    result = _writer_call(ctx, _again(extra, tests, folder if pair["tool"] == held else None), pair)
+    res = _writer_call(ctx, _again(extra, tests, folder if pair["tool"] == held else None), pair)
+    refused = [] if res["rejected"] else (_drop_restored(ctx, res["before"], removed)
+                                          or _refused_cases(ctx, f"{writer['commit']}^"))
+    result = {**res, "rejected": res["rejected"] or "; ".join(refused)}
     if result["rejected"]:
         say(f"tests: the writer's resumed call is undone: {result['rejected']}")
         restore(ctx)
     return result
 
 
+def _drop_restored(ctx, before, removed):
+    """Delete each removed test the writer's later call brought back, in its file or another, since before, the tree
+    that call started from; why the tree it left cannot be read, else nothing."""
+    try:
+        tree = working_tree(ctx.git, _written(ctx))
+    except RuntimeError as e:
+        return [f"test cases not counted: {e}"]
+    names = {t.partition("::")[2] for t in removed}
+    restored = [t for t in _defined_since(ctx, before, tree) if t.partition("::")[2] in names]
+    if restored:
+        say(f"tests: the writer's resumed call brought removed tests back; deleted again: {', '.join(restored)}")
+    _remove(ctx, restored)
+    return []
+
+
 def _again(extra, tests, after):
     """The ask of a later writer call with extra: the session of the after folder resumed, or a new one for None. A
-    new session, one started by a move too, is told the tests, file::name, that the tree holds."""
+    new session, one started by a move too, is told the tests, by selector, that the tree holds."""
     told = [(f"- The tree holds these tests of an earlier test-writer call: {', '.join(tests) or 'none'}. Change them in "
              "place, write none of them a second time, and report them with the ones you add.")]
     if after is None:
@@ -168,13 +192,17 @@ def _report_line(lint):
 
 
 def _write(ctx):
-    """record.tests.writer: None when no plan outcome names the phase, else the writer's call, its failing report
-    sent back once to its session, then its tests committed or the whole call undone and rejected."""
+    """record.tests.writer: None when no plan outcome names the phase or its allowance of new cases is used up, else
+    the writer's call, its failing report sent back once to its session, then its tests committed or the whole call
+    undone and rejected."""
     number = phase_number(ctx)
     outcomes = [x["id"] for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"]
                 if x.get("phase") == number]
     if not outcomes:
         say("tests: no plan outcome names the phase; no writer call")
+        return None
+    if not places_left(ctx):
+        say(f"tests: the phase's allowance of new test cases ({phase_limit(ctx.settings)}) is used up; no writer call")
         return None
     pair = route(ctx, "test-writer", {}, {"work": number})
     first = _writer_call(ctx, WRITER_ASK, pair)
@@ -221,14 +249,46 @@ def _charged(ctx, ask, pair):
 
 
 def _checked(ctx, res, outcomes):
-    """The completeness problems of res's report against the phase's outcomes, the new tests' assertions and
-    test_limit; none for a rejected call."""
+    """The refusals of the cases the writer added and the completeness problems of res's report against the phase's
+    outcomes and the new tests' assertions; none for a rejected call."""
     if res["rejected"]:
         return []
     new = ctx.gate.added_tests(phase_record(ctx)["preexisting"])
-    assertions = {t: test_assertions(ctx.top, *t.split("::", 1)) for t in new}
+    # test_assertions takes a method as `Class.name`
+    named = {t: t.split("::", 1) for t in new}
+    assertions = {t: test_assertions(ctx.top, path, name.replace("::", ".")) for t, (path, name) in named.items()}
     covered = stage_tests(read_stages(ctx))[1]
-    return writer_problems(res["report"], outcomes, assertions, ctx.settings.get("test_limit", 3), covered)
+    return writer_problems(res["report"], outcomes, assertions, _refused_cases(ctx, "HEAD"), covered)
+
+
+def _refused_cases(ctx, base):
+    """The refusals of the cases the writer added since base, the commit before its first call: those of tests that had
+    cases at base or that it did not define, then the phase's total over its allowance; or why the tree it left cannot
+    be counted. Halts when a commit cannot be counted."""
+    old = gated("count the test cases", count_cases, ctx.git, base)
+    own = _written(ctx)
+    try:
+        tree = working_tree(ctx.git, own)
+        new = count_cases(ctx.git, tree)
+    except RuntimeError as e:
+        return [f"test cases not counted: {e}"]
+    grown = added_cases(outside_folder(old, plan_rel(ctx)), outside_folder(new, plan_rel(ctx)))
+    if not grown:
+        return []
+    defined = _defined_since(ctx, base, tree)
+    # a local definition may override an inherited test that base already collected, so defined alone does not tell
+    foreign = {t: now - was for t, (was, now) in grown.items() if was or t not in defined}
+    start, phase = phase_record(ctx)["start_commit"], os.path.relpath(ctx.pdir, ctx.top)
+    charged = gated("count the phase's test cases", open_charges, ctx.git, start, phase, own)
+    lines = [case_refusal("a test that existed or that the writer did not define", 0, foreign),
+             case_refusal(phase, phase_limit(ctx.settings), outside_folder(charged, plan_rel(ctx)))]
+    return [line for line in lines if line]
+
+
+def _defined_since(ctx, base, tree):
+    """The selectors of the test functions tree, the working files as a tree, defines and base does not."""
+    paths = [p for p in ctx.git.changed_since(base) if is_test(p) and p.endswith((".py", ".go"))]
+    return added_tests({p: (ctx.git.show(base, p) or "", ctx.git.show(tree, p) or "") for p in paths})
 
 
 def _kept(ctx, pair, rejected):

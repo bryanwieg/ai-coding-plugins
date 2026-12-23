@@ -362,7 +362,7 @@ def _fix_try(ctx, fix, at):
     extra = _fix_lines(found, at)
     prepared = call_inputs(ctx, sid, "fix", extra)
     pair = _fix_pair(ctx, fix, at["up"], prompt_inputs(prepared, "fix", sid)[0])
-    flags = {"fix": True, "fix_tests": review.fix_tests(found)}
+    flags = {"fix": True, "role": "fixer", "fix_tests": review.fix_tests(found)}
     res = call(ctx, {**_ask(f"fix-{sid}", "fix", sid, extra, sid), "keep_briefs": True, "flags": flags,
                      "prepared": prepared, **fork_ask(ctx, sid, pair)}, pair)
     pair = res["pair"]

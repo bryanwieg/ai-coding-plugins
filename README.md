@@ -39,8 +39,26 @@ plugin's hooks encourage it further:
   estimate sends small changes back to direct work. It is silent otherwise,
   for example on questions and plain fixes.
 
-The hooks are POSIX `sh` with only `git`, `grep`, `sed` and `awk`; no `jq`
-or other install is needed. Both skills can
+- **PreToolUse** on `Bash` refuses a `git commit` that adds more test cases
+  than the branch may add (see New test cases). It acts in every repository
+  of a session with the plugin enabled.
+
+That makes three hooks. The two reminders are POSIX `sh` with only `git`,
+`grep`, `sed` and `awk`; no `jq` or other install is needed. The commit hook
+runs `scripts/case-gate.py hook` with `python3`. In a repository with `.py`
+files it also needs pytest for that Python, or `PHASED_DELIVERY_PYTEST`: an
+absolute path or a name on PATH, plus arguments. It refuses the commit when
+collection fails. Collection runs the repository's conftest and test modules
+with the caller's environment.
+
+Claude Code runs the hooks once the plugin is enabled; for Codex see
+[Codex](#codex). The commit hook was tried in a session of each:
+
+- Claude Code (with `--plugin-dir`): verified; a commit with three new cases
+  was refused and `HEAD` was unchanged.
+- Codex: not verified; the installed copy of the plugin did not hold the hook.
+
+Both skills can
 also be run directly as `/plan-in-phases` and `/implement-in-phases`.
 
 To make phased delivery the rule in a particular project, add to its
@@ -419,11 +437,11 @@ citations, found by their shows words with line numbers as hints, no code
 in briefs). Builders write no tests, except in a `tests` stage: every other
 stage's `tests` list is `[]`, no check asks for a test per outcome, and the
 stage gate fails a build or fix of such a stage whose change adds a test
-function (`adds tests: file::name`). A non-empty `tests` list in a stage file
+case (see New test cases). A non-empty `tests` list in a stage file
 not yet committed is a plan-check error of kind `tests` at the stage's id
 (message: builders write no tests, so `tests` must be `[]`), unless the stage
 is of kind `tests`, which lists its tests there; a committed stage's list is
-history and passes. A `tests` stage's attempt may add test functions to test
+history and passes. A `tests` stage's attempt may add test cases to test
 files and fails the gate with `changes non-test files: <paths>` for any
 non-test path it changes. Three plan-check errors concern it, at the stage's id
 and the same in quick plans: `tests-file` (a listed file is not a test file),
@@ -588,6 +606,58 @@ for `file_lines`) and must cite, in `cites`, the contract or external
 interface that forces it (stage.schema.json, `allow`). `forbidden` findings
 are never allowed.
 
+### New test cases
+
+A branch may add few test cases: 2 new surviving cases per phase. A case is
+each id pytest collects (each parametrized row), or one per Go test function
+and none per subtest. A phase is the repository-relative folder, its last part
+of the form `NN-name`, in a commit's `Plan:` trailer, or without one its
+`Phase:` trailer; any other value, such as one that is absolute, starts `./`
+or ends `/`, counts as unphased. On a branch with phase commits unphased work
+may add none; on a branch without them it may add 2 in total.
+
+Builders and fixers add none, except that a `tests` stage's first or reopened
+build adds the cases of the tests its brief lists as `writes`. The test
+writer adds cases only through test functions it defines, within what the
+phase has left.
+
+The `test_limit` setting in build.json defaults to 2 and can lower the
+phase's limit to 1; a higher value counts as 2. It applies to plan-check, the
+build gate and the writer. The commit hook and the pull request check always
+use 2.
+
+In a repository with `.py` files the build gate, the test step, the commit
+hook and the pull request check all collect with the Python that runs them and
+its pytest, or with the command in `PHASED_DELIVERY_PYTEST`.
+
+- **plan-check** reports `tests-limit` when a phase's unbuilt `tests` stages
+  declare more writes than the limit.
+- **The build gate** refuses with `adds <n> test cases, ...`, or
+  `test cases not counted: <reason>`. The changes are undone and the try is
+  retried like any rejected one.
+- **The writer** gets the same refusals and one send-back; still refused, its
+  changes are undone.
+- **The commit hook** refuses before git runs. It compares with the merge base
+  of the target named by the git setting `phased-delivery.base`, or without it
+  the remote's default branch, then local `main` or `master`, and refuses when
+  none resolves. Only `cd`, `git add` and `git status`, `diff`, `log` or
+  `show` may precede the commit in the command. It acts only on the agent's
+  `Bash` commands, misses a subcommand held in a variable (`git $verb`,
+  `$GIT commit`) and does not see what the repository's git hooks change.
+- **The pull request check**, `case-gate.py check --base REV [--head REV]`,
+  exits 0 within the limit, 1 over it and 2 when the cases cannot be counted.
+  This repository's `pytest` job runs it on pull requests; another repository
+  has to add that step. CI is the final check.
+
+What the check does not guarantee:
+
+- Trailers are written by the commit's author.
+- A change to the gate itself shows only in the pull request diff.
+- Removing new cases frees their places. Pytest's row ids decide whose place
+  a removed row frees.
+- Deleting tests the base had earns no credit, and restoring a test to its
+  base count costs nothing.
+
 ### The phase driver
 
 implement-in-phases does not run the phase loop itself: for every phase it
@@ -600,9 +670,9 @@ plan's `build.json` has four required keys, `instructions`,
 project's whole test suite from the repository root (`''` for none), and
 the optional practice settings `helpers`, `limits`, `linters` and `premium_reviser`
 (see Measuring practice), the optional test step settings `test_command`
-(a string: a command run through `sh -c`, with the new tests' `file::name`
-ids appended, each shell-quoted; unset runs no new test), `test_limit` (an integer above 0, default 3: the
-most tests the writer may add) and `test_review` (a boolean, default true;
+(a string: a command run through `sh -c`, with the new tests' `path::name`
+or `path::Class::name` ids appended, each shell-quoted; unset runs no new test), `test_limit` (an integer above 0, default 2; see
+New test cases) and `test_review` (a boolean, default true;
 `false` turns the test-reviewer pass off), `build_tool` (`claude-code` or `codex`), `driver_briefs` (a boolean, default
 true; `false` sends every stage to the brief call), `review_pair` (a string, a pinned row for the review) and `stage_pairs`, `{"NN.n": "<model> <effort>"}`, a
 row of `models.md` per stage where that stage's builds and fixes start the ladder
@@ -673,8 +743,9 @@ is null while the halt is open), so the history survives deleting `runs/`.
 
 Between the last stage's commit and review round 1 the driver runs the test
 step, whose records are in the phase's `record.tests`. One `test-writer` call
-(`test-writer.md`, sonnet medium, with a dollar cap) writes at most
-`test_limit` tests for the plan's outcomes that name this phase. Tests are
+(`test-writer.md`, sonnet medium, with a dollar cap) writes tests for the
+plan's outcomes that name this phase, within the cases the phase has left;
+with none left it is not called. Tests are
 optional: no phase requires one of the step's own, only a test that passes the
 value rules is kept, and a phase whose writer writes none, or whose test
 reviewer removes all of them, ends with no new test and is built as any other.
@@ -684,9 +755,10 @@ of existing tests given to the writer and the test reviewer leave out the test
 files of the `tests` stages, and the test reviewer never gives `cut` or
 `remove` to such a test. The writer's inputs
 list those outcomes, the phase's role, why, after and test budget (no stage
-`behaviour` text), the phase diff command, `test_command`, `test_limit` and the
+`behaviour` text), the phase diff command, `test_command`, the cases left and the
 tracked test files that import a file the phase changed. Its report is sent
-back once, with each problem named, when it has more tests than `test_limit`,
+back once, with each problem named, when it breaks the case rules (see New
+test cases),
 a new test's assertion that no part lists, or a phase outcome in none of
 `tests`, `covered` and `skipped`; a second failing report rejects the call. A
 writer call that leaves a non-test file other than `CONVENTIONS.md` changed is
@@ -705,7 +777,7 @@ is linted. The `cut` verdicts and the report lines on added lines go to the
 writer's one resumed call, together or either alone, also when `test_review` is
 false. The resumed call adds its tokens, cost and seconds to `record.tests.writer` and counts in its `calls`. The result is committed as test files only and the reviewer is not
 called again. Last the driver runs `test_command` once through `sh -c` from the
-repository root, with each new test's `file::name` id appended and
+repository root, with each new test's `path::name` or `path::Class::name` id appended and
 shell-quoted, so shell syntax in it works (no new test runs when
 `test_command` is unset). It also lints again: each line still reported is a
 `structure` finding of kind `lint` in `review-tests.json`, at the entry's
@@ -724,7 +796,7 @@ under `- Tests the phase changed or removed:`, each existing test the phase
 diff changes or removes as `file::name (changed)` or `file::name (removed)`,
 or `none`; a change the brief's behaviour and failed check leave unexplained
 is a `test` finding. A test a `tests` stage lists that is missing or weakened
-is a finding too; only a `tests` stage's commit may add test functions.
+is a finding too; of the stage commits, only a `tests` stage's may add test cases.
 
 The review is three passes on the phase's diff, all its stage and fix
 commits, two of them model calls: conformance (`phase-reviewer.md`, on the
@@ -1096,8 +1168,8 @@ Claude session, and a session-only stage records tool `codex`.
 
 Codex lists the skills as `phased-delivery:plan-in-phases` and
 `phased-delivery:implement-in-phases`. It runs a hook only after you approve
-it, so approve the plugin's two hooks when Codex asks; until then the skills
-work, only the reminders are missing. To update, refresh the marketplace
+it, so approve the plugin's three hooks when Codex asks; until then the skills
+work, but the reminders and the commit check are missing. To update, refresh the marketplace
 and add the plugin again, then start a new session:
 
 ```

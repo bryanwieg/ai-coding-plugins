@@ -15,11 +15,12 @@ from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_overview, render_phase
+from pd.rules.case_limit import phase_limit
 from pd.rules.citations import WHERE, norm
 from pd.rules.items import LETTERS, item_problems, older_items, stage_items
 from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_problems
 from pd.rules.plan import brief_items, flatten
-from pd.rules.plan_checks import plan_problems
+from pd.rules.plan_checks import plan_problems, write_limit_problems
 from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
@@ -164,7 +165,9 @@ def _plan_checked(plan_dir, plan, opts):
     ctx = {**opts, "plan_dir": plan_dir, "decisions": plan["decisions"], **loaded,
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
-    found = plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], _suite(plan_dir))
+    build = _build(plan_dir)
+    found = (plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], build.get("suite", ""))
+             + write_limit_problems(plan, stages, opts["scope"], phase_limit(build)))
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan) + unlisted_types(plan, stages, git)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], _foreign(ctx, ph["phase"])) for ph, pj, _ in phases if pj]
@@ -247,9 +250,9 @@ def _present(repo, plan, stages):
     return {p for p in paths if os.path.exists(os.path.join(repo, p))}
 
 
-def _suite(plan_dir):
+def _build(plan_dir):
     build_path = os.path.join(plan_dir, "build.json")
-    return load_json(build_path).get("suite", "") if os.path.exists(build_path) else ""
+    return load_json(build_path) if os.path.exists(build_path) else {}
 
 
 def _with_quotes(plan, found, docs):

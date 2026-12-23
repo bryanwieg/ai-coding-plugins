@@ -17,7 +17,8 @@ rules apply unchanged.
 `scripts/run-phase.py` (the driver, in this plugin, two directories above
 this skill's directory) builds a phase: it prepares the phase, routes,
 dispatches, gates and commits every stage, after the last one makes one
-`test-writer` call that writes the phase's tests ([test-writer.md](test-writer.md)),
+`test-writer` call that writes the phase's tests ([test-writer.md](test-writer.md))
+when the phase has places left in its allowance of new test cases,
 runs the review and its fixes
 and finishes the phase (a stage that plan-in-phases left as an outline gets its
 brief at prepare: the driver writes the brief from the outline with no call
@@ -47,6 +48,17 @@ works this way is in
 4. Project rules (testing, size limits, what may be run) apply throughout.
    Writing code gives no permission to run it, and delegating to another agent
    does not lift any rule.
+5. The plugin's `Bash` hook (in Codex, once the user has approved it) refuses
+   your `git commit` when it would take the branch over its allowance of
+   surviving new test cases: 2 per phase; outside a phase, none on a branch
+   with phase commits, else 2 in total. On `adds <n> test cases, ...`, remove
+   cases of the tests it names until the count is within the allowance. On
+   `test cases not counted: <reason>`, remove the cause it gives, then give
+   `git commit` with its message in `-m` or `-F <file>`. Before it in the same
+   command only `cd`, `git add` (`-A`, `-u`, `.` or paths, no variable or
+   unquoted glob) and `git status`, `diff`, `log` and `show` may stand, without
+   a redirect to a file, joined by `&&`, `;` or a new line. When `&&` follows
+   one of those four, join a later `git add` or `cd` to the commit by `&&` too.
 
 ## Each phase
 

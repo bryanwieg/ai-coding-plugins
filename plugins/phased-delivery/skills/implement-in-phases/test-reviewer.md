@@ -70,7 +70,8 @@ test that asserts what one of them already asserts is a duplicate, and its verdi
 
 Give the report as your structured reply, one object of the `test-reviewer` kind. The driver checks it.
 
-- `tests`: one entry per new test, in the order of the writer's report: `test` (file::name), `verdict`
+- `tests`: one entry per new test, in the order of the writer's report: `test` (its qualified selector as the writer gives it:
+  `path::name`, or `path::Class::name` for a Python method, each enclosing class named), `verdict`
   (`keep`, `cut` or `remove`), `failed` (the numbers of the checks its cut parts fail, `[]` for keep), `cut`
   (list of sentences, `[]` for keep and remove), `reason` (one sentence from the code).
 - `process`: one sentence naming a concern with these directions or the inputs, or null.

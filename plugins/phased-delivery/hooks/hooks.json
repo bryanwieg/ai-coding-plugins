@@ -1,5 +1,5 @@
 {
-  "description": "Remind the agent to use plan-in-phases and implement-in-phases, and list unfinished phased plans in the repository",
+  "description": "Remind the agent to use plan-in-phases and implement-in-phases, list unfinished phased plans in the repository, and refuse a git commit that adds more test cases than the branch may add",
   "hooks": {
     "SessionStart": [
       {
@@ -19,6 +19,18 @@
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/prompt-reminder.sh\"",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/case-gate.py\" hook",
+            "timeout": 120
           }
         ]
       }
