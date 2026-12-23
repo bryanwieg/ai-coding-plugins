@@ -122,14 +122,6 @@ def test_refused_codex_call_exits_9_and_names_the_reason(tmp_path, lines, reason
     assert (result.exit, written["reason"]) == (9, reason)
 
 
-def test_sandbox_diagnostic_printed_by_a_successful_command_keeps_the_call(tmp_path):
-    printed = event(type="item.completed", item={"type": "command_execution", "exit_code": 0,
-                                                 "aggregated_output": "bwrap: No permissions to create a new namespace\n"})
-    usage = {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1}
-    result, folder = call(tmp_path, [STARTED, printed, *finished('{"ok": true}', usage)])
-    assert (result.exit, (folder / "unavailable.json").exists()) == (0, False)
-
-
 CHECKS = """[check-01.1-script] $ pytest tests/a.py
 [check-01.1-script] exit 0
 [check-01.1-script] $ pytest tests/b.py

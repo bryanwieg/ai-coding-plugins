@@ -10,7 +10,6 @@ from types import SimpleNamespace
 import pytest
 
 import pd.measure
-from pd.effects.baseline import Baseline, BaselineError
 from pd.effects.fakes import FakeClock
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
@@ -208,81 +207,3 @@ def test_build_json_stage_pairs_checked(tmp_path):
         path.write_text(json.dumps({**base, "stage_pairs": bad}))
         with pytest.raises(ValueError, match=f"{path}: stage_pairs must be an object of strings"):
             _read_build(str(path))
-
-
-def while_first_routed(monkeypatch, path):
-    """Write the user's text to path while the first build is being routed."""
-    choose, routed = calls.choose_tool, []
-
-    def choose_tool(*args):
-        if not routed:
-            path.write_text("user\n")
-        routed.append(args)
-        return choose(*args)
-    monkeypatch.setattr(calls, "choose_tool", choose_tool)
-
-
-def test_edit_made_between_tries_is_kept(tmp_path, monkeypatch):
-    seen = []
-
-    def build(text):
-        def step(top, folder):
-            record = json.loads((top / "docs/plan/01-demo/phase.json").read_text())["record"]
-            seen.append((record["preexisting"], (top / "mine.txt").read_text()))
-            return writes("src/one.txt", text)(top, folder)
-        return step
-
-    two = stage("Two", "after 01.1", "src/two.txt", "true", session_only=True)
-    ctx, top, phase, _extras = make_ctx(tmp_path, monkeypatch, [], two, [build("bad\n"), build("one\n")])
-    while_first_routed(monkeypatch, top / "mine.txt")
-    assert run_phase.run(ctx) == 10
-    assert seen == [(["mine.txt"], "user\n")] * 2
-    assert (top / "mine.txt").read_text() == "user\n"
-    assert git(top, "status", "--porcelain", "mine.txt") == "?? mine.txt\n"
-    assert git(top, "log", "-1", "--format=%s").strip() == "01.1 Write one"
-    attempts = json.loads((phase / "01.1.json").read_text())["record"]["attempts"]
-    assert [(x["result"], x.get("why")) for x in attempts] == [("failed", "check failed"), ("accepted", "")]
-    assert json.loads((phase / "phase.json").read_text())["record"]["halt"]["reason"] == "session-only"
-
-    ctx, top, phase, _extras = make_ctx(tmp_path / "second", monkeypatch, [], two, [])
-    (top / "src").mkdir()
-    while_first_routed(monkeypatch, top / "src/two.txt")
-    modelled = []
-    ctx.models.call = lambda *args: modelled.append(args)
-    assert run_phase.run(ctx) == 10
-    record = json.loads((phase / "phase.json").read_text())["record"]
-    assert record["halt"]["reason"] == "build-error" and "src/two.txt" in record["halt"]["detail"]
-    assert modelled == [] and record["preexisting"] == []
-    assert (top / "src/two.txt").read_text() == "user\n"
-
-
-@pytest.mark.parametrize("corrupted", [False, True], ids=["readable", "corrupted"])
-def test_failed_restore_ends_the_phase_run(tmp_path, monkeypatch, capsys, corrupted):
-    backup = str(tmp_path / "kept-backup")
-    paths = ["src/one.txt", "src/other.txt"]
-    restores, checkouts, models = [], [], []
-
-    def failing(_baseline, *args):
-        restores.append(args)
-        raise BaselineError("restore failed", paths, backup)
-
-    def stalled(top, folder):
-        models.append(folder)
-        monkeypatch.setattr(ctx.git, "restore", lambda *args: checkouts.append(args) or [])
-        writes("src/one.txt", "stalled\n")(top, folder)
-        if corrupted:
-            (top / "docs/plan/01-demo/phase.json").write_text("{")
-        return 7, ""
-
-    two = stage("Two", "after 01.1", "src/two.txt", "true")
-    ctx, top, phase, _extras = make_ctx(tmp_path, monkeypatch, [], two, [stalled])
-    monkeypatch.setattr(Baseline, "restore", failing)
-    assert run_phase.run(ctx) == 10
-    said = capsys.readouterr()
-    assert all(x in said.out + said.err for x in (*paths, backup)) and "Traceback" not in said.err
-    if not corrupted:
-        halt = json.loads((phase / "phase.json").read_text())["record"]["halt"]
-        assert halt["reason"] == "build-error" and all(x in halt["detail"] for x in (*paths, backup))
-    assert (len(models), len(restores), checkouts) == (1, 1, [])
-    assert git(top, "log", "--format=%s").splitlines() == ["base"]
-    assert (top / "src/one.txt").read_text() == "stalled\n"

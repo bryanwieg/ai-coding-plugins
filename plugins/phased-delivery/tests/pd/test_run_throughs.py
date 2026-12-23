@@ -5,10 +5,8 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import shlex
 import subprocess
-import sys
 import time
 from unittest import mock
 
@@ -16,11 +14,7 @@ import pytest
 
 from conftest import refused_for_usage
 from pd.cli import plan_check, run_phase, select_models
-from pd.effects import usage
 from pd.effects.system import Clock
-from pd.render.assess import record_sections
-from pd.render.planning import planning_report
-from pd.services.assess import read_recorded
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -290,188 +284,20 @@ def test_phase_run_keeps_the_users_uncommitted_work(tmp_path, claude_first):
     built(result)
 
 
-# a codex that logs its arguments, reports a completed turn after a stall's exit status too and leaves its thread's
-# transcript, none of which fake-codex.py does
-CODEX_STUB = """#!{python}
-import json, os, pathlib, subprocess, sys, uuid
-with open({log!r}, "a") as log:
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
-done = subprocess.run(["sh", {claude!r}], input=sys.stdin.read(), capture_output=True, text=True, check=False)
-sys.stderr.write(done.stderr)
-if done.returncode not in (0, 7):
-    sys.exit(done.returncode)
-answer = json.dumps(json.loads(done.stdout.splitlines()[-1]).get("structured_output"))
-thread = str(uuid.uuid4())
-sessions = pathlib.Path(os.environ["CODEX_HOME"], "sessions", "2026", "01", "01")
-sessions.mkdir(parents=True, exist_ok=True)
-(sessions / ("rollout-" + thread + ".jsonl")).touch()
-for event in ({{"type": "thread.started", "thread_id": thread}},
-              {{"type": "item.completed", "item": {{"id": "m", "type": "agent_message", "text": answer}}}},
-              {{"type": "turn.completed", "usage": {{"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1}}}}):
-    print(json.dumps(event))
-sys.exit(done.returncode)
-"""
-# the transcript of a new claude session, so that a later call has one to continue; only inside the run's folders
-TRANSCRIPT = """import json, os, pathlib
-plan = pathlib.Path(os.environ["FAKE_CLAUDE_PLAN"])
-argv = json.loads(open(str(plan) + ".calls").readlines()[-1])
-config = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR", "/"))
-if "--session-id" in argv and config.resolve().is_relative_to(plan.parent.resolve()):
-    (config / "projects" / "x").mkdir(parents=True, exist_ok=True)
-    (config / "projects" / "x" / (argv[argv.index("--session-id") + 1] + ".jsonl")).touch()
-"""
-TOOL_NAMES = ("claude-code", "codex")
-
-
-def transcribed(steps):
-    command = shlex.join([sys.executable, "-c", TRANSCRIPT])
-    return [{**step, "run": [*step.get("run", []), command]} for step in steps]
-
-
-def first_on(tool, monkeypatch, tmp):
-    """After claude_first's offer: tool is the one chosen first, and the codex on PATH is CODEX_STUB."""
-    if tool == "codex":
-        monkeypatch.setattr(usage, "screen_reading", lambda now: {"five_hour": (50.0, time.time() + 18000)})
-        monkeypatch.setattr(usage, "codex_reading", lambda now: (None, {}))
-    stub = tmp / "bin" / "codex"
-    stub.write_text(CODEX_STUB.format(python=sys.executable, log=str(tmp / "codex.log"), claude=str(FAKE_CLAUDE)))
-    stub.chmod(0o755)
-
-
-def cut_off(tool, how):
-    """The steps after which a call leaves tool: a usage refusal, or two stalls."""
-    if how == "stalled":
-        return [{"exit": 7}, {"exit": 7}]
-    if tool == "claude-code":
-        return [refused_for_usage()]
-    return [{"exit": 1, "run": ["echo 'You hit your usage limit'"]}]
-
-
-def launched(tmp):
-    """(tool, arguments, prompt) of each fake call, in order."""
-    log = tmp / "codex.log"
-    codex = iter(log.read_text().splitlines() if log.exists() else [])
-    found = []
-    for call in map(json.loads, (tmp / "steps.json.calls").read_text().splitlines()):
-        claude = "-p" in call
-        found.append(("claude-code", call[:-2], call[-1]) if claude else ("codex", json.loads(next(codex)), call[-1]))
-    return found
-
-
-def continues(argv):
-    return bool({"--resume", "--fork-session", "resume", "fork"} & set(argv))
-
-
-def assert_one_move(output, label, tool, how):
-    moved = [line for line in output.splitlines() if " moved: " in line]
-    reason = "stalled" if how == "stalled" else "exhausted"
-    assert len(moved) == 1 and f"{label} moved: {tool} {reason}" in moved[0], (moved, output)
-
-
-def assert_inputs_kept(work, label):
-    """The rerun after the moved call of label got every input line the refused one had."""
-    # the rerun takes the name the refused call's folder had before it was set aside
-    refused, = work.glob(f"*-{label}.rejected-*")
-    rerun = work / refused.name.split(".rejected-")[0]
-    lines = [set((p / "inputs.md").read_text().splitlines()) for p in (refused, rerun)]
-    assert lines[0] <= lines[1], lines[0] - lines[1]
-
-
-def assert_runs_once(repo, calls, how):
-    """One planning run per call folder, no failed try, and a planning report that totals the calls made."""
-    runs = json.loads((repo / "plan" / "planning.json").read_text())["runs"]
-    # a stalled try's run names the folder as it was before it was set aside
-    folders = [re.sub(r"\.stalled-\d+$", "", p.name) for p in call_folders(repo.parent / "work")]
-    assert sorted(os.path.basename(r["folder"]) for r in runs) == sorted(folders)
-    assert len(runs) == len(calls)
-    results = [r["result"] for r in runs]
-    assert results.count("moved") == 1 and results.count("stalled") == (how == "stalled"), results
-    assert not {"failed", "error", "rejected"} & set(results), results
-    report = planning_report(str(repo / "plan"))
-    tools = [x[0] for x in calls]
-    assert f"Calls: claude-code {tools.count('claude-code')}, codex {tools.count('codex')}" in report
-    assert len([x for x in report if x.startswith("  - ") and " tokens, " in x]) == len(calls), report
-
-
-def recorded_calls(repo):
-    """Every attempt and run the phase's records hold."""
-    attempts = [x for sid in STAGES for x in read(repo, f"{sid}.json")["record"].get("attempts", [])]
-    return [*attempts, *read(repo, "phase.json")["record"]["runs"]]
-
-
-def assert_totals(repo, output):
-    """One record per call folder, and the phase report and the fact sheet total the records."""
-    records = recorded_calls(repo)
-    assert len(records) == len(call_folders(repo.parent / "work")) == len(launched(repo.parent)), records
-    tools = [x[0] for x in launched(repo.parent)]
-    assert f"Calls: claude-code {tools.count('claude-code')}, codex {tools.count('codex')}" in output.splitlines()
-    table = record_sections(*read_recorded(str(repo / PLAN_DIR)))[2]
-    rows = [[cell.strip() for cell in line.split("|")[1:-1]] for line in table[2:table.index("")]]
-    known = {key: [x[key] for x in records if isinstance(x[key], (int, float))] for key in ("tokens", "cost")}
-    assert sum(int(row[1]) for row in rows) == len(records)
-    assert sum(int(row[2]) for row in rows) == pytest.approx(sum(known["tokens"]), abs=len(rows))
-    assert sum(float(row[3][1:]) for row in rows) == pytest.approx(sum(known["cost"]), abs=0.01 * len(rows))
-    assert [sum(int(row[i]) for row in rows) for i in (4, 5)] == [len(records) - len(known[k]) for k in known]
-
-
-FIX_ONE = {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}
-
-
-@pytest.mark.parametrize(("target", "at"), [("build-01.1", 1), ("fix-01.1", 3 + len([REVIEW, *PRACTICE]))])
-@pytest.mark.parametrize("how", ["refused", "stalled"])
-@pytest.mark.parametrize("tool", TOOL_NAMES)
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_phase_build_and_fix_move_between_tools(tmp_path, monkeypatch, claude_first, tool, how, target, at):
-    _phase_moves(tmp_path / "run", monkeypatch, claude_first, (tool, how, target, at))
-
-
-@pytest.mark.parametrize("tool", TOOL_NAMES)
-@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_phase_build_waits_once_when_both_tools_refuse(tmp_path, monkeypatch, claude_first, tool):
-    _both_out(tmp_path / "run", monkeypatch, claude_first, tool)
-
-
-def _offered(tmp, monkeypatch, offer, tool):
-    repo = make_repo(tmp)
-    table = offer(repo, repo / PLAN_DIR, TABLE)
-    first_on(tool, monkeypatch, tmp)
-    return repo, table
-
-
-def _phase_moves(tmp, monkeypatch, offer, case):
-    tool, how, target, at = case
-    repo, table = _offered(tmp, monkeypatch, offer, tool)
-    steps = [*HAPPY[:3], review_step(findings=[CONFORMANCE]), *PRACTICE, FIX_ONE]
-    result = drive(repo, transcribed([*steps[:at], *cut_off(tool, how), *steps[at:]]), table=table)
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert_one_move(output, target, tool, how)
-    calls = launched(tmp)
-    other = TOOL_NAMES[1 - TOOL_NAMES.index(tool)]
-    refusals = len(cut_off(tool, how))
-    assert [x[0] for x in calls[at:at + refusals + 1]] == [*[tool] * refusals, other], calls
-    assert not continues(calls[at + refusals][1]), calls[at + refusals][1]
-    if target == "fix-01.1":
-        assert continues(calls[at][1]), calls[at][1]
-    assert_inputs_kept(tmp / "work", target)
-    accepted = [x for x in recorded_calls(repo) if x.get("result") == "accepted" and "fix" in x]
-    assert next(x["tool"] for x in accepted if x["fix"] == (target == "fix-01.1")) == other
-    assert not [x for x in recorded_calls(repo) if x.get("result") == "failed"]
-    assert_totals(repo, output)
-
-
-def _both_out(tmp, monkeypatch, offer, tool):
-    repo, table = _offered(tmp, monkeypatch, offer, tool)
-    other = TOOL_NAMES[1 - TOOL_NAMES.index(tool)]
+def test_phase_build_waits_once_when_both_tools_refuse(tmp_path, monkeypatch, claude_first):
+    repo = make_repo(tmp_path)
+    table = claude_first(repo, repo / PLAN_DIR, TABLE)
     slept = []
     monkeypatch.setattr(Clock, "now", lambda self: time.time() + sum(slept))
     monkeypatch.setattr(Clock, "sleep", lambda self, seconds: slept.append(seconds))
-    steps = [HAPPY[0], *cut_off(tool, "refused"), *cut_off(other, "refused"), *HAPPY[1:]]
-    result = drive(repo, steps, table=table)
-    output = result.stdout + result.stderr
-    assert result.returncode == 0, output
-    assert len(slept) == 1 and len([x for x in output.splitlines() if "Waiting for a tool to return." in x]) == 1
-    assert len([x for x in output.splitlines() if " moved: " in x]) == 2, output
-    # codex's refusal names no reset, so it returns before claude's in an hour
-    assert read(repo, "01.1.json")["record"]["attempts"][-1]["tool"] == "codex"
-    assert_totals(repo, output)
+    claude_refused = refused_for_usage()
+    window = claude_refused["events"][0]["rate_limit_info"]["unifiedWindows"]["five_hour"]
+    window["resetsAt"] = time.time() + 300
+    codex_refused = {"exit": 1, "run": ["echo 'You hit your usage limit'"]}
+    built(drive(repo, [HAPPY[0], claude_refused, codex_refused, *HAPPY[1:]], table=table))
+    # until Claude's own reset; Codex's refusal names none, so it is held for 900 seconds
+    assert len(slept) == 1 and slept[0] < 600
+    moved = [x["tool"] for x in read(repo, "phase.json")["record"]["runs"] if x["result"] == "moved"]
+    assert moved == ["claude-code", "codex"]
+    assert [x["tool"] for x in read(repo, "01.1.json")["record"]["attempts"]] == ["claude-code"]

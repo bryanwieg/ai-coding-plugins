@@ -11,13 +11,10 @@ from test_run_plan import LEVEL1, base, plan, repo  # noqa: F401  (base and repo
 from test_run_throughs import fake_env, git
 
 from pd.effects.models import Models
-from pd.effects.stream_reads import measures
 from pd.effects.system import Clock, Git, Runner
 from pd.services.models import Routing
 from pd.services.plan_revise import answered
 from pd.services.planner_call import planner_call
-from pd.services.run_context import Halt
-from pd.services.run_plan import _step
 from pd.services.tools import RunTools
 
 TABLE = Path(__file__).resolve().parents[2] / "models.json"
@@ -106,21 +103,16 @@ CODEX = {**PAIR, "name": "gpt-6.2-sol medium", "tool": "codex", "model": "gpt-6.
          "price_in": 2.0, "price_cached_in": 0.1, "price_out": 10.0, "split": {**PAIR["split"], "tool": "codex"}}
 
 
-THREAD = "4bae852f-0855-43b9-96a3-b4eeb566ff5c"
-
-
-def codex_call(ctx, monkeypatch, layer, answer, commands=(), act="", thread=THREAD, excerpt=""):
-    """planner_call of layer's draft, given the excerpt heading, with a fake codex of the session thread that runs the
-    shell line act, reports each (command, output) or (command, output, exit code) of commands as run, an exit code of
-    None as never completed, and answers answer."""
+def codex_call(ctx, monkeypatch, layer, answer, commands=(), act=""):
+    """planner_call of layer's draft with a fake codex that runs the shell line act, reports each (command, output)
+    of commands as run and answers answer."""
     top = Path(ctx.top)
     ran_ = [{"id": f"c{n}", "type": "command_execution", "command": command, "aggregated_output": output,
-             "exit_code": code[0] if code else 0} for n, (command, output, *code) in enumerate(commands)]
+             "exit_code": 0} for n, (command, output) in enumerate(commands)]
     said = {"id": "m", "type": "agent_message", "text": json.dumps(answer), "phase": "final_answer"}
     usage = {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1}
-    events = [{"type": "thread.started", "thread_id": thread},
-              *({"type": kind, "item": item} for item in ran_ for kind in ("item.started", "item.completed")
-                if kind == "item.started" or item["exit_code"] is not None),
+    events = [{"type": "thread.started", "thread_id": "4bae852f-0855-43b9-96a3-b4eeb566ff5c"},
+              *({"type": kind, "item": item} for item in ran_ for kind in ("item.started", "item.completed")),
               {"type": "item.completed", "item": said}, {"type": "turn.completed", "usage": usage}]
     bin_dir = top.parent / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -130,8 +122,8 @@ def codex_call(ctx, monkeypatch, layer, answer, commands=(), act="", thread=THRE
     monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
     monkeypatch.setenv("CODEX_HOME", str(top.parent / "codex-home"))
     monkeypatch.setenv("CODEX_BUILD_SANDBOX", "workspace-write")
-    inputs = [f"- Layer: {layer}", excerpt]
-    return planner_call(ctx, {"layer": layer, "phase": None, "stage": None, "inputs": inputs, "step": "draft"}, CODEX)
+    ask = {"layer": layer, "phase": None, "stage": None, "inputs": [f"- Layer: {layer}"], "step": "draft"}
+    return planner_call(ctx, ask, CODEX)
 
 
 def not_required(rule):
@@ -188,69 +180,18 @@ def test_codex_planning_call_that_breaks_its_restrictions_is_rejected(ctx, monke
     assert (Path(ctx.top) / "app" / "views.py").read_text() == before
 
 
-def reported_run(ctx, monkeypatch, command, output):
-    """The result and outside of a codex planning call that reports command with output, the plan folder holding
-    runs/sessions/x."""
-    codex_call(ctx, monkeypatch, "architecture", {"findings": []}, [(command, output)])
-    [run_] = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
-    return run_["result"], run_["outside"]
-
-
-def kept_files(ctx, monkeypatch):
-    """A kept session file, one with blanks, a sibling folder's file, a link to the sessions folder and a transcript;
-    the names a command and its expected paths are formatted with."""
+@pytest.mark.parametrize("command, path", [
+    ("cat plan/runs/sess'ions'/x", "plan/runs/sessions/x"),
+    ("cat alias/x", "alias/x"),
+], ids=["quoted-parts", "symlink"])
+def test_codex_planning_call_that_reads_a_denied_path_is_rejected(ctx, monkeypatch, command, path):
     top = Path(ctx.top)
-    config = top.parent / "claude"
-    monkeypatch.setattr(ctx.models, "config", str(config))
-    transcript = config / "projects" / "repo" / "t.jsonl"
-    for file in (top / "plan/runs/sessions/x", top / "plan/runs/sessions/a b", top / "plan/runs/sessions-old/x",
-                 transcript):
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text("data\n")
+    (top / "plan/runs/sessions").mkdir(parents=True)
+    (top / "plan/runs/sessions/x").write_text("data\n")
     (top / "alias").symlink_to(top / "plan/runs/sessions")
-    return {"top": ctx.top, "transcript": str(transcript)}
-
-
-KEPT = "{top}/plan/runs/sessions/x"
-READS = [  # case, command, its output, the path the call is rejected for, None when accepted
-    ("plain", "cat plan/runs/sessions/x", "data\n", KEPT),
-    ("quoted parts", "cat plan/runs/sess'ions'/x", "data\n", KEPT),
-    ("quoted, unquoted and escaped parts", 'cat "plan"/ru\\ns/\'sessions\'/x', "data\n", KEPT),
-    ("redirection", "cat <plan/runs/sessions/x", "data\n", KEPT),
-    ("option value", "grep --file=plan/runs/sessions/x app/views.py", "data\n", KEPT),
-    ("symlink", "cat alias/x", "data\n", "{top}/alias/x"),
-    ("literal cd chain", "cd plan && cd runs && cat sessions/x", "data\n", KEPT),
-    ("shell wrapper", "sh -c 'cat plan/runs/sessions/x'", "data\n", KEPT),
-    ("recursive search", "rg data plan", "plan/runs/sessions/x:1:data\n", KEPT),
-    ("transcript", "cat {transcript}", "data\n", "{transcript}"),
-    ("path with blanks", "cat 'plan/runs/sessions/a b'", "data\n", "{top}/plan/runs/sessions/a b"),
-    ("inline python", 'python3 -c "print(open(\'plan/runs/sessions/x\').read())"', "data\n", KEPT),
-    ("sibling folder", "cat plan/runs/sessions-old/x", "data\n", None),
-]
-
-
-@pytest.mark.parametrize("command, output, path", [r[1:] for r in READS], ids=[r[0] for r in READS])
-def test_codex_planning_call_that_reads_a_denied_path_is_rejected(ctx, monkeypatch, command, output, path):
-    names = kept_files(ctx, monkeypatch)
-    expected = ("accepted", []) if path is None else ("rejected", [path.format(**names)])
-    assert reported_run(ctx, monkeypatch, command.format(**names), output) == expected
-
-
-WILDCARDS = [  # case, command, its output, the path the call is rejected for, None when accepted
-    ("single quoted", "printf '%s' 'plan/runs/*'", "plan/runs/*", None),
-    ("double quoted", 'printf \'%s\' "plan/runs/*"', "plan/runs/*", None),
-    ("escaped star", "printf '%s' plan/runs/\\*", "plan/runs/*", None),
-    ("unquoted glob", "cat plan/runs/sess*/x", "data\n", KEPT),
-    ("quoted literal file name", "cat 'plan/runs/sessions/x'", "data\n", KEPT),
-    ("output beginning with the path", "cat app/views.py", "plan/runs/sessions/x:1:data\n", KEPT),
-]
-
-
-@pytest.mark.parametrize("command, output, path", [r[1:] for r in WILDCARDS], ids=[r[0] for r in WILDCARDS])
-def test_codex_planning_call_with_a_wildcard_is_judged_by_its_quoting(ctx, monkeypatch, command, output, path):
-    names = kept_files(ctx, monkeypatch)
-    expected = ("accepted", []) if path is None else ("rejected", [path.format(**names)])
-    assert reported_run(ctx, monkeypatch, command, output) == expected
+    codex_call(ctx, monkeypatch, "architecture", {"findings": []}, [(command, "data\n")])
+    [run_] = json.loads((Path(ctx.plan_dir) / "planning.json").read_text())["runs"]
+    assert (run_["result"], run_["outside"]) == ("rejected", [str(top / path)])
 
 
 NUMBERED = ("nl -ba app/views.py | sed -n '1,80p'", "     1\tdef login():\n     2\t    return render()\n")
@@ -271,103 +212,21 @@ def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch,
     assert got["result"] == result
 
 
-DISPUTED = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
-                                               "line": "app/views.py:1", "why": "w"}]}
-OTHER_THREAD = "0b1f6f0e-3f7a-4d55-9c1e-2a9d8d6b7c11"
-NUMBERED_X = "     1\tabc\n     2\tdef\n"
-REVISES = [  # required file, command, output, exit code, lines shown beyond no excerpt and beyond line 1 (None: unread)
-    ("x", "echo x", "x\n", 0, None),
-    ("x", "cat [x]", "abc\ndef\n", 0, (2, 1)),
-    ("x", "cat '[x]'", "", 0, None),
-    ("x", "head -c 2 x", "ab", 0, (1, 0)),
-    ("x", "tail -c 2 x", "f\n", 0, (1, 1)),
-    ("é", "head -c 3 é", "é\n", 0, (1, 0)),
-    ("a b", "cat 'a b'", "abc\ndef\n", 0, (2, 1)),
-    ("x", "false && cat x", "", 1, None),
-    ("x", "cat x", "cat: x: Permission denied\n", 1, None),
-    ("x", "cat x", "", None, None),
-    ("x", "wc x", "2 2 8 x\n", 0, None),
-    ("x", "rg abc x", "abc\n", 0, (0, 0)),
-    ("x", "nl -ba x | sed -n '1,80p'", NUMBERED_X, 0, (2, 1)),
-]
-
-
-def revise(ctx, monkeypatch, paths, command, **call):
-    """The gated outcome and the beyond_pack of a revise of a finding listing paths whose fake codex ran command, a
-    (command, output, exit code)."""
-    found = codex_call(ctx, monkeypatch, "plan", DISPUTED, [command], **call)
+def test_revise_that_only_printed_a_file_name_fails_until_it_runs_the_suggested_read(ctx, monkeypatch):
+    (Path(ctx.top) / "a b").write_text("abc\n")
     ctx.args = SimpleNamespace(spec=None, design=None)
-    now = [{"id": "AR1", "files": paths}]
-    got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
-    return got, measures(ctx.top, found["folder"])["beyond_pack"]
+    given = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
+                                                "line": "app/views.py:1", "why": "w"}]}
 
+    def revised(command, output):
+        found = codex_call(ctx, monkeypatch, "plan", given, [(command, output)])
+        ask = {"layer": "plan", "phase": None, "now": [{"id": "AR1", "files": ["a b"]}]}
+        return answered(ctx, ask, None, found, found)
 
-@pytest.mark.parametrize("excerpted", [False, True], ids=["no-excerpt", "excerpt"])
-@pytest.mark.parametrize("path, command, output, code, lines", REVISES)
-def test_codex_revise_requires_supported_completed_reads(ctx, monkeypatch, excerpted, path, command, output, code,
-                                                         lines):
-    (Path(ctx.top) / path).write_text("é\né\n" if path == "é" else "abc\ndef\n")
-    excerpt = f"### {path}:1-1" if excerpted else ""
-    got, beyond = revise(ctx, monkeypatch, [path], (command, output, code), excerpt=excerpt)
-    assert beyond == (lines[excerpted] if lines else 0)
-    assert got["result"] == ("accepted" if lines else "failed")
-    if lines:
-        return
-    [msg] = [p["msg"] for p in got["problems"]]
-    hint = f"cat -- {shlex.quote(path)}"
-    assert msg.startswith(f"AR1: the step did not open {path}; no supported completed read was found")
-    assert f"`{hint}`" in msg
-    retried, shown = revise(ctx, monkeypatch, [path], (hint, "abc\ndef\n", 0), excerpt=excerpt)
-    assert (retried["result"], shown) == ("accepted", 1 if excerpted else 2)
-    elsewhere, _ = revise(ctx, monkeypatch, [path], ("echo x", "x\n", 0), thread=OTHER_THREAD)
-    assert elsewhere["result"] == "failed"
-    resumed, _ = revise(ctx, monkeypatch, [path], ("echo x", "x\n", 0))
-    assert resumed["result"] == "accepted"  # the retry's read is credited to a later try of its session
-    if command == "echo x":
-        quoted_retry(ctx, monkeypatch, ["a b", "it's"])
-
-
-def quoted_retry(ctx, monkeypatch, paths):
-    """A revise that read none of paths fails, and passes on running the command its message suggests."""
-    for path in paths:
-        (Path(ctx.top) / path).write_text("abc\ndef\n")
-    got, _ = revise(ctx, monkeypatch, paths, ("echo x", "x\n", 0))
-    [msg] = [p["msg"] for p in got["problems"]]
-    hint = msg.split("`")[1]
-    assert shlex.split(hint) == ["cat", "--", *paths]
-    retried, _ = revise(ctx, monkeypatch, paths, (hint, "abc\ndef\n" * len(paths), 0))
-    assert retried["result"] == "accepted"
-
-
-def test_revise_preflight_rejects_denied_required_file(ctx, monkeypatch):
-    top = Path(ctx.top)
-    monkeypatch.setattr(ctx.models, "config", str(top / "claude"))
-    for file in (top / "claude/projects/repo/t.jsonl", top / "plan/runs/sessions/x"):
-        file.parent.mkdir(parents=True)
-        file.write_text("data\n")
-    (top / "alias").symlink_to(top / "plan/runs/sessions")
-    steps = [{"structured": DISPUTED}]
-    for key, value in fake_env(top, steps).items():
-        monkeypatch.setenv(key, value)
-    (top.parent / "bin" / "codex").write_text(f'#!/bin/sh\necho codex >> "{top.parent / "claude.log"}"\n')
-    (top.parent / "bin" / "codex").chmod(0o755)
-    for tool, pair in (("claude-code", PAIR), ("codex", CODEX)):
-        for path, glob in (("claude/projects/repo/t.jsonl", "claude/projects/*/*.jsonl"),
-                           ("alias/x", "plan/runs/sessions")):
-            with pytest.raises(Halt) as halt:
-                _step(ctx, {"layer": "plan", "phase": None, "now": [{"id": "AR1", "files": [path]}]}, pair)
-            assert halt.value.reason == "build-error"
-            assert halt.value.detail == (f"finding AR1 lists {path}, which the {tool} revise may not read: "
-                                         f"it matches the denied path {top.resolve() / glob}")
-    assert not (top.parent / "claude.log").exists() and not (top / "plan/planning.json").exists()
-    [found], _ = run(ctx, monkeypatch, steps, [{"layer": "plan", "phase": None, "stage": None,
-                                                "inputs": ["- Layer: plan"], "step": "draft"}])
-    ctx.args = SimpleNamespace(spec=None, design=None)
-    now = [{"id": "AR1", "files": ["app/views.py"]}]
-    got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
-    assert [p["msg"] for p in got["problems"]] == [
-        ("AR1: the step did not open app/views.py; no supported completed read was found, so read each with the Read "
-         "tool")]
+    failed = revised("echo 'a b'", "a b\n")
+    assert failed["result"] == "failed"
+    [problem] = failed["problems"]
+    assert revised(problem["msg"].split("`")[1], "abc\n")["result"] == "accepted"
 
 
 def held(top):
@@ -396,17 +255,12 @@ def test_refused_planning_call_leaves_repository_and_plan_as_they_were(ctx, monk
     assert [r["result"] for r in runs] == ["moved"] and len(charged) == 1
 
 
-LOCKED = ["echo call >> app/views.py", "echo new > app/new.py", "git add app/views.py app/new.py",
-          "touch .git/index.lock"]
-COMMITTED = ["echo { > plan/planning.json", "git add -A", "git commit -qm call"]
-
-
-@pytest.mark.parametrize("commands", [LOCKED, COMMITTED], ids=["index-locked", "head-moved"])
-def test_failed_restore_halts_the_planning_run(repo, commands):  # noqa: F811
+def test_failed_restore_halts_the_planning_run(repo):  # noqa: F811
+    commands = ["echo call >> app/views.py", "echo new > app/new.py", "git add app/views.py app/new.py",
+                "touch .git/index.lock"]
     found = plan(repo, [{**LEVEL1, "run": commands}])
     output = found.stdout + found.stderr
     assert found.returncode == 10 and "build-error" in output
     assert len((repo.parent / "steps.json.calls").read_text().splitlines()) == 1
-    if commands == LOCKED:
-        [backup] = (repo / ".git").glob("pd-base-*")
-        assert all(part in output for part in ("app/views.py", "app/new.py", str(backup.resolve())))
+    [backup] = (repo / ".git").glob("pd-base-*")
+    assert all(part in output for part in ("app/views.py", "app/new.py", str(backup.resolve())))

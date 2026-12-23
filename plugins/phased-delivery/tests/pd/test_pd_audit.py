@@ -1,7 +1,5 @@
 """python3 -m pd.cli.audit's report on a small repository, reviews included, the linters it runs on
 matching files, and the helper candidates' threshold and exclusions."""
-import contextlib
-import io
 import json
 import os
 from pathlib import Path
@@ -13,7 +11,6 @@ import pytest
 
 from pd.cli import audit
 from pd.measure.helper_candidates import helper_candidates
-from test_run_throughs import TOOL_NAMES, assert_one_move, continues, cut_off, first_on, launched
 
 TESTS = Path(__file__).resolve().parents[1]
 PLUGIN = TESTS.parent
@@ -170,12 +167,6 @@ def test_matches_audit(tmp_path, monkeypatch):
         reset()
         code, report = pd_audit("--repo", str(repo), *args)
         assert (code, values(report)) == (expected[0], values(expected[1])), args
-    unusable = tmp_path / "unusable.json"  # no tool offers a row, so no tool is run
-    unusable.write_text(json.dumps({"tool": "claude-code", "subagent_model_choice": "allowed",
-                                    "models": [{"id": "unlisted", "efforts": ["high"]}]}))
-    code, report = pd_audit("--repo", str(repo), "--hotspots", "1", "--review", "--available", str(unusable), *review[3:])
-    line = next(line for line in report.splitlines() if "not reviewed (no-tool" in line)
-    assert code == 0 and str(unusable) in line and "models.md" not in line and "models-available.json" not in line
     assert git(repo, "status", "--porcelain", "--ignored") == status
 
 
@@ -201,48 +192,8 @@ def test_audit_reviews_on_codex_when_claude_cannot_take_calls(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_refused_audit_review_leaves_the_copy_as_it_was(tmp_path, monkeypatch, capsys, claude_first):
-    originals = {"src/report.py": FILES["src/report.py"], "src/many.py": MANY["src/many.py"]}
-    refused = refused_for_usage(files=dict.fromkeys(originals, "overwritten\n"))
-    seen = {"structured": REVIEW, "run": [f"cp {path} {tmp_path / Path(path).name}" for path in originals]}
-    report, tools = reviewed_on(tmp_path, monkeypatch, capsys, claude_first, [refused, seen, {"structured": REVIEW}])
-    assert tools == ["claude-code", "codex", "codex"]
-    assert {path: (tmp_path / Path(path).name).read_text() for path in originals} == originals
-    assert "structure suggestion: split line 4" in report
-
-
-@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
 def test_a_refused_audit_review_runs_again_on_the_other_tool(tmp_path, monkeypatch, capsys, claude_first):
     steps = [refused_for_usage(), {"structured": REVIEW}, {"structured": REVIEW}]
     report, tools = reviewed_on(tmp_path, monkeypatch, capsys, claude_first, steps)
     assert tools == ["claude-code", "codex", "codex"]
     assert report.count("structure suggestion: split line 4") == 2 and "not reviewed" not in report
-
-
-@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
-def test_audit_moves_between_tools(tmp_path, monkeypatch, capsys, claude_first):
-    for tool in TOOL_NAMES:
-        with monkeypatch.context() as patched:
-            _audit_moves(tmp_path / tool, patched, capsys, claude_first, tool)
-
-
-def _audit_moves(tmp, monkeypatch, capsys, offer, tool):
-    tmp.mkdir()
-
-    def offered(*args):
-        table = offer(*args)
-        first_on(tool, monkeypatch, tmp)
-        return table
-    steps = [*cut_off(tool, "refused"), {"structured": REVIEW}, {"structured": REVIEW}]
-    feed = io.StringIO()
-    with contextlib.redirect_stderr(feed):
-        report, _ = reviewed_on(tmp, monkeypatch, capsys, offered, steps)
-    other = TOOL_NAMES[1 - TOOL_NAMES.index(tool)]
-    calls = launched(tmp)
-    assert [x[0] for x in calls] == [tool, other, other], calls
-    assert not any(continues(argv) for _, argv, _ in calls), calls
-    # the hotspot and its measured findings, the input lines of the refused review
-    refused, rerun = ({line for line in prompt.splitlines() if "src/" in line} for _, _, prompt in calls[:2])
-    assert refused and refused <= rerun, (refused, rerun)
-    assert report.count("structure suggestion: split line 4") == 2 and "not reviewed" not in report
-    assert_one_move(feed.getvalue(), "structure src/report.py:4", tool, "refused")

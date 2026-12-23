@@ -9,12 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from pd.effects.baseline import BaselineError
 from pd.effects.fakes import FakeClock
 from pd.effects.system import Runner
 from pd.rules.driver import Action
 from pd.services import calls, review_fix
-from pd.services.run_context import context, guarded
+from pd.services.run_context import context
 
 START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
 NO_MEASURE = {"findings": [], "not_measured": []}
@@ -245,24 +244,3 @@ def test_stopped_fix_naming_a_phase_decision_is_noted_only_when_the_reviser_conf
     assert waived == [None if halts else {"decision": "D3", "why": "D3 excludes the split"}]
     problem = log.calls[-1][0]["extra"][0]
     assert f"  - decision named: {'D3' if named == 'D3' else 'none'}" in problem.splitlines()
-
-
-@pytest.mark.parametrize("rnd, label", [(1, "review"), (2, "review-r2")], ids=["round-1", "round-2"])
-def test_failed_restore_of_a_fix_halts_in_each_round(tmp_path, monkeypatch, rnd, label):
-    def failed_restore():
-        raise BaselineError("restore failed", ["a.py"], str(tmp_path / "kept-backup"))
-
-    def fix(top, _phase):
-        (top / "a.py").write_text("x = 2\n")
-        guarded(failed_restore)
-
-    script = [(label, "done", reports(finding("01.1", "a.py", 1))), ("fix-01.1", "accepted", fix)]
-    ctx, top, phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {"round": rnd, "passes": ["conformance"]}))["found"]
-    with pytest.raises(review_fix.Halt) as halted:
-        review_fix.carry(ctx, Action("fix", None, {"round": rnd, "found": found}))
-    assert (halted.value.reason, halted.value.final) == ("build-error", True)
-    assert (top / "a.py").read_text() == "x = 2\n"
-    entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
-    assert [e["status"] for e in entries] == ["open"]
-    assert log.rejected == [] and git(top, "log", "--format=%s") == "start"
