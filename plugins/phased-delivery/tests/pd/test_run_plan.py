@@ -13,7 +13,8 @@ import pytest
 from conftest import refused_for_usage
 from test_layered_plan import LOAD, OUTLINE_KEYS, layered, outlined
 from test_pd_plan_check import P1, SPEC, changed, write
-from test_run_throughs import BUILD, call_labels, fake_env, git
+from test_run_throughs import (BUILD, TOOL_NAMES, assert_one_move, assert_runs_once, call_labels, continues, cut_off,
+                               fake_env, first_on, git, launched, transcribed)
 
 from pd.cli import run_phase, run_plan, select_models
 from pd.rules.plan_driver import PlanState, next_plan_action
@@ -417,3 +418,79 @@ def test_an_outline_call_its_tool_cannot_finish_is_drafted_again_on_codex(repo, 
     runs = [r for r in planning(repo)["runs"] if (r["layer"], r["phase"]) == ("outline", "01")]
     assert [(r["tool"], r["result"], r["step"]) for r in runs] == [
         *earlier, ("claude-code", "moved", "draft"), ("codex", "accepted", "draft")]
+
+
+NOW_FINDING = {**finding("now", "the label differs"), "files": []}
+DISPUTED = [{"id": "AR1", "answer": "disputed", "entries": [], "line": "app/views.py:1"}]
+FULL = [LEVEL1, {"structured": {"findings": [NOW_FINDING]}},
+        {"structured": {**LEVEL1["structured"], "finding_answers": DISPUTED}},
+        {"structured": {"findings": [], "verdicts": [{"id": "AR1", "verdict": "withdrawn", "reason": "r"}]}},
+        outline(P1), REVIEW, outline("02-p/"), REVIEW]
+# exchange: (the cut off call's label, its step among the calls, the input lines a new session of it holds)
+EXCHANGES = {"draft": ("plan", 0, ("- Plan folder: ", "- Spec: ")),
+             "revise": ("plan", 2, ("- Plan folder: ", "- Spec: ", "- Findings:")),
+             "check": ("architecture-check", 3, ("- Plan folder: ", "- Findings:", "- Answers:")),
+             "items": ("brief-01.1-items", 1, ("- Plan slice: ",))}
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_planning_exchange_moves_between_tools(base, tmp_path, monkeypatch, claude_first):
+    for tool in TOOL_NAMES:
+        for how in ("refused", "stalled"):
+            for exchange in EXCHANGES:
+                repo = Path(shutil.copytree(base, tmp_path / f"{tool}-{how}-{exchange}" / "repo", symlinks=True))
+                with monkeypatch.context() as patched:
+                    _exchange_moves(repo, patched, claude_first, (tool, how, exchange))
+
+
+def _exchange_moves(repo, monkeypatch, offer, case):
+    tool, how, exchange = case
+    label, at, inputs = EXCHANGES[exchange]
+    if exchange == "items":
+        write(repo, changed(layered, outlined))
+        (repo / "plan" / "build.json").write_text(json.dumps(
+            {**BUILD, "check_rules": [{"files": "app/*.py", "tests": "tests/test_limit.py"}], "driver_briefs": False}))
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "plan")
+    table = offer(repo, repo / "plan", TABLE)
+    first_on(tool, monkeypatch, repo.parent)
+    cut = cut_off(tool, how)
+    if exchange == "items":
+        output = _briefed(repo, table, cut)
+    else:
+        steps = [LEVEL1, outline(P1), outline("02-p/")] if exchange == "draft" else FULL
+        size = ("--size", "quick") if exchange == "draft" else ()
+        result = plan(repo, transcribed([*steps[:at], *cut, *steps[at:]]), "--table", str(table), *size)
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+    assert_one_move(output, label, tool, how)
+    calls, other = launched(repo.parent), TOOL_NAMES[1 - TOOL_NAMES.index(tool)]
+    assert [x[0] for x in calls[at:at + len(cut) + 1]] == [*[tool] * len(cut), other], calls
+    if exchange in ("revise", "check"):
+        assert continues(calls[at][1]), calls[at][1]
+    moved = calls[at + len(cut)]
+    assert not continues(moved[1]), moved[1]
+    assert all(any(line.startswith(x) for line in moved[2].splitlines()) for x in inputs), moved[2]
+    if exchange == "items":
+        assert call_labels(repo.parent / "work")[at + len(cut)] == "brief-01.1"  # it drafts again
+    assert_runs_once(repo, calls, how)
+
+
+def _briefed(repo, table, cut):
+    """The output of a phase run whose brief items step is cut off, stopped by a question at the next brief."""
+    brief = PLANNED[P1 + "01.1.json"]["brief"]
+    check = brief["checks"][0]
+    briefed = {"structured": {"brief": {**{k: v for k, v in brief.items() if k not in ("files", "item_answers")},
+                                        "load": LOAD}}}
+    answered_items = {"structured": {"item_answers": [{"id": "t1", "verdict": "in_checks", "reason": "r", "file": "",
+                                                       "command": check}]}}
+    question = {"question": "q", "options": ["a", "b"], "recommendation": "a", "why": "w"}
+    steps = transcribed([briefed, *cut, briefed, answered_items, {"structured": {"questions": [question]}}])
+    args = [str(x) for x in (repo / "plan" / P1, "--repo", repo, "--table", table, "--work", repo.parent / "work")]
+    out = io.StringIO()
+    with (mock.patch.dict(os.environ, {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}), contextlib.chdir(repo),
+          contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)):
+        assert run_phase.main(args) == 10, out.getvalue()
+    stage = json.loads((repo / "plan" / P1 / "01.1.json").read_text())
+    assert stage["brief"]["item_answers"][0]["command"] == check, out.getvalue()
+    return out.getvalue()

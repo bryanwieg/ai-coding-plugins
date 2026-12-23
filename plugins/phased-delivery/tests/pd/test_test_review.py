@@ -7,8 +7,9 @@ from conftest import refused_for_usage
 from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
 from pd.render.assess import record_sections
-from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, TABLE, built, build_report, call_inputs, call_labels, drive, make_repo,
-                               read, stage)
+from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, TABLE, TOOL_NAMES, assert_inputs_kept, assert_one_move,
+                               assert_totals, built, build_report, call_inputs, call_labels, continues, cut_off, drive,
+                               first_on, launched, make_repo, read, recorded_calls, stage, transcribed)
 
 NEW = "tests/test_new.py"
 BODY = "def test_a():\n    assert 1 == 1\n\n\ndef test_b():\n    assert 2 == 2\n\n\ndef test_c():\n    assert 3 == 3\n    assert 4 == 4\n"
@@ -189,3 +190,45 @@ def test_moved_writer_retry_does_not_duplicate_tests(tmp_path, claude_first):
     moved = call_inputs(tmp_path / "work", "test-writer")[1]
     held, = [x for x in moved.splitlines() if "The tree holds these tests" in x]
     assert f"{NEW}::test_a" in held and f"{NEW}::test_b" not in held
+
+
+# the step of each call that is cut off: the writer, the reviewer and the writer's resumed call
+MOVING = (("test-writer", 3), ("test-reviewer", 4), ("test-writer", 5))
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_writer_and_reviewer_move_between_tools(tmp_path, monkeypatch, claude_first):
+    for tool in TOOL_NAMES:
+        for how in ("refused", "stalled"):
+            for label, at in MOVING:
+                with monkeypatch.context() as patched:
+                    _moves(tmp_path / f"{tool}-{how}-{at}", patched, claude_first, (tool, how, label, at))
+
+
+def _moves(tmp, monkeypatch, offer, case):
+    tool, how, label, at = case
+    repo = make_repo(tmp, plan={**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]})
+    table = offer(repo, repo / "docs/plan", TABLE)
+    first_on(tool, monkeypatch, tmp)
+    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
+             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    reviewed = {"structured": {"tests": [verdict("test_b", "remove"),
+                                         verdict("test_c", "cut", ["assert 4 == 4"])], "process": None}}
+    cut = {**writer_step(BODY, *tests[::2]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}
+    steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, cut, *HAPPY[3:]]
+    result = drive(repo, transcribed([*steps[:at], *cut_off(tool, how), *steps[at:]]), table=table)
+    output = result.stdout + result.stderr
+    built(result)
+    assert (repo / NEW).read_text() == CUT
+    assert_one_move(output, label, tool, how)
+    calls, refusals = launched(tmp), len(cut_off(tool, how))
+    other = TOOL_NAMES[1 - TOOL_NAMES.index(tool)]
+    assert [x[0] for x in calls[at:at + refusals + 1]] == [*[tool] * refusals, other], calls
+    assert not continues(calls[at + refusals][1]), calls[at + refusals][1]
+    assert_inputs_kept(tmp / "work", label)
+    if at == 5:
+        assert continues(calls[at][1]), calls[at][1]
+        first, *_, rerun = call_inputs(tmp / "work", "test-writer")
+        assert set(first.splitlines()) <= set(rerun.splitlines())
+    assert [x["result"] for x in recorded_calls(repo)].count("moved") == 1
+    assert_totals(repo, output)
