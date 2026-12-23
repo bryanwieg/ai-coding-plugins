@@ -111,9 +111,9 @@ quick run no reviewer reads the plan after you.
 - The stage gate fails a code file that is new or grows and ends over 500 lines
   (`limits.file_lines`). When a change would take a file past that, plan
   its split by responsibility, one purpose per file, within the new-file limits.
-- Return `questions`, recommending the smallest alternative, when the plan
-  cannot meet these limits, or would replace how an existing part works or add
-  a subsystem (a component with its own state or interface) the spec does not ask for.
+- Return `questions`, recommending the alternative with the fewest new files, components and settings
+  that meets every requirement, when the plan cannot meet these limits, or would replace how an existing
+  part works or add a subsystem (a component with its own state or interface) the spec does not ask for.
 
 ## Output
 
