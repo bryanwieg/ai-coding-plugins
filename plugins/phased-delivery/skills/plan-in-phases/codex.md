@@ -80,9 +80,14 @@ MODEL EFFORT`. The refused call is recorded as `moved` with the tokens and
 cost known, counts as no try, and keeps its call folder under a name ending
 in `.rejected-N`.
 
-A Claude refusal is read from the rate-limit event of the call's stream or
-from `claude auth status`. A Codex refusal exits 9 and leaves
-`unavailable.json`, with the reason and Codex's message, in the call folder.
+A Claude call that failed was refused for usage when the last
+`rate_limit_event` object of its stream has `rate_limit_info.status`
+`rejected`; text that quotes the event or a quota phrase does not count. It was
+refused as signed out when `claude auth status` says so. A Codex refusal exits
+9 and leaves `unavailable.json`, with the reason and Codex's message, in the
+call folder. Codex's sandbox diagnostic counts only when it begins the output
+of a command that failed. The reset of an `exhausted` tool is the latest one
+among its windows 95 percent used or more, and is unknown when there is none.
 
 ## The user's switches
 

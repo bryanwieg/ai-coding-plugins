@@ -250,7 +250,7 @@ class CodexProc:
         self.usage = None  # the thread's running usage of the last completed turn, None until a turn completes
         self.spent = None  # the call's own dollars, None until a turn completes or when its own usage is unknown
         self.notes = []  # (text searched, message) of each error event and stderr line
-        self.sandboxed = ""  # a command's output line telling that the sandbox cannot start
+        self.sandboxed = ""  # a failed command's output line telling that the sandbox cannot start
 
     def lines(self, tick: float):
         with open(os.path.join(self.folder, "codex-events.jsonl"), "w", encoding="utf-8") as raw:
@@ -313,7 +313,9 @@ class CodexProc:
         kind = item.get("type")
         if kind == "command_execution":
             output = str(item.get("aggregated_output") or "")
-            self.sandboxed = self.sandboxed or (output.splitlines()[0] if output.startswith(SANDBOX_FAILS) else "")
+            # a command that succeeded only printed the diagnostic
+            broke = item.get("exit_code") != 0 and output.startswith(SANDBOX_FAILS)
+            self.sandboxed = self.sandboxed or (output.splitlines()[0] if broke else "")
             return _command_done(item)
         if kind == "agent_message":
             self.final = str(item.get("text") or "")
