@@ -72,7 +72,10 @@ measurer's findings.
 - The driver reads each stage's brief from its stage file
   (`<phase dir>/NN.n.json`) and resumes from the records alone: a rerun
   clears the halt and continues with the first step not yet recorded. A
-  phase already built is only reported.
+  phase with `built` in its record and every stage done is only reported.
+  When such a phase has a stage not done (reopened, or added since),
+  the gate's start removes `built` and the run builds the stage,
+  reviews the phase again, runs the suite and sets `built` again.
 - Every model call is a headless `claude` or `codex exec` that the driver
   itself starts (see "Model calls"), at the model, thinking level and cost
   cap `select-models.py route` prints. Every call goes to the tool the

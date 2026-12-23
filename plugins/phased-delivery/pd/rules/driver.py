@@ -126,8 +126,8 @@ def next_action(state: State) -> Action:
     last = state.last
     if last and last.get("halt"):
         return _halt_from(last)
-    if state.phase["record"].get("built"):  # already built: report it and write nothing
-        return Action("finish", None, {"step": "report"})
+    if state.phase["record"].get("built") and all(stage_status(s) == "done" for s in state.stages.values()):
+        return Action("finish", None, {"step": "report"})  # finished: report it and write nothing
     if last is None:  # a rerun means the session has handled the halt; resuming reads the records only
         return Action("prepare", None, {"step": "start", "clear_halt": bool(state.phase["record"].get("halt")),
                                         "run": {}})

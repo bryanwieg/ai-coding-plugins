@@ -30,8 +30,7 @@ TICK = 60.0  # seconds a check's output may be silent before its reader looks ag
 REVIEW_FILES = ("review.json", "review-structure.json", "review-r2.json", "review-structure-r2.json",
                 "review-tests.json")
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
-                  "leftover": {"orphan", "unreferenced", "residue"},
-                  "reuse": {"duplicate", "forbidden", "existing"}}
+                  "leftover": {"orphan", "unreferenced", "residue"}, "reuse": {"duplicate", "forbidden", "existing"}}
 
 
 class Refused(ValueError):
@@ -63,11 +62,15 @@ class Gate:
         self.plan_dir = os.path.dirname(self.pdir)
 
     def start(self) -> None:
-        """Validate the phase and write HEAD and the paths already changed into its record; on resume add the
-        paths changed since."""
+        """Validate the phase, drop built when a stage is not done, and write HEAD and the paths already changed into
+        its record; on resume add the paths changed since."""
         pj, stages, problems = self._checked()
         if problems:
             raise Refused(problems, 5 if all(p["kind"] == "revision" for p in problems) else 1)
+        if "built" in pj["record"] and any(stage_status(s) != "done" for s in stages.values()):
+            del pj["record"]["built"]
+            self._save_phase(pj)
+            render_plan(self.plan_dir)
         now, rec = self.git.changed_paths(), pj["record"]
         if pinned_start(rec, stages.values()):
             # resume: keep paths changed since the last run, so a restore never deletes or reverts them
@@ -141,8 +144,7 @@ class Gate:
         found = self._measured(pj, brief)
         for line in render.measure_lines(sid, found):
             print(line, file=sys.stderr, flush=True)
-        commands_dir = os.environ.get("CLAUDE_BUILD_COMMANDS")
-        if commands_dir:
+        if commands_dir := os.environ.get("CLAUDE_BUILD_COMMANDS"):
             files.save_json(os.path.join(os.path.dirname(os.path.normpath(commands_dir)), "checks.json"),
                             {"stage": sid, "checks": checks, "fingerprint": tree, "started": started})
         return 1 if any(c["exit"] for c in checks) or self.measurer.is_high(found) else 0
@@ -161,8 +163,7 @@ class Gate:
         """Mark stage sid's accepted, uncommitted attempt rejected for why."""
         _, stages = self._started()
         s = _stage_of(stages, sid)
-        x = _open_attempt(s, sid)
-        self._save_stage(sid, _with_attempts(s, _replaced(s, [x], result="rejected", why=why)))
+        self._save_stage(sid, _with_attempts(s, _replaced(s, [_open_attempt(s, sid)], result="rejected", why=why)))
 
     def commit(self, sid: str, suffix: str, trailers: list[str]) -> str:
         """Commit stage sid's changed files with its trailers and the extra trailers; the commit."""
@@ -414,9 +415,8 @@ class Gate:
 
     def _measured(self, pj, brief):
         """The measurer's result for the stage's uncommitted change against HEAD."""
-        existing = self.measurer.plan_existing(self.plan_dir)
-        return self.measurer.measure_stage(self.top, "HEAD", self.plan_dir, pj["record"]["preexisting"], brief,
-                                           existing)
+        preexisting, existing = pj["record"]["preexisting"], self.measurer.plan_existing(self.plan_dir)
+        return self.measurer.measure_stage(self.top, "HEAD", self.plan_dir, preexisting, brief, existing)
 
     def _utc(self):
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.runner.clock.now()))
