@@ -48,6 +48,14 @@ works this way is in
 4. Project rules (testing, size limits, what may be run) apply throughout.
    Writing code gives no permission to run it, and delegating to another agent
    does not lift any rule.
+5. The plugin's `Bash` hook (in Codex, once the user has approved it) refuses
+   your `git commit` when it would take the branch over its allowance of
+   surviving new test cases: 2 per phase; outside a phase, none on a branch
+   with phase commits, else 2 in total. On `adds <n> test cases, ...`, remove
+   cases of the tests it names until the count is within the allowance. On
+   `test cases not counted: <reason>`, remove the cause it gives, run
+   `git add` in a call of its own, then give `git commit` on its own, with
+   its message in `-m` or `-F`.
 
 ## Each phase
 
