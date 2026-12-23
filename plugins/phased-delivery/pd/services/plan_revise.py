@@ -149,7 +149,7 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
     opened = _opened(ctx.top, [*_earlier_tries(ctx, a), res["folder"], found["folder"]])
-    unread = [p for p in _required(ctx, a["now"]) if _rel(ctx, p) not in opened]
+    unread = [p for p in _required(ctx, a["now"]) if _rel(ctx, p) not in opened and _creditable(ctx, p)]
     tool = run_tool(read_planning(ctx.plan_dir)["runs"][-1])  # the draft's call, or its items fork on the same tool
     problems = revise_problems(a["now"], answers, _changed(ctx, a), unread, tool)
     failed = {"gate": problems, "result": "failed"} if problems else {}
@@ -190,6 +190,13 @@ def _required(ctx, findings):
     paths = dict.fromkeys(chain.from_iterable(f.get("files", []) for f in findings))
     rels = {p: _rel(ctx, p) for p in paths}
     return [p for p, rel in rels.items() if not rel.startswith(skipped) and os.path.isfile(os.path.join(ctx.top, rel))]
+
+
+def _creditable(ctx, path):
+    """Whether a read of path can earn credit: not when a link leads it out of the repository, where the gate asks for
+    none, though check_reads still judges it."""
+    real = os.path.realpath(os.path.join(ctx.top, _rel(ctx, path)))
+    return real.startswith(os.path.join(os.path.realpath(ctx.top), ""))
 
 
 def _earlier_tries(ctx, a):

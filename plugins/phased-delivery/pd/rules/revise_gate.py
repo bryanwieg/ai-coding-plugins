@@ -7,6 +7,7 @@ Pure: no file, process or clock access; pd.services reads the plan's entries and
 """
 
 import shlex
+from os.path import normpath
 
 FITS = {"changed": ("resolved", "not resolved"), "disputed": ("withdrawn", "upheld")}  # (settles it, leaves it open)
 
@@ -43,7 +44,9 @@ def _unopened_msg(f, unread, tool):
     unopened = [p for p in f.get("files", []) if p in unread]
     if not unopened:
         return ""
-    named = shlex.join("./-" if p == "-" else p for p in unopened)  # cat reads `-` as its input
+    # a spelling such as `missing/../x` names a file that cat would not open
+    operands = map(normpath, unopened)
+    named = shlex.join("./-" if p == "-" else p for p in operands)  # cat reads `-` as its input
     command = f"run `cat -- {named}` as its own command"
     how = command if tool == "codex" else "read each with the Read tool"
     return f"the step did not open {', '.join(unopened)}; no supported completed read was found, so {how}"

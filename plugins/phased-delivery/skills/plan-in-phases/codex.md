@@ -141,7 +141,11 @@ These earn nothing:
 - commands joined by `;`, `&&` or `|` in any other way;
 - output redirections, `2>/dev/null` included;
 - `<` given to `git grep`, or to a search with `-r`, `-R` or `--recursive`;
-- substitutions, variables, grouping, background commands and here-documents;
+- substitutions, grouping, background commands and here-documents;
+- variables, except `$NAME` inside double quotes in an option's value or later
+  in a search's pattern operand, as in `rg -e "$NAME" FILE` or
+  `rg "id=$NAME" FILE`; file operands, `head` and `tail` counts and `sed`
+  scripts must be literal;
 - an option the reader does not support; for a search these include the ones
   that list files or silence it, such as `-l` or `-q`, and `-m`, `-c`, `-f` and
   `--include`;
