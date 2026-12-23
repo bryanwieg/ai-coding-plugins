@@ -31,6 +31,18 @@
         }
       }
     },
+    "new_files": {
+      "type": "array",
+      "items": {"type": "object", "additionalProperties": false,
+                "required": ["file", "verdict", "requirement", "closest_file", "finding"],
+                "properties": {
+                  "file": {"type": "string", "description": "Free text: the new code file's path"},
+                  "verdict": {"enum": ["needed", "merge"]},
+                  "requirement": {"type": ["string", "null"],
+                                  "description": "Free text: the requirement that needs the file, for the user to read"},
+                  "closest_file": {"type": ["string", "null"], "description": "Free text: the closest existing file's path"},
+                  "finding": {"type": ["integer", "null"], "minimum": 0}}}
+    },
     "verdict": {"enum": ["ready", "not-ready"]}
   }
 }

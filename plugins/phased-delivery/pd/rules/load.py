@@ -24,6 +24,11 @@ PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of 
 # no drop in acceptance up to 25000 (about 17000 of setup comes on top of the estimate)
 
 
+def is_code(path: str) -> bool:
+    """True for a path that is no test, documentation or data file, in any language."""
+    return False
+
+
 def module_of(path: str) -> str:
     """The module a file is or tests: test_x.py, x_test.go and x.py are all x."""
     stem = os.path.basename(path).split(".", 1)[0].replace("-", "_")

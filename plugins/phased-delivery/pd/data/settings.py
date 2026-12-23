@@ -18,10 +18,11 @@ import re
 from . import files
 
 LIMIT_KEYS = ("statements", "nesting", "branches", "params", "returns", "file_lines")
+PLAN_LIMITS = {"new_code_files": 8, "decisions": 16, "phase_new_code_files": 3, "phase_contracts": 14}
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:
-    """{helpers, limits, premium_reviser, driver_briefs, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
+    """{helpers, limits, plan_limits, premium_reviser, driver_briefs, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     if plan_dir is not None:
         found.append(_read(os.path.join(plan_dir, "build.json")))
@@ -30,7 +31,7 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
         for helper in settings.get("helpers", []):
             helpers[helper["name"]] = {**helpers.get(helper["name"], {}), **helper}
         limits.update(settings.get("limits", {}))
-    return {"helpers": list(helpers.values()), "limits": limits,
+    return {"helpers": list(helpers.values()), "limits": limits, "plan_limits": PLAN_LIMITS,
             "reference": list(itertools.chain.from_iterable(f.get("reference", []) for f in found)),
             "check_rules": list(itertools.chain.from_iterable(f.get("check_rules", []) for f in found)),
             "linters": _merge_linters(found),

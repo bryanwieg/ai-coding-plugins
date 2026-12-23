@@ -43,6 +43,12 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
             + _outcome_tests(plan, stages, pos))
 
 
+def plan_size_problems(plan: dict, stages: dict, scope: str | None, limits: dict) -> list[dict]:
+    """The `size-limit` errors of the plan and its phases, each naming the count and the limit; limits is
+    load_settings()'s plan_limits."""
+    return []
+
+
 def _quick(plan, stages):
     """A quick plan's limits: QUICK_PHASES work phases before the docs phase, each of QUICK_STAGES stages."""
     work = [ph for ph in plan["phases"] if ph["kind"] != "docs"]

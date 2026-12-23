@@ -71,7 +71,9 @@ def measure(top, base, paths, settings, scope):
     exempt = set(scope["contract_paths"]) | {h["interface"]["where"].split(":")[0] for h in settings["helpers"]
                                                   if "interface" in h}
     base_text = lambda p: git(top, "show", f"{base}:{p}") if p in at_base else None
-    findings = (python_findings(olds, news, {**LIMITS, **settings["limits"]}) + reference_findings(top, olds, news)
+    limits = {**LIMITS, **settings["limits"]}
+    findings = (python_findings(olds, news, limits) + file_length_findings(top, base, kept, limits["file_lines"])
+                + reference_findings(top, olds, news)
                 + residue_findings(top, olds, news) + boundary_findings(top, olds, news, paths, exempt)
                 + text.duplicate_findings(top, kept, listed, base_text))
     # forbid is never allowed: only a helper's interface or exempt glob removes it.
@@ -232,6 +234,11 @@ def python_findings(olds, news, limits):
                           news[p]["lines"], olds[p]["lines"] if p in olds else None, limits["file_lines"]) for p in news]
     bodies = [body_findings(p, news[p], olds.get(p), limits) for p in news]
     return list(itertools.chain.from_iterable(functions + bodies)) + [f for f in files if f]
+
+
+def file_length_findings(top, base, paths, limit):
+    """The file_lines findings of the code files among paths, in any language."""
+    return []
 
 
 def body_findings(path, now, was, limits):

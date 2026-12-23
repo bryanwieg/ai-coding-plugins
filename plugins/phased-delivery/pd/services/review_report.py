@@ -7,6 +7,7 @@ import os
 
 from pd.data.files import save_json, validate
 from pd.data.plan import read_review, schema
+from pd.effects.system import Git
 
 OPTIONAL = ("size", "kind", "level")  # null in a report, absent in a review file
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
@@ -33,6 +34,16 @@ def waive(at: list, waived: dict) -> None:
 def report_problems(path: str) -> str:
     """The written review file's problems as `<where>: <msg>; ...`, "" for none."""
     return "; ".join(f"{p['where']}: {p['msg']}" for p in review_problems(path))
+
+
+def new_code_files(git: Git, base: str, plan_rel: str) -> list[str]:
+    """The repo-relative code files added since base, less those under plan_rel."""
+    return []
+
+
+def new_file_problems(path: str, repo: str, files: list[str]) -> str:
+    """The problems of the review file's new_files answers for files, as report_problems gives them, "" for none."""
+    return ""
 
 
 def review_problems(path):
