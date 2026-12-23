@@ -154,3 +154,38 @@ def test_writer_changing_a_tests_stage_file_is_undone(tmp_path):
         "it changed a tests stage's test file: tests/test_req.py")
     assert (repo / "tests/test_req.py").read_text() == REQUIRED
     assert not (repo / NEW).exists()
+
+
+def test_review_that_changes_the_plan_is_rejected(tmp_path):
+    plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
+    repo = make_repo(tmp_path, plan=plan, more={"spec.md": "Goals: one and two exist."})
+    spec = repo / "docs/plan/spec.md"
+    before = spec.read_bytes()
+    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
+             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    reviewed = {"files": {"docs/plan/spec.md": "overwritten\n"},
+                "structured": {"tests": [verdict("test_b", "remove")], "process": None}}
+    result = drive(repo, [*HAPPY[:3], writer_step(BODY, *tests), reviewed, *HAPPY[3:]])
+    built(result)
+    assert spec.read_bytes() == before
+    assert "docs/plan/spec.md" in result.stdout + result.stderr
+    assert "docs/plan/spec.md" in read(repo, "phase.json")["record"]["tests"]["reviewer"]["rejected"]
+    assert (repo / NEW).read_text() == BODY
+
+
+@pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
+def test_moved_writer_retry_does_not_duplicate_tests(tmp_path, claude_first):
+    plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
+    repo = make_repo(tmp_path, plan=plan)
+    table = claude_first(repo, repo / "docs/plan", TABLE)
+    tests = [written("test_a", "assert 1 == 1"), written("test_b", "assert 2 == 2"),
+             written("test_c", "assert 3 == 3", "assert 4 == 4")]
+    reviewed = {"structured": {"tests": [verdict("test_b", "remove"),
+                                         verdict("test_c", "cut", ["assert 4 == 4"])], "process": None}}
+    cut = {**writer_step(BODY, *tests[::2]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}
+    steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, refused_for_usage(files={NEW: BODY}), cut, *HAPPY[3:]]
+    built(drive(repo, steps, table=table))
+    assert (repo / NEW).read_text() == CUT
+    moved = call_inputs(tmp_path / "work", "test-writer")[1]
+    held, = [x for x in moved.splitlines() if "The tree holds these tests" in x]
+    assert f"{NEW}::test_a" in held and f"{NEW}::test_b" not in held
