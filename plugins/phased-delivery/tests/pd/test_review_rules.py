@@ -25,8 +25,8 @@ C0, C1 = (("conformance", 1, i) for i in range(2))
 
 
 def fixing(found=(LIMIT,), tries=0, moved=False, sid="01.1", outside=()):
-    return {"stage": sid, "found": list(found), "tries": tries, "routed": True, "moved": moved,
-            "outside": list(outside)}
+    return {"stage": sid, "keys": [("conformance", 1, i) for i in range(len(found))], "found": list(found),
+            "tries": tries, "routed": True, "moved": moved, "outside": list(outside)}
 
 
 ROWS = [  # case, the decision, what it decides

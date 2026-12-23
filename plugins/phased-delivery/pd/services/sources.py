@@ -1,6 +1,5 @@
 """The repository behind a plan's citations: cited code as it is now or at a base, and its measured counts."""
 
-import ast
 import itertools
 import os
 import re
@@ -9,6 +8,7 @@ from pathlib import PurePosixPath
 from pd.data.plan import is_test
 from pd.effects.system import Git
 from pd.measure import BODY_METRICS, METRICS, allowed, go_counts, python_parsed, read_text
+from pd.rules.check_commands import python_imports
 from pd.rules.citations import WHERE, located
 from pd.rules.stage_checks import problem
 
@@ -17,6 +17,8 @@ GO_MODULE = re.compile(r"^module\s+(\S+)", re.MULTILINE)
 TEXT_MAX = 1_000_000  # bytes of a file a citation is looked for in; a larger one is no source or document
 BINARY_BLOCK = 8000  # bytes at a file's start in which a NUL byte marks it binary, as git decides it
 TYPE_NAME = re.compile(r"\b[A-Z]\w*")  # a capitalized name in a contract shape: maybe a repository type
+GO_SHAPE = re.compile(r"\s*func\b")
+PYTHON_LEAD = re.compile(r"\s*(?:(?:async\s+)?def\s+)?(?:\w+\.)*")  # what a shape may hold before a function's own name
 
 
 def excerpt(git: Git, base: str | None, where: str, shows: str) -> tuple[str, int, int, list[str]] | None:
@@ -85,7 +87,7 @@ def imported(top: str, path: str) -> list[str]:
     if path.endswith(".go"):
         candidates = list(itertools.chain.from_iterable(listed(top, d) for d in _go_import_dirs(top, text)))
     else:
-        stems = [m.replace(".", "/") for m in _python_imports(text)]
+        stems = [m.replace(".", "/") for m in python_imports(text)]
         modules = [f"{s}.py" for s in stems] + [f"{s}/__init__.py" for s in stems]
         # packages may sit under a subdirectory of the repository, so every ancestor of the file is a candidate root
         roots = itertools.product(map(str, PurePosixPath(path).parents), modules)
@@ -100,21 +102,6 @@ def listed(top: str, directory: str) -> list[str]:
     names = sorted(os.listdir(full)) if os.path.isdir(full) else []
     found = [os.path.join(directory, n) for n in names if n.endswith((".py", ".go"))]
     return [p for p in found if not is_test(p)]
-
-
-def _python_imports(text):
-    try:
-        nodes = list(ast.walk(ast.parse(text)))
-    except (SyntaxError, ValueError):
-        return []
-    plain = itertools.chain.from_iterable(n.names for n in nodes if isinstance(n, ast.Import))
-    froms = [n for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level]
-    return [a.name for a in plain] + list(itertools.chain.from_iterable(map(_from_modules, froms)))
-
-
-def _from_modules(node):
-    """`from X import Y` names module X, or module X.Y when Y is a submodule."""
-    return [node.module] + [f"{node.module}.{a.name}" for a in node.names if a.name != "*"]
 
 
 def _go_import_dirs(top, text):
@@ -139,6 +126,44 @@ def over_limit_problems(sid: str, s: dict, git: Git) -> list[dict]:
     return rows + [problem(s["file"], f"{sid}/allow/{i}", "cite",
                            f"{a['cites']['where']} (shows {a['cites']['shows']!r}) is not found")
                    for i, a in enumerate(allow) if not _cited(git, a["cites"])]
+
+
+def params_problems(file: str, where: str, owner: dict, top: str, limit: int) -> list[dict]:
+    """An error for each function contract a plan phase or stage brief provides with more inputs than limit, unless a
+    file it lists already holds that function with as many or its allow covers them."""
+    # n inputs need n - 1 commas: the check spares most Go shapes a compiler run
+    planned = [(c["name"], _inputs(c["shape"])) for c in owner.get("provides", [])
+               if c["kind"] == "function" and c["shape"].count(",") >= limit]
+    over = [(name, inputs) for name, inputs in planned if inputs > limit]
+    if not over:
+        return []
+    paths = sorted({f["path"] for f in owner.get("files", []) if f["action"] in ("create", "edit")})
+    found = counts(top, [p for p in paths if os.path.isfile(os.path.join(top, p))])
+    built = [(q.rsplit(".", 1)[-1], f["params"])
+             for q, f in itertools.chain.from_iterable(c["functions"].items() for c in found.values())]
+    values = [{"file": p, "metric": "params"} for p in paths]
+    return [problem(file, where, "params", f"{name}: {inputs} inputs > {limit} (limits.params)") for name, inputs in over
+            if not any(q == name.rsplit(".", 1)[-1] and n >= inputs for q, n in built)
+            and not any(allowed({**v, "name": name, "value": inputs}, owner.get("allow", [])) for v in values)]
+
+
+def _inputs(shape):
+    """The measured parameter count of the signature a contract shape starts with; 0 when none is readable."""
+    go = GO_SHAPE.match(shape) is not None
+    text = shape.strip() if go else "def " + PYTHON_LEAD.sub("", shape, count=1)
+    # the first closing parenthesis that completes a signature ends the parameter list; one inside it does not parse
+    measured = (_signature_params(text[:m.end()], go) for m in re.finditer(r"\)", text))
+    return next((n for n in measured if n is not None), 0)
+
+
+def _signature_params(signature, go):
+    """The parameter count of signature given an empty body, or None when it does not parse."""
+    if go:
+        found, _ = go_counts.counts({"shape.go": f"package p\n{signature} {{}}"})
+    else:
+        found, _ = python_parsed(["shape.py"], lambda _: f"{signature}: pass")
+    functions = next((c["functions"] for c in found.values()), {})
+    return next((f["params"] for f in functions.values()), None)
 
 
 def _over_limits(top, paths, limits):

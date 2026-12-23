@@ -24,11 +24,12 @@ from pd.rules.plan_checks import plan_problems, write_limit_problems
 from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
+from pd.rules.stage_shape import checks_none_problems
 from pd.rules.tiers import stage_tiers
 from pd.services.load import by_driver, dimensions
 from pd.services.models import MODELS_TABLE, load_available, offered_rows
 from pd.services.script_tests import script_tests
-from pd.services.sources import over_limit_problems, relocated, unlisted_types
+from pd.services.sources import over_limit_problems, params_problems, relocated, unlisted_types
 
 LAYERED = 3  # a layered plan, which must answer its stages' load facts and routing candidates
 FORMATS = (2, LAYERED)
@@ -48,17 +49,13 @@ class Checked(NamedTuple):
 
 
 def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
-    """Check the plan in plan_dir against repo and docs, the spec and design paths, and render it when clean.
-
-    OSError for a missing plan.json, a scope none of its phases or an unreadable spec or design.
-    """
+    """Check the plan against repo and docs and render it when clean.
+    Raise OSError for a missing plan, unknown phase or unreadable spec or design."""
     return _checked(plan_dir, repo, docs, {"outline": outline, "scope": scope, "gate": False})
 
 
 def check_outline_phase(plan_dir: str, repo: str, docs: dict[str, str | None], phase: str) -> Checked:
-    """The level-2 gate of a layered plan: plan.json and phase's phase.json and outline stages, with their load facts
-    and routing candidates and the coverage of phase's outcomes; other phases' files unchecked, nothing rendered.
-    OSError as check."""
+    """Check plan.json and the selected phase's outline, including load, routing and outcome coverage. No rendering."""
     return _checked(plan_dir, repo, docs, {"outline": False, "scope": phase, "gate": True})
 
 
@@ -99,12 +96,15 @@ def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked
     fmt, plan, loaded, raw = _opened(plan_dir, repo, docs)
     if not plan:
         return Checked(loaded, [], sorted(raw))
+    settings, found = _plan_settings(repo, plan_dir)
+    params = list(itertools.chain.from_iterable(
+        params_problems("plan.json", ph["phase"], ph, repo, settings["limits"]["params"]) for ph in plan["phases"]))
     own = plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, ""))
     contracts = layer_problems(plan, {}) if fmt == LAYERED else []
     readers = item_problems("plan.json", "readers", plan.get("readers", []), plan.get("reader_answers", []),
                             {"files": None, "checks": []})
     return Checked(_with_quotes(plan, own, {k: norm(v) for k, v in raw.items()}) + _plan_code(plan) + contracts
-                   + readers + unlisted_types(plan, {}, Git(repo, Runner())), [], sorted(raw))
+                   + readers + found + params + unlisted_types(plan, {}, Git(repo, Runner())), [], sorted(raw))
 
 
 def _opened(plan_dir, repo, docs):
@@ -286,12 +286,12 @@ def _foreign(ctx, phase):
 
 
 def _stage_checked(sid, s, ctx):
-    """Stage sid's revision problems and, but in outline mode, its brief's, with its checks against the repository
-    placed where plan-check places them; an outline stage's load citations alone."""
-    revised = revision_problems(sid, s)
+    """Check revisions and live contracts, then apply the checks for the loaded brief's layer."""
+    live = stage_status(s) != "done" and ctx["scope"] in (None, s["phase"])
+    params = params_problems(s["file"], sid, s["brief"], ctx["git"].top, ctx["limits"]["params"]) if live else []
+    revised = revision_problems(sid, s) + params
     if ctx["outline"]:
         return revised
-    live = stage_status(s) != "done" and ctx["scope"] in (None, s["phase"])
     staged = {**s, "limits": ctx["limits"], "base": ctx["bases"][s["phase"]]}
     if is_outline(s["brief"]):
         own = standalone_problems(s["file"], sid, s["brief"], _foreign(ctx, s["phase"]))  # the brief keeps the outline's text
@@ -343,7 +343,7 @@ def _kinds(found, kinds):
 
 
 def _repo_problems(sid, s, ctx):
-    """A stage's citation, check scope, script test and over-limit problems."""
+    """Check the live brief's citations, commands, script tests and existing code limits."""
     b, file = s["brief"], s["file"]
     cites = [problem(file, f"{sid}/context/code_read", "cite", msg)
              for msg in (_cite_msg(x, s, ctx["git"]) for x in b["context"]["code_read"]) if msg]
@@ -355,7 +355,7 @@ def _repo_problems(sid, s, ctx):
                                          "with its reason: names_another_file or cannot_run_on_gate_host")
              for kind, what, missed in script_tests(b, ctx) if missed]
     return (cites + scoped + tests + _unrun_rules(sid, s, ctx["rules"]) + _unlisted_fixtures(sid, s, ctx)
-            + over_limit_problems(sid, s, ctx["git"]))
+            + over_limit_problems(sid, s, ctx["git"]) + ([] if ctx["gate"] else checks_none_problems(sid, s)))
 
 
 def _unrun_rules(sid, s, rules):

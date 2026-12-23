@@ -204,8 +204,9 @@ def cite(where, shows):
 
 # --- errors: (id, change, flags, error kinds expected, rendering blocked) -------------------------------------------
 ERRORS = [
-    ("existing and provided", lambda f: f["plan.json"]["phases"][0].update(
-        provides=[{"kind": "function", "name": "login", "shape": "login() -> Response", "used_by": []}]), (), {"existing"}, False),
+    ("existing and provided", lambda f: (f["plan.json"]["phases"][0].update(
+        provides=[{"kind": "function", "name": "login", "shape": "login() -> Response", "used_by": []}]),
+        brief(f, "01.1")["provides"][0].update(shape="check_rate(a, b, c, *d, e, **g) -> bool")), (), {"existing", "params"}, False),
     ("quote not in spec",
      lambda f: f["plan.json"]["outcomes"][0]["sources"][0].update(quote="Ten failed logins"), (), {"quote"}, False),
     ("order loop", set_("01.1", order="after 01.2"), (), {"order"}, False),
@@ -419,3 +420,27 @@ def test_retired_item_rules_turn_item_errors_into_warnings(tmp_path, rule, extra
     got, rows, _ = run(tmp_path, changed(stored), *extra)
     found = [x for x in rows if x["kind"].startswith("item-")]
     assert got == code and found and {x["level"] for x in found} == {level}
+
+
+def test_plan_only_refuses_an_unbuilt_contract_over_the_input_limit(tmp_path):
+    contract = {"kind": "function", "name": "f", "shape": "f(a, b, c, d, e, g) -> int", "used_by": []}
+    listed = {"path": "app/f.py", "action": "create", "lines": "30-150"}
+    plan = changed(lambda f: f["plan.json"]["phases"][0].update(provides=[contract], files=[listed]))
+    code, rows, _ = run(tmp_path, plan, "--plan-only")
+    assert [(x["kind"], x["where"]) for x in rows if x["level"] == "error"] == [("params", "01")]
+    assert code == 1
+    (tmp_path / "app" / "f.py").write_text("def f(a, b, c, d, e, g):\n    return a\n")
+    code, rows, _ = run(tmp_path, plan, "--plan-only")
+    assert [(x["kind"], x["where"]) for x in rows if x["level"] == "error"] == []
+
+
+def test_internals_stage_needs_a_check_that_runs_a_program(tmp_path):
+    def found(*checks):
+        plan = changed(work_phase, lambda f: brief(f, "01.1").update(kind="internals", checks=list(checks)))
+        rows = run(tmp_path, plan, "--phase", "01")[1]
+        return [(x["level"], x["where"]) for x in rows if x["kind"] == "checks-none"]
+
+    assert found() == [("error", "01.1")]
+    assert found("if ! grep -qE 'a|b' app/ratelimit.py; then exit 1; fi", "{ test -f app/x; }") == [("error", "01.1")]
+    assert found("test -f app/x", "cargo test limit::") == []
+    assert found('test "$(node app/limit.js)" = 3') == []

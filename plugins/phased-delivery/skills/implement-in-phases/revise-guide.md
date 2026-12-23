@@ -59,8 +59,11 @@ code fix.
 - `files`: exactly the paths the stage may change, with `create`, `edit` or
   `delete`. The gate fails any other changed path.
 - `checks`: shell commands that show the brief's `done_when` holds. Each
-  runs with `sh -c` from the repository root and must exit 0. A brief whose
-  `done_when` can only be confirmed by reading gets an empty list.
+  runs with `sh -c` from the repository root and must exit 0. A stage whose kind includes
+  `internals` and that creates or edits a load-carrying file of 30 lines or more
+  needs a check that runs code it changes. Documentation and comments-only changes
+  carry no load. Other stages may use an empty list when reading is the only way
+  to confirm their `done_when` items.
 - `load`: check the six `load` fields
   ([outline-format.md](../../shared-guidance/outline-format.md), `load`) against
   the brief and the code when either changed, and rewrite those that no

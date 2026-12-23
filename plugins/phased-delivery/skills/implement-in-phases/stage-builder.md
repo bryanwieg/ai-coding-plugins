@@ -311,8 +311,9 @@ Everything above applies, with these changes:
   changes any other outside file, a test file too.
 - If a finding is wrong, stop and report. If its fix needs files outside
   the stage's files and those test files, stop with `result` `stopped` and
-  every file the fix needs in `reason.paths`: the driver gives the findings
-  to the stage that owns those files, or to the reviser.
+  those outside files, no others, in `reason.paths`: the driver gives each
+  finding to a stage whose files hold everything it needs, and to the
+  reviser when none does.
 - If a finding's Action would change what a decision of the packet's
   `Decisions:` settles, stop with `result` `stopped` and that decision's id,
   such as `D3`, in `reason.decision`, whatever paths `reason.paths` names.

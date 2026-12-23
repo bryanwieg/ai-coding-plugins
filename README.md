@@ -860,10 +860,8 @@ after that, as after a stopped fix. A finding whose `removes` names a
 contract in the plan's `existing`, `provides` or `uses` halts `plan-gap` in either
 round, with no fix try, because only a plan change can settle it. A finding
 with empty `fix_paths` still reaches the fixer: a fix whose finding needs
-another stage's files stops with `outside <paths>` and moves, with no step
-up, to the stage that owns them, or to the reviser, so the routing saves
-tries and the stop stays the guard. A moved fixer that stops goes to the
-reviser. Before each stage's fix
+another stage's files stops with `outside <paths>`, so the routing saves
+tries and the stop stays the guard. Before each stage's fix
 the driver measures again, and a measured finding an earlier fix resolved is
 marked fixed without a call. The stage's second
 practice revision runs the reviser on the top pair, once per phase, only

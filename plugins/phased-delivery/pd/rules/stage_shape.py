@@ -3,9 +3,11 @@ import itertools
 import re
 
 from pd.data.plan import is_test
+from pd.rules.check_commands import runs_program
 from pd.rules.load import module_names, no_load
 from pd.rules.plan import brief_items, size
 from pd.rules.small_brief import is_small
+from pd.rules.stage_checks import problem
 
 # Small stages combine while the combined stage stays within the lowest model step's limit: at most this many
 # load-carrying files in fewer than COMBINE_MODULES modules.
@@ -25,6 +27,20 @@ def shape_problems(plan: dict, stages: dict, pos: dict) -> list[dict]:
     found = itertools.chain.from_iterable(_layers(ph, staged) + _small_stages(ph, staged) + _small_combine(ph, staged)
                                           + _checks_later(ph, staged, pos) for ph, staged in phases)
     return list(found) + _small_phases(work)
+
+
+def checks_none_problems(sid: str, s: dict) -> list[dict]:
+    """The error of an internals stage, not small, whose checks run no program: its gate would pass any code."""
+    brief = s["brief"]
+    if "internals" not in brief.get("kind", "").split("+"):
+        return []
+    files = [f for f in brief["files"] if f["action"] in {"create", "edit"} and not no_load(f)]
+    if is_small({**brief, "files": files}):
+        return []
+    if any(map(runs_program, brief["checks"])):
+        return []
+    return [problem(s["file"], sid, "checks-none", f"stage {sid} has no check that runs a program; give one that runs "
+                                                   "the code it changes and fails on a wrong result")]
 
 
 def _built(stages):
