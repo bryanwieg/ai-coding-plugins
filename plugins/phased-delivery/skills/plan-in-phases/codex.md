@@ -28,6 +28,10 @@ order:
    of the window elapsed, over the five-hour and the weekly window.
 4. The tool whose fullest window is less used.
 5. The tool whose cheapest offered row costs less in `models.json`.
+6. In a complete tie, the tool whose SHA-256 of `KEY:TOOL` is lowest. KEY is
+   the role, a fix's being `build`, then the parts of the work that apply
+   (layer, phase, stage, review pass and round, audit hotspot), joined by
+   colons, as in `build:01:01.2`.
 
 A pin and `build_tool` (`claude-code` or `codex`) are preferences. While the
 preferred tool is out, the other one takes the call, on the row its needs
@@ -36,8 +40,9 @@ give there. A pin that names no offered row halts `build-error`.
 The feed line `LABEL on TOOL: claude-code F, codex F` shows the figures, with
 `none` for a tool with no reading. It ends in `; override build.json KEY`
 when a preference was followed, `; build.json KEY passed over: TOOL REASON`
-when its tool was out, and `; kept` when the exchange kept its tool. The
-call's `split` record holds the same.
+when its tool was out, `; kept` when the exchange kept its tool, and
+`; final tie rule` when step 6 decided. The call's `split` record holds the
+same, with KEY as `tie` for step 6.
 
 The readings call no model. Claude's is the newest of `claude -p /usage`, the
 status line's file and the run's own streams; `/usage` runs again when the

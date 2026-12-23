@@ -78,13 +78,15 @@ measurer's findings.
   choice gives, among the tools that are not out: the tool of a pinned row,
   then of `build_tool`; else the tool the exchange already uses; else the one
   with the lower usage figure, then the less used fullest window, then the
-  cheaper offered row. A pin or `build_tool` (`claude-code` or `codex`, an
+  cheaper offered row, then, in a complete tie, the one drawn from the
+  exchange's key. A pin or `build_tool` (`claude-code` or `codex`, an
   optional key of build.json, for builds and fixes) is a preference: while
   its tool is out, the other one takes the call. `AI_CLAUDE=off` and
   `AI_CODEX=off` put a tool out. A call a tool refuses is undone, recorded as
-  `moved`, counted as no try and run again on the other tool. With both tools
-  out the driver waits for the first to return, and halts `no-tool` when
-  neither has a return time. See [codex.md](../plan-in-phases/codex.md).
+  `moved`, counted as no try and run again on the other tool. A tool refused
+  for usage stays out until its return: a future reset, else 15 minutes. With
+  both tools out the driver waits for the first to return, and halts `no-tool`
+  when neither has a return time. See [codex.md](../plan-in-phases/codex.md).
 - `scripts/build-check.py` keeps the attempts, gates each build, records
   the needs each attempt was routed with and makes the commits, so nothing is counted or written by
   hand.

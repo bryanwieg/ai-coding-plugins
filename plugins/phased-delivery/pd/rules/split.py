@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 from typing import TYPE_CHECKING
 
 from pd.rules.availability import UNAVAILABLE
@@ -39,7 +40,13 @@ def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float],
         fullest = max((used for used, end in windows.values() if end > now), default=0.0)
         return figure(windows, now), fullest, costs[tool]
 
-    return min(candidates, key=rank, default=None), False
+    def draw(tool: str) -> bytes:
+        return hashlib.sha256(f"{exchange}:{tool}".encode()).digest()
+
+    order = sorted(candidates, key=lambda tool: (rank(tool), draw(tool)))
+    if not order:
+        return None, False
+    return order[0], len(order) > 1 and rank(order[0]) == rank(order[1])
 
 
 def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> str:
@@ -51,6 +58,8 @@ def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> 
         if tool == split["tool"]:
             return f"{line}; override build.json {key}"
         return f"{line}; build.json {key} passed over: {tool} {split['unavailable'][tool]}"
+    if "tie" in split:
+        return f"{line}; final tie rule"
     return f"{line}; kept" if split["kept"] else line
 
 
