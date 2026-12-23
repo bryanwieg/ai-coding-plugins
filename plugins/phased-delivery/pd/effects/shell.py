@@ -216,7 +216,9 @@ class _Parser:
         if len(words) > 2 and os.path.basename(words[0].text) in ('sh', 'bash', 'dash', 'ksh', 'zsh') and words[1].text in ('-c', '-lc') and words[2].known:
             inner = parse_commands(words[2].text, command.folder)
             if inner:
-                inner[0] = inner[0]._replace(words=command.words[:index] + inner[0].words + words[3:], before=command.before, reads=command.reads + inner[0].reads,
+                # $0, $1... are kept for their paths, unknown as words: whether the script uses them is not told
+                positional = [w._replace(known=False) for w in words[3:]]
+                inner[0] = inner[0]._replace(words=command.words[:index] + inner[0].words + positional, before=command.before, reads=command.reads + inner[0].reads,
                                            writes=command.writes + inner[0].writes)
                 self.result.extend(inner)
                 return
@@ -277,7 +279,7 @@ def parse_commands(text: str, folder: str) -> list[Command]:
 
 
 def word_paths(word: Word, folder: str) -> list[str]:
-    if not word.known:
+    if word.glob is None:
         return _unsettled_paths(word.text, folder)
     if '=' in word.text and not word.text.startswith('-'):
         left, right = word.text.split('=', 1)

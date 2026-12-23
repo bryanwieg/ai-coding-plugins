@@ -80,15 +80,15 @@ def hook_decision(event: dict, git: Git) -> dict | None:
         return None
     workdir = given.get("workdir")
     folder = os.path.join(event.get("cwd") or git.top, workdir if isinstance(workdir, str) else "")
-    commands = parse_commands(text, folder)
-    found = [at for at, command in enumerate(commands) if _commits(command.words)]
-    if not found:
-        return None
+    found = None  # not known until the command is read
     try:
         with _deadline():
-            lines = _refusals(commands[:found[-1] + 1], git)
+            commands = parse_commands(text, folder)
+            found = [at for at, command in enumerate(commands) if _commits(command.words)]
+            lines = _refusals(commands[:found[-1] + 1], git) if found else []
     except Exception as error:  # noqa: BLE001 -- an error that left the hook would let the commit run
-        lines = [f"test cases not counted: {error}"]
+        # a command that cannot be read is taken to commit when it says so
+        lines = [f"test cases not counted: {error}"] if found or "commit" in text else []
     return _denial("\n".join(lines)) if lines else None
 
 
@@ -131,7 +131,7 @@ def _commits(words: list[Word]) -> bool:
     """Whether a command makes a commit itself, through a wrapper or in a script or substitution among its words."""
     run = _run(words)
     name = _program(run)
-    if name == "git" and _makes_commit([w.text for w in run]):
+    if name == "git" and _makes_commit(run):
         return True
     if name in WRAPPERS and any(_commits(run[at:]) for at in range(1, len(run))):
         return True
@@ -162,13 +162,19 @@ def _git_parts(texts: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
         raise _unclear(f"git: {error}") from error
 
 
-def _makes_commit(texts: list[str]) -> bool:
+def _makes_commit(words: list[Word]) -> bool:
+    # an unknown word is no flag: what the shell makes of it may not stop a commit
+    written = [w.text for w in words]
+    texts = [w.text if w.known else "\0" for w in words]
     try:
         options, rest = _git_parts(texts)
     except ValueError:
-        return "commit" in texts
-    if rest[:1] != ["commit"] or {"-h", "--help", "-v", "--version"} & {key for key, _ in options}:
+        return "commit" in written
+    if {"-h", "--help", "-v", "--version"} & {key for key, _ in options}:
         return False
+    if rest[:1] != ["commit"]:
+        # unknown options may stand before the subcommand
+        return rest[:1] == ["\0"] and "commit" in written[-len(rest):]
     try:
         return not NO_COMMIT & {key for key, _ in gnu_getopt(rest[1:], SHORT, LONG.split())[0]}
     except GetoptError:
