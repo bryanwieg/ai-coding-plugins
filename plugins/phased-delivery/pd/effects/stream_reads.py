@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 from collections.abc import Iterator
+from fnmatch import fnmatchcase
 from getopt import GetoptError, gnu_getopt
 from itertools import chain, dropwhile
 from typing import NamedTuple
@@ -144,7 +145,7 @@ def _bash_spans(top, command, result):
     text = unwrapped(command)
     if LOST.search(QUOTED.sub(_unquoted, text)):
         return []
-    commands = parse_commands(text, top)
+    commands = parse_commands(command, top)  # a wrapper's script keeps what its own quotes left unsettled
     run = [*dropwhile(_moves, commands)]
     moved = len(commands) - len(run)
     readers = [_reader(c) for c in run]
@@ -216,7 +217,11 @@ def _reader(command: Command) -> _Reader | None:
     # these search the folder, not their input
     no_input = name == "git grep" or names & {"-r", "-R", "--recursive"}
     inputs = [] if no_input else command.reads[-1:]
-    paths = _operand_paths(operands[scripted:] or inputs, command.folder)
+    named = operands[scripted:]
+    files = [w for w in named if w.text != "-"]  # `-` is the reader's input
+    if name == "sed" and 0 < len(files) < len(named):
+        return None  # sed counts its input's lines, which nothing here tells, with the files'
+    paths = _operand_paths(files or inputs, command.folder)
     return None if paths is None else _Reader(name, options, script, paths)
 
 
@@ -232,8 +237,15 @@ def _operand_paths(words, folder):
     named = [os.path.join(folder, w.text) for w in words]
     if any(os.path.realpath(p) != os.path.realpath(os.path.normpath(p)) for p in named):
         return None  # a `..` after a link
+    if any(_globs_input(w, folder) for w in words):
+        return None
     paths = [*chain.from_iterable(word_paths(_whole(w), folder) for w in words)]
     return paths if all(os.access(p, os.R_OK) for p in paths) else None
+
+
+def _globs_input(word, folder):
+    """Whether word is a glob the shell expands to a plain `-`, which a reader takes as its input, not as that file."""
+    return word.text != "-" and fnmatchcase("-", word.glob) and os.path.lexists(os.path.join(folder, "-"))
 
 
 def _whole(word: Word) -> Word:
