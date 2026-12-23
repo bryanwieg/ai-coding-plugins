@@ -561,9 +561,9 @@ checked and sent back once to the resumed session, or to a new one told which
 tests the tree holds when the call goes to the other tool. That check also
 refuses, and a second failure undoes and rejects the call for:
 
-- `adds <n> test cases, a test the writer did not define may add 0: <path::name (count), ...>`:
-  it gave an existing test more cases, or added a case that no test function it
-  wrote defines;
+- `adds <n> test cases, a test that existed or that the writer did not define may add 0: <path::name (count), ...>`:
+  it gave an existing test more cases, an inherited one it overrides included,
+  or added a case that no test function it wrote defines;
 - `adds <n> test cases, <phase folder> may add <limit>: ...`: the phase's new
   cases that still exist are more than `test_limit`;
 - `test cases not counted: <reason>`: the tree it left cannot be collected. When
@@ -581,7 +581,8 @@ itself. Each `linters` entry whose `files` glob matches a test file the writer
 created or changed, `.py` and `.go` included, runs on those files; with no
 matching entry nothing is linted. The `cut` verdicts and the report lines on
 added lines go to the writer's one resumed call, together or either alone,
-also when `test_review` is false. That call gets the same case checks, a removed
+also when `test_review` is false. A `remove` test that call brings back is deleted
+again. Then it gets the same case checks, a removed
 test's cases giving their places back, but no send-back: refused, it is undone
 and the removals are applied again. The result is committed as test files only,
 and the reviewer is not called again: there is one round. `test_command` then
