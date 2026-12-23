@@ -179,8 +179,8 @@ def _revise(ctx, action):
 def _revise_pair(ctx, action):
     """Prepare on the phase's highest needs; every revise on the revise tier."""
     if action.args["what"] == "prepare":
-        return route(ctx, "prepare", prepare_needs(ctx), {})
-    return route(ctx, "revise", {}, {})
+        return route(ctx, "prepare", prepare_needs(ctx), {"work": phase_number(ctx)})
+    return route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{action.stage}"})
 
 
 # ---- briefs
@@ -189,7 +189,7 @@ def _brief(ctx, action, picked=None):
     """The brief of the action's outline stage, written by the driver for a small stage's first try (D2), else by the
     level-3 planning call, and the phase checked: {problems}, none when the brief passed, or {questions}. Items are
     listed with dimensions without by_driver on purpose (D7): the mark comes last, see _union."""
-    sid, args = action.stage, action.args
+    sid, args, work = action.stage, action.args, f"{phase_number(ctx)}:{action.stage}"
     if picked:
         args = {**args, "after": None}
     path = os.path.join(ctx.pdir, f"{sid}.json")
@@ -198,7 +198,7 @@ def _brief(ctx, action, picked=None):
     if not picked and not args["tries"] and _by_driver(ctx, sid, path):
         return {"problems": []}
     previous = args.get("pair")
-    pair = picked or _waited(ctx, lambda: route(ctx, "brief", needs(dims), {"up": args["up"]},
+    pair = picked or _waited(ctx, lambda: route(ctx, "brief", needs(dims), {"up": args["up"], "work": work},
                                                 held=run_tool(previous) if previous else None))
     args = {**args, "after": args.get("after") if not previous or run_tool(previous) == pair["tool"] else None}
     say(f"brief {sid}: role brief, up {args['up']}, {pair['name']}: {pair['why']}")
@@ -323,8 +323,8 @@ def _drafted(ctx, job, res):
     from pd.services.plan_revise import amend_run  # not at the top: plan_revise imports this module
     amend_run(ctx.plan_dir, {"result": "drafted"})
     pair, asked = job["pair"], job["pair"]["asked"]
-    choice = _waited(ctx, lambda: route(ctx, asked["role"], asked["needs"],
-                                        {"up": 0, "pinned": pair["name"], "pin_from": "session"}, held=pair["tool"]))
+    choice = _waited(ctx, lambda: route(ctx, asked["role"], asked["needs"], {
+        "work": asked["steps"]["work"], "up": 0, "pinned": pair["name"], "pin_from": "session"}, held=pair["tool"]))
     if choice["tool"] != pair["tool"]:
         save_json(job["path"], job["outline"])
         return _brief(ctx, job["action"], choice)

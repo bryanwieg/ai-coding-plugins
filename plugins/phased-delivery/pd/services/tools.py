@@ -19,6 +19,7 @@ class ToolStatus(NamedTuple):
     reason: str | None
     until: float | None
     windows: dict[str, tuple[float, float]]
+    fix: str | None = None
 
 
 class RunTools:

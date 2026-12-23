@@ -102,7 +102,8 @@ def _context(tmp: str, copy: str, offered: tuple[str, str]) -> SimpleNamespace:
 def _reviewed(ctx, spot: dict) -> CallResult:
     """The result of spot's structure pass, run again on the tool the choice gives after each refusal, each pass's
     changes to the copy undone."""
-    pair = {**route(ctx, "pass", {}, {}), "json_schema": call_schema(KIND)}
+    work = f"{spot['file']}:{spot['line']}"
+    pair = {**route(ctx, "pass", {}, {"work": work}), "json_schema": call_schema(KIND)}
     while True:
         folder = call_folder(ctx.work, KIND)
         os.makedirs(folder)
@@ -110,7 +111,7 @@ def _reviewed(ctx, spot: dict) -> CallResult:
         refusal = tool_refusal(pair["tool"], result.exit, folder)
         if refusal is None:
             return result
-        pair = reroute(ctx, f"{KIND} {spot['file']}:{spot['line']}", pair, refusal)
+        pair = reroute(ctx, f"{KIND} {work}", pair, refusal)
 
 
 def _copied(top: str, copy: str) -> None:

@@ -232,18 +232,18 @@ def _pair(ctx, a):
     at its pick with up 0; a step-up try's one step up from the pick it leaves, or the top role's when that gives the
     pick again or the pick is premium (D2)."""
     layer, phase, held = a["layer"], a["phase"], a.get("resume") or a.get("step_up") or {}
-    role, needs, left = LAYER_ROLES[layer], _needs(ctx, layer, phase), held.get("from")
+    role, needs, work = LAYER_ROLES[layer], _needs(ctx, layer, phase), ":".join(x for x in (layer, phase) if x)
+    left, tool = held.get("from"), held.get("tool")
     pin = held.get("pick") or left or ctx.settings.get(PINS.get(layer, ""))
     source = "step-up" if left else "build.json"
     if held.get("pick"):
         source = "session"
-    steps = {"up": 0 if "resume" in a else a["up"], **({"pinned": pin, "pin_from": source} if pin else {})}
-    tool = held.get("tool")
+    steps = {"work": work, "up": 0 if "resume" in a else a["up"], **({"pinned": pin, "pin_from": source} if pin else {})}
     pair = route(ctx, role, needs, steps, held=tool)
     if left and pair["tool"] == tool and (
-        pair["name"] == left or route(ctx, role, needs, {"pinned": left}, held=tool)["premium"]
+        pair["name"] == left or route(ctx, role, needs, {"work": work, "pinned": left}, held=tool)["premium"]
     ):
-        role, pair = "top", route(ctx, "top", None, {}, held=tool)
+        role, pair = "top", route(ctx, "top", None, {"work": work}, held=tool)
     say(f"{' '.join(x for x in (layer, phase) if x)}: role {role}, up {steps['up']}, {pair['name']}: {pair['why']}")
     if "step_up" in a:
         label = feed_label("-".join(x for x in (layer, phase) if x), None, pair["model"], pair["effort"])

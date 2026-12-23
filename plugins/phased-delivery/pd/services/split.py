@@ -24,14 +24,16 @@ def _rows(ctx, tool):
         return []
 
 
-def choose_tool(ctx, role: str, pinned: str | None, held: str | None) -> tuple[str, dict]:
+def choose_tool(ctx, role: str, pinned: str | None, held: str | None, work: str) -> tuple[str, dict]:
+    """The call's tool and its split record; work is the parts of the exchange's key after the role."""
+    exchange = f"{role}:{work}"
     rows = tool_rows(ctx)
     preferred = pin_tool(rows, pinned) or (ctx.settings.get("build_tool") if role == "build" else None)
     costs = {tool: min(row["cost"] for row in entries) for tool, entries in rows.items() if entries}
     while True:
         statuses = ctx.tools.status()
         now = ctx.clock.now()
-        tool = split_tool(statuses, costs, preferred, held, now)
+        tool, tied = split_tool(statuses, costs, (preferred, held), now, exchange)
         if tool is not None:
             break
         _wait_for_tool(ctx.clock, statuses)
@@ -39,7 +41,8 @@ def choose_tool(ctx, role: str, pinned: str | None, held: str | None) -> tuple[s
     figures = {name: figure(status.windows, now) if status.windows else None for name, status in statuses.items()}
     unavailable = {name: status.reason for name, status in statuses.items() if status.reason is not None}
     return tool, {"tool": tool, "figures": figures, "override": preferred is not None,
-                  "kept": not unavailable and preferred is None and tool == held, "unavailable": unavailable or None}
+                  "kept": not unavailable and preferred is None and tool == held, "unavailable": unavailable or None,
+                  **({"tie": exchange} if tied else {})}
 
 
 def _say_unavailable(ctx, statuses):

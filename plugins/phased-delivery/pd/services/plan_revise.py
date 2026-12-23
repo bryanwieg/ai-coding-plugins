@@ -39,8 +39,8 @@ def items_call(ctx, call: dict, items: list, after: str) -> tuple[dict | None, d
     """Fork the draft for its items, or return the new route for a fresh draft."""
     draft, layer, phase = call["pair"], call["layer"], call["phase"]
     amend_run(ctx.plan_dir, {"result": "drafted"})
-    steps = {"up": 0, "pinned": draft["name"], "pin_from": "session"}
     asked = draft["asked"]
+    steps = {"work": asked["steps"]["work"], "up": 0, "pinned": draft["name"], "pin_from": "session"}
     pair = route(ctx, asked["role"], asked["needs"], steps, held=draft["tool"])
     if pair["tool"] != draft["tool"]:
         return None, pair

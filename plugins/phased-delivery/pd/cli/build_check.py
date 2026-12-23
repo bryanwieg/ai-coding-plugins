@@ -188,7 +188,7 @@ def record_options(sub, staged):
         s.add_argument(k)
     s.add_argument("--routed", type=json.loads, help="the needs and dimensions the attempt was routed with")
     s.add_argument("--split", type=json.loads, help="the split that picked the attempt's tool: {tool, figures, "
-                   "override, kept, unavailable}")
+                   "override, kept, unavailable}, and tie when the final tie rule decided")
     s.add_argument("--session", type=json.loads, help="the attempt's session: {id, mode, from, folder}")
     s.add_argument("--why", help="review, prepare and revise only: the run's outcome")
 

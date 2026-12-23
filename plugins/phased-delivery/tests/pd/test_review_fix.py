@@ -61,7 +61,7 @@ def make_ctx(tmp_path, monkeypatch, script):
     monkeypatch.setattr(ctx.git, "changed_since", lambda base: [])
     ctx.routing = SimpleNamespace(route=lambda role, needs, asked, tool: {
         "tool": tool, "model": role, "effort": "high", "premium": False})
-    monkeypatch.setattr(calls, "choose_tool", lambda _ctx, role, pin, held: ("claude-code", {
+    monkeypatch.setattr(calls, "choose_tool", lambda _ctx, role, pin, held, work: ("claude-code", {
         "tool": "claude-code", "figures": {"claude-code": None, "codex": None},
         "override": False, "kept": False, "unavailable": None}))
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []))

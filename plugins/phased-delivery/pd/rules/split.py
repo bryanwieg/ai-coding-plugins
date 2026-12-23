@@ -26,20 +26,20 @@ def figure(windows: dict, now: float) -> float:
     return max(paces, default=0.0)
 
 
-def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float], preferred: str | None,
-               held: str | None, now: float) -> str | None:
+def split_tool(statuses: dict[str, ToolStatus], costs: dict[str, float],
+               keep: tuple[str | None, str | None], now: float, exchange: str) -> tuple[str | None, bool]:
+    """The tool of the call keyed exchange and whether the final tie rule decided it; keep is (preferred, held)."""
     candidates = {tool: status.windows for tool, status in statuses.items() if status.reason is None}
-    if preferred in candidates:
-        return preferred
-    if held in candidates:
-        return held
+    for tool in keep:
+        if tool in candidates:
+            return tool, False
 
     def rank(tool: str) -> tuple[float, float, float]:
         windows = candidates[tool]
         fullest = max((used for used, end in windows.values() if end > now), default=0.0)
         return figure(windows, now), fullest, costs[tool]
 
-    return min(candidates, key=rank, default=None)
+    return min(candidates, key=rank, default=None), False
 
 
 def choice_line(label: str, split: dict, preference: tuple[str, str] | None) -> str:

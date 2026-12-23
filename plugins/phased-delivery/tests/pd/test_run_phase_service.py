@@ -84,7 +84,7 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.planning.render_plan,
                                    relocate=ctx.planning.relocate)
     monkeypatch.setattr(calls, "call_inputs", inputs)
-    monkeypatch.setattr(calls, "choose_tool", lambda _ctx, role, pin, held: ("claude-code", {
+    monkeypatch.setattr(calls, "choose_tool", lambda _ctx, role, pin, held, work: ("claude-code", {
         "tool": "claude-code", "figures": {"claude-code": None, "codex": None},
         "override": False, "kept": False, "unavailable": None}))
     monkeypatch.setattr(run_phase, "call_inputs", inputs)

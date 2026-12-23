@@ -21,8 +21,8 @@ from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.load import by_driver, dimensions
 from pd.services.review_report import report_problems, waive, write_review
-from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_record, plan_check, plan_rel,
-                                     read_stages, restore, review_suite, say, suite_after_fixes)
+from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
+                                     plan_check, plan_rel, read_stages, restore, review_suite, say, suite_after_fixes)
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
@@ -81,9 +81,10 @@ def _pass(ctx, stages, kind, rnd, standard=None):
     if kind == "tests" or (kind != "conformance" and rnd == 2):
         save_json(path, {"findings": [], "verdict": "ready"})
         return None
-    lines, routed = (_conformance(ctx, stages) if kind == "conformance"
-                     else _practice(ctx, stages, rnd))
-    pair = route(ctx, "review", {}, {}, held=standard) if standard else routed
+    steps = {"work": f"{phase_number(ctx)}:{kind}:{rnd}"}
+    lines, routed = (_conformance(ctx, stages, steps) if kind == "conformance"
+                     else (_practice(ctx, stages, rnd), route(ctx, "pass", {}, steps)))
+    pair = route(ctx, "review", {}, steps, held=standard) if standard else routed
     ask = {**_ask(LABELS.get(kind, name[:-5]), kind, None, lines, "review"), "file": name}
     res = _review_call(ctx, ask, pair)
     invalid = _invalid(res, path)
@@ -123,7 +124,7 @@ def _review_call(ctx, ask, pair):
     return res
 
 
-def _conformance(ctx, stages):
+def _conformance(ctx, stages, steps):
     """(lines, pair) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest."""
     suite = review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
@@ -139,17 +140,16 @@ def _conformance(ctx, stages):
              f"- {suite}", *told, *changed_tests_lines(ctx, base)]
     pinned = ctx.settings.get("review_pair")
     if pinned:
-        return lines, route(ctx, "review", {}, {"pinned": pinned})
-    return lines, route(ctx, "top" if is_top(loads) else "review", {}, {})
+        return lines, route(ctx, "review", {}, {**steps, "pinned": pinned})
+    return lines, route(ctx, "top" if is_top(loads) else "review", {}, steps)
 
 
 def _practice(ctx, stages, rnd):
-    """(lines, pair) of the structure pass's round rnd, on the pass pair."""
+    """The input lines of the structure pass's round rnd."""
     mine, unmeasured = _measure(ctx, stages)
     listed = [finding_line(f) for f in mine]
-    lines = [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
-             "- Not measured: " + (", ".join(unmeasured) or "none")]
-    return lines, route(ctx, "pass", {}, {})
+    return [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
+            "- Not measured: " + (", ".join(unmeasured) or "none")]
 
 
 def _measure(ctx, stages):
@@ -424,7 +424,7 @@ def _revise(ctx, sid, listed):
     """Run the reviser for the stage's listed problem and check the phase: (its word, its decision_confirmed)."""
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
     ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
-    report = _reviser(ctx, ask, route(ctx, "revise", {}, {}))
+    report = _reviser(ctx, ask, route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"}))
     word, line = review.reviser_answer(report)
     if not word:  # an escalate line, or none
         raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {line or NO_RESULT}\n{listed}")

@@ -60,7 +60,7 @@ def _review(ctx, tests):
         say("tests: test_review is false; no test-reviewer call")
         _amend(ctx, writer, ([], []), writer)
         return None
-    pair = {**route(ctx, "test-reviewer", {}, {}), "tools": READ_TOOLS}
+    pair = {**route(ctx, "test-reviewer", {}, {"work": phase_number(ctx)}), "tools": READ_TOOLS}
     ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
     res = _reviewer_call(ctx, ask, pair)
     pair = res["pair"]
@@ -129,7 +129,7 @@ def _cut(ctx, writer, extra, removed):
     runs = [r for r in phase_record(ctx)["runs"] if r["stage"] == "test-writer"
             and r["model"] == writer["model"] and r["effort"] == writer["effort"]]
     held, folder = run_tool(runs[-1]), os.path.join(ctx.plan_dir, writer["folder"])
-    pair = route(ctx, "test-writer", {}, {}, held=held)
+    pair = route(ctx, "test-writer", {}, {"work": phase_number(ctx)}, held=held)
     tests = [t["test"] for t in load_json(os.path.join(folder, "report.json"))["tests"] if t["test"] not in removed]
     result = _writer_call(ctx, _again(extra, tests, folder if pair["tool"] == held else None), pair)
     if result["rejected"]:
@@ -176,14 +176,14 @@ def _write(ctx):
     if not outcomes:
         say("tests: no plan outcome names the phase; no writer call")
         return None
-    pair = route(ctx, "test-writer", {}, {})
+    pair = route(ctx, "test-writer", {}, {"work": number})
     first = _writer_call(ctx, WRITER_ASK, pair)
     problems = _checked(ctx, first, outcomes)
     if problems:
         say(f"tests: the writer's report fails its check; sent back: {'; '.join(problems)}")
     pair = first["pair"]
     held = pair["tool"]
-    pair = route(ctx, "test-writer", {}, {}, held=held) if problems else pair
+    pair = route(ctx, "test-writer", {}, {"work": number}, held=held) if problems else pair
     again = _again([f"- The last report's problems: {'; '.join(problems)}"],
                    ctx.gate.added_tests(phase_record(ctx)["preexisting"]), first["folder"] if pair["tool"] == held else None)
     tried = [first, *([_writer_call(ctx, again, pair)] if problems else [])]

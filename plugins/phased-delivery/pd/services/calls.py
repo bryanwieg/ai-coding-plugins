@@ -418,7 +418,8 @@ def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found
     held = run_tool(attempts[-1]) if attempts else None
     text = "\n".join(inputs)
     load = stage_load(stage, ctx.git, phase_record(ctx)["start_commit"], text, found)
-    request = {**steps, "change_lines": load["dims"]["change_lines"], "prompt_tokens": prompt_tokens(text)}
+    request = {**steps, "work": f"{sid.split('.')[0]}:{sid}", "change_lines": load["dims"]["change_lines"],
+               "prompt_tokens": prompt_tokens(text)}
     return {**route(ctx, "build", load["needs"], request, held=held), "load": load}
 
 
@@ -433,20 +434,20 @@ def premium_pair(ctx) -> dict | None:
     revise of the phase ran on that pair; Fable within its weekly room."""
     if not load_settings(ctx.top, ctx.plan_dir)["premium_reviser"]:
         return None
-    pair = route(ctx, "top", {}, {})
+    pair = route(ctx, "top", {}, {"work": phase_number(ctx)})
     runs = phase_record(ctx).get("runs", [])
     used = any(x["stage"] == "revise" and (x["model"], x["effort"]) == (pair["model"], pair["effort"]) for x in runs)
     return None if used else pair
 
 
 def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> dict:
-    """Choose the call's tool and route its work, keeping the original request for rerouting."""
+    """Choose the call's tool and route it, keeping the original request for rerouting; steps["work"] is required."""
     routed_role = rules.ROUTED_AS.get(role, role)
     pin = steps.get("pinned")
     configured = pin if steps.get("pin_from", "build.json") == "build.json" else None
     preference = _preference(ctx, routed_role, configured)
     try:
-        tool, split = choose_tool(ctx, routed_role, configured, held)
+        tool, split = choose_tool(ctx, routed_role, configured, held, steps["work"])
     finally:
         claim(ctx)  # the user may have edited during a wait, and a restore to HEAD may come before the next call
     pin_on = preference[1] if configured else held

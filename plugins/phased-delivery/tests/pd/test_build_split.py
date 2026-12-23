@@ -43,7 +43,7 @@ def run_split(monkeypatch, *, env=None, claude_off=False, claude_used=60, build_
     ctx = SimpleNamespace(settings={"build_tool": build_tool} if build_tool else {}, clock=clock,
                           plan_dir="p", routing=SimpleNamespace(table="t"),
                           tools=tools.RunTools("a", "t", "w", clock))
-    return split.choose_tool(ctx, role, pinned, last)
+    return split.choose_tool(ctx, role, pinned, last, "01:01.1")
 
 
 def shown(answer):
