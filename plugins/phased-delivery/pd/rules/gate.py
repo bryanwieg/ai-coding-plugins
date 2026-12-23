@@ -1,10 +1,12 @@
 """The gate's decisions: which changed paths fall outside a stage, an attempt's result, whether a pair may
 try a stage again, the premium spend, whether a builder's checks may be reused, which stage made a commit and a
 stage commit's usage lines. Pure functions of records and paths."""
+import ast
 import itertools
 import re
 
 from pd.data.plan import is_test
+from pd.measure.python_items import defs
 from pd.rules.case_limit import added_cases, case_refusal
 
 TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+(test_\w+)|^func[ \t]+(Test\w+)", re.MULTILINE)
@@ -30,18 +32,29 @@ def scope(changed: list[str], brief: dict, fix: bool, fix_tests: list[str], plan
 
 
 def added_tests(texts: dict[str, tuple[str, str]]) -> list[str]:
-    """The `path::name` of each test function the new text of a test file defines that no old text of texts
-    ({path: (old, new)}) defines: a test moved between files or kept under its name is not added."""
-    old = set(_test_names("\n".join(before for before, _ in texts.values())))
-    return sorted(itertools.chain.from_iterable(_added(p, texts[p][1], old) for p in texts))
+    """The qualified selector of each test function the change of the test files texts ({path: (old, new)}) adds: a
+    definition moved to another file under its qualified name is not added."""
+    old = _defined({p: before for p, (before, _) in texts.items()})
+    new = _defined({p: after for p, (_, after) in texts.items()})
+    return sorted(added_cases(old, new))
 
 
-def _added(path, text, old):
-    return [f"{path}::{n}" for n in _test_names(text) if n not in old]
+def _defined(texts):
+    """{selector: [selector]} of the test functions of texts ({path: text}), one case each, as added_cases takes them."""
+    selectors = itertools.chain.from_iterable(_selectors(p, t) for p, t in texts.items())
+    return {sel: [sel] for sel in selectors}
 
 
-def _test_names(text):
-    return list(dict.fromkeys(a or b for a, b in TEST_DEF.findall(text)))
+def _selectors(path, text):
+    """The selectors of the test functions path's text defines; none for Python that does not parse."""
+    if not path.endswith(".py"):
+        return [f"{path}::{a or b}" for a, b in TEST_DEF.findall(text)]
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return []
+    return [f"{path}::{q.replace('.', '::')}" for q, node in defs(tree.body, "")
+            if not isinstance(node, ast.ClassDef) and node.name.startswith("test_")]
 
 
 def outside_folder(cases: dict, folder: str) -> dict:

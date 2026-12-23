@@ -204,7 +204,11 @@ Give the report as your structured reply, one object of the `test-writer` kind. 
 checks it and sends it back once, with the problems, when a test's assertion appears in no part, when there are
 more tests than the limit, or when an outcome is missing.
 
-- `tests`: one entry per test: `test` (file::name, the file's path from the repository root), `outcomes`
+Every test id the report gives is a qualified selector: the file's path from the repository root, then
+`::name` for a top-level or Go test, or `::Class::name` for a Python method, each enclosing class named, with
+no parametrized row suffix.
+
+- `tests`: one entry per test: `test` (its selector), `outcomes`
   (the numbers it covers), `entry` (the entry point it runs), `parts`: one entry per part: `asserts` (a list: the first line of each assertion in the
   part, exactly as written in the test), `decides` (file:line), `line` (that line's text), `reader`, `change`
   (the mistake planted: old and new text), `failed` (the assertion that failed).

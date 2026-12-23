@@ -35,7 +35,7 @@ LINT_REQUEST = ("- Lint request: a linter reports each line below, on lines you 
 
 def test_step(ctx, action) -> dict:
     """Carry the step action names of a `tests` action and add it to phase.json's record.tests.done; the `run` step
-    gives {failed: [file::name]}. Raises Halt."""
+    gives {failed: [selector]}. Raises Halt."""
     step = action.args["step"]
     tests = phase_record(ctx).get("tests", {"done": [], "writer": None, "reviewer": None})
     writer = _write(ctx) if step == "write" else tests["writer"]
@@ -91,7 +91,7 @@ def _reviewer_call(ctx, ask, pair):
 
 
 def _remove(ctx, removed):
-    """Delete each removed test, file::name, from its file."""
+    """Delete each removed test, a qualified selector, from its file."""
     for test in removed:
         path, name = test.split("::", 1)
         full = os.path.join(ctx.top, path)
@@ -140,7 +140,7 @@ def _cut(ctx, writer, extra, removed):
 
 def _again(extra, tests, after):
     """The ask of a later writer call with extra: the session of the after folder resumed, or a new one for None. A
-    new session, one started by a move too, is told the tests, file::name, that the tree holds."""
+    new session, one started by a move too, is told the tests, by selector, that the tree holds."""
     told = [(f"- The tree holds these tests of an earlier test-writer call: {', '.join(tests) or 'none'}. Change them in "
              "place, write none of them a second time, and report them with the ones you add.")]
     if after is None:
@@ -226,7 +226,9 @@ def _checked(ctx, res, outcomes):
     if res["rejected"]:
         return []
     new = ctx.gate.added_tests(phase_record(ctx)["preexisting"])
-    assertions = {t: test_assertions(ctx.top, *t.split("::", 1)) for t in new}
+    # test_assertions takes a method as `Class.name`
+    named = {t: t.split("::", 1) for t in new}
+    assertions = {t: test_assertions(ctx.top, path, name.replace("::", ".")) for t, (path, name) in named.items()}
     covered = stage_tests(read_stages(ctx))[1]
     return writer_problems(res["report"], outcomes, assertions, ctx.settings.get("test_limit", 3), covered)
 

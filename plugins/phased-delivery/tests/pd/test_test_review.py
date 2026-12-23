@@ -131,15 +131,15 @@ def test_fact_sheet_keep_rate_per_phase_and_plan():
     assert keep == ["2/3", "1/2", "3/5"]
 
 
-@pytest.mark.parametrize("text,expect", [
+@pytest.mark.parametrize("text,name,expect", [
     ("def test_a():\n    pass\n\n\ndef test_b():\n    pass\n\n\ndef test_c():\n    pass\n",
-     "def test_a():\n    pass\n\n\ndef test_c():\n    pass\n"),
+     "test_b", "def test_a():\n    pass\n\n\ndef test_c():\n    pass\n"),
     ("import pytest\n\n\n@pytest.mark.x\n@pytest.mark.y\ndef test_b():\n    pass\n\n\ndef test_c():\n    pass\n",
-     "import pytest\n\n\ndef test_c():\n    pass\n"),
-    ("class T:\n    def test_b(self):\n        pass\n", "class T:\n    pass\n"),
+     "test_b", "import pytest\n\n\ndef test_c():\n    pass\n"),
+    ("class T:\n    def test_b(self):\n        pass\n", "T::test_b", "class T:\n    pass\n"),
 ])
-def test_dropped_test_leaves_valid_file(text, expect):
-    assert drop_test("tests/test_x.py", text, "test_b") == expect
+def test_dropped_test_leaves_valid_file(text, name, expect):
+    assert drop_test("tests/test_x.py", text, name) == expect
 
 
 def test_writer_changing_a_tests_stage_file_is_undone(tmp_path):
