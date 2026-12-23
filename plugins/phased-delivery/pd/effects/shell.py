@@ -251,7 +251,7 @@ def word_paths(word: Word, folder: str) -> list[str]:
         if re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', left) and right:
             pattern = (word.glob or word.text).split('=', 1)[1]
             extra = word_paths(Word(right, pattern, True), folder)
-            whole = glob.glob(os.path.join(folder, word.glob or word.text))
+            whole = glob.glob(os.path.join(glob.escape(folder), word.glob or word.text))
             return list(dict.fromkeys(extra + [os.path.abspath(p) for p in (whole or [os.path.join(folder, word.text)])]))
     value = word.text.split('=', 1)[1] if word.text.startswith('-') and '=' in word.text else word.text
     if not value:
@@ -260,5 +260,5 @@ def word_paths(word: Word, folder: str) -> list[str]:
     if word.text.startswith('-') and '=' in word.text:
         pattern = pattern.split('=', 1)[1]
     path = os.path.abspath(os.path.join(folder, value))
-    matches = glob.glob(os.path.join(folder, pattern))
+    matches = glob.glob(os.path.join(glob.escape(folder), pattern))
     return [os.path.abspath(p) for p in matches] or [path]
