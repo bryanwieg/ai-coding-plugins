@@ -30,6 +30,7 @@ SANDBOX_FAILS = "bwrap: No permissions to create a new namespace"
 MODEL_REFUSED = "model is not supported"  # in Codex's error for a model the account does not offer
 TURN_USAGE = ("input_tokens", "cached_input_tokens", "output_tokens")
 CONTINUES = ("resume", "fork")  # the session modes whose thread holds earlier steps' usage
+SHELLS = ("sh", "bash", "dash", "ksh", "zsh")
 HIDDEN_ENV = ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS")
 
 
@@ -184,7 +185,8 @@ def _bare(command: str) -> str:
         words = shlex.split(command)
     except ValueError:
         return command
-    return words[2] if len(words) == 3 and words[1] in ("-lc", "-c") else command
+    wrapped = len(words) == 3 and words[1] in ("-lc", "-c") and os.path.basename(words[0]) in SHELLS
+    return words[2] if wrapped else command
 
 
 def _assistant(block: dict) -> dict:
