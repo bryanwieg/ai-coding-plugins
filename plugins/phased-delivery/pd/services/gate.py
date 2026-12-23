@@ -11,10 +11,14 @@ import time
 from pd.data import files
 from pd.data.plan import STAGE_FILE, is_outline, is_test, load_checked, outline_schema, schema
 from pd.data.records import add_attempt, add_run, pin_revision, pinned_start, stage_status
+from pd.effects.snapshots import working_tree
 from pd.render import gate as render
 from pd.rules import gate as rules
+from pd.rules.case_limit import case_refusal, phase_limit
 from pd.rules.load import needs, needs_arg
 from pd.rules.stage_checks import problem, revision_problems
+from pd.services.branch_cases import open_charges
+from pd.services.case_count import count_cases
 from pd.services.load import by_driver, dimensions
 from pd.services.plan_check import LAYERED, render_plan
 
@@ -95,7 +99,7 @@ class Gate:
     def record(self, args, on_checks) -> dict:
         """Log an attempt, or a review, prepare or revise run, from args (record's options); gate an attempt,
         calling on_checks, when not None, just before its checks run or are reused. The printed line: {stage,
-        attempt, result, outside, checks, measured}."""
+        attempt, result, why (an attempt's only), outside, checks, measured}."""
         a = args
         pj, stages = self._started()
         base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort, "exit": a.exit_code,
@@ -110,8 +114,9 @@ class Gate:
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         changed = self.git.changed_paths()
         outside, tests_outside = self._outside(changed, allowed, a.fix, a.fix_tests)
-        barred = rules.barred(s["brief"].get("kind"), self._outside(changed, pj["record"]["preexisting"])[0],
-                              self.added_tests(pj["record"]["preexisting"]))
+        barred = "" if a.exit_code or outside else rules.barred(
+            s["brief"].get("kind"), self._outside(changed, pj["record"]["preexisting"])[0],
+            self._refused_cases(a, pj["record"], s["brief"]))
         gated = not a.exit_code and not outside and not barred
         if gated and s["brief"]["checks"] and on_checks:
             on_checks()
@@ -123,7 +128,8 @@ class Gate:
         saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,
                                 "measured": found["findings"], "tests_outside": tests_outside, **blame})
         self._save_stage(a.stage, saved)
-        return {"stage": a.stage, "attempt": saved["record"]["attempts"][-1]["n"], "result": blame.get("result", result),
+        attempt = saved["record"]["attempts"][-1]
+        return {"stage": a.stage, "attempt": attempt["n"], "result": attempt["result"], "why": attempt["why"],
                 "outside": outside, "checks": checks, "measured": found["findings"]}
 
     def checks(self, sid: str) -> int:
@@ -172,9 +178,10 @@ class Gate:
         needs = self._needs(x, s, pj["record"]["start_commit"])
         lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",
                  f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
-                 f"Attempt: {len(earlier) + 1}", *_usage_trailers(x)]
+                 f"Attempt: {len(earlier) + 1}", *rules.usage_trailers(x),
+                 *map(rules.earlier_line, earlier), *trailers]
         subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
-        sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines + [_earlier_line(y) for y in earlier] + trailers))
+        sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines))
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
         render_plan(self.plan_dir)
         return sha
@@ -281,6 +288,25 @@ class Gate:
     def _save_stage(self, sid, s):
         files.save_json(os.path.join(self.pdir, f"{sid}.json"), s)
 
+    def _refused_cases(self, a, record, brief):
+        """The why of the test cases a's call added but may not, record phase.json's, else empty. RuntimeError when the
+        tree before the call or a commit of the phase cannot be counted."""
+        old = count_cases(self.git, a.before or working_tree(self.git, record["preexisting"]))
+        try:
+            new = count_cases(self.git, working_tree(self.git))
+        except RuntimeError as e:
+            return f"test cases not counted: {e}"
+        plan_rel, phase = (os.path.relpath(p, self.top) for p in (self.plan_dir, self.pdir))
+        added = rules.call_cases(old, new, plan_rel)
+        refused = rules.refused_cases(a.role, brief, added)
+        if refused or not added:
+            return refused
+        build = os.path.join(self.plan_dir, "build.json")
+        limit = phase_limit(files.load_json(build) if os.path.exists(build) else {})
+        own = self._outside(self.git.changed_paths(), record["preexisting"])[0]
+        charged = open_charges(self.git, record["start_commit"], phase, own)
+        return case_refusal(phase, limit, rules.outside_folder(charged, plan_rel))
+
     def added_tests(self, preexisting: list[str]) -> list[str]:
         """The test functions the uncommitted change adds, as `path::name`; paths changed before the phase and
         the plan folder left out."""
@@ -374,7 +400,7 @@ class Gate:
         attempts carries it; None for neither."""
         trailers = self._git("show", "-s", "--format=%(trailers:key=Stage,key=Fixes-Stage,valueonly)", commit)
         named = trailers.out.split()
-        return named[0] if named else _carried_by(stages, commit)
+        return named[0] if named else rules.carried_by(stages, commit)
 
     def _fingerprint(self):
         """A hash over HEAD and each uncommitted path outside the plan folder with its content hash, or absent."""
@@ -409,14 +435,6 @@ def _buildable(stages, a):
     return s
 
 
-def _carried_by(stages, commit):
-    """The stage one of whose attempts carries commit, which an attempt holds short, or None."""
-    for sid, s in stages.items():
-        if any(x["commit"] and commit.startswith(x["commit"]) for x in _attempts(s)):
-            return sid
-    return None
-
-
 def _attempts(s):
     return s["record"].get("attempts", [])
 
@@ -436,27 +454,6 @@ def _replaced(s, marked, **fields):
 
 def _with_attempts(s, attempts, **fields):
     return {**s, "record": {**s["record"], "attempts": attempts, **fields}}
-
-
-def _usage_trailers(x):
-    """The stage commit's usage trailers for its accepted attempt x."""
-    return [f"Tokens: {_count(x['tokens'])}", f"Cost: {_amount(x['cost'])}", f"Tool-Calls: {_count(x['tool_calls'])}",
-            f"Seconds: {_count(x.get('seconds'))}", f"Beyond-Pack: {_count(x.get('beyond_pack'))}",
-            f"Test-Runs: {_count(x.get('test_runs'))}", f"Output-Tokens: {_count(x.get('output_tokens'))}",
-            f"Model-Seconds: {_count(x.get('model_seconds'))}"]
-
-
-def _earlier_line(y):
-    return f"Earlier-Attempt: {y['model']} {y['effort']} {_count(y['tokens'])} {y.get('seconds', '?')}s " \
-        f"{' '.join(y['why'].split())}"
-
-
-def _amount(x):
-    return "unknown" if x is None else f"{x:.2f}"
-
-
-def _count(x):
-    return "unknown" if x is None else str(int(x))
 
 
 def review_problems(path):

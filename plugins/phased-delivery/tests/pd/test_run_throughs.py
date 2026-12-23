@@ -223,15 +223,14 @@ def fix_attempts(repo):
 
 
 def test_attempt_adding_a_test_fails(tmp_path):
-    """A fix that adds a test function, even in a test file its finding names, fails the gate: builders write no
-    tests."""
+    """A fix that adds a test case, even in a test file its finding names, fails the gate."""
     repo = make_repo(tmp_path)
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
     adds = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
             "structured": build_report("src/one.txt", "tests/test_one.py")}
     drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, adds])
     assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
-        ("failed", "adds tests: tests/test_one.py::test_a")], fix_attempts(repo)
+        ("failed", "adds 1 test cases, fixer may add 0: tests/test_one.py::test_a (1)")], fix_attempts(repo)
 
 
 def test_a_phase_runs_to_its_end_on_codex_when_claude_cannot_take_calls(tmp_path, only_codex):

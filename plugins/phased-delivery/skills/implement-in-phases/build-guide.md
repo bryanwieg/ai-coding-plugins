@@ -23,8 +23,10 @@ from the repository root, or `""` for none. `build.json` may also hold
 stage, where that stage's builds and fixes start the ladder instead of the
 needs' pick (a premium pin applies only while the premium cap has room, else
 the ladder starts at the top standard row); a `stage_pairs` that is not an object of strings is a
-`build.json` error. `build.json` may also hold `test_limit`, an integer above 0
-(default 3): the most tests the phase's test step may write; and `test_command`,
+`build.json` error. `build.json` may also hold `test_limit`, an integer above 0:
+the most new test cases the phase may have when a `tests` stage adds one (2 when
+absent or above 2), and the most tests the phase's test step may write (default
+3); and `test_command`,
 a string: a command run through `sh -c` from the repository root, with the new
 tests' `file::name` ids appended, each shell-quoted (such as
 `cd app && python -m pytest -q -p no:cacheprovider`); unset, no new test is run; and `test_review`, a boolean (default true): false
@@ -287,7 +289,26 @@ parallel. For each:
      and the blamed commit as the problem (a halt `revise-capped` if it
      leaves the plan unchanged), then builds the stage again;
    - failed: the paths outside the stage are restored and the stage is
-     routed again, on the same pick until its third failure;
+     routed again, on the same pick until its third failure. An attempt also
+     fails, before any check runs, for the test cases its call added. The
+     gate counts the cases pytest collects, parametrized rows included, and
+     one per Go test function, in the tree as it stood before the call and as
+     the call left it; cases under the plan folder do not count. The `why`,
+     also in the feed line, is one of:
+     - `adds <n> test cases, builder may add 0: <path::name (count), ...>`,
+       or `fixer`: only a build, or a reopened stage's rebuild, of a stage of
+       kind `tests` may add cases;
+     - `adds <n> test cases, an unlisted test may add 0: ...`: such a build
+       may add cases only of the tests its brief lists with action `writes`;
+     - `adds <n> test cases, <phase folder> may add <limit>: ...`: such a
+       build added a case, and the phase's new cases since `start_commit`
+       that still exist are more than its limit, `test_limit` or 2, the
+       lower;
+     - `changes non-test files: <paths>`: a stage of kind `tests` changed
+       them;
+     - `test cases not counted: <reason>`: the tree the call left cannot be
+       collected. When the tree before the call or an earlier commit of the
+       phase cannot, nothing is recorded and the driver halts `build-error`;
    - budget stop: the first of a stage at its revision runs the reviser,
      which may split an `internals` stage (revise-guide.md); if it leaves
      the brief unchanged the stage is routed again one step down, and if it
@@ -631,11 +652,7 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   findings name in `file` or `fix_paths`: it may change those test files
   outside its brief, which are not counted as outside but saved as the
   attempt's `tests_outside`, committed with it and listed in the report's
-  `Fix test files:` section. An attempt, build or fix, whose change adds a
-  test function fails the gate with `adds tests: file::name`: builders
-  write no tests, except a stage of kind `tests`, whose attempt may add test
-  functions to test files and fails the gate with `changes non-test files:
-  <paths>` for any non-test path it changes. A first build and a reopened stage's rebuild
+  `Fix test files:` section. A fix may add no test case. A first build and a reopened stage's rebuild
   are recorded with no test paths: any outside test file they change fails
   with `changed files outside the stage`. A fix that removes a Python
   `test_*` function or `Test*` class's `test_*` method, or a Go
