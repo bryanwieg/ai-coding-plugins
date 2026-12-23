@@ -7,6 +7,7 @@ import re
 from itertools import chain
 
 from pd.data.plan import OPTIONAL
+from pd.effects.codex import denied_by
 from pd.effects.stream_reads import opened_files
 from pd.rules.plan_driver import mark_unlisted
 from pd.rules.plan_entries import last_run, review_layer, session_tries
@@ -14,8 +15,8 @@ from pd.rules.revise_gate import FITS, first_verdicts, revise_problems
 from pd.rules.split import run_tool
 from pd.services.calls import route
 from pd.services.plan_sessions import changed_keys, changed_since, read_json, read_planning, resumable
-from pd.services.planner_call import planner_call
-from pd.services.run_context import plan_rel
+from pd.services.planner_call import denied_reads, planner_call
+from pd.services.run_context import Halt, plan_rel
 from pd.services.run_phase import save_json
 
 AUTHOR = ("- Revise rules: each finding is decided; change the entries so it no longer holds; open the lines it cites "
@@ -126,7 +127,16 @@ def _fit(answer, verdict):
 
 def check_reads(ctx, a: dict, tool: str) -> None:
     """Halt, before the call, a revise of action args a with a finding listing a file tool is denied to read."""
-    return None  # shortcut: checks nothing, until 04.4
+    if not a.get("now"):
+        return
+    denied = denied_reads(ctx, tool)
+    for f in a["now"]:
+        for path in _required(ctx, [f]):
+            full = os.path.join(ctx.top, path)
+            glob = denied_by(os.path.abspath(full), denied) or denied_by(os.path.realpath(full), denied)
+            if glob:
+                raise Halt("build-error", f"finding {f['id']} lists {path}, which the {tool} revise may not read: "
+                                          f"it matches the denied path {glob}")
 
 
 def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:

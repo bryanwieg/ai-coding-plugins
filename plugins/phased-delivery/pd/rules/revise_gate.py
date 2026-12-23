@@ -6,6 +6,8 @@ FITS pairs each kind of answer with the reviewer check's verdicts for it.
 Pure: no file, process or clock access; pd.services reads the plan's entries and the step's tool uses.
 """
 
+import shlex
+
 FITS = {"changed": ("resolved", "not resolved"), "disputed": ("withdrawn", "upheld")}  # (settles it, leaves it open)
 
 
@@ -23,8 +25,9 @@ def revise_problems(findings: list[dict], answers: list[dict], changed: list[str
     for a in answers:
         first.setdefault(a["id"], a)
     msgs = []
+    unread = set(required) - set(opened)
     for f in findings:
-        found = (_answer_msg(first.get(f["id"]), changed), _unopened_msg(f, required, opened))
+        found = (_answer_msg(first.get(f["id"]), changed), _unopened_msg(f, unread, tool))
         msgs += [f"{f['id']}: {m}" for m in found if m]
     known = {f["id"] for f in findings}
     seen = set()
@@ -37,9 +40,13 @@ def revise_problems(findings: list[dict], answers: list[dict], changed: list[str
     return [{"file": "", "where": "finding_answers", "kind": "answers", "level": "error", "msg": m} for m in msgs]
 
 
-def _unopened_msg(f, required, opened):
-    unopened = [p for p in f.get("files", []) if p in required and p not in opened]
-    return f"the step did not open {', '.join(unopened)}; read each file the finding lists" if unopened else ""
+def _unopened_msg(f, unread, tool):
+    unopened = [p for p in f.get("files", []) if p in unread]
+    if not unopened:
+        return ""
+    command = f"run `cat -- {shlex.join(unopened)}` as its own command"
+    how = command if tool == "codex" else "read each with the Read tool"
+    return f"the step did not open {', '.join(unopened)}; no supported completed read was found, so {how}"
 
 
 def _answer_msg(answer, changed):

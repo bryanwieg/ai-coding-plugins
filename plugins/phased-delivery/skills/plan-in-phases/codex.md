@@ -119,6 +119,32 @@ It does not see a path that a script computes or that a substitution gives, nor
 read script files or here-documents, and it expands no braces. A script passed
 in any other way, as to `eval`, is one word.
 
+## Which Codex commands count as reads
+
+A revise must read the files its findings list
+([revise-answers.md](../../shared-guidance/revise-answers.md)). A Codex command
+earns that credit when it succeeds and is:
+
+- one of `cat`, `nl`, `sed -n` with line-number print ranges, `head`, `tail`,
+  `rg`, `grep` or `git grep`, naming its files as operands or with `<`;
+- `nl -ba FILE` or `cat -n FILE` piped into one `sed -n`, `head` or `tail`
+  that selects lines, when the output holds a numbered line;
+- either of these after literal `cd DIR` commands joined by `&&`.
+
+Quoting and unquoted wildcards are read as the shell reads them. A search of a
+named file that finds nothing counts, except after a `cd`.
+
+These earn nothing:
+
+- other programs, such as `echo`, `ls`, `test` or `python`;
+- commands joined by `;`, `&&` or `|` in any other way;
+- output redirections, `2>/dev/null` included;
+- substitutions, variables, grouping, background commands and here-documents;
+- options that list files or silence a search, such as `-l` or `-q`, and any
+  other option the reader does not support, such as `-m`, `-c` or `--include`;
+- a folder search that names no file;
+- a command with a file that is missing or cannot be read.
+
 ## When a tool refuses a call
 
 The driver puts the files, the index and the plan folder the call changed
