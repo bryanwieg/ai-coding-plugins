@@ -24,7 +24,7 @@ All under `plugins/phased-delivery/`:
 
 - `CONVENTIONS.md`: the standing rules and the reason for each. Read it before you plan, change or review.
 - The code, for how something works. No document describes it.
-- `README.md` is for people. Do not use it as a reference; parts are out of date.
+- `README.md` is for people. Do not use it as a reference; read the code.
 
 ## Do
 
@@ -42,6 +42,6 @@ All under `plugins/phased-delivery/`:
 - Push, open a pull request or merge without the user's yes.
 - Run the skills from this checkout. Use the installed plugin; a merged change works only once that version is installed.
 - Commit anything in `.ai-scratchpad/`.
-- Add or reword a rule in `CONVENTIONS.md` without the user's approval.
+- Reword or remove a rule in `CONVENTIONS.md`. You may add one marked `proposed`; the user approves it.
 - Add a line here unless an agent cannot find it in the code and would get wrong without it. This file is loaded in every
   session, so every line costs tokens each time.
