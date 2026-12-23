@@ -11,10 +11,13 @@ from test_run_plan import LEVEL1, base, plan, repo  # noqa: F401  (base and repo
 from test_run_throughs import fake_env, git
 
 from pd.effects.models import Models
+from pd.effects.stream_reads import measures
 from pd.effects.system import Clock, Git, Runner
 from pd.services.models import Routing
 from pd.services.plan_revise import answered
 from pd.services.planner_call import planner_call
+from pd.services.run_context import Halt
+from pd.services.run_plan import _step
 from pd.services.tools import RunTools
 
 TABLE = Path(__file__).resolve().parents[2] / "models.json"
@@ -103,27 +106,32 @@ CODEX = {**PAIR, "name": "gpt-6.2-sol medium", "tool": "codex", "model": "gpt-6.
          "price_in": 2.0, "price_cached_in": 0.1, "price_out": 10.0, "split": {**PAIR["split"], "tool": "codex"}}
 
 
-def codex_call(ctx, monkeypatch, layer, answer, commands=(), act=""):
-    """planner_call of layer's draft with a fake codex that runs the shell line act, reports each (command, output)
-    of commands as run and answers answer."""
+THREAD = "4bae852f-0855-43b9-96a3-b4eeb566ff5c"
+
+
+def codex_call(ctx, monkeypatch, layer, answer, commands=(), act="", thread=THREAD, excerpt=""):
+    """planner_call of layer's draft, given the excerpt heading, with a fake codex of the session thread that runs the
+    shell line act, reports each (command, output) or (command, output, exit code) of commands as run, an exit code of
+    None as never completed, and answers answer."""
     top = Path(ctx.top)
     ran_ = [{"id": f"c{n}", "type": "command_execution", "command": command, "aggregated_output": output,
-             "exit_code": 0} for n, (command, output) in enumerate(commands)]
+             "exit_code": code[0] if code else 0} for n, (command, output, *code) in enumerate(commands)]
     said = {"id": "m", "type": "agent_message", "text": json.dumps(answer), "phase": "final_answer"}
     usage = {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1}
-    events = [{"type": "thread.started", "thread_id": "4bae852f-0855-43b9-96a3-b4eeb566ff5c"},
-              *({"type": kind, "item": item} for item in ran_ for kind in ("item.started", "item.completed")),
+    events = [{"type": "thread.started", "thread_id": thread},
+              *({"type": kind, "item": item} for item in ran_ for kind in ("item.started", "item.completed")
+                if kind == "item.started" or item["exit_code"] is not None),
               {"type": "item.completed", "item": said}, {"type": "turn.completed", "usage": usage}]
     bin_dir = top.parent / "bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(exist_ok=True)
     (top.parent / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
     (bin_dir / "codex").write_text(f"#!/bin/sh\ncat >/dev/null\n{act}\ncat {shlex.quote(str(top.parent / 'events.jsonl'))}\n")
     (bin_dir / "codex").chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
     monkeypatch.setenv("CODEX_HOME", str(top.parent / "codex-home"))
     monkeypatch.setenv("CODEX_BUILD_SANDBOX", "workspace-write")
-    ask = {"layer": layer, "phase": None, "stage": None, "inputs": [f"- Layer: {layer}"], "step": "draft"}
-    return planner_call(ctx, ask, CODEX)
+    inputs = [f"- Layer: {layer}", excerpt]
+    return planner_call(ctx, {"layer": layer, "phase": None, "stage": None, "inputs": inputs, "step": "draft"}, CODEX)
 
 
 def not_required(rule):
@@ -261,6 +269,90 @@ def test_files_codex_commands_name_count_as_opened_by_a_revise(ctx, monkeypatch,
     ctx.args = SimpleNamespace(spec=None, design=None)
     got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
     assert got["result"] == result
+
+
+DISPUTED = {"plan": PLAN, "finding_answers": [{"id": "AR1", "answer": "disputed", "entries": [],
+                                               "line": "app/views.py:1", "why": "w"}]}
+OTHER_THREAD = "0b1f6f0e-3f7a-4d55-9c1e-2a9d8d6b7c11"
+NUMBERED_X = "     1\tabc\n     2\tdef\n"
+REVISES = [  # required file, command, output, exit code, lines shown beyond no excerpt and beyond line 1 (None: unread)
+    ("x", "echo x", "x\n", 0, None),
+    ("x", "cat [x]", "abc\ndef\n", 0, (2, 1)),
+    ("x", "cat '[x]'", "", 0, None),
+    ("x", "head -c 2 x", "ab", 0, (1, 0)),
+    ("x", "tail -c 2 x", "f\n", 0, (1, 1)),
+    ("é", "head -c 3 é", "é\n", 0, (1, 0)),
+    ("a b", "cat 'a b'", "abc\ndef\n", 0, (2, 1)),
+    ("x", "false && cat x", "", 1, None),
+    ("x", "cat x", "cat: x: Permission denied\n", 1, None),
+    ("x", "cat x", "", None, None),
+    ("x", "wc x", "2 2 8 x\n", 0, None),
+    ("x", "rg abc x", "abc\n", 0, (0, 0)),
+    ("x", "nl -ba x | sed -n '1,80p'", NUMBERED_X, 0, (2, 1)),
+]
+
+
+def revise(ctx, monkeypatch, path, command, **call):
+    """The gated outcome and the beyond_pack of a revise of a finding listing path whose fake codex ran command, a
+    (command, output, exit code)."""
+    found = codex_call(ctx, monkeypatch, "plan", DISPUTED, [command], **call)
+    ctx.args = SimpleNamespace(spec=None, design=None)
+    now = [{"id": "AR1", "files": [path]}]
+    got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
+    return got, measures(ctx.top, found["folder"])["beyond_pack"]
+
+
+@pytest.mark.parametrize("excerpted", [False, True], ids=["no-excerpt", "excerpt"])
+@pytest.mark.parametrize("path, command, output, code, lines", REVISES)
+def test_codex_revise_requires_supported_completed_reads(ctx, monkeypatch, excerpted, path, command, output, code,
+                                                         lines):
+    (Path(ctx.top) / path).write_text("é\né\n" if path == "é" else "abc\ndef\n")
+    excerpt = f"### {path}:1-1" if excerpted else ""
+    got, beyond = revise(ctx, monkeypatch, path, (command, output, code), excerpt=excerpt)
+    assert beyond == (lines[excerpted] if lines else 0)
+    assert got["result"] == ("accepted" if lines else "failed")
+    if lines:
+        return
+    [msg] = [p["msg"] for p in got["problems"]]
+    hint = f"cat -- {shlex.quote(path)}"
+    assert msg.startswith(f"AR1: the step did not open {path}; no supported completed read was found")
+    assert f"`{hint}`" in msg
+    retried, _ = revise(ctx, monkeypatch, path, (hint, "abc\ndef\n", 0))
+    assert retried["result"] == "accepted"
+    elsewhere, _ = revise(ctx, monkeypatch, path, ("echo x", "x\n", 0), thread=OTHER_THREAD)
+    assert elsewhere["result"] == "failed"
+    resumed, _ = revise(ctx, monkeypatch, path, ("echo x", "x\n", 0))
+    assert resumed["result"] == "accepted"  # the retry's read is credited to a later try of its session
+
+
+def test_revise_preflight_rejects_denied_required_file(ctx, monkeypatch):
+    top = Path(ctx.top)
+    monkeypatch.setattr(ctx.models, "config", str(top / "claude"))
+    for file in (top / "claude/projects/repo/t.jsonl", top / "plan/runs/sessions/x"):
+        file.parent.mkdir(parents=True)
+        file.write_text("data\n")
+    (top / "alias").symlink_to(top / "plan/runs/sessions")
+    steps = [{"structured": DISPUTED}]
+    for key, value in fake_env(top, steps).items():
+        monkeypatch.setenv(key, value)
+    (top.parent / "bin" / "codex").write_text(f'#!/bin/sh\necho codex >> "{top.parent / "claude.log"}"\n')
+    (top.parent / "bin" / "codex").chmod(0o755)
+    for tool, pair in (("claude-code", PAIR), ("codex", CODEX)):
+        for path in ("claude/projects/repo/t.jsonl", "alias/x"):
+            with pytest.raises(Halt) as halt:
+                _step(ctx, {"layer": "plan", "phase": None, "now": [{"id": "AR1", "files": [path]}]}, pair)
+            assert halt.value.reason == "build-error"
+            assert f"finding AR1 lists {path}, which the {tool} revise may not read" in halt.value.detail
+            assert "it matches the denied path /" in halt.value.detail
+    assert not (top.parent / "claude.log").exists() and not (top / "plan/planning.json").exists()
+    [found], _ = run(ctx, monkeypatch, steps, [{"layer": "plan", "phase": None, "stage": None,
+                                                "inputs": ["- Layer: plan"], "step": "draft"}])
+    ctx.args = SimpleNamespace(spec=None, design=None)
+    now = [{"id": "AR1", "files": ["app/views.py"]}]
+    got = answered(ctx, {"layer": "plan", "phase": None, "now": now}, None, found, found)
+    assert [p["msg"] for p in got["problems"]] == [
+        "AR1: the step did not open app/views.py; no supported completed read was found, so read each with the Read "
+        "tool"]
 
 
 def held(top):
