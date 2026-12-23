@@ -13,7 +13,7 @@ from pd.data.records import set_findings
 from pd.data.settings import load_settings
 from pd.render.inputs import failed_patch_line, previous_lines, prompt_inputs
 from pd.rules import review
-from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, build_order, finding_line, stop_why
+from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line, stop_why
 from pd.rules.load import needs
 from pd.rules.routing import is_top
 from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_charged, route, stage_pair
@@ -21,8 +21,8 @@ from pd.services.gate import PRACTICE_KINDS, Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.load import by_driver, dimensions
 from pd.services.review_report import report_problems, waive, write_review
-from pd.services.run_context import (Halt, changed, gated, phase_record, plan_check, plan_rel, read_stages, restore,
-                                     review_suite, say, suite_after_fixes)
+from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_record, plan_check, plan_rel,
+                                     read_stages, restore, review_suite, say, suite_after_fixes)
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
@@ -86,30 +86,36 @@ def _pass(ctx, stages, kind, rnd, standard=None):
     pair = route(ctx, "review", {}, {}, held=standard) if standard else routed
     ask = {**_ask(LABELS.get(kind, name[:-5]), kind, None, lines, "review"), "file": name}
     res = _review_call(ctx, ask, pair)
-    invalid = "" if res["exit"] else report_problems(path)
+    invalid = _invalid(res, path)
     if invalid:
         say(f"{name[:-5]}: invalid report; again, told its problems")
-        os.remove(path)
+        if os.path.exists(path):  # not written for a call that changed a protected path
+            os.remove(path)
         ran = res["pair"]
         res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]},
                            route(ctx, **ran["asked"], held=ran["tool"]))
-        again = "" if res["exit"] else report_problems(path)
+        again = _invalid(res, path)
         if again:
             raise Halt("review-invalid", again)
-    pair = res["pair"]
-    if res["exit"] == 8 and pair["premium"] and not standard:
+    if res["exit"] == 8 and res["pair"]["premium"] and not standard:
         say(f"{name[:-5]}: the premium call reached its cost cap; again on the standard review pick")
-        return _pass(ctx, stages, kind, rnd, pair["tool"])
+        return _pass(ctx, stages, kind, rnd, res["pair"]["tool"])
     if res["exit"] == 8:
         raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
 
 
+def _invalid(res, path):
+    """Why an exit-0 call's review does not stand: the protected paths it changed, else its report's problems."""
+    touched = f"the call changed {', '.join(res['protected'])}: a review may change nothing" if res["protected"] else ""
+    return "" if res["exit"] else touched or report_problems(path)
+
+
 def _review_call(ctx, ask, pair):
-    """One review call, charged: its result, its review file written from an exit-0 report; a call that failed to run
-    halts."""
+    """One review call, charged: its result, its review file written from an exit-0 report, but not of a call that
+    changed a protected path; a call that failed to run halts."""
     res = call(ctx, ask, pair)
-    keep_handoff(ctx, res)
-    if not res["exit"]:
+    if not res["exit"] and not res["protected"]:
+        keep_handoff(ctx, res)
         write_review(os.path.join(ctx.pdir, ask["file"]), res["report"])
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
@@ -215,15 +221,6 @@ def _driver_findings(ctx, reviewed):
     return sorted(made, key=lambda f: (f["file"], f["line"], f["kind"]))
 
 
-def file_owners(stages: dict) -> dict:
-    """{path: the stage owning it}: several stages may edit a path, and the last of them in build order built it as it
-    is now."""
-    owner = {}
-    for sid in build_order(stages):
-        owner.update({f["path"]: sid for f in stages[sid]["brief"]["files"]})
-    return owner
-
-
 def table_action(m):
     """The decision table's action: high, medium, growth and low on edited code are fixed."""
     return "note" if m["level"] == "low" and m["kind"] != "growth" and not m["edited"] else "fix"
@@ -271,9 +268,11 @@ def _fix_step(ctx, step, args):
         _note_removed(ctx, keys[0], base)
         return _mark(ctx, keys, "fixed")
     except Halt as h:
-        restore(ctx)  # a rerun starts from a clean tree
-        if review.fix_halt(rnd, h.reason) == "halt":
-            raise Halt(h.reason, h.detail).at("fix", sid) from None
+        if not h.final:
+            restore(ctx)  # a rerun starts from a clean tree
+            mark_left(ctx)
+        if h.final or review.fix_halt(rnd, h.reason) == "halt":
+            raise h.at("fix", sid)
         say(f"fix {sid}: failed in round 2, noted")
         return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
 
@@ -308,6 +307,7 @@ def _ladder(ctx, fix):
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
+        mark_left(ctx)  # its checks, commit and restore are no edits of the user's
         verdict, what = review.after_fix({**fix, **at}, why, at["high"], stages)
         if verdict in ("fixed", "revise"):
             return what, at["named"]
@@ -358,7 +358,7 @@ def _fix_try(ctx, fix, at):
     stopped = stop_why(report)
     reason = (report["reason"] or {}) if stopped else {}
     decision = reason.get("decision") and review.phase_decision(reason["decision"], read_plan(ctx.plan_dir).plan["decisions"], sid)
-    why = (stopped or (res["edited"] and "edited the plan")
+    why = (stopped or (res["edited"] and f"edited {', '.join(res['protected'])}")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
            or _commit(ctx, sid))
     keep_handoff(ctx, res, bool(why))
