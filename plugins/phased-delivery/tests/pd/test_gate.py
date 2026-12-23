@@ -235,8 +235,9 @@ def revision_resets_ladder(repo, tmp_path, monkeypatch):
 
     bc(repo, "start", PHASE)
     (repo / "src/a.txt").write_text("a2\n")
-    assert record(repo, "01.1", "opus", "high").returncode == 1
-    assert bc(repo, "can-try", PHASE, "01.1", "opus", "high").returncode == 1
+    for used_up in (0, 0, 1):
+        assert record(repo, "01.1", "opus", "high").returncode == 1
+        assert bc(repo, "can-try", PHASE, "01.1", "opus", "high").returncode == used_up
     assert plan_check() == (0, [])
     edit_brief(repo, "01.1", goal="Write a, edited")
     assert plan_check() == (1, ["revision"])

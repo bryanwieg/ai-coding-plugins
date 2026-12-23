@@ -196,7 +196,8 @@ as `claude -p` or `codex exec` according to the pair's tool (build-guide.md, "Mo
 budget stop of a stage's revision runs the reviser, which may split an
 `internals` stage; an unchanged brief, or a later stop of the same revision,
 is retried on the next cheaper ladder step (`--down 1`). A stage that fails its checks
-is retried one ladder step up. A review fix whose fixer stops is not retried up: its
+is tried three times on one pick, then one ladder step up; the count carries over a revised brief. A review
+fix takes three tries a step in the same way, except for a size kind, which ends at the second failure. A review fix whose fixer stops is not retried up: its
 findings go to the reviser in round 1 and are noted in round 2. The caps and
 cutoffs are not yet calibrated.
 

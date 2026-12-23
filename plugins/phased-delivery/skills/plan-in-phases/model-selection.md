@@ -451,7 +451,7 @@ and `build_tool` are in [codex.md](codex.md).
 
 ## Adjust while working
 
-`run-phase.py` steps the ladder after a stopped or failed build (see
+`run-phase.py` steps the ladder after a budget stop or three failed builds (see
 "Build each stage" in [build-guide.md](../implement-in-phases/build-guide.md));
 the session does not recompute needs or route at dispatch.
 

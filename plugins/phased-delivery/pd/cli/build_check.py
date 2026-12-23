@@ -31,8 +31,9 @@ start     validates phase.json and the stage files and writes HEAD and the
           when the only problem is a brief changed without a higher
           revision; exit 1 on other invalid JSON or, on the first start, a
           stage's file already modified.
-can-try   exit 1 when the stage already has an attempt on the pair at the
-          brief's current revision that is neither error nor blocked.
+can-try   exit 1 when the pair is used up at the brief's current revision: by
+          three failed or rejected attempts, or one accepted or stopped; an
+          error or blocked attempt does not count.
 record    logs an attempt and gates a build: no uncommitted path outside the
           scope rule, every check command of the stage passes and pd.measure
           finds nothing high in the stage's change (why "measured"; the

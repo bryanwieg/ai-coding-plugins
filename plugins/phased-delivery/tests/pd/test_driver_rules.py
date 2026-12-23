@@ -3,8 +3,8 @@ import pytest
 from pd.rules.driver import State, call_verdict, next_action
 
 
-def att(result, commit=None, measured=()):
-    return {"result": result, "revision": 1, "commit": commit, "why": "w", "fix": False,
+def att(result, commit=None, measured=(), revision=1):
+    return {"result": result, "revision": revision, "commit": commit, "why": "w", "fix": False,
             "measured": list(measured)}
 
 
@@ -42,6 +42,11 @@ STEPS = [  # case, state, (kind, stage, the args expected among the action's)
     ("practice on the second revision takes the premium pair", state({"01.1": DONE, "01.2": stage(
         attempts=[att("failed", measured=[HIGH])] * 2)}, did("commit", "01.1", {"practiced": {"01.2": 1}})),
      ("revise", "01.2", {"practice": True, "premium": True})),
+    ("three failures step up once: counted over revised briefs, none from before the last accepted build",
+     state({"01.1": DONE, "01.2": stage(revision=3, attempts=[
+         *[att("failed")] * 3, att("accepted"), *[att("rejected", revision=2)] * 2, att("failed", revision=3)])},
+           did("commit", "01.1")),
+     ("build", "01.2", {"up": 1, "down": 0})),
 ]
 
 
