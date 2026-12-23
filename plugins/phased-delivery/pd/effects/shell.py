@@ -175,6 +175,17 @@ class _Lexer:
         return op
 
 
+def executable_index(words: list[Word]) -> int:
+    """Where the program's name stands, after shell keywords and assignments; len(words) without one."""
+    index = 0
+    while index < len(words):
+        text = words[index].text
+        if text not in ('if', 'then', 'elif', 'else', 'while', 'until', 'do', '!') and not re.match(r'^[A-Za-z_][A-Za-z_0-9]*=', text):
+            break
+        index += 1
+    return index
+
+
 class _Parser:
     def __init__(self, text, folder):
         self.lex = _Lexer(text)
@@ -190,7 +201,7 @@ class _Parser:
         if not (self.words or self.reads or self.writes):
             return
         words = self.words
-        index = self.executable(words)
+        index = executable_index(words)
         run = words[index:]
         if len(run) > 2 and os.path.basename(run[0].text) in ('python', 'python2', 'python3') and run[1].text == '-c':
             words[index + 2] = Word(run[2].text, None, False)
@@ -199,17 +210,8 @@ class _Parser:
         self.add(command)
         self.words, self.reads, self.writes = [], [], []
 
-    def executable(self, words):
-        index = 0
-        while index < len(words):
-            text = words[index].text
-            if text not in ('if', 'then', 'elif', 'else', 'while', 'until', 'do', '!') and not re.match(r'^[A-Za-z_][A-Za-z_0-9]*=', text):
-                break
-            index += 1
-        return index
-
     def add(self, command):
-        index = self.executable(command.words)
+        index = executable_index(command.words)
         words = command.words[index:]
         if len(words) > 2 and os.path.basename(words[0].text) in ('sh', 'bash', 'dash', 'ksh', 'zsh') and words[1].text in ('-c', '-lc') and words[2].known:
             inner = parse_commands(words[2].text, command.folder)

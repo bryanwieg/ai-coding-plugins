@@ -9,10 +9,10 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from getopt import GetoptError, getopt, gnu_getopt
-from itertools import chain, dropwhile
+from itertools import chain
 from typing import NamedTuple
 
-from pd.effects.shell import Command, Word, parse_commands
+from pd.effects.shell import Command, Word, executable_index, parse_commands
 from pd.effects.system import Completed, Git, Runner
 from pd.rules.case_limit import branch_refusals
 from pd.services.branch_cases import phase_charges
@@ -20,8 +20,6 @@ from pd.services.branch_cases import phase_charges
 DEADLINE = 90  # seconds the whole decision may take; the hook's own timeout must be longer
 SETTING = "phased-delivery.base"
 ADVICE = "give Git an explicit commit command on its own, its message in -m or -F"
-# what may stand before a program's name: a shell keyword or a variable set for the command
-LEADING = re.compile(r"if|then|elif|else|while|until|do|!|[A-Za-z_]\w*=.*", re.DOTALL)
 SCRIPTED = ("sh", "bash", "dash", "ksh", "zsh", "eval")  # they run a text among their words
 WRAPPERS = ("env", "command", "nohup", "time", "timeout", "exec", "eval", "nice", "sudo", "xargs")
 READ_ONLY = ("status", "diff", "log", "show")
@@ -121,7 +119,7 @@ def _unclear(why: str) -> ValueError:
 
 def _run(words: list[Word]) -> list[Word]:
     """The words from the program's name on."""
-    return [*dropwhile(lambda w: LEADING.fullmatch(w.text), words)]
+    return words[executable_index(words):]
 
 
 def _program(words: list[Word]) -> str:
