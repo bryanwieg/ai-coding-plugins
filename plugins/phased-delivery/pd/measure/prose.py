@@ -70,7 +70,8 @@ def _code_differs(path, was, now):
     code = _python_code if path.endswith(".py") else _go_code
     try:
         return was != now and code(was) != code(now)
-    except (SyntaxError, ValueError):  # UnicodeEncodeError, of a text that does not decode, is a ValueError
+    # UnicodeEncodeError, of a text that does not decode, is a ValueError; the last two are of too complex a source.
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return True
 
 
@@ -86,9 +87,7 @@ def _python_code(text):
         del node.body[0]
     tokens = _tokens(source)
     code = _code_tokens(tokens, docstrings)
-    directives = [(t.start, (t.string, not t.line[:t.start[1]].strip(),
-                             [c.string for c in code if c.end[0] == t.start[0]]))
-                  for t in tokens if t.type == tokenize.COMMENT and _is_python_directive(t)]
+    directives = [(t.start, _placing(t, code)) for t in tokens if t.type == tokenize.COMMENT and _is_python_directive(t)]
     placed = sorted([*((t.start, t.string) for t in code), *directives], key=lambda item: item[0])
     return [text.startswith(BOM), ast.dump(tree), *(item for _, item in placed)]
 
@@ -110,6 +109,12 @@ def _span(node, lines):
     """The node's start and end as tokenize counts them, in characters; ast counts columns in UTF-8 bytes."""
     return tuple((row, len(lines[row - 1].encode()[:column].decode()))
                  for row, column in ((node.lineno, node.col_offset), (node.end_lineno, node.end_col_offset)))
+
+
+def _placing(comment, code):
+    """The comment's text and what shows a move: whether it is alone on its line, and the code that ends there."""
+    row, column = comment.start
+    return [comment.string, not comment.line[:column].strip(), [c.string for c in code if c.end[0] == row]]
 
 
 def _is_python_directive(comment):
@@ -144,17 +149,21 @@ def _is_go_comment(unit):
 def _acting_blocks(units, text):
     """The indices of the comments that act as a whole: a cgo preamble, and the expected output of an example, which is
     the last comment of its body."""
-    preambles = {i for i, (unit, after) in enumerate(itertools.pairwise(units))
-                 if unit["block"] and text[unit.end():after.start()].count("\n") == 1
-                 and GO_IMPORT_C.match("".join(f"{u.group()} " for u in units[i + 1:i + 5]))}
     depths = list(itertools.accumulate({"{": 1, "}": -1}.get(u.group(), 0) for u in units))
-    examples = [i for i, (unit, name) in enumerate(itertools.pairwise(units))
-                if unit.group() == "func" and name.group().startswith("Example")]
-    ends = [next((k for k in range(i, len(units)) if units[k].group() == "}" and depths[k] == 0), len(units))
-            for i in examples]
-    lasts = [max((k for k in range(i, end) if _is_go_comment(units[k])), default=i)
-             for i, end in zip(examples, ends, strict=True)]
-    return preambles | {k for k in lasts if GO_OUTPUT.match(units[k].group())}
+    found = set()
+    for i, (unit, after) in enumerate(itertools.pairwise(units)):
+        if unit["block"] and text[unit.end():after.start()].count("\n") == 1 and _imports_c(units[i + 1:i + 5]):
+            found.add(i)
+        if unit.group() == "func" and after.group().startswith("Example"):
+            end = next((k for k in range(i, len(units)) if units[k].group() == "}" and depths[k] == 0), len(units))
+            last = next((k for k in range(end - 1, i, -1) if _is_go_comment(units[k])), i)
+            if GO_OUTPUT.match(units[last].group()):
+                found.add(last)
+    return found
+
+
+def _imports_c(units):
+    return GO_IMPORT_C.match("".join(f"{u.group()} " for u in units))
 
 
 def _go_directives(units, i, text):
