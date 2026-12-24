@@ -21,7 +21,10 @@ in Codex.
 
 | Plugin | Skills |
 | --- | --- |
-| `phased-delivery` | `plan-in-phases`, `implement-in-phases`, `assess-delivery`, `audit-practice` |
+| `phased-delivery` | `plan-in-phases`, `implement-in-phases`, `assess-delivery`, `audit-practice`, `curate-repository` |
+
+`curate-repository` tidies comments, docstrings, and documentation across a repository.
+Ask your agent to clean up, curate, or prune your repository's comments or documentation.
 
 ### Automatic use of phased-delivery
 
@@ -293,13 +296,11 @@ whole change as a driver, each model call a headless `claude -p` or
 `codex exec` on the [chosen tool](#choosing-the-tool), whose system
 prompt is its layer's guide plus the shared-guidance files declared for it: the
 plan and architecture calls get `plan-format.md`, the outline and outline-review
-calls `outline-format.md`, and all of them `reading.md`. It has three layers: the plan layer writes
-`plan.json`; the outline layer writes each phase's `phase.json` and
-outline-only stage files; the brief layer writes full stage briefs. Each
+calls `outline-format.md`, and all of them `reading.md`. The plan layer writes
+`plan.json`, and the brief layer writes full stage briefs. Each
 layer is gated by `plan-check.py` (the `--plan-only` gate after the plan, the
 `--outline-phase` gate after each phase's outline). A full plan also gets an
-architecture review of the plan with its revise, and an outline review of each
-phase; `--size quick` makes no review calls, tells the plan and outline calls
+architecture review of the plan with its revise. `--size quick` makes no review calls, tells the plan and outline calls
 the quick limits (one work phase of at most 3 stages) and gates them. The
 driver writes the run's size into `plan.json`, so a `--size full` rerun after
 a rescore is checked, and assessed, as full. A phase whose own `plan.json`
@@ -430,8 +431,7 @@ test files only and is never in the docs phase. `plugins/phased-delivery/scripts
 layers) checks what needs no
 judgment (each contract listed by its provider and users, each phase's
 `depends_on` against the contracts its stages use, build order, the stage
-kind order in a full plan, one final docs phase that updates the
-documentation the change made stale, files, the load
+kind order in a full plan, one final docs phase, files, the load
 of each stage, spec and design quotes, code
 citations, found by their shows words with line numbers as hints, no code
 in briefs). Builders write no tests, except in a `tests` stage: every other
@@ -502,8 +502,7 @@ checks` as its last step, and the gate reuses that run instead of running
 the checks again when it passed, for the brief's commands, on the same tree
 (a fingerprint of HEAD and the uncommitted paths). A stage's checks run
 only its own tests (plan-check warns `checks-scope` for a pytest check
-that runs a whole test file); the project's whole test suite runs once per phase
-(see the phase driver). Every attempt goes into the stage file's
+that runs a whole test file). Every attempt goes into the stage file's
 `record`, with its seconds where they were timed, and `phase.md`'s status
 is rendered from the records, so a resumed session picks up where it
 stopped. The phase reviewer returns its findings and verdict as structured output, and
@@ -654,11 +653,8 @@ What the check does not guarantee:
 ### The phase driver
 
 implement-in-phases does not run the phase loop itself: for every phase it
-runs `plugins/phased-delivery/scripts/run-phase.py <phase dir>`, which
-prepares the phase, routes, builds, gates and commits each stage, runs the
-review and its fixes and finishes the phase. Every step is a headless call at the model and thinking level the routing gives (the rules are in
-[build-guide.md "Route each stage"](plugins/phased-delivery/skills/implement-in-phases/build-guide.md#route-each-stage)). The
-plan's `build.json` has four required keys, `instructions`,
+runs `plugins/phased-delivery/scripts/run-phase.py <phase dir>`.
+The plan's `build.json` has four required keys, `instructions`,
 `subject_suffix`, `trailers` and `suite`, the command that runs the
 project's whole test suite from the repository root (`''` for none), and
 the optional practice settings `helpers`, `limits`, `linters` and `premium_reviser`
@@ -671,10 +667,7 @@ true; `false` sends every stage to the brief call), `review_pair` (a string, a p
 row of `models.md` per stage where that stage's builds and fixes start the ladder
 (a premium pin applies only while the premium cap has room, else the ladder
 starts at the top standard row).
-The driver runs it once per phase, before the review, which sees its result
-(a run that passed on the same commit is reused, so a review restarted after
-a halt does not run it again), and again after the review's fixes when a fix
-was committed or its last run failed. The suite is not the new tests' run
+The suite is not the new tests' run
 below. For a pytest suite with pytest-xdist,
 add `-n auto` to run it in parallel. The review's findings for a stage are fixed in one call per stage.
 A `note` finding is recorded as `noted` in `phase.json` and reported, and
