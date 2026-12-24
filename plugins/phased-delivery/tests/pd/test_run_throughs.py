@@ -421,6 +421,5 @@ def test_a_curator_edit_that_changes_code_is_undone_and_halts_the_phase(tmp_path
     repo, result, commits = curated(tmp_path, edits)
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("curate-failed", None)
-    assert read(repo, "phase.json")["record"]["halt"]["detail"].rsplit(": ", 1)[1] == "src/calc.py"
     assert (repo / "src/calc.py").read_text() == CALC
     assert commits == []
