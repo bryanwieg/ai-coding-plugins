@@ -20,8 +20,9 @@ LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the p
 ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
 # the optional parts only a revise after a review (draft) or a reviewer check (review) fills
 OPTIONAL = {"draft": "finding_answers", "review": "verdicts"}
-# the driver calls with a report
-REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer")
+# the calls with a report
+REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer",
+                "curator", "curator-check")
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")

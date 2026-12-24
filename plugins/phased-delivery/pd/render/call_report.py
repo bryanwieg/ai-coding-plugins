@@ -23,10 +23,13 @@ def _head(report):
 
 
 def _written(report):
-    """A test writer's lists: its tests and their outcomes, the covered, skipped and failing ones, its conventions."""
+    """The lists of a test writer's, a curator's or a curator check's report."""
     rows = [("Tests", "tests", "`{test}`: {outcomes}"), ("Covered", "covered", "{outcome}: by {by}"),
             ("Skipped", "skipped", "{outcome}: {why}"), ("Failing", "failing", "`{test}`: {observed}"),
-            ("Conventions", "conventions", "{id} {rule} (source: {source}; effect: {effect}; test: {test})")]
+            ("Conventions", "conventions", "{id} {rule} (source: {source}; effect: {effect}; test: {test})"),
+            ("Approvals", "approvals", "{kind} `{path}`: {why}"),
+            ("Suggestions", "suggestions", "{kind} at {file}:{line}: {change} (saves {comment_lines} comment lines)"),
+            ("Checked", "checked", "`{path}`: {verdict} ({why})")]
     sections = []
     for title, key, form in rows:
         sections += _bullets(title, [form.format_map({**x, "outcomes": ", ".join(x.get("outcomes", []))})

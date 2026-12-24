@@ -69,6 +69,7 @@ no better alternative, report nothing for it.
 | `boundary` | a function reads or writes an outside resource (file, process, network, environment) in a file no brief's contract names for it | the count of such calls |
 | `pattern` | the phase's code does a task in a way that differs from the code that already does the same task | the count of differing call sites |
 | `lint` | a linter of the practice settings' `linters` reported a line the phase added or changed | the linter's command word, such as `shellcheck` |
+| `comment` | a comment or docstring the phase added or changed explains how the code works, or lists the fields of a value that should be a type with named fields, and you can name the concrete name, type, split or simpler form (fewer statements, branches or nesting levels) that makes it unnecessary | `comment_lines`, the lines of the comment or docstring |
 
 The inputs list the phase's decisions. Do not report a finding whose
 alternative is what a listed decision excludes.
@@ -77,6 +78,11 @@ A `pattern` finding cites code that does the same task with the same
 called names: in the same file first, then in the same directory. Cite
 code from another directory only when the same file and the same
 directory hold none.
+
+A `comment` finding has level `low` and severity `should-fix`. Its `evidence` gives as the better alternative the name, type, split
+or form itself; when you can name none, there is no finding. A comment that
+states a surprising why, a limit, an outside fact or what a caller must know
+that name and types do not show is no finding, nor is one a tool acts on.
 
 ## Measured findings
 
@@ -96,7 +102,7 @@ When a measured finding is wrong, because the measurer counted something
 the code does not hold, write it once with action `mismeasured`, the same
 file, line and kind, and in `evidence` cite the line that shows the count
 is wrong. Add every finding the measurer cannot see (`split`, `pattern`,
-and any `boundary` it missed) as your own finding.
+`comment`, and any `boundary` it missed) as your own finding.
 
 A measured finding that no fix inside its stage can resolve is written
 once with action `plan-gap`, the same file, line and kind, and the reason

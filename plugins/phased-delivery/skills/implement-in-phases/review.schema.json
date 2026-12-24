@@ -22,7 +22,7 @@
           "removes": {"type": "array", "items": {"type": "string"}},
           "size": {"enum": ["local", "stage"]},
           "kind": {"enum": ["limit", "growth", "split", "dense", "boundary", "pattern", "orphan", "unreferenced",
-                            "residue", "duplicate", "forbidden", "existing", "lint"]},
+                            "residue", "duplicate", "forbidden", "existing", "lint", "comment"]},
           "level": {"enum": ["low", "medium", "high"]},
           "by": {"enum": ["driver"]},
           "waived": {"type": "object", "additionalProperties": false, "required": ["decision", "why"],
