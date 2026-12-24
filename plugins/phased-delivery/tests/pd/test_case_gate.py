@@ -5,8 +5,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 CASE_GATE = Path(__file__).parents[2] / "scripts" / "case-gate.py"
 
 
