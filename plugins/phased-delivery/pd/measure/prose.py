@@ -199,12 +199,12 @@ def _overlong(path, text, parsed):
     if text is None:
         return None
     if path in parsed:
-        return _go_overlong(text, parsed[path]["functions"].values())
+        return _go_overlong(text)
     if not path.endswith(".py"):
         return None
     try:
         return _python_overlong(text.replace("\r", "\n"))
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):  # the last two, of too complex a source
         return None
 
 
@@ -213,10 +213,10 @@ def _python_overlong(source):
     lines = source.split("\n")
     documented = _documented(tree)
     tokens = _tokens(source)
-    code = _filled(lines, ((t.start[0], t.end[0])
-                           for t in _code_tokens(tokens, [_span(n.body[0], lines) for n in documented])))
+    docstring_spans = [_span(n.body[0], lines) for n in documented]
+    code = _filled(lines, ((t.start[0], t.end[0]) for t in _code_tokens(tokens, docstring_spans)))
     comments = {t.start[0] for t in tokens if t.type == tokenize.COMMENT and not t.line[:t.start[1]].strip()}
-    definitions = dict(defs(tree.body, "")).values()
+    definitions = [n for _, n in defs(tree.body, "")]
     described = {_first_line(n): _within(code, _first_line(n), n.end_lineno) for n in definitions}
     docstrings = [(n.body[0].lineno, n.body[0].end_lineno - n.body[0].lineno + 1,
                    len(code) if isinstance(n, ast.Module) else _within(code, _first_line(n), n.end_lineno))
@@ -228,28 +228,44 @@ def _first_line(definition):
     return min(n.lineno for n in (definition, *definition.decorator_list))
 
 
-def _go_overlong(text, functions):
-    """shortcut: of functions sharing a name, as `init` may, FUNCTIONS holds one; the others are measured as far as their
-    first blank line, until measure-go tells them apart."""
+def _go_overlong(text):
     breaks = [m.start() for m in re.finditer("\n", text)]
-    spans = [(u.lastgroup, (bisect.bisect_left(breaks, u.start()) + 1, bisect.bisect_left(breaks, u.end() - 1) + 1))
-             for u in GO_UNIT.finditer(text)]
-    code = _filled(text.split("\n"), (span for group, span in spans if group is None))
-    comments = set()
-    for group, (first, last) in spans:
-        if group == "block":
-            comments.update(range(first, last + 1))
-    described = {f["line"]: _within(code, f["line"], f["end"]) for f in functions}
+    units = [(u.lastgroup, (bisect.bisect_left(breaks, u.start()) + 1, bisect.bisect_left(breaks, u.end() - 1) + 1),
+              u.group()) for u in GO_UNIT.finditer(text)]
+    tokens = [(span, token) for group, span, token in units if group is None]
+    code = _filled(text.split("\n"), (span for span, _ in tokens))
+    comments = _covered(span for group, span, _ in units if group == "block")
+    described = {first: _within(code, first, last) for first, last in _go_functions(tokens)}
     # The first code line is the package clause, whose comment describes the whole file.
     return _long_blocks(comments - code, code, {**described, min(code): len(code)})
 
 
-def _filled(lines, spans):
-    """The numbers of the lines of SPANS, (first, last) pairs, that are not blank."""
+def _go_functions(tokens):
+    """(first, last) lines of each function of TOKENS, ((first, last) lines, text) pairs of all the code. Read here
+    because measure-go's counts keep only one of the functions that share a name, as `init` may."""
+    depths = itertools.accumulate({"{": 1, "(": 1, "[": 1, "}": -1, ")": -1, "]": -1}.get(t, 0) for _, t in tokens)
+    following = [first for (first, _), _ in tokens[1:]] + [None]
+    start, previous = None, 0
+    for ((first, last), token), after, depth in zip(tokens, following, depths, strict=True):
+        if token == "func" and depth == 0 and first > previous:
+            start = first
+        if start and depth == 0 and after != last:
+            yield start, last
+            start = None
+        previous = last
+
+
+def _covered(spans):
+    """The numbers of the lines of SPANS, (first, last) pairs."""
     covered = set()
     for first, last in spans:
         covered.update(range(first, last + 1))
-    return {n for n in covered if lines[n - 1].strip()}
+    return covered
+
+
+def _filled(lines, spans):
+    """The numbers of the lines of SPANS that are not blank."""
+    return {n for n in _covered(spans) if lines[n - 1].strip()}
 
 
 def _within(code, first, last):
