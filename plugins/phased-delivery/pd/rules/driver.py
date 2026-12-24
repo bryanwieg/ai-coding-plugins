@@ -11,7 +11,8 @@ from pd.data.records import stage_status
 from pd.rules.gate import FAILED, TRIES
 
 # The steps an action names, in the order a phase takes them.
-KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "finish", "halt")
+KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "curate",
+         "finish", "halt")
 
 
 class State(NamedTuple):
@@ -103,6 +104,8 @@ dependency: A stage the detail names builds on, or is ordered after, a stage tha
   commit that stage first, or correct the builds_on or order by revising.md, then rerun.
 
 no-tool: Both tools are unavailable and neither has a return time. Apply a fix named in the detail, then rerun.
+
+curate-failed: The curator's edits were undone: settle the cause in the detail, then rerun to call it again.
 """
 NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))}
 
@@ -118,7 +121,7 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
 _STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "commit": "build",
-         "tests": "tests", "review": "review", "fix": "fix", "finish": "finish"}
+         "tests": "tests", "review": "review", "fix": "fix", "curate": "curate", "finish": "finish"}
 
 
 def next_action(state: State) -> Action:
@@ -185,6 +188,8 @@ def _step_of(last):
 
 
 def _after_prepare(state, last, run):
+    if last.get("curator"):
+        return _after_curate(state, last, run)
     if last["step"] == "start":
         attempted = any(s["record"].get("attempts") for s in state.stages.values())
         fresh = not attempted and not prepared(state.phase["record"].get("runs", []))
@@ -452,6 +457,12 @@ def _after_tests(state, _last, run):
     return _stages(state, run)
 
 
+def _after_curate(state, _last, run):
+    if "curator" in state.phase["record"]:  # only a finished step is recorded
+        return Action("finish", None, {"step": "finish", "run": run})
+    return Action("curate", None, {"run": run})
+
+
 def _after_review(_state, last, run):
     return Action("fix", None, {"round": last["round"], "found": last["found"], "run": run})
 
@@ -486,4 +497,4 @@ def _after_finish(_state, last, run):
 
 _AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
-          "tests": _after_tests, "finish": _after_finish}
+          "tests": _after_tests, "curate": _after_curate, "finish": _after_finish}

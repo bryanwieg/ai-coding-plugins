@@ -21,9 +21,9 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
             or "skipped (nothing unresolved)")
     return ["Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
             "Review findings:", *bullets(zip(rec.get("findings", []), found), lambda x: describe(x[1], x[0]["status"])),
-            "Fix test files:", *bullets(fixed, str), *outcome_lines(rec), *halt_lines(halt), f"Prepare: {prep}",
-            builds_line(stages), calls_line(called), time_line(rec, stages), reads_line(rec, stages),
-            *([] if stats is None else ["", stats])]
+            "Fix test files:", *bullets(fixed, str), *outcome_lines(rec), *curator_lines(rec), *halt_lines(halt),
+            f"Prepare: {prep}", builds_line(stages), calls_line(called), time_line(rec, stages),
+            reads_line(rec, stages), *([] if stats is None else ["", stats])]
 
 
 def builds_line(stages: dict) -> str:
@@ -51,6 +51,27 @@ def outcome_lines(rec: dict) -> list[str]:
         return [f"Outcome tests: none kept ({writer['rejected']})"]
     return [f"Outcome tests: {writer['written']} written, {len(writer['covered'])} outcome(s) covered by existing tests",
             "Outcomes without a test:", *bullets(writer["skipped"], lambda x: f"{x['outcome']}: {x['why']}")]
+
+
+def curator_lines(rec: dict) -> list[str]:
+    """The curator's edits, each with the check used for it, its approvals and suggestions; nothing before its step is
+    done."""
+    done = rec.get("curator")
+    if not done:
+        return []
+    edits = bullets(done["files"], lambda p: f"{p}: {_check_used(done, p)}")
+    return ["Curator edits:", *(edits if done["files"] else ["no text needed an edit"]),
+            "Curator approvals:", *bullets(done["approvals"], "{kind} {path}: {why}".format_map),
+            "Curator suggestions:", *bullets(done["suggestions"], (
+                "{kind} at {file}:{line}: {change} (saves {comment_lines} comment lines)").format_map)]
+
+
+def _check_used(done, path):
+    if path in done["by_script"]:
+        return "checked by the script"
+    if path not in done["by_reader"]:
+        return "a document, no check"
+    return f"checked by {'the suite and ' if done['suite'] == 'passed' else ''}the reader"
 
 
 def halt_lines(halt: dict | None) -> list[str]:
