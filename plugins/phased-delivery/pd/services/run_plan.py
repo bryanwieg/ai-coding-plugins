@@ -25,7 +25,7 @@ from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.plan_revise import (amend_run, answer_lines, answered, call_args, check_reads, items_call,
                                      plan_docs, reviewed)
 from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
-                                       resumable, stamp_runs, with_docs_folder)
+                                       resumable, staged_docs_phase, stamp_runs, with_docs_folder)
 from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, plan_rel, say, utc
@@ -64,9 +64,10 @@ def _keeper(ctx, code):
 def _loop(ctx):
     if (read_json(ctx.plan_dir, "planning.json") or {}).get("halt"):
         _save_halt(ctx, None)  # a rerun means the session has handled the halt
-    plan = with_docs_folder(ctx.plan_dir, read_json(ctx.plan_dir, "plan.json"))
-    if plan and plan["size"]["verdict"] != ctx.args.size:  # a rerun at another size, as after a rescore
-        save_json(os.path.join(ctx.plan_dir, "plan.json"), _sized(plan, ctx.args.size))
+    held = read_json(ctx.plan_dir, "plan.json")
+    plan = _sized(with_docs_folder(ctx.plan_dir, held), ctx.args.size) if held else None
+    if plan != held:
+        save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
     last = None
     while True:
         action = next_plan_action(_state(ctx, last))
@@ -79,8 +80,9 @@ def _state(ctx, last):
     if last and last.get("halt"):  # decided from last alone: after a final halt a record may be unreadable
         return PlanState(None, {}, {}, last, ctx.args.size, ctx.settings, ctx.clock.now(), {})
     plan = read_json(ctx.plan_dir, "plan.json")
+    docs = staged_docs_phase(ctx.plan_dir, plan or {})
     return PlanState(plan, phase_stages(ctx.plan_dir, plan), read_planning(ctx.plan_dir), last, ctx.args.size,
-                     ctx.settings, ctx.clock.now(), plan_hashes(ctx.plan_dir, plan_docs(ctx)))
+                     ctx.settings, ctx.clock.now(), plan_hashes(ctx.plan_dir, plan_docs(ctx)), docs and docs["phase"])
 
 
 def _carry(ctx, action):
@@ -334,13 +336,11 @@ def _errors(checked):
 
 
 def _write_plan(ctx, drafted, answers):
-    """Write level 1's plan.json from the drafted plan with its stored and new readers, the reader answers and their
-    affected files, and count the readers in planning.json; the readers."""
-    stored = (read_json(ctx.plan_dir, "plan.json") or {}).get("readers", [])
-    written = {**_sized(drafted, ctx.args.size), "readers": stored, "reader_answers": answers, "format": 3}
+    held = read_json(ctx.plan_dir, "plan.json") or {}
+    written = {**_sized(drafted, ctx.args.size), "readers": held.get("readers", []), "reader_answers": answers, "format": 3}
     readers = plan_readers(ctx.top, ctx.git.tracked(), written)
     affected = [a for a in answers if a["verdict"] == "affected"]
-    plan = with_docs_phase(_with_readers(written, readers, affected))
+    plan = with_docs_phase(_with_readers(written, readers, affected), staged_docs_phase(ctx.plan_dir, held))
     save_json(os.path.join(ctx.plan_dir, "plan.json"), with_docs_folder(ctx.plan_dir, plan))
     doc = read_planning(ctx.plan_dir)
     counts = {"total": len(readers), "affected": len({a["id"] for a in affected} & {r["id"] for r in readers})}

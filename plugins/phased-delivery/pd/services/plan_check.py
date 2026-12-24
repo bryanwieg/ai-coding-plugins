@@ -214,17 +214,16 @@ def _stage_loaded(path, schema, file):
 
 
 def _load_phase(plan_dir, ph, schemas):
-    """((phase.json or None, {stage id: stage file}), problems); with no phase schema, the stage files only; schemas'
-    second item gives a stage file's schema from its path."""
+    """((phase.json or None, {stage id: stage file}), problems); outline mode skips agent-written phase records."""
     pdir, num, name = os.path.join(plan_dir, ph["dir"]), ph["phase"], ph["dir"]
     if not os.path.isdir(pdir):
         return (None, {}), [problem(f"{name}/phase.json", "-", "missing", f"phase folder {name} not written yet")]
     phase_schema, stage_schema = schemas
-    pj, problems = load_checked(os.path.join(pdir, "phase.json"), phase_schema, f"{name}/phase.json") \
-        if phase_schema else (None, [])
     names = stage_names(pdir)
-    missing = not names and not is_curator_phase(ph, {})
-    empty = [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")] if missing else []
+    pj, problems = load_checked(os.path.join(pdir, "phase.json"), phase_schema or schema("phase"), f"{name}/phase.json") \
+        if phase_schema or (not names and is_curator_phase(ph, {})) else (None, [])
+    empty = [] if names or is_curator_phase(ph, {}) else [
+        problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
     strays = [problem(f"{name}/{n}", n[:-5], "id", f"stage {n[:-5]} is in the folder of phase {num}")
               for n in names if not n.startswith(num + ".")]
     loaded = {n[:-5]: _stage_loaded(os.path.join(pdir, n), stage_schema(os.path.join(pdir, n)), f"{name}/{n}")

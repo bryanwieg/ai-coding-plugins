@@ -126,8 +126,8 @@ def test_plan_listed_internal_contract_dropped(repo):
 
 
 def test_plan_json_size_follows_the_size_option(repo):
-    work = {**PLANNED["plan.json"], "phases": PLANNED["plan.json"]["phases"][:1]}  # a draft with only work phases
-    steps = [{"structured": {"plan": work, "reader_answers": []}}, outline(P1)]
+    work_only_draft = {**PLANNED["plan.json"], "phases": PLANNED["plan.json"]["phases"][:1]}
+    steps = [{"structured": {"plan": work_only_draft, "reader_answers": []}}, outline(P1)]
     assert plan(repo, steps, "--size", "quick").returncode == 0
     written = json.loads((repo / "plan" / "plan.json").read_text())
     assert written["phases"][1:] == [{"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs",

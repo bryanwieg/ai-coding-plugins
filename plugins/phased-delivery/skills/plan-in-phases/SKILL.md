@@ -136,9 +136,9 @@ run, the layer sessions kept in `runs/sessions/` or its run's transcripts, nor
 a Codex call Codex's session logs. Claude is barred by Read deny rules; Codex
 is checked after the fact ([codex.md](codex.md)). It writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
-writes each phase's outline, gates it and runs the outline review. A phase
-whose own `plan.json` entries (its phase entry, a decision or an outcome of
-its slice) changed after its outline was accepted is outlined again before
+writes, gates and reviews the outlines of work phases and legacy docs phases
+with stage files. A phase whose own `plan.json` entries (its phase entry, a
+decision or an outcome of its slice) changed after its outline was accepted is outlined again before
 its review or the final check: on a rerun with `--size full` after a quick
 plan, for one, when the architecture revise changed them. Stage
 briefs are written later, by the build driver's prepare step. A phase outlined again after its review is reviewed

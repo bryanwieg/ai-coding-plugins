@@ -23,15 +23,18 @@ def is_curator_phase(ph: dict, stages: dict) -> bool:
     return ph["kind"] == "docs" and not stages
 
 
-def with_docs_phase(plan: dict) -> dict:
-    """plan with the driver's fixed docs phase added when it has no docs phase; a docs phase depends on every work
-    phase."""
-    work = [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
+def with_docs_phase(plan: dict, staged_docs: dict | None = None) -> dict:
+    """Keep legacy staged docs when a revision omits it, or supply the driver's fixed phase."""
+    work = _work_phase_ids(plan)
     phases = plan["phases"]
     if len(work) == len(phases):
         num = f"{len(phases) + 1:02d}"
-        phases = [*phases, {"phase": num, "dir": f"{num}-docs", "name": "Docs", "kind": "docs"}]
+        phases = [*phases, staged_docs or {"phase": num, "dir": f"{num}-docs", "name": "Docs", "kind": "docs"}]
     return {**plan, "phases": [{**ph, "depends_on": work} if ph["kind"] == "docs" else ph for ph in phases]}
+
+
+def _work_phase_ids(plan: dict) -> list[str]:
+    return [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
 
 
 def build_positions(stages: dict) -> dict[str, int]:
@@ -69,7 +72,7 @@ def derived_depends(plan: dict, phase: str, outlined: dict[str, dict]) -> list[s
     """phase's depends_on from its stages' uses: the earlier phases providing a contract they use, in plan.json or an
     outlined stage, or every work phase for the docs phase; outlined is {phase: {stage id: stage file}}."""
     if next(ph for ph in plan["phases"] if ph["phase"] == phase)["kind"] == "docs":
-        return [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
+        return _work_phase_ids(plan)
     provider = {c["name"]: ph["phase"] for ph in plan["phases"] for c in ph.get("provides", [])}
     for n, found in outlined.items():
         provider |= {c["name"]: n for s in found.values() for c in s["brief"]["provides"]}
