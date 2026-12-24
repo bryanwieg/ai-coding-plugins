@@ -9,19 +9,14 @@ from pd.rules.gate import scope
 from pd.rules.load import DOCS
 from pd.services.calls import call, record_charged, route
 from pd.services.phase_tests import CONVENTIONS, READ_TOOLS
-from pd.services.run_context import Halt, changed, gated, phase_number, plan_rel, restore, say, suite_on_edits
+from pd.services.run_context import Halt, changed, gated, last_line, phase_number, plan_rel, say, suite_on_edits
 
 
 def curate_step(ctx, action) -> dict:
-    """Carries out the driver's `curate` action; raises Halt."""
+    """Carries out the driver's `curate` action; raises Halt, its edits then left for the driver to put back."""
     del action
     say("curator: start")
-    try:
-        done = _curated(ctx)
-    except Halt as h:
-        if not h.final:
-            restore(ctx)
-        raise
+    done = _curated(ctx)
     path = os.path.join(ctx.pdir, "phase.json")
     phase = load_json(path)  # read after the calls and the suite, which add their runs
     save_json(path, {**phase, "record": {**phase["record"], "curator": done}})
@@ -30,13 +25,15 @@ def curate_step(ctx, action) -> dict:
 
 
 def _curated(ctx):
-    """record.curator of the call, its checked edits committed; a Halt leaves them in the tree."""
+    """record.curator of the call, its checked edits committed."""
     res = _called(ctx, "curator", [], {})
     if res["failed"]:
         raise Halt("curate-failed", res["failed"])
     paths = scope(changed(ctx), {"files": []}, False, [], plan_rel(ctx))[0]
     unchecked = _unchecked(ctx, paths, res["protected"])
     suite = _read(ctx, unchecked) if unchecked else None
+    if suite == "passed":  # the suite may have rewritten a file the script had checked
+        _unchecked(ctx, paths, [])
     return {"commit": _commit(ctx, paths, res["pair"]) if paths else None,
             "folder": os.path.relpath(res["folder"], ctx.plan_dir), "files": paths,
             "by_script": [p for p in paths if p not in unchecked and not p.endswith(DOCS)], "by_reader": unchecked,
@@ -44,10 +41,14 @@ def _curated(ctx):
 
 
 def _called(ctx, kind, paths, limits):
-    """The charged call of kind, its pair narrowed by limits, with `failed`: why it failed or stopped, else None."""
+    """The charged call of kind, its pair narrowed by limits, with `failed`: why it failed or stopped, else None;
+    `failed` alone when the call raised an error."""
     pair = {**route(ctx, kind, {}, {"work": phase_number(ctx)}), **limits}
     ask = {"label": kind, "kind": kind, "sid": None, "extra": paths, "keep_briefs": False, "what": kind, "flags": {}}
-    res = call(ctx, ask, pair)
+    try:
+        res = call(ctx, ask, pair)
+    except (OSError, ValueError, RuntimeError) as e:
+        return {"failed": f"the {kind} call failed: {last_line(str(e))}"}
     record_charged(ctx, kind, res["pair"], res, {})
     failed = f"the {kind} call failed, exit {res['exit']}: {res['stderr']}" if res["exit"] else stop_why(res["report"])
     return {**res, "failed": failed}

@@ -104,7 +104,7 @@ def _end(ctx, action):
             "next": a["next"]} if action.kind == "halt" else None
     if a.get("final"):  # no restore and no rendering
         return end_final(halt, lambda: _save_halt(ctx, halt, False), lambda: _report(ctx, halt))
-    if halt and halt["step"] in ("build", "fix"):
+    if halt and halt["step"] in ("build", "fix", "curate"):
         restore(ctx)  # a rerun starts from a clean tree
     if halt:
         _save_halt(ctx, halt)

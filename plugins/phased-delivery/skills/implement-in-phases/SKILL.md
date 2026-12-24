@@ -39,7 +39,8 @@ works this way is in
 1. Read the project instructions, specification, design and every `phase.md`.
 2. Check that all phase folders exist with complete stage briefs. If not, stop
    and complete the plan with plan-in-phases first; implementation never fills
-   planning gaps.
+   planning gaps. A last phase of kind `docs` that holds only `phase.json` is
+   complete: it is the curator's.
 3. Note the starting git state and any edits already present, so they are not
    mistaken for this work. The commit the plan's work starts from is the
    first phase's `record.start_commit` in its `phase.json`, written by
