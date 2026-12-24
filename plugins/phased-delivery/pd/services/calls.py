@@ -1,4 +1,4 @@
-"""A driver model call, its inputs and retries, the plan-files guard, and the record, patch and handoff kept of a try."""
+"""A driver model call, its inputs and retries, the plan-files guard, and a try's kept record, patch and handoff."""
 
 import contextlib
 import os
@@ -38,9 +38,9 @@ COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
-                          "test-reviewer"})
+                          "test-reviewer", "curator", "curator-check"})
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
-REVIEWS = ("conformance", "structure", "test-reviewer")  # the kinds whose calls may leave nothing changed
+REVIEWS = ("conformance", "structure", "test-reviewer", "curator-check")  # their calls may leave nothing changed
 
 
 def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
@@ -73,14 +73,14 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when
     the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None for a
     kind given no schema or a call cut short), feedback?, stderr, edited, protected (the paths it changed that its role
-    may not leave, put back; for a conformance or structure review only the plan's and the preexisting ones), folder,
+    may not leave, put back; for a REVIEWS kind but test-reviewer only the plan's and preexisting ones), folder,
     started, seconds, before (the tree with the changed files as they stood before the last try), session (the attempt
     session, None with no session), denied (the denied paths it reached), pair (the pair that ran), ...counts}.
 
     A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
     tool is not out, is undone and rerouted, starting a new session if one was requested.
     Raises Halt stalled, no-tool, record-changed when the call changed a record, or build-error: final for a
-    baseline that failed or an edit of unclear ownership, else for a reviser that changed build.json or the repository."""
+    baseline that failed or an edit of unclear owner, else for a reviser that changed build.json or the repository."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
@@ -102,14 +102,14 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         raise Halt("record-changed",
                    f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     if protected and ask["kind"] in REVISERS:
-        raise Halt("build-error", f"the {ask['label']} call changed files it may not, now put back: {', '.join(protected)}")
+        raise Halt("build-error", f"the {ask['label']} call changed files it may not, put back: {', '.join(protected)}")
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     pair = job["pair"]
     return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
             "edited": ask["keep_briefs"] and bool(protected), "protected": protected, "folder": folder,
-            "session": _session(pair, result, folder), **timed, "denied": result.denied, "pair": pair, **_counts(result),
-            **_reported(ask, result, folder)}
+            "session": _session(pair, result, folder), **timed, "denied": result.denied, "pair": pair,
+            **_counts(result), **_reported(ask, result, folder)}
 
 
 def _session(pair, result, folder):
@@ -340,7 +340,7 @@ def _follow(label, path, done):
 
 
 def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
-    """Record the call as what, with the load of a build or fix. Charge premium cost, or the cap for an unpriced stall."""
+    """Record the call as what, with the load of a build or fix. Charge premium cost, or an unpriced stall's cap."""
     report = res.get("report")
     why = _report_why(report) if report and what in RUNS else res.get("why")
     cost = _number(res["cost"])
