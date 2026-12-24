@@ -379,3 +379,48 @@ def test_a_finished_phase_with_every_stage_done_is_only_reported(tmp_path):
     assert git(repo, "rev-parse", "HEAD") == before[0]
     assert git(repo, "status", "--porcelain") == before[1]
     assert (repo / PHASE / "phase.json").read_bytes() == record
+
+
+CALC = "# adds one\ndef up(x):\n    return x + 1\n"
+TOOL = "# runs it\necho one\n"
+
+
+def curated(tmp_path, edits, *more):
+    """A docs phase with no stage file, run with a curator call that writes edits, then the steps of more; the
+    repository, the finished run and the files of each commit it made outside the plan folder."""
+    (tmp_path / "repo" / "src").mkdir(parents=True)
+    (tmp_path / "repo" / "src/calc.py").write_text(CALC)
+    (tmp_path / "repo" / "src/tool.sh").write_text(TOOL)
+    with mock.patch.object(plan_check, "main", return_value=0):  # it refuses a phase without stage files
+        repo = make_repo(tmp_path, stages={})
+    base = git(repo, "rev-parse", "HEAD").strip()
+    report = {"result": "done", "reason": None, "files": [{"path": p, "change": "text"} for p in edits],
+              "approvals": [], "suggestions": [], "process": None}
+    result = drive(repo, [{"files": edits, "structured": report}, *more])
+    commits = [git(repo, "show", "--format=", "--name-only", c).split()
+               for c in git(repo, "rev-list", f"{base}..HEAD").split()]
+    outside = [[p for p in c if not p.startswith(PLAN_DIR)] for c in commits]
+    return repo, result, [c for c in outside if c]
+
+
+def test_a_docs_phase_without_stages_commits_the_curators_checked_edits_once(tmp_path):
+    reader = {"result": "text-only", "reason": None, "process": None,
+              "checked": [{"path": "src/tool.sh", "verdict": "text-only", "why": "a comment"}]}
+    edits = {"src/calc.py": CALC.replace("adds one", "the next number"),
+             "src/tool.sh": TOOL.replace("runs it", "prints one")}
+    repo, result, commits = curated(tmp_path, edits, {"structured": reader})
+    built(result)
+    assert commits == [["src/calc.py", "src/tool.sh"]]
+    done = read(repo, "phase.json")["record"]["curator"]
+    assert done["by_reader"] == ["src/tool.sh"]
+    assert done["by_script"] == ["src/calc.py"]
+
+
+def test_a_curator_edit_that_changes_code_is_undone_and_halts_the_phase(tmp_path):
+    edits = {"src/calc.py": CALC.replace("adds one", "the next number").replace("x + 1", "x - 1")}
+    repo, result, commits = curated(tmp_path, edits)
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert halt(repo) == ("curate-failed", None)
+    assert read(repo, "phase.json")["record"]["halt"]["detail"].rsplit(": ", 1)[1] == "src/calc.py"
+    assert (repo / "src/calc.py").read_text() == CALC
+    assert commits == []
