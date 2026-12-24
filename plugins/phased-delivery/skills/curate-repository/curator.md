@@ -49,8 +49,8 @@ Read the code a text describes before you judge the text. Then apply the rules o
 - In repository use, also leave agent files unchanged, and remove no whole section written for people (a heading with
   everything under it). Correcting a line inside such a section is allowed.
 - In plan use you may correct an agent file, and remove a section whose subject the plan removed.
-- When a reader would go wrong without a comment only because the code is hard to follow without it, keep the comment
-  and list the place in `suggestions`.
+- When a comment explains how the code works and a reader would get something wrong without it, keep the comment and
+  list the place in `suggestions`.
 - Commit nothing, and switch no branch. The caller checks your edits and commits them.
 
 After your last edit read `git diff`, and undo each change in it that touches code.
