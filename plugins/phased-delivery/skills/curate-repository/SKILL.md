@@ -28,8 +28,8 @@ Create the branch `curate-<YYYY-MM-DD>` (today, UTC; add `-2`, `-3` and so on wh
 
 ## 2. Curate
 
-Work on the files of `git ls-files`, without vendored and generated ones. Split a list too long for one agent by
-folder, and finish this step and the next for one group before you start the next.
+Work on the files of `git ls-files`, without vendored and generated ones. Make one group of each top-level folder's
+files and one of the files at the top, and finish this step and the next for one group before you start the next.
 
 Start an agent of your session on the `curator` pick's `model` and `effort`, in the repository's top folder. Tell it to
 read these files whole and follow them, then give it its inputs:
@@ -50,8 +50,9 @@ last commit, tell the user its `reason` and go to step 4.
 
 ## 3. Check and commit
 
-The changed files are those `git status --porcelain` lists. Undo each change to a file outside the group, and each
-deletion. Then run:
+The changed files are those `git status --porcelain` lists. Undo each change to a file outside the group, to an agent
+file (such as `AGENTS.md` or `CLAUDE.md`) or to the project's conventions file, and each deletion. List each undone
+agent-file or conventions change among the approvals. Then run:
 
 ```sh
 python3 <plugin>/scripts/check-text.py unchanged
