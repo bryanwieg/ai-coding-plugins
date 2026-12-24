@@ -1,31 +1,13 @@
 """The case gate's two commands: the session hook's denial of a commit and the check of a branch's history."""
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from pd.effects.system import Git, Runner
-
 CASE_GATE = Path(__file__).parents[2] / "scripts" / "case-gate.py"
-
-
-@pytest.fixture
-def repo(tmp_path, monkeypatch):
-    """A git repository on branch main, with no commit yet and none of the user's settings."""
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.delenv("PHASED_DELIVERY_PYTEST", raising=False)
-    top = tmp_path / "repo"
-    top.mkdir()
-    git = Git(str(top), Runner())
-    git.output("init", "-q", "-b", "main")
-    git.output("config", "user.name", "t")
-    git.output("config", "user.email", "t@example.invalid")
-    return git
 
 
 def commit(git, text, message):

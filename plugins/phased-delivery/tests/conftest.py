@@ -111,6 +111,22 @@ def refused_for_usage(**step):
     return {**step, "exit": 1, "events": [{"type": "rate_limit_event", "rate_limit_info": info}]}
 
 
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """A git repository on branch main, with no commit yet and none of the user's settings."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("PHASED_DELIVERY_PYTEST", raising=False)
+    top = tmp_path / "repo"
+    top.mkdir()
+    from pd.effects.system import Git, Runner
+    git = Git(str(top), Runner())
+    git.output("init", "-q", "-b", "main")
+    git.output("config", "user.name", "t")
+    git.output("config", "user.email", "t@example.invalid")
+    return git
+
+
 def pytest_configure(config):
     # Inside a build call the driver sets these for the builder; a stub call would see the prefix
     # as the user's and log nothing, so the suite runs as it does outside one.
