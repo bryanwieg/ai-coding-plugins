@@ -32,6 +32,7 @@ In plan use, judge only:
 
 - the comments and docstrings the plan added or changed (`git diff <base>` shows them);
 - older comments and docstrings in the functions the plan edited;
+- each file in `docs_ai/` the plan added or edited, the whole file;
 - documents, and comments elsewhere, that the change made wrong. Find them by searching the repository for the names,
   options, paths and values the change removed, renamed or gave another meaning. These may lie outside `Paths`.
 
