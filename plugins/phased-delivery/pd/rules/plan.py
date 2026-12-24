@@ -73,10 +73,14 @@ def derived_depends(plan: dict, phase: str, outlined: dict[str, dict]) -> list[s
     outlined stage, or every work phase for the docs phase; outlined is {phase: {stage id: stage file}}."""
     if next(ph for ph in plan["phases"] if ph["phase"] == phase)["kind"] == "docs":
         return _work_phase_ids(plan)
-    provider = {c["name"]: ph["phase"] for ph in plan["phases"] for c in ph.get("provides", [])}
+    provider = {}
+    for ph in plan["phases"]:
+        provider.update({c["name"]: ph["phase"] for c in ph.get("provides", [])})
     for n, found in outlined.items():
-        provider |= {c["name"]: n for s in found.values() for c in s["brief"]["provides"]}
-    uses = {u for s in outlined.get(phase, {}).values() for u in s["brief"]["uses"]}
+        provided = itertools.chain.from_iterable(s["brief"]["provides"] for s in found.values())
+        provider.update({c["name"]: n for c in provided})
+    own_stages = outlined.get(phase, {}).values()
+    uses = itertools.chain.from_iterable(s["brief"]["uses"] for s in own_stages)
     return sorted({provider[u] for u in uses if provider.get(u, phase) < phase})
 
 
