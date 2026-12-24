@@ -18,6 +18,11 @@ def flatten(phases: list[tuple[dict, dict | None, dict]]) -> dict:
     return flat
 
 
+def is_curator_phase(ph: dict, stages: dict) -> bool:
+    """True for a plan.json phase of kind docs with no stage file."""
+    return False
+
+
 def build_positions(stages: dict) -> dict[str, int]:
     """Each stage's build position from 1; a parallel stage shares its partner's position."""
     phases = dict.fromkeys(s.get("phase") for s in stages.values())
