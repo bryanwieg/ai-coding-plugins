@@ -7,7 +7,7 @@ SCRIPT = Path(__file__).parents[2] / "scripts" / "check-text.py"
 
 def check_text(git, *args):
     """The exit code of check-text.py and the place each line it prints names."""
-    done = subprocess.run([sys.executable, str(SCRIPT), *args, "--repo", git.top], capture_output=True, text=True)
+    done = subprocess.run([sys.executable, str(SCRIPT), *args, "--repo", git.top], capture_output=True, text=True, check=False)
     return done.returncode, [line.split(": ")[0] for line in done.stdout.splitlines()]
 
 
