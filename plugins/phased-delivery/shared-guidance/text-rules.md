@@ -31,9 +31,8 @@ Two kinds of text are left as they are:
 ### Every text
 
 - State each fact once, and do not follow a statement with the same fact in other words.
-- Text that is wrong gets the smallest correction, in place. Never expand it.
-- A passage goes only when what it describes is gone. This holds for documents; the test above decides for comments
-  and docstrings.
+- Text that is wrong gets the smallest correction, in place. Never expand it. In a document, a wrong passage goes only
+  when what it describes is gone.
 
 ### Documents for people
 
