@@ -177,9 +177,7 @@ for falls to 0 at the reset. With no reading it takes the cheap row. The fast ro
 and Claude's readings; Codex has no fast row.
 A pick reached by stepping down (`--down` above `--up`) is not moved to the fast row.
 
-`plan-check` writes a Pick column in each phase file's stage table, a `Picks:`
-line with the phase's picks (model and effort, with stage counts) and estimated
-build cost, a `needs` line per need above 0 on each stage above step 0 naming
+`plan-check` writes a `needs` line per need above 0 on each stage above step 0 naming
 the load behind it (a `thinking` line names its concerns), and the routing
 candidate that holds: `top-step`, for a stage whose build is at the top standard
 step (comprehension or context 2). A brief call's input lists
@@ -298,8 +296,7 @@ prompt is its layer's guide plus the shared-guidance files declared for it: the
 plan and architecture calls get `plan-format.md`, the outline and outline-review
 calls `outline-format.md`, and all of them `reading.md`. The plan layer writes
 `plan.json`, and the brief layer writes full stage briefs. Each
-layer is gated by `plan-check.py` (the `--plan-only` gate after the plan, the
-`--outline-phase` gate after each phase's outline). A full plan also gets an
+layer is gated by `plan-check.py` (the `--plan-only` gate after the plan). A full plan also gets an
 architecture review of the plan with its revise. `--size quick` makes no review calls, tells the plan and outline calls
 the quick limits (one work phase of at most 3 stages) and gates them. The
 driver writes the run's size into `plan.json`, so a `--size full` rerun after
@@ -416,7 +413,7 @@ plan-in-phases writes the plan as JSON and keeps it for the plan's whole
 life: `plan.json` (outcomes, cross-phase decisions, a contract registry,
 outcome tests, phases) and, per phase, a folder `NN-name` holding
 `phase.json` and one stage file `NN.n.json` per stage. Each of those has a
-`brief`, written by the layers (outline at planning, the full brief at prepare) and by revising, and a `record`, written only by
+`brief` and a `record`, written only by
 the build scripts. The plan and outline field rules are in the shared-guidance files
 `plan-format.md` and `outline-format.md`, and the brief's in `layer-brief.md`,
 down to the interface level and no further. Each phase is a self-contained
@@ -701,9 +698,7 @@ accepted; the driver adds a `by: driver` finding of type `test`, level
 in the report's `Review findings:`.
 A build records its session; a fix on the stage's accepted build's model and
 effort forks that session, and a fix on another model starts with no session.
-The driver runs a phase's prepare step only for an open assumption, an
-`at build:` note or a failing `plan-check.py`; otherwise it prints and
-reports `skipped (nothing unresolved)`. A citation's line numbers are only
+A citation's line numbers are only
 hints, so code that moved since planning does not make plan-check fail.
 Before a phase's first build, the driver runs `plan-check.py --relocate NN
 --base <start commit>`, which rewrites the `where` of each `code_read`
