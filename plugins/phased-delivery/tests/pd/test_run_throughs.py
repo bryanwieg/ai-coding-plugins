@@ -391,8 +391,7 @@ def curated(tmp_path, edits, *more):
     (tmp_path / "repo" / "src").mkdir(parents=True)
     (tmp_path / "repo" / "src/calc.py").write_text(CALC)
     (tmp_path / "repo" / "src/tool.sh").write_text(TOOL)
-    with mock.patch.object(plan_check, "main", return_value=0):  # it refuses a phase without stage files
-        repo = make_repo(tmp_path, stages={})
+    repo = make_repo(tmp_path, stages={})
     base = git(repo, "rev-parse", "HEAD").strip()
     report = {"result": "done", "reason": None, "files": [{"path": p, "change": "text"} for p in edits],
               "approvals": [], "suggestions": [], "process": None}

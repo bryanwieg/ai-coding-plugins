@@ -15,7 +15,7 @@ unrelated web app to show form, not content.
 | Mode | What happens |
 | --- | --- |
 | direct | No plan file. Make the change in context: read the code first, run the tests after. |
-| quick | `plan.json`, one work phase folder and the final docs phase folder, checked and rendered by `plan-check.py`; no review subagent. Re-score when it is written (below). |
+| quick | `plan.json`, one work phase folder and the final docs phase folder, which holds no stage file, checked and rendered by `plan-check.py`; no review subagent. Re-score when it is written (below). |
 | full | The full process in SKILL.md. |
 
 ## The steps
@@ -160,16 +160,16 @@ break it?
 
 The mode holds only while the estimate is true.
 - **Quick plan:** when its `plan.json` and stage files
-  (`<plan dir>/01-name/01.n.json` and the docs phase's) pass `plan-check.py --outline`,
-  run `plan-mode.py rescore <plan dir> --repo .`. It scores the plan
+  (`<plan dir>/01-name/01.n.json`; the docs phase folder holds none) pass
+  `plan-check.py --outline`, run `plan-mode.py rescore <plan dir> --repo .`. It scores the plan
   itself, not your form: one part per stage from its stage file's `files`
   and the `lines` of each, the kind and reach from the contracts the stage provides and
   `plan.json`'s `existing`, without documentation files and without the
   files the stage deletes (a stage of deletions alone is a `removal`); a
   `used_by` of `user` or `disk` is no file of the reach. Full whenever
   the plan needs more than one work phase or more than 3 stages. The final
-  docs phase is left out: its stages are not parts and it does not count
-  as a phase. If it says full,
+  docs phase is left out: it has no stages and does not count as a
+  phase. If it says full,
   continue as a full plan. If it says direct, stop planning and make the
   change directly.
 - **Direct work:** when the work finds a user of something it changes that

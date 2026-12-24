@@ -12,7 +12,7 @@ from pd.render.inputs import slice_line
 from pd.render.planning import planning_report
 from pd.rules.load import MIDPOINTS, band, modules, needs
 from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
-from pd.rules.plan import derived_depends
+from pd.rules.plan import derived_depends, with_docs_phase
 from pd.rules.plan_driver import PlanState, next_plan_action, unlisted_problems
 from pd.rules.plan_entries import NOTE
 from pd.rules.split import run_tool
@@ -25,7 +25,7 @@ from pd.services.plan_check import check, check_outline_phase, check_plan
 from pd.services.plan_revise import (amend_run, answer_lines, answered, call_args, check_reads, items_call,
                                      plan_docs, reviewed)
 from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
-                                       resumable, stamp_runs)
+                                       resumable, stamp_runs, with_docs_folder)
 from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, plan_rel, say, utc
@@ -64,7 +64,7 @@ def _keeper(ctx, code):
 def _loop(ctx):
     if (read_json(ctx.plan_dir, "planning.json") or {}).get("halt"):
         _save_halt(ctx, None)  # a rerun means the session has handled the halt
-    plan = read_json(ctx.plan_dir, "plan.json")
+    plan = with_docs_folder(ctx.plan_dir, read_json(ctx.plan_dir, "plan.json"))
     if plan and plan["size"]["verdict"] != ctx.args.size:  # a rerun at another size, as after a rescore
         save_json(os.path.join(ctx.plan_dir, "plan.json"), _sized(plan, ctx.args.size))
     last = None
@@ -314,7 +314,7 @@ def _quick(ctx, layer):
     """The plan and outline calls' `- Size:` line on a quick run: the limits plan-check holds a quick plan to."""
     if ctx.args.size != "quick" or layer not in ("plan", "outline"):
         return []
-    return [f"- Size: quick: at most {QUICK_PHASES} work phase before the docs phase, of at most {QUICK_STAGES} stages"]
+    return [f"- Size: quick: at most {QUICK_PHASES} work phase, of at most {QUICK_STAGES} stages"]
 
 
 def _plugin_schema(top, path):
@@ -340,8 +340,8 @@ def _write_plan(ctx, drafted, answers):
     written = {**_sized(drafted, ctx.args.size), "readers": stored, "reader_answers": answers, "format": 3}
     readers = plan_readers(ctx.top, ctx.git.tracked(), written)
     affected = [a for a in answers if a["verdict"] == "affected"]
-    plan = _with_readers(written, readers, affected)
-    save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
+    plan = with_docs_phase(_with_readers(written, readers, affected))
+    save_json(os.path.join(ctx.plan_dir, "plan.json"), with_docs_folder(ctx.plan_dir, plan))
     doc = read_planning(ctx.plan_dir)
     counts = {"total": len(readers), "affected": len({a["id"] for a in affected} & {r["id"] for r in readers})}
     _save_planning(ctx, {**doc, "readers": {**doc.get("readers", {}), "plan": counts}})

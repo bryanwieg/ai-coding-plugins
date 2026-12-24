@@ -23,6 +23,17 @@ def is_curator_phase(ph: dict, stages: dict) -> bool:
     return ph["kind"] == "docs" and not stages
 
 
+def with_docs_phase(plan: dict) -> dict:
+    """plan with the driver's fixed docs phase added when it has no docs phase; a docs phase depends on every work
+    phase."""
+    work = [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
+    phases = plan["phases"]
+    if len(work) == len(phases):
+        num = f"{len(phases) + 1:02d}"
+        phases = [*phases, {"phase": num, "dir": f"{num}-docs", "name": "Docs", "kind": "docs"}]
+    return {**plan, "phases": [{**ph, "depends_on": work} if ph["kind"] == "docs" else ph for ph in phases]}
+
+
 def build_positions(stages: dict) -> dict[str, int]:
     """Each stage's build position from 1; a parallel stage shares its partner's position."""
     phases = dict.fromkeys(s.get("phase") for s in stages.values())

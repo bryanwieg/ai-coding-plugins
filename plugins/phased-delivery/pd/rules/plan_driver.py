@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
 from pd.rules.gate import TRIES
-from pd.rules.plan import brief_items
+from pd.rules.plan import brief_items, is_curator_phase
 from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_paths, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
 from pd.rules.split import run_tool
@@ -310,7 +310,7 @@ def _forward(state, run, extra):
         return _call(state, "plan", None, run, extra)
     if full and _done(planning, "architecture", None) is None:
         return _call(state, "architecture", None, run, extra)
-    for n in [ph["phase"] for ph in state.plan["phases"]]:
+    for n in [p["phase"] for p in state.plan["phases"] if not is_curator_phase(p, state.phases.get(p["phase"], {}))]:
         moved = _moved(state, n)
         if step := _pending(state, n, run, extra):
             return step

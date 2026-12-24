@@ -11,7 +11,7 @@ from pd.render.inputs import unbuilt_lines
 from pd.rules.plan import unbuilt_stages
 from pd.rules.plan_driver import PlanState, next_plan_action
 
-PLAN = {"phases": [{"phase": "01"}]}
+PLAN = {"phases": [{"phase": "01", "kind": "work"}]}
 
 
 def ran(layer, phase=None, findings=None, **more):

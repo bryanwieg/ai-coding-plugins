@@ -12,6 +12,23 @@ from pd.services.planner_call import EMPTY_PLANNING
 from pd.services.run_phase import load_json, save_json
 
 EMPTY_PLAN = {"phases": [], "decisions": [], "outcomes": []}  # the entries before plan.json exists
+CURATOR_BRIEF = {  # phase.json's brief of a docs phase, which no call writes
+    "role": "Ends the plan: the curator corrects or removes the text the change made wrong.",
+    "why": "A change can leave documentation and comments wrong.",
+    "how": "The phase driver calls the curator and checks its edits; the phase has no stages.",
+    "before": "The work phases are built, and their change may have left text wrong.",
+    "after": "No text the change made wrong is left.",
+    "assumptions": [], "test_budget": "No new tests.", "notes": []}
+
+
+def with_docs_folder(plan_dir: str, plan: dict | None) -> dict | None:
+    """plan, after writing its last phase's folder and phase.json when that is a docs phase that has no phase.json."""
+    if plan and plan["phases"][-1]["kind"] == "docs":
+        folder = os.path.join(plan_dir, plan["phases"][-1]["dir"])
+        if not os.path.exists(os.path.join(folder, "phase.json")):
+            os.makedirs(folder, exist_ok=True)
+            save_json(os.path.join(folder, "phase.json"), {"brief": CURATOR_BRIEF, "record": {}})
+    return plan
 
 
 def resumable(plan_dir: str, config: str | None, a: dict) -> str | None:
