@@ -20,7 +20,7 @@ def flatten(phases: list[tuple[dict, dict | None, dict]]) -> dict:
 
 def is_curator_phase(ph: dict, stages: dict) -> bool:
     """True for a plan.json phase of kind docs with no stage file."""
-    return False
+    return ph["kind"] == "docs" and not stages
 
 
 def build_positions(stages: dict) -> dict[str, int]:

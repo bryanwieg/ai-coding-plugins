@@ -16,6 +16,7 @@ from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.case_limit import case_refusal, phase_limit
 from pd.rules.load import needs, needs_arg
+from pd.rules.plan import is_curator_phase
 from pd.rules.stage_checks import problem, revision_problems
 from pd.services.branch_cases import open_charges
 from pd.services.case_count import count_cases
@@ -23,7 +24,8 @@ from pd.services.load import by_driver, dimensions
 from pd.services.plan_check import LAYERED, render_plan
 from pd.services.review_report import review_problems
 
-RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved")  # logged in phase.json for spend only
+RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved",
+        "curator", "curator-check")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
                    "routed", "session", "split")
 TAIL = 20  # output lines kept of a failing check, for the next try
@@ -203,12 +205,15 @@ class Gate:
         return rules.spend(pj["record"].get("runs", []) + list(attempts))
 
     def finish(self, stopped: bool, trailers: list[str]) -> str | None:
-        """Unless stopped, refuse an unbuilt stage or an invalid review, set the built commit and re-render; then
-        commit the plan directory with a Phase trailer and the extra trailers. The line to print: the commit, or
-        why the plan directory is not committed."""
+        """Unless stopped, set the built commit and re-render, refusing an unbuilt stage, an invalid review or a
+        curator phase whose step is not done; then commit the plan directory with a Phase trailer and the extra
+        trailers. The line to print: the commit, or why the plan directory is not committed."""
         pj, stages = self._started()
         if not stopped:
-            self._built(pj, stages)
+            if stages:
+                self._built(pj, stages)
+            else:
+                self._curated(pj)  # _started lets only a curator phase have no stage file
         where = os.path.relpath(self.plan_dir, self.top)
         if where == ".." or where.startswith("../"):
             return "not committed: the plan directory is outside the repository"
@@ -236,6 +241,16 @@ class Gate:
         self._save_phase(pj, built=last)
         render_plan(self.plan_dir)
 
+    def _curated(self, pj):
+        """Refuse a curator step not done; else set the phase's built commit and re-render."""
+        done = pj["record"].get("curator")
+        if done is None:
+            where = f"{os.path.basename(self.pdir)}/phase.json"
+            raise Refused([problem(where, "-", "missing", "the curator's step is not done")], 1)
+        # not from git log: a rerun sets the start commit again, after the curator's commit
+        self._save_phase(pj, built=(done["commit"] or self.git.head())[:7])
+        render_plan(self.plan_dir)
+
     def _needs(self, x, s, start):
         """The attempt's routed needs; for one recorded without routing, stage s's at the phase's start."""
         routed = x.get("routed")
@@ -257,11 +272,18 @@ class Gate:
                        key=lambda n: [int(x) for x in n[:-5].split(".")])
         loaded = {n[:-5]: load_checked(os.path.join(self.pdir, n), self._stage_schema(n), f"{name}/{n}") for n in names}
         stages = {sid: s for sid, (s, _) in loaded.items() if s is not None}
-        missing = [] if loaded else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
+        missing = [] if loaded or self._curator(loaded) else [problem(f"{name}/phase.json", "-", "missing", f"no stage files in {name}")]
         revisions = list(itertools.chain.from_iterable(revision_problems(sid, {**s, "file": f"{name}/{sid}.json"})
                                                    for sid, s in stages.items()))
         stage_found = list(itertools.chain.from_iterable(found for _, found in loaded.values()))
         return pj, stages, problems + stage_found + missing + revisions
+
+    def _curator(self, stages):
+        """Whether plan.json makes this folder, holding STAGES, the curator's."""
+        path = os.path.join(self.plan_dir, "plan.json")
+        phases = files.load_json(path)["phases"] if os.path.isfile(path) else []
+        name = os.path.basename(self.pdir)
+        return any(ph["dir"] == name and is_curator_phase(ph, stages) for ph in phases)
 
     def _stage_schema(self, name):
         """outline_schema for a format-3 plan's stage file holding only an outline, else the stage schema."""
