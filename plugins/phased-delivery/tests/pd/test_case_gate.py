@@ -121,14 +121,14 @@ def test_turn_reports_high_findings_after_the_edit_sends_back_once_and_tells_wha
 
     high = ("high", "app.py:1", "file_lines", "501/500")
     assert findings(edited.get("additionalContext", "")) == [high]
-    assert again.stdout == ""
+    assert (again.returncode, again.stdout) == (0, "")
     assert sent_back["decision"] == "block"
     assert findings(sent_back["reason"]) == [high]
     assert "decision" not in ended
     assert findings(ended["systemMessage"]) == [high, ("low", "small.py:1", "statements", "26/25")]
     lines = ended["systemMessage"].splitlines()
     assert [line[4:].split(":")[0] for line in lines if line.startswith("  - ") and not findings(line)] == ["broken.py"]
-    assert int(lines[-1].rsplit(" ", 1)[1]) == 3
+    assert [int(n) for line in lines if not line.startswith("  - ") for n in re.findall(r"\d+", line)] == [3]
 
 
 def test_commit_and_pull_request_check_refuse_only_high_findings_under_the_base_limits(repo):
