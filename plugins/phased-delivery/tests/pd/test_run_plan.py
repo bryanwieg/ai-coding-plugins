@@ -427,7 +427,7 @@ def verdict(item_id, name, quote=""):
 
 
 def listed(detail):
-    sides = {}
+    sides, side = {}, None
     for line in detail.splitlines():
         if line.startswith("- "):
             sides[side].append(tuple(line.split()[1:3]))
