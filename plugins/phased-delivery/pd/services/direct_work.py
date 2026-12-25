@@ -63,13 +63,13 @@ def change_refusals(git: Git, base: str, tip: str) -> tuple[list[str], list[str]
     start = base if base == _empty_tree(git) else git.output("merge-base", base, tip).strip()
     with git.worktree(tip) as top:
         checkout = Git(top, git.runner)
-        result = _measured(checkout, start, _changed(checkout, start))
+        result = _measured(checkout, start, checkout.changed_with_rename_sources(start))
     return cases + _high_lines(result["findings"]), result["not_measured"]
 
 
 def mark_prompt(event: dict) -> None:
     """Record that the session's turn starts now. Raises ValueError on an unusable session_id."""
-    _marker(event, "prompt").touch()
+    _set_marker(_marker(event, "prompt"))
 
 
 def edit_answer(event: dict, git: Git) -> dict | None:
@@ -81,8 +81,8 @@ def edit_answer(event: dict, git: Git) -> dict | None:
     repo, base = work
     marker = _marker(event, "edit")
     since = _latest(marker, _marker(event, "prompt"))
-    marker.touch()  # before looking, so that a file changed meanwhile is looked at again next time
-    paths = _changed(repo, base)
+    _set_marker(marker)  # before looking, so that a file changed meanwhile is looked at again next time
+    paths = repo.changed_with_rename_sources(base)
     touched = _touched(repo, paths, since)
     if not touched:
         return None
@@ -101,7 +101,7 @@ def stop_answer(event: dict, git: Git) -> dict | None:
     if work is None:
         return None
     repo, base = work
-    paths = _changed(repo, base)
+    paths = repo.changed_with_rename_sources(base)
     result = _measured(repo, base, paths)
     high = _high_lines(result["findings"])
     if high and not event.get("stop_hook_active"):
@@ -153,12 +153,6 @@ def _work(folder: str, runner: Runner) -> tuple[Git, str] | None:
     return repo, repo.output("merge-base", target, head).strip()
 
 
-def _changed(repo: Git, base: str) -> list[str]:
-    """The paths changed since base or untracked, both paths of a renamed file included."""
-    tracked = repo.output("diff", "--no-renames", "--name-only", "-z", base).split("\0")
-    return sorted({*tracked, *repo.untracked()} - {""})
-
-
 def _measured(repo: Git, base: str, paths: list[str]) -> dict:
     """measure()'s result for the working tree of repo, under the settings base holds."""
     settings = _settings_at(repo, base)
@@ -196,7 +190,15 @@ def _marker(event: dict, name: str) -> Path:
 
 def _latest(*markers: Path) -> int:
     """The latest time a marker was set, in nanoseconds; 0 when none was."""
-    return max((m.stat().st_mtime_ns for m in markers if m.exists()), default=0)
+    return max((m.lstat().st_mtime_ns for m in markers if os.path.lexists(m)), default=0)
+
+
+def _set_marker(marker: Path) -> None:
+    # Replace the entry in the shared temp folder without following a link there.
+    with tempfile.TemporaryDirectory(dir=marker.parent) as folder:
+        fresh = Path(folder, "marker")
+        fresh.touch()
+        fresh.replace(marker)
 
 
 def _touched(repo: Git, paths: list[str], since: int) -> set[str]:
