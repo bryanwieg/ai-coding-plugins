@@ -14,8 +14,7 @@ from pd.services.branch_cases import phase_charges
 
 SETTING = "phased-delivery.base"
 SETTINGS_FILE = ".phased-delivery/helpers.json"
-# each edit tool to the key of its input that names the file
-EDIT_TOOLS = {"Edit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
+PATH_KEY_BY_EDIT_TOOL = {"Edit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 PLAN_METRICS = {"outside_import"}  # judged against a plan's contracts, which direct work lacks
 
 
@@ -117,8 +116,9 @@ def _turn_lines(result: dict, turn: set[str]) -> list[str]:
     lower = [finding_line(f) for f in _within(result["findings"], turn)
              if f["level"] != "high" and f["metric"] not in PLAN_METRICS]
     # an entry is a path, or a path and its reason
+    prefixes = tuple(f"{p}: " for p in turn)
     unmeasured = [f"  - {entry}" for entry in result["not_measured"]
-                  if entry in turn or any(entry.startswith(f"{p}: ") for p in turn)]
+                  if entry in turn or entry.startswith(prefixes)]
     return ((["Medium and low findings in the files of this turn:", *lower] if lower else [])
             + (["Files of this turn not measured:", *unmeasured] if unmeasured else []))
 
@@ -133,7 +133,7 @@ def _new_files_line(repo: Git, base: str, paths: list[str]) -> str:
 def _edited_folder(event: dict, git: Git) -> str:
     """The folder of an edit tool's file, else the event's cwd."""
     given = event.get("tool_input")
-    path = given.get(EDIT_TOOLS.get(event.get("tool_name"))) if isinstance(given, dict) else None
+    path = given.get(PATH_KEY_BY_EDIT_TOOL.get(event.get("tool_name"))) if isinstance(given, dict) else None
     return os.path.join(git.top, os.path.dirname(path)) if isinstance(path, str) else git.top
 
 
