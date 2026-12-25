@@ -49,6 +49,12 @@ def no_codex_reading(monkeypatch):
     return real
 
 
+@pytest.fixture(autouse=True)
+def no_codex_session(monkeypatch):
+    # tests run by Codex must not ask the real app server about its hooks
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+
+
 @pytest.fixture(params=["at-limit", "off"])
 def only_codex(request, monkeypatch, tmp_path, no_usage_screen, no_claude_sign_in):
     """Claude is at its limit or switched off, and a fake codex is on PATH. Call the result with a repository and its

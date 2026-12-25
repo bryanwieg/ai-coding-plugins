@@ -9,7 +9,8 @@ Usage:
 sketch prints the lowest and highest score a sketch allows; locate the files
 that mention each term; score checks a form and prints its mode; rescore
 scores a written plan (see skills/plan-in-phases/mode-guide.md). Prints one
-JSON line per problem, then a summary line. Exit 0 with no error, 1 with an
+JSON line per problem, then a summary line. In a Codex session that skips hooks
+of this plugin, sketch also says so on stderr. Exit 0 with no error, 1 with an
 error, 2 for a usage error or an unreadable file.
 """
 
@@ -18,6 +19,7 @@ import os
 import sys
 
 from pd.data.files import load_json
+from pd.effects.codex_app import hooks_warning
 from pd.rules.mode import MAX_FILES_PER_TERM, MAX_TERMS, bounds, score
 from pd.services.mode import check_form, locate, rescore, schema_problems, with_reach
 
@@ -85,6 +87,8 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     cmd, path = args
+    if cmd == "sketch" and (warning := hooks_warning()):
+        print(warning, file=sys.stderr)
     if cmd == "rescore":
         return rescored(path, repo)
     try:
