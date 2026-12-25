@@ -1,6 +1,6 @@
 import pytest
 
-from pd.rules.review import (FixStep, after_fix, after_unfixed, first_state, fix_plan, suite_reused)
+from pd.rules.review import (FixStep, FixTry, after_fix, after_unfixed, first_state, fix_plan, suite_reused)
 
 
 def finding(type_="unneeded-code", sid="01.1", file="src/one.txt", line=1, **more):
@@ -24,9 +24,8 @@ THREE = {**STAGES, "01.3": stage("src/three.txt")}
 C0, C1 = (("conformance", 1, i) for i in range(2))
 
 
-def fixing(found=(LIMIT,), tries=0, moved=False, sid="01.1", outside=()):
-    return {"stage": sid, "keys": [("conformance", 1, i) for i in range(len(found))], "found": list(found),
-            "tries": tries, "routed": True, "moved": moved, "outside": list(outside)}
+def fixing(found=(LIMIT,), moved=False, sid="01.1", **more):
+    return FixTry(sid, [("conformance", 1, i) for i in range(len(found))], list(found), routed=True, moved=moved, **more)
 
 
 ROWS = [
@@ -35,8 +34,7 @@ ROWS = [
                       set(), "docs/plan"),
      [FixStep("01.1", [("conformance", 1, 0), ("conformance", 1, 1)], "fix")]),
     ("fix_outside_moves_to_owning_stage: moved once only",
-     lambda: after_fix(fixing([finding("bug", sid="01.2")], moved=True, sid="01.2", outside=["src/one.txt"]), "w", [],
-                       STAGES),
+     lambda: after_fix(fixing([finding("bug", sid="01.2")], moved=True, sid="01.2", outside=["src/one.txt"]), "w", STAGES),
      ("revise", ["  - the fixer of 01.2 stopped: w", "  - decision named: none",
                  "  - the fix of 01.2 needs src/one.txt, outside its files and not all in one other stage"])),
     ("review_rounds_bounded: round 2 wide fix", lambda: first_state(("reuse", 2, 0), finding(size="stage")), "noted"),
@@ -45,9 +43,9 @@ ROWS = [
                       set(), "docs/plan"),
      [FixStep("01.1", [("reuse", 1, 0)], "fix")]),
     ("measured_failure_routing: a size kind goes to the reviser",
-     lambda: after_fix(fixing([finding("bug")], tries=1), "measured", [HIGH], STAGES), ("revise", [HIGH_LINE])),
+     lambda: after_fix(fixing([finding("bug")], tries=1, high=[HIGH]), "measured", STAGES), ("revise", [HIGH_LINE])),
     ("failed_practice_fix_routing: second failure to the reviser",
-     lambda: after_fix(fixing(tries=1), "cannot", [], STAGES), ("revise", ["  - high limit src/one.txt:1: e"])),
+     lambda: after_fix(fixing(tries=1), "cannot", STAGES), ("revise", ["  - high limit src/one.txt:1: e"])),
     ("failed_practice_fix_routing: the one restart shelves its passes",
      lambda: after_unfixed({}, [("structure", 1, 0), ("structure", 1, 1)]), ("revise", ["structure"])),
     ("fix_plan routing: paths no stage owns, or two stages own, join the conflicts' revise step",

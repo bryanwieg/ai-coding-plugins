@@ -22,6 +22,24 @@ class FixStep(NamedTuple):
     action: str
 
 
+class FixTry(NamedTuple):
+    """A fix of one stage's findings; the fields from high on are its last try's."""
+    stage: str
+    keys: list  # the (pass, round, index) of found, in its order
+    found: list
+    routed: bool  # in round 1
+    moved: bool  # moved to its stage once
+    tries: int = 0  # the failed ones before the last
+    up: int = 0  # steps up the ladder
+    high: list | tuple = ()  # its high measured findings
+    tried: list | tuple = ()  # its attempt record, or none
+    pair: dict | None = None
+    patch: str | None = None  # the path of its kept diff
+    stopped: bool = False  # by its fixer
+    outside: list | tuple = ()  # the paths outside the stage its stopped report needs
+    named: dict | None = None  # {decision, why} of the phase's decision its stopped report names
+
+
 def entry_key(x: dict) -> tuple:
     """(pass, round, index) of a findings record entry; one without pass is conformance round 1."""
     return x.get("pass", "conformance"), x.get("round", 1), x["index"]
@@ -136,12 +154,8 @@ def describe(f: dict, status: str) -> str:
     return f"{status}: {f['action']} `{f['type']}` in {f['stage']} at {f['file']}:{f['line']}: {f['evidence']}"
 
 
-def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, object]:
-    """What follows a fix try of FIX, {stage, keys, found, tries, routed, moved}: keys holds the (pass, round, index)
-    of found in its order, tries counts its failed tries before this one, routed is round 1, moved that it was moved
-    to its stage once, stopped that the try's fixer stopped, outside the paths outside the stage its stopped report
-    needs, named the {decision, why} of the decision of the phase it named or None; WHY is the try's failure ('' when
-    it was committed), HIGH its high measured findings.
+def after_fix(fix: FixTry, why: str, stages: dict) -> tuple[str, object]:
+    """What follows the try FIX; WHY is its failure, '' when it was committed.
 
     Returns ('fixed', None); ('move', (one FixStep per stage that covers findings of the stopped fix, (verdict,
     what, keys) of the findings none covers or None)), verdict and what as 'revise' or 'halt' give them;
@@ -152,45 +166,45 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
     if not why:
         return "fixed", None
     # no model can fix files the stage does not own: no step up; a named decision is the reviser's to confirm first
-    if fix["outside"] and not (fix["routed"] and fix.get("named")):
+    if fix.outside and not (fix.routed and fix.named):
         return _elsewhere(fix, stages, _stopped(fix, why))
-    if fix.get("stopped"):  # the fixer judged the findings: no model further up can change the brief or its files
-        if fix["routed"]:
-            return "revise", [*_stopped(fix, why), *map(_practiced_line, fix["found"])]
-        return "halt", _failed(_stopped(fix, why)[0], fix["found"])
-    failed = fix["tries"] + 1
-    practiced = [f for f in fix["found"] if f["type"] in PRACTICE_TYPES]
-    lines = [*map(practice_line, high), *map(_practiced_line, practiced)]
-    kinds = {f["kind"] for f in [*practiced, *high]}
+    if fix.stopped:  # the fixer judged the findings: no model further up can change the brief or its files
+        if fix.routed:
+            return "revise", [*_stopped(fix, why), *map(_practiced_line, fix.found)]
+        return "halt", _failed(_stopped(fix, why)[0], fix.found)
+    failed = fix.tries + 1
+    practiced = [f for f in fix.found if f["type"] in PRACTICE_TYPES]
+    lines = [*map(practice_line, fix.high), *map(_practiced_line, practiced)]
+    kinds = {f["kind"] for f in [*practiced, *fix.high]}
     climbing = failed > 2 * TRIES  # the ladder decides when it ends
     sized = failed > 1 and not climbing and kinds & set(SIZE_KINDS)  # retrying seldom resolves a size kind
     if failed % TRIES and not sized:
         return "again", None
     if failed == TRIES and not sized:
         return "up", None
-    if not climbing and not (fix["routed"] and kinds):
-        return "halt", _failed(f"{fix['stage']}: {why}", fix["found"])
+    if not climbing and not (fix.routed and kinds):
+        return "halt", _failed(f"{fix.stage}: {why}", fix.found)
     return ("revise" if sized else "climb"), lines
 
 
 def _stopped(fix, why):
-    named = (fix.get("named") or {}).get("decision", "none")
-    return [f"  - the fixer of {fix['stage']} stopped: {why}", f"  - decision named: {named}"]
+    named = (fix.named or {}).get("decision", "none")
+    return [f"  - the fixer of {fix.stage} stopped: {why}", f"  - decision named: {named}"]
 
 
 def _elsewhere(fix, stages, stopped):
-    sid, keys, found = fix["stage"], fix["keys"], fix["found"]
-    targets = [_target(fix, _needed(i, found, fix["outside"]), stages) for i in range(len(found))]
+    sid, keys, found = fix.stage, fix.keys, fix.found
+    targets = [_target(fix, _needed(i, found, fix.outside), stages) for i in range(len(found))]
     stays = targets.count(sid) == len(found)  # the same fix again: they count as covered by no stage
     stage_of = {k: None if stays else t for k, t in zip(keys, targets)}
-    steps = [s._replace(action="fix") if s.stage == sid and not fix["moved"] else s
+    steps = [s._replace(action="fix") if s.stage == sid and not fix.moved else s
              for s in _by_stage(stage_of, [k for k in keys if stage_of[k]], "move")]
     left = [k for k in keys if not stage_of[k]]
     if not left:
         return "move", (steps, None)
-    line = f"  - the fix of {sid} needs {', '.join(fix['outside'])}, outside its files and not all in one other stage"
+    line = f"  - the fix of {sid} needs {', '.join(fix.outside)}, outside its files and not all in one other stage"
     uncovered = [f for k, f in zip(keys, found) if not stage_of[k]]
-    verdict, what = ("revise", [*stopped, line]) if fix["routed"] else ("halt", _failed(line, uncovered))
+    verdict, what = ("revise", [*stopped, line]) if fix.routed else ("halt", _failed(line, uncovered))
     return ("move", (steps, (verdict, what, left))) if steps else (verdict, what)
 
 
@@ -204,9 +218,9 @@ def _needed(i, found, named):
 def _target(fix, needed, stages):
     """The stage that takes a finding needing NEEDED: its present one when that covers it, else the first other one
     that does, unless the fix was moved; None for none."""
-    sid = fix["stage"]
+    sid = fix.stage
     owner = _owner(needed, {sid: stages[sid], **stages}, None)
-    return None if fix["moved"] and owner != sid else owner
+    return None if fix.moved and owner != sid else owner
 
 
 def follow_ups(sid: str, what: tuple, named: dict | None) -> list[tuple[FixStep, tuple]]:
