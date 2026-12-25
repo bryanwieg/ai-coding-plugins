@@ -217,8 +217,7 @@ class Git:
 
     def changed_with_rename_sources(self, base: str) -> list[str]:
         tracked = self.output("diff", "--name-only", "--no-renames", "-z", base, "--").split("\0")
-        untracked = self.output("ls-files", "--others", "--exclude-standard", "-z").split("\0")
-        return sorted({*tracked, *untracked} - {""})
+        return sorted({*tracked, *self.changed_since(base)} - {""})
 
     def _inside(self, path: str) -> bool:
         """Whether path's own location, its parent folders' links followed but not its last part, is under top."""
@@ -261,11 +260,15 @@ class Git:
         # not /tmp, which may forbid running programs, nor the working tree, where it would show as a change
         self.output("worktree", "prune")  # an interrupted run's leftover would block the add
         with tempfile.TemporaryDirectory(prefix="pd-wt-", dir=self.common_dir()) as where:
-            self.output("worktree", "add", "-q", "--detach", where, commit)
+            remove = ("worktree", "remove", "--force", "--force", where)  # twice: an interrupted add leaves it locked
             try:
+                self.output("worktree", "add", "-q", "--detach", where, commit)
                 yield where
-            finally:
-                self.output("worktree", "remove", "--force", where)
+            except BaseException:
+                # unchecked, as it fails when add registered nothing and would hide the error
+                self.runner.run(["git", "-C", self.top, *remove], self.top)
+                raise
+            self.output(*remove)
 
     def commit(self, paths: list[str], message: str) -> str:
         """Commit paths with message; the new commit, short. With no paths, an empty commit of HEAD's tree."""

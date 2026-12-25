@@ -63,6 +63,9 @@ def change_refusals(git: Git, base: str, tip: str) -> tuple[list[str], list[str]
     start = base if base == _empty_tree(git) else git.output("merge-base", base, tip).strip()
     with git.worktree(tip) as top:
         checkout = Git(top, git.runner)
+        # the worktree has the caller's sparse checkout, and read-tree keeps what an index already leaves out
+        checkout.output("read-tree", "--empty")
+        checkout.output("read-tree", "--reset", "-u", "--no-sparse-checkout", "--no-recurse-submodules", tip)
         result = _measured(checkout, start, checkout.changed_with_rename_sources(start))
     return cases + _high_lines(result["findings"]), result["not_measured"]
 
@@ -108,19 +111,22 @@ def stop_answer(event: dict, git: Git) -> dict | None:
         return {"decision": "block", "reason": "\n".join(["The change holds high findings; fix them:", *high])}
     turn = _touched(repo, paths, _latest(_marker(event, "prompt")))
     left = ["High findings left in the change:", *high] if high else []
-    report = left + (_turn_lines(result, turn) + [_new_files_line(repo, base, paths)] if turn else [])
+    report = left + (_turn_lines(result, turn, paths) + [_new_files_line(repo, base, paths)] if turn else [])
     return {"systemMessage": "\n".join(report)} if report else None
 
 
-def _turn_lines(result: dict, turn: set[str]) -> list[str]:
+def _turn_lines(result: dict, turn: set[str], paths: list[str]) -> list[str]:
     lower = [finding_line(f) for f in _within(result["findings"], turn)
              if f["level"] != "high" and f["metric"] not in PLAN_METRICS]
-    # an entry is a path, or a path and its reason
-    prefixes = tuple(f"{p}: " for p in turn)
-    unmeasured = [f"  - {entry}" for entry in result["not_measured"]
-                  if entry in turn or entry.startswith(prefixes)]
+    unmeasured = [f"  - {entry}" for entry in result["not_measured"] if _entry_path(entry, paths) in turn]
     return ((["Medium and low findings in the files of this turn:", *lower] if lower else [])
             + (["Files of this turn not measured:", *unmeasured] if unmeasured else []))
+
+
+def _entry_path(entry: str, paths: list[str]) -> str:
+    """The path of a not_measured entry, which is one of paths alone or followed by `: ` and a reason."""
+    # the longest, as a path may itself hold ": "
+    return max((p for p in paths if f"{entry}: ".startswith(f"{p}: ")), key=len)
 
 
 def _new_files_line(repo: Git, base: str, paths: list[str]) -> str:
@@ -160,10 +166,15 @@ def _measured(repo: Git, base: str, paths: list[str]) -> dict:
         return measure(repo.top, base, paths, settings, {"allow": [], "contract_paths": []})
     except subprocess.CalledProcessError as error:
         raise RuntimeError(f"{error} {error.stderr}".strip()) from error
+    except (OSError, RuntimeError, ValueError):
+        raise
+    except Exception as error:
+        raise RuntimeError(f"measuring failed: {type(error).__name__}: {error}") from error
 
 
 def _settings_at(repo: Git, base: str) -> dict:
-    text = repo.show(base, SETTINGS_FILE)
+    held = repo.output("ls-tree", "--name-only", base, "--", SETTINGS_FILE)
+    text = repo.output("show", f"{base}:{SETTINGS_FILE}") if held else None
     with tempfile.TemporaryDirectory(prefix="pd-settings-") as folder:
         if text is not None:
             copy = Path(folder, SETTINGS_FILE)
