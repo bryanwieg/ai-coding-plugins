@@ -1146,18 +1146,14 @@ codex plugin marketplace add bryanwieg/ai-coding-plugins
 codex plugin add phased-delivery@ai-coding-plugins
 ```
 
-A session of either tool drives plan-in-phases and implement-in-phases, and
-the drivers' model calls run on whichever tool the
-[choice](#choosing-the-tool) gives. A Codex session's models step needs no
-Claude session, and a session-only stage records tool `codex`.
-`assess-run.py` counts Codex planning sessions using `--codex-sessions DIR`
-(default `$CODEX_HOME/sessions`, else `~/.codex/sessions`).
+A session of either tool can plan and build; the model calls run on whichever
+tool has quota.
 
-Codex lists the skills as `phased-delivery:plan-in-phases` and
-`phased-delivery:implement-in-phases`. It runs a hook only after you approve
-it, so approve the plugin's three hooks when Codex asks; until then the skills
-work, but the reminders and the commit check are missing. To update, refresh the marketplace
-and add the plugin again, then start a new session:
+Codex lists each skill as `phased-delivery:<skill>`. It runs a hook only after
+you approve it, so approve the plugin's three hooks when Codex asks; until
+then the skills work, but the reminders and the commit check are missing. To
+update, refresh the marketplace and add the plugin again, then start a new
+session:
 
 ```
 codex plugin marketplace upgrade ai-coding-plugins
