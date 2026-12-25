@@ -1,6 +1,3 @@
-"""The lines of a model call's inputs and the layout of its context.md, as run-phase.py and stage_inputs.py write
-them."""
-
 import itertools
 import json
 import os
@@ -22,14 +19,11 @@ def nested(title: str, items, fmt) -> list[str]:
 
 
 def slice_line(plan: dict, phase: str) -> str:
-    """`- Plan slice: ` and one line of JSON: the plan's goal and why, the phase's entry, its decisions and outcomes,
-    existing, and the other phases' name, kind, depends_on and provides."""
     cut = plan_slice(plan, phase)
     return f"- Plan slice: {json.dumps(cut)}"
 
 
 def outline_lines(sid: str, stages: dict, phase_brief: dict) -> list[str]:
-    """The brief call's lines: the stage's outline, its phase's brief and one bullet per other stage."""
     keys = ("title", "kind", "order", "files", "provides", "uses")
     others = [{"id": i, **{k: s["brief"].get(k) for k in keys}} for i, s in stages.items() if i != sid]
     return [f"- Stage outline: {json.dumps(stages[sid]['brief'])}", f"- Phase brief: {json.dumps(phase_brief)}",
@@ -110,7 +104,6 @@ def previous_lines(high: list[dict], tried: list[dict] | tuple = ()) -> list[str
 
 
 def failed_patch_line(path: str) -> str:
-    """The line naming a failed or rejected try's diff."""
     return f"- Failed try's diff: `{path}`"
 
 

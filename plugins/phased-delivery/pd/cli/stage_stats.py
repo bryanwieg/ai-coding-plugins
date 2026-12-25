@@ -3,9 +3,8 @@
 Usage:
   python3 -m pd.cli.stage_stats [REV-RANGE]
 
-Run inside the repository; REV-RANGE defaults to HEAD (use <start>..HEAD for one plan). Fixes match the stage of
-their own Plan; commits without a Plan trailer match by stage id alone. Exit 0; a range git cannot read prints git's
-error and the report of no commits.
+Run inside the repository; REV-RANGE defaults to HEAD (use <start>..HEAD for one plan). Exit 0; a range git
+cannot read prints git's error and the report of no commits.
 """
 
 import os

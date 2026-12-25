@@ -1,16 +1,10 @@
 """The practice settings: the repository's .phased-delivery/helpers.json merged with the plan's build.json.
 
-Each file is optional: {helpers: [{name, rules, forbid: [regex], interface?: {where, shows},
-exempt?: [glob]}], limits: {statements|nesting|branches|params|file_lines: int > 0},
-plan_limits?: {a key of PLAN_LIMITS: int > 0}, premium_reviser?: bool, driver_briefs?: bool,
-reference?: [glob], check_rules?: [{files: glob, tests: path}],
-linters?: [{files: glob, command: [str], level?: low|medium|high}]}. build.json's
-helpers override the registry's by name and key, its limits by key; reference globs of both files apply:
-files the measurer never compares a change against (duplicates), such as the old code a
-rewrite keeps beside it. Only build.json's plan_limits count: the user approves them for one plan.
-Both files' check_rules apply: a stage editing a path matching files (fnmatch,
-`*` crosses `/`) needs a check naming tests. Both files' linters apply, build.json's entry replacing the
-registry's with the same files; level defaults to medium.
+build.json's helpers override the registry's by name and key, its limits by key and its linters by files; the reference
+globs and check_rules of both files apply. Only build.json's plan_limits count: the user approves them for one plan.
+reference names files the measurer never compares a change against (duplicates), such as the old code a rewrite keeps
+beside it. A stage editing a path matching a check rule's files (fnmatch, `*` crosses `/`) needs a check naming its
+tests.
 """
 
 import itertools
@@ -24,7 +18,7 @@ PLAN_LIMITS = {"new_code_files": 8, "decisions": 16, "phase_new_code_files": 3, 
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:
-    """{helpers, limits, plan_limits, premium_reviser, driver_briefs, reference, fail_level, check_rules, linters} merged; ValueError naming the file and key when invalid."""
+    """ValueError naming the file and key when invalid."""
     found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
     plan_limits = {}
     if plan_dir is not None:
@@ -45,7 +39,6 @@ def load_settings(top: str, plan_dir: str | None) -> dict:
 
 
 def _merge_linters(found):
-    """Every file's linters in order, each with a level; a registry entry is dropped when a later file has the same files."""
     merged, later = [], set()
     for settings in reversed(found):
         entries = settings.get("linters", [])
@@ -55,7 +48,6 @@ def _merge_linters(found):
 
 
 def _read(path):
-    """The checked settings of the file at path, {} without one."""
     if not os.path.isfile(path):
         return {}
     data = files.load_json(path)

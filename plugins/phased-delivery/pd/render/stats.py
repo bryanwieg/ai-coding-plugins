@@ -18,7 +18,6 @@ COLUMNS = ("Model", "Effort", "Tool", "Stages", "First try", "Clean", "Failed tr
 
 
 def render(rev_range: str, t: Tally) -> str:
-    """The report of t for rev_range, its model rows sorted by model then effort."""
     rows = sorted(t.rows.items())
     total = sum((r for _, r in rows), Counter())
     reruns = [f"- {x['stage']} accepted from {' '.join(x['by'])} on attempt {x['attempt']}; earlier "

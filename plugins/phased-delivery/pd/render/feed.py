@@ -1,5 +1,3 @@
-"""The label that starts every line of the run-phase and run-plan live feed."""
-
 EFFORT_LETTERS = {"low": "l", "medium": "m", "high": "h"}
 
 

@@ -17,7 +17,6 @@ from pd.rules.usage import usage_lines
 
 
 def _verdict() -> tuple[str, int]:
-    """The line and exit of the saved usage; any reading error becomes its no-data reason and exit 3."""
     try:
         data, written = saved_usage()
         return usage_lines(data.get("rate_limits") if isinstance(data, dict) else None, written, Clock().now())

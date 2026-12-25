@@ -1,5 +1,3 @@
-"""Strict schema conversion and removal of added nulls."""
-
 from pd.data.files import validate
 
 

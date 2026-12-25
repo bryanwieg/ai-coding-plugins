@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Thin entry point for pd.cli.plan_check; plan-check.py PLAN_DIR [--repo DIR] [--spec FILE] [--design FILE] [--outline] [--phase NN] | --packet NN.n | --pack NN.n --base COMMIT."""
-
 import sys
 
 import pd_command

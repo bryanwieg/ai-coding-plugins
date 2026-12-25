@@ -1,5 +1,3 @@
-"""The driver's report and its feed lines, as run-phase.py printed them, from the phase's records."""
-
 import collections
 import itertools
 
@@ -27,12 +25,10 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
 
 
 def builds_line(stages: dict) -> str:
-    """`Builds: claude-code N, codex M`: the stages' build and fix attempts counted by tool."""
     return _tool_counts("Builds", [x for _, x in _attempts(stages)])
 
 
 def calls_line(entries: list[dict]) -> str:
-    """`Calls: claude-code N, codex M`: the recorded attempts and runs of entries counted by tool."""
     return _tool_counts("Calls", entries)
 
 
@@ -42,8 +38,7 @@ def _tool_counts(title, entries):
 
 
 def outcome_lines(rec: dict) -> list[str]:
-    """The test writer's result: how many tests it wrote and each outcome it skipped with its reason, so an outcome
-    left without a test is seen at the end of the phase; nothing when the writer made no call."""
+    """Names each skipped outcome with its reason, so one left without a test is seen at the end of the phase."""
     writer = rec.get("tests", {}).get("writer")
     if not writer:
         return []
@@ -54,8 +49,6 @@ def outcome_lines(rec: dict) -> list[str]:
 
 
 def curator_lines(rec: dict) -> list[str]:
-    """The curator's edits, each with the check used for it, its approvals and suggestions; nothing before its step is
-    done."""
     done = rec.get("curator")
     if not done:
         return []
@@ -82,7 +75,6 @@ def halt_lines(halt: dict | None) -> list[str]:
 
 
 def halted_line(halt: dict) -> str:
-    """The feed's line for a halt."""
     return f"halted at {halt['step']}" + (f" {halt['stage']}" if halt["stage"] else "") + f": {halt['reason']}"
 
 

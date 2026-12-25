@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Thin entry point for pd.cli.claude_usage; claude-usage.py prints one line, exit 0-3 by pace, 4 with any argument."""
-
 import sys
 
 import pd_command

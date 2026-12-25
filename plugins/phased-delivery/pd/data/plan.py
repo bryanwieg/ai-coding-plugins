@@ -1,5 +1,3 @@
-"""A plan folder: plan.json, its phase folders with phase.json and stage files, and review files."""
-
 import functools
 import itertools
 import json
@@ -16,11 +14,10 @@ SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/p
            "report": "implement-in-phases/report.schema.json"}
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
-# each planning layer's answers part, beside its draft part in one schema for every step of a session (D1)
+# each planning layer's answers part, beside its draft part in one schema for every step of a session
 ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
 # the optional parts only a revise after a review (draft) or a reviewer check (review) fills
 OPTIONAL = {"draft": "finding_answers", "review": "verdicts"}
-# the calls with a report
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer",
                 "curator", "curator-check")
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
@@ -30,16 +27,12 @@ TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)
 
 @dataclass(frozen=True)
 class PhaseFiles:
-    """One phase folder and its phase.json."""
-
     dir: str
     phase: dict
 
 
 @dataclass(frozen=True)
 class Plan:
-    """A plan folder, its plan.json and its phases in order."""
-
     dir: str
     plan: dict
     phases: list[PhaseFiles]
@@ -72,7 +65,6 @@ class RecordedPhase:
 
 
 def is_test(path: str) -> bool:
-    """True when path is a test file or lies in a test folder."""
     return TEST.search(path) is not None
 
 
@@ -91,7 +83,6 @@ def read_plan_files(plan_dir: str) -> tuple[dict, list[tuple[dict, dict, dict]]]
 
 
 def planned_names(plan_dir: str) -> set[str]:
-    """The names in plan.json's phase `provides` and `existing` and in every stage file's `provides` and `uses`."""
     plan, phases = read_plan_files(plan_dir)
     flat = itertools.chain.from_iterable
     briefs = [s["brief"] for s in flat(stages.values() for _, _, stages in phases)]
@@ -115,7 +106,7 @@ def read_stage(path: str) -> dict:
     return _read_valid(path, "stage")
 
 
-# a stage dict reaches pd through read_stage, already validated, so it is saved as build-check saves it
+# unchecked: a stage dict reaches pd through read_stage, already validated
 write_stage = files.save_json
 
 
@@ -126,12 +117,10 @@ def read_review(path: str) -> dict:
 
 @functools.cache
 def schema(name: str) -> dict:
-    """The schema of plan, phase, stage, review or mode, read once."""
     return files.load_json(os.path.join(SKILLS, SCHEMAS[name]))
 
 
 def outline_schema() -> dict:
-    """The stage schema with only the outline fields required."""
     stage = schema("stage")
     brief = {**stage["properties"]["brief"], "required": OUTLINE}
     return {**stage, "properties": {**stage["properties"], "brief": brief}}
@@ -160,7 +149,6 @@ def layer_schema(layer: str) -> dict:
 
 
 def _ref(name):
-    """A schema property holding planner.schema.json's definition of the same name."""
     return {name: {"$ref": f"#/definitions/{name}"}}
 
 
@@ -215,7 +203,6 @@ def _without(doc, keys):
 
 
 def _outline_brief(stage):
-    """The stage brief schema of an outline: its fields only, all required, its tests outcome tests only."""
     tests = stage["properties"]["tests"]
     outcome = {**tests["items"], "properties": {**tests["items"]["properties"], "kind": {"enum": ["outcome"]}}}
     props = {k: stage["properties"][k] for k in OUTLINE_BRIEF}
@@ -223,7 +210,7 @@ def _outline_brief(stage):
 
 
 def load_checked(path: str, schema: dict, file: str) -> tuple[dict | None, list[dict]]:
-    """(the file's data or None, its missing, json or schema problems), as plan-check loads a plan file."""
+    """(the file's data or None, its missing, json or schema problems)."""
     try:
         with open(path) as f:
             data = json.load(f)
