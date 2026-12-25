@@ -103,9 +103,7 @@ def shown_pick(rows: list[dict], role: str, needs: dict) -> tuple[dict, str]:
 
 
 def top_pick(rows: list[dict]) -> tuple[dict, str]:
-    """models.md's top row: the premium row the driver takes while the plan's weekly premium share has room, its
-    why naming the top standard row the driver takes otherwise; that row alone when no premium row is offered.
-    The selector reads no plan's room, so the row does not say whether there is any."""
+    """The selector reads no plan's premium room, so the row does not say whether there is any."""
     spare, _ = choose(rows, "top", None, routing.request("top", None, {}, 0.0), False)
     premium, _ = choose(rows, "top", None, routing.request("top", None, {}, 1.0), False)
     if not premium["premium"]:
@@ -154,7 +152,6 @@ def route(args: argparse.Namespace) -> int:
 
 
 def tool_version(tool: str) -> str:
-    """What the tool's command prints for --version; `unknown` when it cannot be run or prints nothing."""
     try:
         done = Runner().run([TOOL_COMMANDS[tool], "--version"], os.getcwd(), stdin="", timeout=VERSION_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired):
@@ -163,7 +160,6 @@ def tool_version(tool: str) -> str:
 
 
 def tool_entry(tool: str, rows: list[dict], table: str) -> dict:
-    """The models-available.json entry of tool built from its rows of the models table at table."""
     models = list(dict.fromkeys(r["model"] for r in rows))
     return {"tool": tool, "tool_version": "unknown" if is_off(tool) else tool_version(tool),
             "looked_up_from": f"the {tool} rows of the models table {os.path.basename(table)}, by `{PROG} available`",

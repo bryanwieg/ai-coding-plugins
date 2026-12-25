@@ -1,5 +1,3 @@
-"""Check a plan and render its plan.md and phase.md files."""
-
 import collections
 import fnmatch
 import itertools
@@ -33,13 +31,13 @@ from pd.services.sources import over_limit_problems, params_problems, relocated,
 
 LAYERED = 3  # a layered plan, which must answer its stages' load facts and routing candidates
 FORMATS = (2, LAYERED)
-FIXTURE = re.compile(r"(?:[\w.-]+/)*fixtures/[\w-]+(?:[./][\w-]+)*")  # a path under a fixtures folder
+FIXTURE = re.compile(r"(?:[\w.-]+/)*fixtures/[\w-]+(?:[./][\w-]+)*")
 TEST_FILE = re.compile(r"\S+\.py(?=\s|$)")  # a test file a check names, without ::name
 
 
 class Checked(NamedTuple):
-    """A check's problems, the files it rendered, the documents whose quotes it checked, the plan's pick mix and the
-    c items of the held routing candidates its routed outline stages leave open, each with its `stage`."""
+    """quotes names the documents whose quotes were checked; items holds the c items of the held routing candidates the
+    routed outline stages leave open, each with its `stage`."""
 
     problems: list[dict]
     rendered: list[str]
@@ -49,18 +47,18 @@ class Checked(NamedTuple):
 
 
 def check(plan_dir: str, repo: str, docs: dict[str, str | None], outline: bool, scope: str | None) -> Checked:
-    """Check the plan against repo and docs and render it when clean.
-    Raise OSError for a missing plan, unknown phase or unreadable spec or design."""
+    """Renders the phases without errors.
+    Raises OSError for a missing plan, unknown phase or unreadable spec or design."""
     return _checked(plan_dir, repo, docs, {"outline": outline, "scope": scope, "gate": False})
 
 
 def check_outline_phase(plan_dir: str, repo: str, docs: dict[str, str | None], phase: str) -> Checked:
-    """Check plan.json and the selected phase's outline, including load, routing and outcome coverage. No rendering."""
+    """Checks plan.json too. Renders nothing; OSError as check."""
     return _checked(plan_dir, repo, docs, {"outline": False, "scope": phase, "gate": True})
 
 
 def _checked(plan_dir, repo, docs, mode):
-    """check's or, with mode's gate, check_outline_phase's result; mode holds outline and scope."""
+    """mode holds outline, scope and gate, which is true for check_outline_phase."""
     fmt, plan, loaded, raw = _opened(plan_dir, repo, docs)
     scope = mode["scope"]
     if plan and scope is not None and scope not in [ph["phase"] for ph in plan["phases"]]:
@@ -80,7 +78,6 @@ def _checked(plan_dir, repo, docs, mode):
 
 
 def _open_items(stages):
-    """D5: the routed stages' held routing candidates that answer_problems finds open, as c items with their stage."""
     picked = [(sid, s) for sid, s in stages.items() if "step" in s]
     entries = itertools.chain.from_iterable(_open_candidates(sid, s) for sid, s in picked)
     return [{"id": f"{LETTERS['candidate']}{n}", "kind": "candidate", **e} for n, e in enumerate(entries, 1)]
@@ -92,7 +89,7 @@ def _open_candidates(sid, s):
 
 
 def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked:
-    """Check plan.json alone, reading no phase folder and rendering nothing; OSError as check."""
+    """Reads no phase folder and renders nothing; OSError as check."""
     fmt, plan, loaded, raw = _opened(plan_dir, repo, docs)
     if not plan:
         return Checked(loaded, [], sorted(raw))
@@ -125,7 +122,6 @@ def _opened(plan_dir, repo, docs):
 
 
 def _clean(phases, problems):
-    """The numbers of the phases with a phase.json and no error, none when plan.json has an error."""
     errors = [x["file"] for x in problems if x["level"] == "error"]
     if any(f.startswith("plan.json") for f in errors):
         return []
@@ -133,7 +129,7 @@ def _clean(phases, problems):
 
 
 def _plan_format(path):
-    """plan.json's format, 1 when it names none; a current one when it is not a JSON object, for load to report."""
+    """1 when it names none; a current one when it is not a JSON object, for load_checked to report."""
     try:
         data = load_json(path)
     except ValueError:
@@ -142,7 +138,7 @@ def _plan_format(path):
 
 
 def _read_docs(paths):
-    """Each named doc's raw text: the spec's inline code is gone once normalized."""
+    """The raw text, as the spec's inline code is gone once normalized."""
     raw = {}
     for k in [k for k, path in paths.items() if path]:
         try:
@@ -154,8 +150,7 @@ def _read_docs(paths):
 
 
 def _plan_checked(plan_dir, plan, opts):
-    """(the phases, the problems of a loaded plan: its phase and stage files, then the plan's and each stage's and
-    phase's rules)."""
+    """(the phases, each (plan entry, phase.json or None, stages), the problems)."""
     git, outline = opts["git"], opts["outline"]
     repo = git.top
     schemas = (None if outline else schema("phase"), lambda path: _stage_schema(path, opts))
@@ -180,7 +175,6 @@ def _plan_checked(plan_dir, plan, opts):
 
 
 def _stage_schema(path, opts):
-    """The outline schema in outline mode or for a layered plan's stage file holding an outline, else the stage's."""
     return outline_schema() if opts["outline"] or (opts["layered"] and _holds_outline(path)) else schema("stage")
 
 
@@ -190,7 +184,7 @@ def _holds_outline(path):
 
 
 def _brief_of(path):
-    """The stage file's brief, None when it is not a JSON object holding one: load_checked reports it."""
+    """None when the file is not a JSON object holding one: load_checked reports it."""
     try:
         brief = load_json(path).get("brief")
     except (ValueError, AttributeError):
@@ -199,8 +193,8 @@ def _brief_of(path):
 
 
 def _stage_loaded(path, schema, file):
-    """load_checked's result, a brief whose kept entries hold fact named old-format in place of its schema error,
-    unless the stage is done."""
+    """A brief whose kept entries hold fact gives an old-format problem in place of its schema error, unless the stage
+    is done."""
     data, found = load_checked(path, schema, file)
     kept = (_brief_of(path) or {}).get("kept")
     if not (isinstance(kept, list) and any(isinstance(x, dict) and "fact" in x for x in kept)):
@@ -233,7 +227,7 @@ def _load_phase(plan_dir, ph, schemas):
 
 
 def _plan_settings(repo, plan_dir):
-    """({limits, plan_limits, rules: check_rules}, problems); the default limits and no rules when invalid."""
+    """The default limits and no rules when the settings are invalid."""
     try:
         s = load_settings(repo, plan_dir)
         return {"limits": {**LIMITS, **s["limits"]}, "plan_limits": s["plan_limits"], "rules": s["check_rules"]}, []
@@ -243,7 +237,6 @@ def _plan_settings(repo, plan_dir):
 
 
 def _present(repo, plan, stages):
-    """The plan's file and existing paths that exist in repo."""
     plain = [m.group(1) if (m := WHERE.fullmatch(e["path"])) else e["path"] for e in plan["existing"]]
     paths = {f["path"] for _, f in brief_items(stages, "files")} | set(plain)
     return {p for p in paths if os.path.exists(os.path.join(repo, p))}
@@ -255,8 +248,8 @@ def _build(plan_dir):
 
 
 def _with_quotes(plan, found, docs):
-    """found, plan_problems', with the plan's quote problems where plan-check reports them: the outcome sources'
-    after the numbering problems, each decision's departs_from before that decision's departure and ref problems."""
+    """found with the plan's quote problems where plan-check reports them: the outcomes' after the numbering problems,
+    each decision's before its departure and ref problems."""
     numbered = list(itertools.takewhile(lambda x: x["kind"] in ("id", "phase"), found))
     sources = itertools.chain.from_iterable(_quotes(x["id"], x["sources"], docs) for x in plan["outcomes"])
     placed, rest = numbered + list(sources), found[len(numbered):]
@@ -280,12 +273,11 @@ def _plan_code(plan):
 
 
 def _foreign(ctx, phase):
-    """The decision ids phase's file does not define: those of the decisions of other phases only."""
+    """The decision ids phase's file does not define."""
     return {x["id"] for x in ctx["decisions"] if "all" not in x["phases"] and phase not in x["phases"]}
 
 
 def _stage_checked(sid, s, ctx):
-    """Check revisions and live contracts, then apply the checks for the loaded brief's layer."""
     live = stage_status(s) != "done" and ctx["scope"] in (None, s["phase"])
     params = params_problems(s["file"], sid, s["brief"], ctx["git"].top, ctx["limits"]["params"]) if live else []
     revised = revision_problems(sid, s) + params
@@ -320,14 +312,12 @@ def _item_found(sid, s, ctx):
 
 
 def draft_items(plan_dir: str, brief: dict, listed: list[dict], dims: dict, rules: list[dict]) -> list[dict]:
-    """A brief draft's items: the listed ones plus those the draft adds, numbered after them, as the brief gate checks
-    its item_answers against them."""
+    """The listed items, then those the draft adds, numbered after them, so a listed id never changes between the
+    listing and the gate."""
     return listed + _added(listed, listed_items(plan_dir, brief, dims, rules))
 
 
 def _added(listed, draft):
-    """The draft's items whose kind, rule and file no listed item has, numbered after the listed ones of their kind
-    (D1), so a listed id never changes between the listing and the gate."""
     known = {(i["kind"], i["rule"], i["file"]) for i in listed}
     taken = collections.Counter(i["kind"] for i in listed)
     added = []
@@ -342,7 +332,6 @@ def _kinds(found, kinds):
 
 
 def _repo_problems(sid, s, ctx):
-    """Check the live brief's citations, commands, script tests and existing code limits."""
     b, file = s["brief"], s["file"]
     cites = [problem(file, f"{sid}/context/code_read", "cite", msg)
              for msg in (_cite_msg(x, s, ctx["git"]) for x in b["context"]["code_read"]) if msg]
@@ -358,7 +347,6 @@ def _repo_problems(sid, s, ctx):
 
 
 def _unrun_rules(sid, s, rules):
-    """A problem for each check rule matching a file the stage creates or edits whose tests no check runs."""
     b = s["brief"]
     paths = [f["path"] for f in b["files"] if f["action"] != "delete"]
     unrun = [r for r in rules if not any(r["tests"] in cmd for cmd in b["checks"])]
@@ -371,7 +359,7 @@ def _unrun_rules(sid, s, rules):
 
 
 def _unlisted_fixtures(sid, s, ctx):
-    """A fixtures/ path the brief names that no stage lists and the repository lacks: the gate rejects it unlisted."""
+    """The gate rejects a fixture that no stage lists."""
     known = ctx["planned"] | set(ctx["tracked"])
     named = {m for _, text in strings({k: v for k, v in s["brief"].items() if k != "checks"})
              for m in FIXTURE.findall(text)}
@@ -380,7 +368,7 @@ def _unlisted_fixtures(sid, s, ctx):
 
 
 def _cite_msg(x, s, git):
-    """The citation's problem, or None when its shows words are found; the line numbers are only hints."""
+    """None when the shows words are found; the line numbers are only hints."""
     cite, shows = x["where"], x["shows"]
     m = WHERE.fullmatch(cite.strip().strip("`"))
     if not m:
@@ -406,7 +394,7 @@ def _load_problems(sid, s, ctx):
 
 
 def check_phase(plan_dir: str, repo: str, phase: str) -> tuple[int, list[str]]:
-    """The exit and the printed lines of a check of the plan limited to phase."""
+    """(exit, printed lines): exit 1 when the check finds errors, 2 when the plan cannot be read."""
     try:
         checked = check(plan_dir, repo, {"spec": None, "design": None}, False, phase)
     except OSError as e:
@@ -416,7 +404,7 @@ def check_phase(plan_dir: str, repo: str, phase: str) -> tuple[int, list[str]]:
 
 
 def summary(checked: Checked) -> dict:
-    """The summary line plan-check prints after the problems: needs lines count as neither errors nor warnings."""
+    """needs lines count as neither errors nor warnings."""
     levels = [x["level"] for x in checked.problems]
     return {"errors": levels.count("error"), "warnings": levels.count("warning"), "rendered": checked.rendered,
             "quotes_checked": checked.quotes, "picks": checked.picks}
@@ -432,7 +420,7 @@ def phase_bases(git: Git, phases: list[tuple[dict, dict | None, dict]]) -> dict[
 
 
 def with_loads(git: Git, phases: list[tuple[dict, dict, dict]], nums: list[str]) -> list:
-    """The phases, each stage of those in nums with dims, its load dimensions at its phase's base."""
+    """The stages of the phases in nums get dims, their load dimensions at their phase's base."""
     bases = phase_bases(git, phases)
     return [(ph, pj, _with_dims(git, bases[ph["phase"]] or "HEAD", found) if ph["phase"] in nums else found)
             for ph, pj, found in phases]
@@ -443,7 +431,8 @@ def _with_dims(git, base, found):
 
 
 def with_tiers(plan_dir: str, phases: list) -> list:
-    """The phases with picks per offered tool and each routed stage's load facts and candidates."""
+    """Adds picks per offered tool and each routed stage's load facts and candidates; the phases as they are when no
+    tool offers a standard row."""
     rows = _offered(plan_dir)
     if not rows:
         return phases
@@ -468,15 +457,13 @@ def _offered(plan_dir):
 
 
 def listed_items(plan_dir: str, brief: dict, dims: dict, rules: list[dict]) -> list[dict]:
-    """The items of a stage with brief and dims on the rows with_tiers routes on, with the check rules; no k or c item
-    when the plan folder offers no standard row."""
+    """No k or c item when the plan folder offers no standard row."""
     rows = next(iter(_offered(plan_dir).values()), [])
     return stage_items(rows, brief, dims, rules)
 
 
 def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]:
-    """Write phase.md of the phases in nums, each stage of those with dims, then plan.md; the names written,
-    relative to plan_dir."""
+    """The stages of the phases in nums must have dims. Returns the names written, relative to plan_dir."""
     stages = flatten(phases)
     texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
              for ph, pj, found in phases if ph["phase"] in nums}
@@ -488,7 +475,7 @@ def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]
 
 
 def render_plan(plan_dir: str) -> list[str]:
-    """Re-render plan.md and every phase.md from the JSON as it is, without checks; the paths written."""
+    """Renders the JSON as it is, without checks; the paths written."""
     plan, phases = read_plan_files(plan_dir)
     git = Git(plan_dir, Runner())
     top = Git(git.toplevel() or plan_dir, Runner())

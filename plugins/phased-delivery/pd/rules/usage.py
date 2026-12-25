@@ -1,5 +1,3 @@
-"""claude_usage's verdict on the saved status line's usage windows."""
-
 import datetime
 import re
 

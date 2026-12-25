@@ -1,7 +1,4 @@
-"""Stage and phase records: attempts, runs, halts, findings and pinned revisions; the brief hash and stage status.
-
-Each function returns a new document and leaves the one given unchanged; the caller saves it.
-"""
+"""Each function that changes a stage or phase returns a new document; the caller saves it."""
 
 import hashlib
 import json
@@ -9,7 +6,7 @@ import json
 
 def add_attempt(stage: dict, attempt: dict) -> dict:
     """The stage with attempt appended under its brief's revision; n counts the tries of the same kind (fix or
-    build) since the last commit, and an error is n 0, as build-check numbers them."""
+    build) since the last commit, and an error is n 0."""
     old = stage["record"].get("attempts", [])
     same = [x for x in old if x["fix"] == attempt["fix"] and x["result"] != "error" and not x["commit"]]
     n = 0 if attempt["result"] == "error" else len(same) + 1
@@ -18,12 +15,10 @@ def add_attempt(stage: dict, attempt: dict) -> dict:
 
 
 def add_run(phase: dict, run: dict) -> dict:
-    """The phase with a review, prepare or revise run appended to its runs."""
     return _with_record(phase, runs=[*phase["record"].get("runs", []), run])
 
 
 def pin_revision(stage: dict) -> dict:
-    """The stage with its brief's hash stored under its revision, unless one is stored already."""
     revs, rev = stage["record"].get("revisions", {}), str(stage["brief"]["revision"])
     return stage if rev in revs else _with_record(stage, revisions={**revs, rev: brief_hash(stage["brief"])})
 
@@ -39,7 +34,6 @@ def set_halt(phase: dict, halt: dict | None, now: str) -> dict:
 
 
 def set_findings(phase: dict, entries: list[dict]) -> dict:
-    """The phase with entries as its review findings record."""
     return {**phase, "record": {**phase["record"], "findings": entries}}
 
 

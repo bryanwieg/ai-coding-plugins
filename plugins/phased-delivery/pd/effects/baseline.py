@@ -1,5 +1,3 @@
-"""The baseline of a model call: the repository and the plan folder as they were before it, to compare and put back."""
-
 import hashlib
 import os
 import shutil
@@ -18,8 +16,7 @@ FAILURES = (OSError, RuntimeError, ValueError)
 
 
 class BaselineError(RuntimeError):
-    """A baseline that could not be taken, compared or put back: the paths concerned, and the folder of the copies
-    kept for them, None when none is kept."""
+    """paths are those concerned; backup is the folder of the copies kept for them, None when none is kept."""
 
     def __init__(self, message: str, paths: list[str], backup: str | None):
         super().__init__(message)
@@ -47,12 +44,11 @@ class Baseline:
             raise BaselineError(f"no baseline: {_line(e)}", getattr(e, "paths", []), None) from e
 
     def changed(self) -> list[str]:
-        """The paths that differ from the baseline."""
         with self._reported("cannot compare with the baseline"):
             return self._differing()
 
     def restore(self, paths: list[str] | None = None) -> None:
-        """Put paths back as the baseline has them and verify them; None: every changed path."""
+        """Verifies the paths afterwards; None: every changed path."""
         with self._reported("restore failed"):
             wanted = None if paths is None else {p.rstrip("/") for p in paths}
             errors = self._put(self._among(wanted))
@@ -63,13 +59,12 @@ class Baseline:
                 raise BaselineError(f"not restored: {', '.join(left)} ({'; '.join(errors)})", left, None)
 
     def close(self) -> None:
-        """Remove the private copies."""
+        """Keeps the copies when changed or restore has failed."""
         if self.backup and not self.keep:
             shutil.rmtree(self.backup)
 
     @contextmanager
     def _reported(self, what: str) -> Iterator[None]:
-        """Any failure inside keeps the copies and raises a BaselineError naming their folder."""
         try:
             yield
         except FAILURES as e:
@@ -103,7 +98,6 @@ class Baseline:
         return is_cache(path) or any(_within(self._full(path), folder) for folder in self.skipped)
 
     def _seen(self, index: dict) -> set[str]:
-        """The paths of index, the untracked ones and the plan's files, the skipped left out."""
         plan = [os.path.relpath(f, self.top) for f in _walk(self.plan)]
         return {p for p in (*index, *self.git.untracked(), *plan) if not self._skips(p)}
 
@@ -117,7 +111,7 @@ class Baseline:
             return
         full, to = self._full(path), self._copy_of(path)
         os.makedirs(os.path.dirname(to), exist_ok=True)
-        shutil.copyfile(full, to, follow_symlinks=False)  # a link is copied as a link
+        shutil.copyfile(full, to, follow_symlinks=False)
         self.modes[path] = stat.S_IMODE(os.lstat(full).st_mode)
 
     def _copy_staged(self):
@@ -154,7 +148,7 @@ class Baseline:
         return [p for p in self._differing() if wanted is None or p in wanted]
 
     def _put(self, paths: list[str]) -> list[str]:
-        """Put the files of paths back, then their index entries; each failure's message."""
+        """Each failure's message."""
         errors = []
         # removals first: what the call made may stand where a captured path goes
         for path in sorted(paths, key=lambda p: self.files.get(p, ABSENT) != ABSENT):
@@ -184,7 +178,6 @@ class Baseline:
             self._write(path, want)
 
     def _holds(self, folder: str) -> bool:
-        """Whether a file that was there when the call began lies under folder."""
         there = self.ignored | {p for p, state in self.files.items() if state != ABSENT}
         return any(p.startswith(folder + "/") for p in there)
 
@@ -281,7 +274,7 @@ def _line(error: Exception) -> str:
 
 
 def _walk(folder: str) -> Iterator[str]:
-    """The files and links under folder, git's own folders left out; a folder that cannot be listed raises."""
+    """A folder that cannot be listed raises, unless it is gone."""
     if os.path.realpath(folder) != folder:  # replaced by a link: what it points to is not the plan
         return
     for root, folders, files in os.walk(folder, onerror=_unlisted):

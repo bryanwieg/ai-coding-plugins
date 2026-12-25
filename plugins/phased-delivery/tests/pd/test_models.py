@@ -1,6 +1,3 @@
-"""Models runs claude -p on the fake clock: its log following, default permissions and a session's budget and
-totals."""
-
 import json
 
 import pytest
@@ -53,7 +50,6 @@ def test_logs_followed_once_a_tick(tmp_path):
 
 
 def test_empty_permissions_default(tmp_path, monkeypatch):
-    # a CLAUDE_BUILD_PERMISSIONS that is set but empty falls back to the default too
     monkeypatch.setenv("CLAUDE_BUILD_PERMISSIONS", "")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     _, runner, _, _ = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")])

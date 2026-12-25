@@ -1,5 +1,3 @@
-"""What a stage's check commands and Python sources say by their text alone."""
-
 import ast
 import itertools
 import posixpath

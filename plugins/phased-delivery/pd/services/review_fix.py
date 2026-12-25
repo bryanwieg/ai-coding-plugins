@@ -1,6 +1,3 @@
-"""The review, fix and finish actions of the driver: review passes and their recorded findings, fixes up the ladder,
-the reviser for what a fix cannot reach, the suite and the settling of what is left open."""
-
 import itertools
 import json
 import os
@@ -27,15 +24,15 @@ from pd.services.run_context import (Halt, changed, file_owners, gated, mark_lef
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
          ("tests", 1): "review-tests.json"}
-LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name (D5)
+LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "tests", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
-_FIRST = {"up": 0, "high": [], "tried": [], "patch": None, "stopped": False, "outside": [], "named": None}  # a fix's first try: no step up, no try before it
+_FIRST = {"up": 0, "high": [], "tried": [], "patch": None, "stopped": False, "outside": [], "named": None}  # a fix's first try
 
 
 def carry(ctx, action) -> dict:
-    """Carry out a review, fix or finish action: review {found}, fix {restart}, finish's suite {failed} and settle
-    {asked, gap}, its finish {}. Raises Halt."""
+    """A review gives {found}, a fix {restart}, finish's suite {failed}, its settle {asked, gap} and its finish {}.
+    Raises Halt."""
     if action.kind == "review":
         return _review(ctx, action.args["round"], action.args["passes"])
     if action.kind == "fix":
@@ -43,10 +40,8 @@ def carry(ctx, action) -> dict:
     return {"suite": suite_after_fixes, "settle": _settle, "finish": _finish}[action.args["step"]](ctx, action.args)
 
 
-# ---- review
-
 def _review(ctx, rnd, passes):
-    """Run round rnd of the passes not yet written and record their findings: {found: {(pass, round, index): f}}."""
+    """{found: {(pass, round, index): finding}}; a pass whose review file is written is not run again."""
     stages = read_stages(ctx)
     names = {p: NAMES[(p, rnd)] for p in passes}
     if "conformance" in names and unanswered(os.path.join(ctx.pdir, names["conformance"]), _new_files(ctx)):
@@ -76,7 +71,8 @@ def _review(ctx, rnd, passes):
 
 
 def _pass(ctx, stages, kind, rnd, standard=None):
-    """One review pass; a premium call stopped at its cap reruns once on the standard review pick."""
+    """A premium call stopped at its cap reruns once on the standard review pick; standard is then the tool it ran
+    on."""
     name = NAMES[(kind, rnd)]
     path = os.path.join(ctx.pdir, name)
     if kind == "tests" or (kind != "conformance" and rnd == 2):
@@ -107,7 +103,7 @@ def _pass(ctx, stages, kind, rnd, standard=None):
 
 
 def _invalid(ctx, ask, res):
-    """Why an exit-0 call's review does not stand: the protected paths it changed, else its report's problems."""
+    """Why an exit-0 call's review does not stand; empty when it does, and for any other exit."""
     if res["exit"]:
         return ""
     if res["protected"]:
@@ -125,8 +121,7 @@ def _new_files(ctx):
 
 
 def _review_call(ctx, ask, pair):
-    """One review call, charged: its result, its review file written from an exit-0 report, but not of a call that
-    changed a protected path; a call that failed to run halts."""
+    """Writes the review file, but not of a call that changed a protected path; a call that failed to run halts."""
     res = call(ctx, ask, pair)
     if not res["exit"] and not res["protected"]:
         keep_handoff(ctx, res)
@@ -138,7 +133,7 @@ def _review_call(ctx, ask, pair):
 
 
 def _conformance(ctx, stages, steps):
-    """(lines, pair) of the conformance pass: the suite runs (or is reused) first; review, or top for the hardest."""
+    """(lines, pair); the suite runs first, unless a passing run is reused."""
     suite = review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
@@ -158,7 +153,6 @@ def _conformance(ctx, stages, steps):
 
 
 def _practice(ctx, stages, rnd):
-    """The input lines of the structure pass's round rnd."""
     mine, unmeasured = structure_measured(ctx, stages, phase_record(ctx), plan_rel(ctx))
     listed = [finding_line(f) for f in mine]
     return [f"- Round: {rnd}", "- Measured:" + ("" if listed else " none"), *listed,
@@ -166,8 +160,8 @@ def _practice(ctx, stages, rnd):
 
 
 def _checked(ctx, key, old):
-    """The findings of the pass key, its (kind, round), checked; only the driver writes `by`, so a conformance file
-    or a new one has none. A fix may delete a file, so answers are checked only until the findings are recorded."""
+    """Halts on an invalid file. Only the driver writes `by`, so a conformance file or a new one has none. A fix may
+    delete a file, so answers are checked only until the findings are recorded."""
     kind, rnd = key
     name = NAMES[key]
     path = os.path.join(ctx.pdir, name)
@@ -186,8 +180,7 @@ def _recorded(old, kind, rnd):
 
 
 def _driver_findings(ctx, reviewed):
-    """The structure pass's measured findings as review findings by the decision table, ordered by file, line and
-    kind; a reviewed mismeasured or plan-gap entry drops one."""
+    """A reviewed mismeasured or plan-gap entry drops the measured finding at its place."""
     stages = read_stages(ctx)
     wrong = {(f["file"], f["line"], f.get("kind")) for f in reviewed if f["action"] in ("mismeasured", "plan-gap")}
     measured = structure_measured(ctx, stages, phase_record(ctx), plan_rel(ctx))[0]
@@ -206,15 +199,12 @@ def _driver_findings(ctx, reviewed):
 
 
 def table_action(m):
-    """The decision table's action: high, medium, growth and low on edited code are fixed."""
     return "note" if m["level"] == "low" and m["kind"] != "growth" and not m["edited"] else "fix"
 
 
-# ---- fix
-
 def _fix(ctx, args):
-    """Carry out the fix plan of args' round and found a step at a time, planning again after each, as an earlier fix
-    may resolve a later stage's measured finding: {restart: the stage a finding's revision reopened, or None}."""
+    """{restart: the stage a finding's revision reopened, or None}. Plans again after each step, as an earlier fix may
+    resolve a later stage's measured finding."""
     while True:
         status = {review.entry_key(x): x["status"] for x in phase_record(ctx).get("findings", [])}
         still = {k: f for k, f in args["found"].items() if status.get(k) == "open"}
@@ -232,8 +222,8 @@ def _fix(ctx, args):
 
 
 def _fix_step(ctx, step, args, led=review.AS_PLANNED):
-    """One step of the fix plan of args' round and found, LED the (verdict, what, named) a fix gave it, then the steps
-    it leads to, each placing its own halt; the stage the first revision reopened, or None."""
+    """led is the (verdict, what, named) the fix before this step gave. Returns the stage the first revision reopened,
+    or None."""
     sid, keys, found, rnd = step.stage, step.keys, args["found"], args["round"]
     named = ", ".join(f"{p} {i}" for p, _, i in keys)
     if step.action == "fixed":
@@ -265,7 +255,7 @@ def _fix_step(ctx, step, args, led=review.AS_PLANNED):
 
 
 def _note_removed(ctx, sid, key, base):
-    """Note each test the committed fix removed from its outside test files in key's pass and round, never measured."""
+    """Adds a note to the review file of key for each test the committed fix removed from its outside test files."""
     attempts = read_stages(ctx)[sid]["record"].get("attempts") or [{}]
     paths = attempts[-1].get("tests_outside", [])
     notes = [{"type": "test", "severity": "should-fix", "stage": sid, "file": t["file"], "line": 0, "action": "note",
@@ -280,14 +270,14 @@ def _note_removed(ctx, sid, key, base):
 
 
 def _plan_gap(ctx, steps, found):
-    """Ask the findings of steps' plan-gap steps and halt plan-gap: only a plan change can settle a removed contract."""
+    """Halts plan-gap: only a plan change can settle a removed contract."""
     keys = list(itertools.chain.from_iterable(s.keys for s in steps if s.action == "plan-gap"))
     _mark(ctx, keys, "asked")
     raise Halt("plan-gap", "\n".join(review.describe(found[k], "asked") for k in keys)).at("fix", steps[0].stage)
 
 
 def _ladder(ctx, fix):
-    """Try the fix, then on as after_fix says: the follow_ups it leads to, [] once committed."""
+    """The follow-ups the fix leads to, [] once committed."""
     stages, at = read_stages(ctx), _FIRST
     while True:
         why, at = _fix_try(ctx, fix, at)
@@ -315,7 +305,6 @@ def _ladder(ctx, fix):
 
 
 def _prompt(ctx, fix, at):
-    """The prompt inputs of the fix's next try, after at."""
     return prompt_inputs(call_inputs(ctx, fix["stage"], "fix", _fix_lines(fix["found"], at)), "fix", fix["stage"])[0]
 
 
@@ -324,8 +313,8 @@ def _same(pair, other):
 
 
 def _rung(ctx, fix, at):
-    """The next step up the ladder above the last try at whose pair the stage may try, or None when the ladder is
-    used up: a ladder moved fewer steps than asked repeats its last pair."""
+    """The next step up at whose pair the stage may try, or None when the ladder is used up: a ladder moved fewer steps
+    than asked repeats its last pair."""
     sid, up, below = fix["stage"], at["up"] + 1, at["pair"]
     inputs = _prompt(ctx, fix, at)
     while True:
@@ -339,9 +328,7 @@ def _rung(ctx, fix, at):
 
 
 def _fix_try(ctx, fix, at):
-    """One fix build of the stage for its findings, committed, at: its step up and the last try's high findings,
-    recorded attempt and failed.patch. (why it failed or '', at with this try's own and its pair); a failed or rejected
-    one keeps its diff and is undone."""
+    """(why it failed or '', at for the next try). A failed or rejected try keeps its diff and is undone."""
     sid, found = fix["stage"], fix["found"]
     extra = _fix_lines(found, at)
     prepared = call_inputs(ctx, sid, "fix", extra)
@@ -372,14 +359,12 @@ def _fix_try(ctx, fix, at):
 
 
 def _fix_pair(ctx, fix, up, inputs):
-    """The pair a fix of the stage with the prompt inputs takes at step up, from the stage's stage_pairs row."""
     sid, pins = fix["stage"], ctx.settings.get("stage_pairs", {})
     steps = {"up": up, **({"pinned": pins[sid]} if sid in pins else {})}
     return stage_pair(ctx, sid, read_stages(ctx)[sid], inputs, steps, fix["found"])
 
 
 def _fix_lines(found, at):
-    """The findings, then why the last try failed and its diff, from at."""
     listed = [f"  - `{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
               f"    - Action: {f['action']}" for f in found]
     return ["- Findings:", *listed, *previous_lines(at["high"], at["tried"]),
@@ -399,7 +384,8 @@ def _commit(ctx, sid):
 
 
 def _unfixed(ctx, sid, keys, lines, named=None):
-    """The reviser for findings no fix resolved, once per phase: the reopened stage; else noted, waived on NAMED confirmed."""
+    """The reopened stage; None when the findings are noted instead. named is the plan decision the fixer gave, None
+    without one: when the reviser confirms it, the findings are waived."""
     verdict, passes = review.after_unfixed(phase_record(ctx), keys)
     if verdict == "noted":
         say(f"fix {sid}: failed, the review was restarted once already: noted")
@@ -421,7 +407,7 @@ def _unfixed(ctx, sid, keys, lines, named=None):
 
 
 def _revise(ctx, sid, listed):
-    """Run the reviser for the stage's listed problem and check the phase: (its word, its decision_confirmed)."""
+    """(the reviser's word, its decision_confirmed); halts when it escalates or the plan check fails."""
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
     ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
     report = _reviser(ctx, ask, route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"}))
@@ -435,12 +421,12 @@ def _revise(ctx, sid, listed):
 
 
 def revise(ctx, ask: dict, pair: dict) -> tuple[str | None, str]:
-    """The reviser's call for ask on pair as review.reviser_answer gives it; Halt build-error when the call fails."""
+    """The answer as review.reviser_answer gives it; Halt build-error when the call fails."""
     return review.reviser_answer(_reviser(ctx, ask, pair))
 
 
 def _reviser(ctx, ask, pair):
-    """The reviser's report for ask on pair, recorded as ask's what; {result: None} for none."""
+    """{result: None} when the call left no report; Halt build-error when it fails."""
     res = call(ctx, ask, pair)
     keep_handoff(ctx, res)
     if res["exit"] not in (0, 8):
@@ -461,10 +447,8 @@ def shelve(ctx, passes) -> None:
     _save_findings(ctx, [x for x in phase_record(ctx).get("findings", []) if review.entry_key(x)[0] not in passes])
 
 
-# ---- finish
-
 def _settle(ctx, args):
-    """Note what a practice pass's round 2 left open, as no round 3 follows; ask the rest: {asked, gap}."""
+    """{asked, gap}. What a pass of args' again left open is noted, not asked, as no round 3 follows."""
     marks = [x for x in phase_record(ctx).get("findings", []) if x["status"] == "open"]
     again = args.get("again", [])
     _mark(ctx, [review.entry_key(x) for x in marks if review.entry_key(x)[0] in again], "noted")
@@ -482,15 +466,13 @@ def _finish(ctx, _args):
     return {}
 
 
-# ---- shared
-
 def _ask(label, kind, sid, extra, what):
     return {"label": label, "kind": kind, "sid": sid, "extra": extra, "keep_briefs": False, "what": what,
             "flags": {}}
 
 
 def _mark(ctx, keys, status):
-    """Give the findings at keys a new status in phase.json's record; None, for the fix steps that end here."""
+    """Returns None, for the fix steps that end here."""
     entries = phase_record(ctx).get("findings", [])
     _save_findings(ctx, [{**x, "status": status} if review.entry_key(x) in keys else x for x in entries])
 

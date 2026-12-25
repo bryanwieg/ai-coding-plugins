@@ -1,4 +1,3 @@
-"""The gate of a revise's finding answers and the step that follows a reviewer's check of them."""
 import json
 from types import SimpleNamespace
 
@@ -16,7 +15,7 @@ def answer(kind, entries=(), line=""):
     return {"id": "AR1", "answer": kind, "entries": list(entries), "line": line, "why": "w"}
 
 
-GATE_ROWS = [  # case, findings, answers, changed, opened, the gate's problem msgs
+GATE_ROWS = [
     ("settled", [NOW], [answer("changed", ["D1"])], ["D1"], ["app/views.py", "app/other.py"], []),
     ("no answer", [NOW], [], ["D1"], ["app/views.py", "app/other.py"], ["AR1: has no answer"]),
     ("entry unchanged", [NOW], [answer("changed", ["D9"])], ["D1"], ["app/views.py", "app/other.py"],
@@ -42,7 +41,6 @@ def test_revise_gate_names_each_finding_left_unanswered(findings, answers, chang
 
 
 def after_check(kind, verdict, session):
-    """The action after an accepted architecture check of an answer of `kind` that gave `verdict`."""
     revised = ran("plan", "accepted", revise={"review": "architecture", "session": session},
                   answers=[answer(kind, ["D1"], "a.py:1")])
     runs = [ran("plan", "accepted"), ran("architecture", "accepted", findings=[NOW]), revised]
@@ -54,7 +52,7 @@ def after_check(kind, verdict, session):
     return act
 
 
-CHECKED = [  # answer kind, verdict, revise session, the next action's kind and its fresh flag
+CHECKED = [
     ("changed", "resolved", "author", ("outline", None)),
     ("disputed", "withdrawn", "author", ("outline", None)),
     ("changed", "not resolved", "author", ("revise", True)),

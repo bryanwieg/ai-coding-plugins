@@ -109,7 +109,6 @@ EXITS = {"accepted": 0, "failed": 1, "stopped": 3, "error": 4, "blocked": 6}
 
 
 def gate_of(a):
-    """The gate of a's phase, in the repository holding a.repo (the current directory without --repo)."""
     runner = Runner()
     found = runner.run(["git", "rev-parse", "--show-toplevel"], getattr(a, "repo", "."))
     if found.code:

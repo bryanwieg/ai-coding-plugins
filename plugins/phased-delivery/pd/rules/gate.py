@@ -1,6 +1,3 @@
-"""The gate's decisions: which changed paths fall outside a stage, an attempt's result, whether a pair may
-try a stage again, the premium spend, whether a builder's checks may be reused and which stage made a commit.
-Pure functions of records and paths."""
 import ast
 import itertools
 import re
@@ -13,7 +10,6 @@ TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def[ \t]+(test_\w+)|^func[ \t]+(T
 
 
 def is_cache(path: str) -> bool:
-    """Whether path is a Python or pytest cache file, which neither the gate nor the baseline counts as a change."""
     parts = path.split("/")
     return "__pycache__" in parts or ".pytest_cache" in parts or path.endswith(".pyc")
 
@@ -23,8 +19,8 @@ def _in_dir(path: str, directory: str) -> bool:
 
 
 def scope(changed: list[str], brief: dict, fix: bool, fix_tests: list[str], plan_rel: str) -> tuple[list[str], list[str]]:
-    """(outside, tests_outside): the changed paths the stage may not touch, and the test paths among them
-    a fix with fix_tests, the test paths it may change outside brief, takes instead; caches and the plan folder at plan_rel are never outside."""
+    """(outside, tests_outside): the changed paths the stage may not touch, and those outside the brief that a fix may
+    change because fix_tests lists them; caches and the plan folder at plan_rel are in neither."""
     allowed = {f["path"] for f in brief["files"]}
     outside = [p for p in changed if p not in allowed and not is_cache(p) and not _in_dir(p, plan_rel)]
     tests = [p for p in outside if p in fix_tests] if fix and fix_tests else []
@@ -46,7 +42,6 @@ def _defined(texts):
 
 
 def _selectors(path, text):
-    """The selectors of the test functions path's text defines; none for Python that does not parse."""
     if not path.endswith(".py"):
         return [f"{path}::{a or b}" for a, b in TEST_DEF.findall(text)]
     try:
@@ -58,13 +53,11 @@ def _selectors(path, text):
 
 
 def outside_folder(cases: dict, folder: str) -> dict:
-    """cases, by selector, without the tests under folder."""
     return {sel: held for sel, held in cases.items() if not _in_dir(sel, folder)}
 
 
 def call_cases(old: dict[str, list[str]], new: dict[str, list[str]], plan_rel: str) -> dict[str, int]:
-    """Selector to the number of cases a call added, from the counts before and after it; the plan folder at plan_rel
-    left out."""
+    """Selector to the number of cases a call added; the plan folder at plan_rel is left out."""
     grown = added_cases(outside_folder(old, plan_rel), outside_folder(new, plan_rel))
     return {sel: now - was for sel, (was, now) in grown.items()}
 
@@ -87,8 +80,7 @@ def barred(kind: str | None, changed: list[str], refused: str) -> str:
 
 def verdict(exit: int, checks: list[dict], measured: list[dict], outside: list[str],
             barred: str = "") -> tuple[str, str]:
-    """(result, why) of an attempt: stopped on build exit 8, error on another non-zero exit, failed on
-    outside paths, barred's why when not empty, a failed check or a high measured finding, else accepted."""
+    """(result, why) of an attempt; barred is the why of the function barred, empty when nothing is."""
     return next((result, why) for hit, result, why in (
         (exit == 8, "stopped", "budget reached"),
         (exit != 0, "error", f"build exit {exit}"),

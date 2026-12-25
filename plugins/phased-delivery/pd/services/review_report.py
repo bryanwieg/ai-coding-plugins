@@ -1,6 +1,3 @@
-"""The review file the driver writes from a conformance or structure pass's checked report, the findings it waives, its
-problems, and the measured findings the structure pass rules on."""
-
 import itertools
 import json
 import os
@@ -20,8 +17,7 @@ STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  
 
 
 def write_review(path: str, report: dict) -> None:
-    """Write the review file at path: the report's findings, each without `by` or a null optional field, its
-    verdict, and its new_files as given."""
+    """Leaves out `by`, which only the driver writes, and null optional fields."""
     findings = [{k: v for k, v in f.items() if k != "by" and not (k in OPTIONAL and v is None)}
                 for f in report["findings"]]
     answers = {k: report[k] for k in ("new_files",) if k in report}
@@ -29,8 +25,8 @@ def write_review(path: str, report: dict) -> None:
 
 
 def waive(at: list, waived: dict) -> None:
-    """Keep waived, the {decision, why} the reviser confirmed, in the findings at, each (its review file's path, its
-    index)."""
+    """at lists the findings, each (its review file's path, its index); waived is the {decision, why} the reviser
+    confirmed."""
     for path in dict.fromkeys(p for p, _ in at):
         doc = read_review(path)
         findings = [{**f, "waived": waived} if (path, i) in at else f for i, f in enumerate(doc["findings"])]
@@ -52,20 +48,18 @@ def carried_notes(pdir: str, name: str, fs: list) -> list[dict]:
 
 
 def report_problems(path: str) -> str:
-    """The written review file's problems as `<where>: <msg>; ...`, "" for none."""
+    """As `<where>: <msg>; ...`, "" for none; ValueError for a missing file."""
     return "; ".join(f"{p['where']}: {p['msg']}" for p in review_problems(path))
 
 
 def new_code_files(git: Git, base: str, plan_rel: str) -> list[str]:
-    """The repo-relative code files the commits since base added, a renamed file's new path too, less those under
-    plan_rel."""
+    """Repo-relative, a renamed file's new path too, less those under plan_rel."""
     added = git.output("diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", base, "HEAD").split("\0")
     return [p for p in scope(added, {"files": []}, False, [], plan_rel)[0] if p and is_code(p)]
 
 
 def unanswered(path: str, files: list[str]) -> bool:
-    """Whether the review file at path has no new_files answer for one of files; False for no file, and for one with
-    other faults than its answers, which report_problems gives."""
+    """False also for a missing file, and for one with other faults than its answers, which report_problems gives."""
     if not os.path.isfile(path) or any(not p["where"].startswith("/new_files") for p in review_problems(path)):
         return False
     named = _named(_answers(load_json(path)))
@@ -73,9 +67,8 @@ def unanswered(path: str, files: list[str]) -> bool:
 
 
 def new_file_problems(path: str, repo: str, files: list[str], saved: bool = False) -> str:
-    """The problems of the review file's new_files answers for files, as report_problems gives them, "" for none.
-    The file's findings must be valid. saved: the review may predate commits that removed a file it answered for, so
-    an answer for a file no longer in repo is no problem."""
+    """As report_problems gives them. The file's findings must be valid. saved: the review may predate commits that
+    removed a file it answered for, so an answer for a file no longer in repo is no problem."""
     doc = load_json(path)
     answers = _answers(doc)
     named = _named(answers)
@@ -97,7 +90,6 @@ def _named(answers):
 
 
 def _answer_problem(answer, repo, findings):
-    """What a new_files answer lacks for its verdict, "" for nothing."""
     if validate(answer, schema("review")["properties"]["new_files"]["items"]):
         return "the answer does not match its schema"
     file, closest, index = answer["file"], answer["closest_file"], answer["finding"]
@@ -114,7 +106,7 @@ def _answer_problem(answer, repo, findings):
 
 
 def _other_file(repo, file, closest):
-    """Whether closest names a file of repo, relative to it and links followed, other than file."""
+    """closest is relative to repo, and must stay inside it with links followed."""
     full, root = os.path.join(repo, closest), os.path.realpath(repo)
     if os.path.isabs(closest) or not os.path.isfile(full):
         return False
@@ -123,8 +115,8 @@ def _other_file(repo, file, closest):
 
 
 def structure_measured(ctx, stages: dict, rec: dict, plan_rel: str) -> tuple[list[dict], list[str]]:
-    """(findings of the structure pass's kinds, paths not measured): the phase's brief files measured from the
-    start_commit of rec, its record, less rec's preexisting ones and those under plan_rel."""
+    """(findings of the structure pass's kinds, paths not measured). rec is the phase's record; its preexisting files
+    and those under plan_rel are left out."""
     inside = plan_rel + "/"
     briefs = [s["brief"] for s in stages.values()]
     files = itertools.chain.from_iterable(b["files"] for b in briefs)
@@ -141,7 +133,7 @@ def structure_measured(ctx, stages: dict, rec: dict, plan_rel: str) -> tuple[lis
 
 
 def review_problems(path):
-    """One review file's problems: its schema, then the practice finding rules the schema cannot state."""
+    """ValueError for a missing file. The practice rules, which the schema cannot state, are checked once it passes."""
     label = os.path.basename(path)
     if not os.path.isfile(path):
         raise ValueError(f"missing {path}")
@@ -156,7 +148,6 @@ def review_problems(path):
 
 
 def _practice_problems(label, i, f):
-    """A practice finding's problems: its type's kind, a level, and high only as blocking."""
     kinds = PRACTICE_KINDS.get(f["type"], set())
     broken = [(kinds and f.get("kind") not in kinds, f"kind {f.get('kind')!r} is not one of {sorted(kinds)}"),
               (kinds and "level" not in f, f"a {f['type']} finding needs a level"),

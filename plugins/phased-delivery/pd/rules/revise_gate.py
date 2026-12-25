@@ -1,11 +1,3 @@
-"""The gate of a revise after a review: each now finding answered by its id, by changed entries or a cited line,
-with the finding's repository files opened.
-
-FITS pairs each kind of answer with the reviewer check's verdicts for it.
-
-Pure: no file, process or clock access; pd.services reads the plan's entries and the step's tool uses.
-"""
-
 import shlex
 from os.path import normpath
 
@@ -13,7 +5,6 @@ FITS = {"changed": ("resolved", "not resolved"), "disputed": ("withdrawn", "uphe
 
 
 def first_verdicts(verdicts: list[dict]) -> dict:
-    """{finding id: the check's first verdict for it}."""
     return {v["id"]: v for v in reversed(verdicts)}
 
 

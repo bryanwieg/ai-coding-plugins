@@ -1,11 +1,3 @@
-"""Reader discovery: the tracked test files that import what a phase changes, listed as `reader` items to answer.
-
-The `plan readers` are plan.json's `readers`: the listed reader items, each an `item` with its `phase`, written by
-run_plan after a plan call, ids kept by (phase, file). `reader_answers` holds an `item answer` per reader, an
-`affected` one naming the item's own file; the plan output requires it, unlike `readers`. Only `check_plan` checks
-them. An `affected` file absent from its phase's `files` is added as `edit`, `under 30`.
-"""
-
 import itertools
 
 from pd.data.plan import is_test
@@ -24,7 +16,6 @@ def plan_readers(top: str, tracked: list[str], plan: dict) -> list[dict]:
 
 
 def _phase_hits(ph, imports):
-    """{evidence, rule, file, phase} of each test file importing one of the phase's non-test files."""
     paths = {f["path"] for f in ph.get("files", []) if not is_test(f["path"])}
     return [{"evidence": f"{t} imports {', '.join(sorted(paths & got))}", "rule": "imports", "file": t,
              "phase": ph["phase"]} for t, got in imports.items() if paths & got]

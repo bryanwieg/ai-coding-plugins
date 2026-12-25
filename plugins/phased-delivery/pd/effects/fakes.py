@@ -1,5 +1,3 @@
-"""Fakes of the effects for tests: a clock that moves only when told and scripted commands."""
-
 import math
 from typing import NamedTuple
 
@@ -7,8 +5,6 @@ from pd.effects.system import Clock, Completed, Proc, Runner
 
 
 class FakeClock(Clock):
-    """Time that starts at start and moves only by advance or sleep."""
-
     def __init__(self, start: float = 0.0):
         self.t = start
 
@@ -32,8 +28,6 @@ class Spawn(NamedTuple):
 
 
 class FakeProc(Proc):
-    """A process that prints its script's lines; each silence yields None per tick and advances the clock."""
-
     def __init__(self, clock: FakeClock, script: Spawn):
         self.clock = clock
         self.script = script
@@ -60,10 +54,7 @@ class FakeProc(Proc):
 
 
 class FakeRunner(Runner):
-    """Each run gives the next scripted Completed and each spawn the next scripted Spawn, in script order.
-
-    calls records every command as (cmd, cwd, env, stdin).
-    """
+    """Each run gives the next scripted Completed and each spawn the next scripted Spawn, in script order."""
 
     def __init__(self, clock: FakeClock, script: list):
         self.clock = clock

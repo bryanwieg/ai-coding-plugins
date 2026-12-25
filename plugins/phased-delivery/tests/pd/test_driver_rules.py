@@ -30,7 +30,7 @@ def did(kind, sid=None, run=None, **outcome):
     return {"kind": kind, "stage": sid, "run": run or {}, **outcome}
 
 
-STEPS = [  # case, state, (kind, stage, the args expected among the action's)
+STEPS = [
     ("resume_after_halt: an attempted phase resumes its build", state(last=did("prepare", step="start")),
      ("build", "01.2", {"fix": False, "up": 0, "down": 0, "shelve": True})),
     ("prepare_only_when_unresolved: an open assumption",
@@ -56,7 +56,7 @@ def test_step_table(given, expected):
     assert (kind, sid, {k: args.get(k) for k in expected[2]}) == expected
 
 
-VERDICTS = [  # case, exit, stalls before, background, refused, verdict
+VERDICTS = [
     ("stalled_call_is_undone_and_run_again", 7, 0, False, None, "rerun"),
     ("second_stall_halts", 7, 1, False, None, "stalled"),
     ("background_stall_halts_at_once", 10, 0, True, None, "stalled"),

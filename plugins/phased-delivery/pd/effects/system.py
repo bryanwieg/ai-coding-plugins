@@ -1,5 +1,3 @@
-"""Runner, Clock, Git and Tee: the process, time, git and stderr effects, as the system gives them."""
-
 import os
 import select
 import shutil
@@ -23,8 +21,6 @@ class Completed(NamedTuple):
 
 
 class Clock:
-    """Wall time, monotonic time and waiting."""
-
     def now(self) -> float:
         """Epoch seconds."""
         return time.time()
@@ -82,7 +78,6 @@ class Proc:
         self.popen.wait()
 
     def wait(self) -> int:
-        """The exit status."""
         return self.popen.wait()
 
 
@@ -103,20 +98,18 @@ def _group_live(popen: subprocess.Popen) -> bool:
 
 
 class Runner:
-    """Runs commands; a spawned process waits on clock."""
-
     def __init__(self, clock: Clock | None = None):
         self.clock = clock or Clock()
 
     def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
             timeout: float | None = None) -> Completed:
-        """Run cmd in cwd to its end and give its exit status and output; env, when given, is the whole environment."""
+        """env, when given, is the whole environment."""
         r = subprocess.run(cmd, cwd=cwd, env=env, input=stdin, check=False, capture_output=True, text=True,
                            timeout=timeout)
         return Completed(r.returncode, r.stdout, r.stderr)
 
     def spawn(self, cmd: list[str], cwd: str, env: dict | None, stdin: str | None) -> Proc:
-        """Start cmd in cwd in its own process group, its output and errors read together as they come."""
+        """The process gets its own process group; its output and errors are read together as they come."""
         # stdin from a file, so a child that reads it late never blocks the writer
         with tempfile.TemporaryFile() as given:
             given.write((stdin or "").encode())
@@ -127,21 +120,18 @@ class Runner:
 
 
 class Git:
-    """The git repository at top, through runner."""
-
     def __init__(self, top: str, runner: Runner):
         self.top = os.path.abspath(top)
         self.runner = runner
 
     def output(self, *args: str, stdin: str | None = None) -> str:
-        """Git's output for args; a failure raises naming the command and git's message."""
+        """A failure raises RuntimeError naming the command and git's message."""
         r = self.runner.run(["git", "-C", self.top, *args], self.top, stdin=stdin)
         if r.code:
             raise RuntimeError(f"git {' '.join(args)}: {(r.err + r.out).strip()}")
         return r.out
 
     def head(self) -> str:
-        """The commit HEAD names."""
         return self.output("rev-parse", "HEAD").strip()
 
     def head_state(self) -> tuple[str, ...]:
@@ -154,7 +144,6 @@ class Git:
         return os.path.join(self.top, self.output("rev-parse", "--git-common-dir").strip())
 
     def index_file(self) -> str:
-        """The index file of this worktree."""
         return os.path.join(self.top, self.output("rev-parse", "--git-path", "index").strip())
 
     def untracked(self, *options: str) -> list[str]:
@@ -288,8 +277,6 @@ class Git:
 
 
 class Tee:
-    """stderr that also appends to the work folder's feed.log."""
-
     def __init__(self, stream, log):
         self.stream, self.log = stream, log
 

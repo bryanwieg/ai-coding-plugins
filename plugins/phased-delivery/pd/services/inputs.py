@@ -1,5 +1,3 @@
-"""The inputs of each model call: the items inlined in the prompt and the reference text for context.md."""
-
 import glob
 import itertools
 import os
@@ -46,7 +44,6 @@ def _sourced(name, source, lines):
 
 
 def _items(*groups):
-    """The items of (name, source, lines) groups, one item a line, in order."""
     return list(itertools.chain.from_iterable(_sourced(*g) for g in groups))
 
 
@@ -102,8 +99,6 @@ def _revise(ctx, sid, extra):
 
 
 def _review(ctx, kind, extra):
-    """The conformance review gets the phase's phase.md and the handoffs, and no Helpers or Headroom; the structure
-    pass no handoffs: each gets what its guide uses."""
     rec = phase_record(ctx)
     head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), _diff(rec))
     instructions = ("instructions", "project instructions", [ctx.instructions])
@@ -132,7 +127,6 @@ def _diff(rec):
 
 
 def _split(ctx, sid):
-    """The stage's inline packet and pack, and context.md's Decisions and Notes sections, as split_inputs gives them."""
     phase = sid.split(".")[0]
     plan = read_plan(ctx.plan_dir)
     base = phase_record(ctx)["start_commit"]
@@ -148,13 +142,11 @@ def _split(ctx, sid):
 
 
 def _notes(entry, ph):
-    """The phase's notes, each led by its phase number."""
     return [f"Phase {entry['phase']}: {n}" for n in ph.phase["brief"]["notes"]]
 
 
 def _phase_pack(ctx, review):
-    """The context pack of the phase's stages (pack's review: None, or the sections a review leaves out) and its diff
-    since the phase's start commit."""
+    """review is pack's: None, or the sections a review leaves out."""
     sids = list(read_stages(ctx))
     return ctx.planning.pack(ctx.plan_dir, sids, ctx.top, phase_record(ctx)["start_commit"], review=review)
 
@@ -186,7 +178,6 @@ def _call_order(path):
 
 
 def _call_files(works):
-    """The handoff.json of every call folder in works that has one, in call order."""
     found = itertools.chain.from_iterable(glob.glob(os.path.join(glob.escape(w), "*", "handoff.json")) for w in works)
     return sorted(found, key=_call_order)
 
@@ -197,13 +188,11 @@ def _run_folders(ctx, phase_dir):
 
 
 def conventions_line(top: str) -> list[str]:
-    """The Conventions input line naming top's CONVENTIONS.md when that file exists, else none."""
     path = os.path.join(top, "CONVENTIONS.md")
     return [f"- Conventions: `{path}`"] if os.path.exists(path) else []
 
 
 def changed_tests_lines(ctx, base):
-    """The conformance input line of the existing tests the phase changed or removed since base, nested, or none."""
     paths = [p for p in ctx.git.changed_since(base) if is_test(p)]
     found = ctx.gate.measurer.changed_tests(ctx.top, base, paths)
     return render.nested("Tests the phase changed or removed", found,
@@ -211,9 +200,6 @@ def changed_tests_lines(ctx, base):
 
 
 def _test_writer(ctx, sid, extra):
-    """The test writer's items: the phase's outcomes, brief lines and diff, the test command, places_left, the
-    existing tests of the phase's changed code, the Conventions line and, in a resumed call, the driver's send-back
-    problems or the reviewer's cuts; no context sections."""
     del sid
     pj = load_json(os.path.join(ctx.pdir, "phase.json"))
     brief = pj["brief"]
@@ -251,8 +237,6 @@ def _existing_tests(ctx, base):
 
 
 def _outcomes(ctx):
-    """The outcomes group: the plan outcomes whose phase is this phase, then the test files its tests stages wrote
-    and the outcomes they cover."""
     number = phase_number(ctx)
     outcomes = [x for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"] if x.get("phase") == number]
     files, covered = stage_tests(read_stages(ctx))
@@ -268,8 +252,6 @@ def _brief_lines(brief):
 
 
 def _test_reviewer(ctx, sid, extra):
-    """The test reviewer's items: the phase's outcomes and brief lines, the phase and test patch files written in the
-    run's work folder, the writer's report, its new tests and the existing tests the writer's commit did not create."""
     del sid, extra
     pj = load_json(os.path.join(ctx.pdir, "phase.json"))
     rec = pj["record"]
@@ -291,22 +273,18 @@ def _test_reviewer(ctx, sid, extra):
 
 
 def _phase_patch(ctx, rec):
-    """test-review-phase.patch's path: the diff since start_commit of the changed non-test paths outside the plan
-    folder, the caches, CONVENTIONS.md and the preexisting paths."""
     paths = [p for p in _changed_paths(ctx, rec["start_commit"], rec["preexisting"]) if not is_test(p)]
     return _saved(ctx, "test-review-phase.patch", ctx.git.patch(rec["start_commit"], paths))
 
 
 def _changed_paths(ctx, base, preexisting):
-    """The paths changed since base outside the plan folder, the caches, CONVENTIONS.md and the preexisting paths."""
     kept = {*preexisting, "CONVENTIONS.md"}
     inside = scope(ctx.git.changed_since(base), {"files": []}, False, [], plan_rel(ctx))[0]
     return [p for p in inside if p not in kept]
 
 
 def _tests_patch(ctx, commit):
-    """(test-review-tests.patch's path, the test files commit created): the diff from commit's parent of the test files
-    changed since it; empty with no commit."""
+    """(the patch file's path, the test files commit created); the patch is empty with no commit."""
     parent = f"{commit}^"
     paths = [p for p in ctx.git.changed_since(parent) if is_test(p)] if commit else []
     created = {p for p in paths if ctx.git.show(parent, p) is None}
@@ -335,7 +313,6 @@ def _curator_check(ctx, sid, paths):
 
 
 def _saved(ctx, name, text):
-    """The path of name in the run's work folder, text written to it."""
     path = os.path.join(ctx.work, name)
     with open(path, "w") as f:
         f.write(text)

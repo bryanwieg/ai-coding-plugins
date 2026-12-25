@@ -1,4 +1,3 @@
-"""The build call's inputs for a stage: the Re-check line names the concerns that hold for the stage's brief."""
 import json
 import subprocess
 from types import SimpleNamespace
@@ -38,8 +37,7 @@ def test_build_inputs_name_the_concerns_to_recheck(tmp_path, monkeypatch, retire
 
 
 def test_one_build_try_reads_the_repository_once(tmp_path):
-    """The Re-check line and the routing's concerns, on separate Git objects of one repository, list the tree at the
-    start commit at most once and run no grep twice."""
+    """The Re-check line and the routing share their reads though each has a Git object of its own."""
     seen = []
 
     class Recording(Runner):

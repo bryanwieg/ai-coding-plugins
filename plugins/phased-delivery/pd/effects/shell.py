@@ -1,5 +1,3 @@
-"""Read shell commands without executing them."""
-
 import glob
 import os
 import re

@@ -35,7 +35,6 @@ def no_usage_screen(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_claude_sign_in(monkeypatch):
-    # no in-process test runs the real `claude auth status`; a test of the reading takes the real one from the fixture
     from pd.effects import usage
     real = usage.claude_sign_in
     monkeypatch.setattr(usage, "claude_sign_in", lambda: None)
@@ -44,7 +43,6 @@ def no_claude_sign_in(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_codex_reading(monkeypatch):
-    # no in-process test runs the real `codex`; a test of the reading takes the real one from the fixture
     from pd.effects import usage
     real = usage.codex_reading
     monkeypatch.setattr(usage, "codex_reading", lambda now: (None, {}))
@@ -54,7 +52,8 @@ def no_codex_reading(monkeypatch):
 @pytest.fixture(params=["at-limit", "off"])
 def only_codex(request, monkeypatch, tmp_path, no_usage_screen, no_claude_sign_in):
     """Claude is at its limit or switched off, and a fake codex is on PATH. Call the result with a repository and its
-    plan folder to offer both tools there; it returns the models table of table's rows and the plugin's Codex rows."""
+    plan folder to offer both tools there; it commits the offer and returns the path of
+    a models table with claude_table's rows and the plugin's Codex rows."""
     from pd.cli import select_models
     from pd.effects import usage
     monkeypatch.delenv("AI_CODEX", raising=False)
@@ -106,7 +105,7 @@ def claude_first(monkeypatch, only_codex):
 
 
 def refused_for_usage(**step):
-    """A fake claude step of a call Claude refuses for usage, its window resetting in an hour."""
+    """step's fields as a fake-claude.sh step that Claude refuses for usage."""
     info = {"status": "rejected", "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": time.time() + 3600}}}
     return {**step, "exit": 1, "events": [{"type": "rate_limit_event", "rate_limit_info": info}]}
 

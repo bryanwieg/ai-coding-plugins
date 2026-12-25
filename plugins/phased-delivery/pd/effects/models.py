@@ -1,6 +1,3 @@
-"""Models: one headless claude -p or codex exec call, its stream followed into the call folder and stopped by the
-watchdog."""
-
 import json
 import os
 import re
@@ -30,7 +27,7 @@ UUID_FORM = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 
 
 class CallResult(NamedTuple):
-    """A call's outcome; a value the call did not give is UNKNOWN, as today's records hold it."""
+    """A value the call did not give is UNKNOWN."""
     exit: int
     tokens: int | str
     cost: float | str
@@ -48,7 +45,6 @@ class CallResult(NamedTuple):
 
 
 class _Step(NamedTuple):
-    """A call's session flags and budget, and for a session step what its session.json records."""
     mode: str | None  # None for a call with no session
     id: str | None  # None for a fork until its stream names the new session
     parent: str | None
@@ -59,8 +55,6 @@ class _Step(NamedTuple):
 
 
 class Models:
-    """Runs claude -p through runner in the repository repo, timed by clock; say tells the user of a warning."""
-
     def __init__(self, runner: Runner, clock: Clock, repo: str):
         self.runner = runner
         self.clock = clock
@@ -71,17 +65,15 @@ class Models:
 
     def call(self, agent: str, inputs: list[str], reference: str | None, pair: dict, folder: str,
              limits: dict) -> CallResult:
-        """Run one call of agent, a key of AGENTS, with its guide and shared-guidance files as the system prompt and the
-        input lines, at pair's model, effort and cap_usd;
-        pair's json_schema, when given, is the output's --json-schema and its tools the call's tools; pair's deny_reads,
-        when given, are absolute folder paths, glob characters allowed, that the call may not read; its deny_files,
-        when given, absolute file paths, glob characters allowed, that the call may not read.
-        pair's session, when given, is {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}.
-        pair's tool "codex" runs codex exec instead, at pair's prices (price_in, price_cached_in, price_out) and
-        with no dollar cap, the denied paths said in its prompt and those it reached in its result; a resumed or
-        forked codex call's usage is its own, less the continued step's totals.
+        """agent is a key of AGENTS. pair holds model, effort and cap_usd, and may hold:
+        - json_schema, the output's, and tools, the call's;
+        - deny_reads and deny_files, the absolute folder and file paths, glob characters allowed, that the call may not
+          read; a codex call is told them in its prompt, and its result names those it reached;
+        - session, {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}; the result's usage is
+          the call's own, less the continued step's totals;
+        - tool "codex", which runs codex exec at pair's prices (price_in, price_cached_in, price_out) with no dollar cap.
 
-        folder exists and receives today's call files; reference, when given, is kept there as context.md.
+        folder exists and receives the call's files; reference, when given, is kept there as context.md.
         limits maps each watchdog state and "hung" to its seconds without progress (pd.rules.watchdog).
         """
         given = write_inputs(folder, inputs, reference)
@@ -120,7 +112,7 @@ class Models:
         return outcome._replace(cache=cache, **stream_reads.measures(self.repo, folder))
 
     def _codex(self, pair: dict, folder: str, limits: dict) -> CallResult:
-        """call's codex exec run of pair, its prompt read from folder/prompt.md; a refusal exits codex.REFUSED."""
+        """A call Codex refuses exits codex.REFUSED."""
         step = _step(pair.get("session"), pair["cap_usd"])  # call has refused a session step it cannot read
         mode = codex.sandbox()
         if mode not in codex.SANDBOXES:
@@ -185,7 +177,6 @@ def _read(path: str) -> dict:
 
 
 def _system_text(agent: str) -> str:
-    """The text of agent's guide, then of each of its shared-guidance files in order."""
     guide, shared = AGENTS[agent]
     texts = []
     for path in (guide, *shared):
@@ -195,8 +186,6 @@ def _system_text(agent: str) -> str:
 
 
 def _settings_json(settings: dict, deny_reads, deny_files) -> str:
-    """settings as --settings JSON, with a Read deny rule for each folder of deny_reads, then one for each path of
-    deny_files."""
     if not (deny_reads or deny_files):
         return json.dumps(settings)
     denied = [f"Read(//{folder.lstrip('/')}/**)" for folder in deny_reads]
@@ -223,10 +212,8 @@ def plugin_settings(say) -> dict:
 
 
 def _child_env(folder: str, say, config: str | None) -> dict:
-    """claude's environment: each Bash-tool command logged to folder/commands/NN.log through shell-log.sh; the
-    plugin's entrypoint label always; CLAUDE_CONFIG_DIR at config when it is set. The prompt cache lifetime is
-    the caller's: a call's turns come seconds apart, and the 1-hour cache bills an API key's writes at 2x the
-    input rate against 1.25x."""
+    """The caller sets the prompt cache lifetime: a call's turns come seconds apart, and the 1-hour cache bills an API
+    key's writes at 2x the input rate against 1.25x."""
     own = {"CLAUDE_CONFIG_DIR": config} if config else {}
     base = {**os.environ, **ENTRYPOINT, **own, "PYTHONDONTWRITEBYTECODE": "1"}
     if "CLAUDE_CODE_SHELL_PREFIX" in os.environ:
@@ -238,7 +225,7 @@ def _child_env(folder: str, say, config: str | None) -> dict:
 
 
 def _heartbeat(say) -> int:
-    """CLAUDE_BUILD_HEARTBEAT: the seconds between progress.log's waiting lines."""
+    """The seconds between progress.log's waiting lines."""
     value = os.environ.get("CLAUDE_BUILD_HEARTBEAT", "30")
     if value.isascii() and value.isdigit() and int(value) > 0:
         return int(value)
@@ -255,13 +242,13 @@ def _follow(proc: Proc, folder: str, watcher: Watch, step: _Step | None = None) 
     try:
         for line in proc.lines(watcher.tick):
             event = stream.take(line) if line is not None else None
-            if event is not None:  # a stderr line is no progress, as in claude-stream.py
+            if event is not None:  # a stderr line is no progress
                 watcher.heard(event)
             why = watcher.check()
             stream.note(*watcher.drain())
             if why:
                 break
-        if not why:  # as claude-stream.py follows on the stream's last line, after a check's once-a-tick follow
+        if not why:
             watcher.last_follow()
             stream.note(*watcher.drain())
         stalled = (why, watcher.text(why)) if why else None  # before the stops below end the open commands
@@ -279,7 +266,6 @@ def _remove(path: str) -> None:
 
 
 def _stalled(folder: str, why: str, text: str) -> CallResult:
-    """A stalled call's outcome: stalled, stall.md and an empty report.md written, its usage UNKNOWN."""
     write(os.path.join(folder, "stalled"), "")
     write(os.path.join(folder, "stall.md"), text)
     write(os.path.join(folder, "report.md"), "")
@@ -287,7 +273,6 @@ def _stalled(folder: str, why: str, text: str) -> CallResult:
 
 
 def _result(status: int, results: list, folder: str) -> CallResult:
-    """The call's outcome from its last result event, its report written; beyond_pack and test_runs UNKNOWN."""
     found = results[-1] if results else {}
     tokens, output = _tokens(found)
     cost, api_ms, text = found.get("total_cost_usd"), found.get("duration_api_ms"), found.get("result")
@@ -301,7 +286,7 @@ def _result(status: int, results: list, folder: str) -> CallResult:
 
 def _step(session: dict | None, cap: float) -> _Step | None:
     """The call's session step from pair's session key; None when a resume or fork's after folder holds no
-    session.json with an id in UUID form. An unusable steps or total counts as unknown (decision D10)."""
+    session.json with an id in UUID form. An unusable steps or total counts as unknown."""
     if not session:
         return _Step(None, None, None, 0, {}, ["--no-session-persistence"], str(cap))
     if session["mode"] == "new":
@@ -323,7 +308,7 @@ def _step(session: dict | None, cap: float) -> _Step | None:
 
 def _own(step: _Step, outcome: CallResult, found: dict) -> tuple:
     """(the step's own outcome and session id, its session.json record): the result event found's cumulative
-    totals less the previous step's, a total unknown on either side unknown (decision D3)."""
+    totals less the previous step's, a total unknown on either side unknown."""
     cost = found.get("total_cost_usd")
     totals = {"tokens": outcome.tokens, "output_tokens": outcome.output_tokens, "cache_read": outcome.cache_read,
               "cache_write": outcome.cache_write, "cost": cost if codex.number(cost) else UNKNOWN,
@@ -347,17 +332,14 @@ def _tokens(result: dict) -> tuple:
 
 
 def _cache_read(result: dict) -> int | str:
-    """The cache read tokens of every model, counted as _tokens counts."""
     return _counted(result, ("cacheReadInputTokens",), ("cache_read_input_tokens",))
 
 
 def _cache_write(result: dict) -> int | str:
-    """The cache creation tokens of every model, counted as _tokens counts."""
     return _counted(result, ("cacheCreationInputTokens",), ("cache_creation_input_tokens",))
 
 
 def _counted(result: dict, model_keys: tuple, usage_keys: tuple) -> int | str:
-    """The keys summed over the modelUsage rows, else usage's usage_keys, else UNKNOWN."""
     models, usage = result.get("modelUsage"), result.get("usage")
     if isinstance(models, dict) and models:
         return sum(_total(m, model_keys) for m in models.values() if isinstance(m, dict))
@@ -390,7 +372,6 @@ def _tool_line(block: dict) -> str:
 
 
 def progress(event: dict, step: _Step | None = None) -> list[str]:
-    """The condensed progress.log lines for one stream event."""
     kind = event.get("type")
     if kind == "result":
         cost = event.get("total_cost_usd")
@@ -431,8 +412,6 @@ def live(event: dict, prefix: str) -> list[tuple]:
 
 
 class _Stream:
-    """The call folder's stream files, each line written as it arrives."""
-
     def __init__(self, folder: str, step: _Step | None = None):
         # held open for the call and shut by close()
         self.files = {name: open(os.path.join(folder, name), "w", encoding="utf-8")  # noqa: SIM115

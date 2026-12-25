@@ -1,5 +1,3 @@
-"""The session hook's check of a git commit before Git runs it."""
-
 import glob
 import os
 import re
@@ -52,8 +50,6 @@ QUIET = ("-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c
 
 
 class _QuietRunner(Runner):
-    """runner, with QUIET's settings for each git command."""
-
     def __init__(self, runner: Runner):
         super().__init__(runner.clock)
         self.runner = runner
@@ -281,7 +277,6 @@ def _literal(word: Word) -> str:
 
 
 def _add_args(texts: list[str]) -> list[str]:
-    """The arguments of git add, checked."""
     try:
         options, paths = gnu_getopt(texts, ADD_SHORT, ADD_LONG.split())
     except GetoptError as error:
@@ -290,7 +285,6 @@ def _add_args(texts: list[str]) -> list[str]:
 
 
 def _commit_args(texts: list[str]) -> list[str]:
-    """The arguments of git commit, checked and unsigned."""
     try:
         options, paths = gnu_getopt(texts, SHORT, LONG.split())
     except GetoptError as error:

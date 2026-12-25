@@ -1,12 +1,8 @@
-"""The context pack text from its sections, under its cap."""
-
 OMITTED = ["omitted (over the cap)"]
 
 
 def render_pack(sections: dict, kept: list, left: list, definitions: list[str] | None) -> str:
-    """The pack text from its sections: not_found, helpers, headroom, design, the stages built earlier,
-    changes and plan changes; helpers,
-    headroom or definitions None are left out with their heading."""
+    """helpers, headroom or definitions None are left out with their heading."""
     left_out = [f"- `{w}`" for w in left] or ["none"]
     design = [t for t, _ in sections["design"]] or ["none"]
     excerpts = [t for t, _ in kept] or ["none"]

@@ -1,6 +1,3 @@
-"""The practice settings' linters at the stage gate: pd.measure on a change to a committed temporary repository, with
-a fake linter first on PATH."""
-
 import json
 import os
 import subprocess
@@ -24,7 +21,6 @@ def write(root, texts):
 
 
 def committed(root, base, linters, build):
-    """A repository under root of one commit holding base, a registry of linters and docs/plan/build.json build."""
     write(root, {".phased-delivery/helpers.json": json.dumps({"linters": linters}), "docs/plan/plan.json": "{}",
                  "docs/plan/build.json": json.dumps(build), **base})
     for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "base"]):

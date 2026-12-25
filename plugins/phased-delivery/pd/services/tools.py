@@ -1,5 +1,3 @@
-"""The tool availability readings shared within a run."""
-
 import math
 import os
 import shlex

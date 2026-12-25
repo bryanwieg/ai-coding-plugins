@@ -1,5 +1,3 @@
-"""A driver model call, its inputs and retries, the plan-files guard, and a try's kept record, patch and handoff."""
-
 import contextlib
 import os
 import re
@@ -123,8 +121,8 @@ def _session(pair, result, folder):
 
 
 def fork_ask(ctx, sid: str, pair: dict) -> dict:
-    """A fix's ask session (D8): a fork of the stage's last accepted build when pair's tool, model and effort are that
-    build's and its session file is found, else none."""
+    """A fork of the stage's last accepted build when pair's tool, model and effort are that build's and its session
+    file is found, else empty."""
     builds = [x for x in read_stages(ctx)[sid]["record"].get("attempts", [])
               if not x["fix"] and x["result"] == "accepted"]
     last = (builds or [{}])[-1]
@@ -135,9 +133,8 @@ def fork_ask(ctx, sid: str, pair: dict) -> dict:
 
 
 def _reported(ask, result, folder):
-    """The call's report fields: a schema kind's exit-0 output checked where it enters, report.json and report.md
-    written for an accepted one, exit 1 and the stderr line naming report.json otherwise; no report for any other
-    kind or a call cut short. Faults in new_files are the review's to answer: it calls again, told them."""
+    """Writes report.json and report.md for an output that passes its schema; a call cut short has no report. Faults in
+    new_files are the review's to answer: it calls again, told them."""
     if ask["kind"] not in SCHEMA_KINDS or result.exit != 0:
         return {"report": None}
     output = result.structured
@@ -183,7 +180,7 @@ def _tries(ctx, job):
                                                        **timed, **_counts(result)}, job["flags"])
         _stall_halt(job, verdict, stalls - earlier)
         stalls += 1
-        os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
+        os.rename(folder, f"{folder}.stalled-{stalls}")
 
 
 def _baselined(ctx, job):
@@ -254,7 +251,7 @@ def _moved_job(ctx, job, refusal):
 
 
 def _one(ctx, job):
-    """One try of the call, its progress.log followed into the feed: (CallResult, {started, seconds, before})."""
+    """(CallResult, {started, seconds, before}) of one try."""
     label, pair, folder = _feed_label(ctx, job), job["pair"], job["folder"]
     print(f"{label} {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log",
           file=sys.stderr, flush=True)
@@ -267,15 +264,12 @@ def _one(ctx, job):
 
 
 def _feed_label(ctx, job):
-    """The call's feed label: its recorded label, scoped to its stage or else the run's phase unless the label holds
-    the scope already."""
     scope = job["sid"] or phase_number(ctx)
     held = scope in job["label"].split("-")
     return feed_label(job["label"], None if held else scope, job["pair"]["model"], job["pair"]["effort"])
 
 
 def _save_inputs(ctx, job, started):
-    """Write the try's inputs.json: the record with the call's metadata and the sizes of its parts."""
     folder, pair, reference = job["folder"], job["pair"], job["reference"]
     # write_inputs' text is inputs.md's whole content; Models.call writes the same files again
     prompt = write_inputs(folder, job["inputs"], reference)
@@ -298,7 +292,7 @@ def _stall_halt(job, verdict, stalls):
 
 
 def call_limits() -> dict:
-    """Seconds without progress per watchdog state, from claude-build.sh's variables and their defaults."""
+    """Seconds without progress per watchdog state."""
     stall = float(os.environ.get("CLAUDE_BUILD_STALL", "300"))
     task = float(os.environ.get("CLAUDE_BUILD_TASK_STALL", "1800"))
     # CLAUDE_BUILD_BASH_MAX is a test hook: Claude Code's own command timeout, 600 s at most
@@ -308,8 +302,7 @@ def call_limits() -> dict:
 
 @contextlib.contextmanager
 def following(label, folder):
-    """Follow the call folder's progress.log into the feed, each line after the feed label label, while the block
-    runs, then to the file's end."""
+    """Follow the call folder's progress.log into the feed while the block runs, then to the file's end."""
     done = threading.Event()
     watcher = threading.Thread(target=_follow, args=(label, os.path.join(folder, "progress.log"), done), daemon=True)
     watcher.start()
@@ -321,8 +314,6 @@ def following(label, folder):
 
 
 def _follow(label, path, done):
-    """Print the call's progress.log lines to stderr as they are written, until done is set and the file is read
-    to its end."""
     while not os.path.exists(path):
         if done.wait(0.5) and not os.path.exists(path):
             return
@@ -355,7 +346,6 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
         if what not in RUNS and "load" in pair else None, session=res.get("session"), split=pair.get("split"),
         before=res.get("before"), role=flags.get("role"), **{k: res.get(k) for k in COUNTS})
-    # a build's or fix's try says when its checks start; a review, prepare or revise run has none
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
     logged = gated("record", ctx.gate.record, args, on_checks)
     if what not in RUNS:
@@ -367,8 +357,6 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
 
 
 def _report_why(report):
-    """A gate record's why from a checked report: a review's verdict and blocking count, a test writer's counts, a test
-    reviewer's verdict counts, else its reason or result."""
     if "verdict" in report:
         blocking = sum(f["severity"] == "blocking" for f in report["findings"])
         return f"{report['verdict']}, {blocking} blocking"
@@ -394,9 +382,8 @@ def keep_patch(ctx, folder: str, paths: list[str]) -> str | None:
 
 
 def keep_handoff(ctx, res: dict, failed: bool = False) -> None:
-    """Keep the call's handoff as handoff.json in its folder: every line of the folder's report.json handoff with
-    its writer's metadata from inputs.json; a call without a report, or with an empty list, keeps none. The
-    50-line cut applies when later inputs are rendered."""
+    """A call without a report, or with an empty handoff, keeps none. The 50-line cut applies when later inputs are
+    rendered."""
     path = os.path.join(res["folder"], "report.json")
     # the folder's report, not res's: a committed try's res carries only its folder
     section = load_json(path)["handoff"] if os.path.exists(path) else None
@@ -405,8 +392,7 @@ def keep_handoff(ctx, res: dict, failed: bool = False) -> None:
 
 
 def _save_handoff(ctx, folder, kept):
-    """Write folder's handoff.json: kept's failed flag and lines with the call's metadata; the phase is the run's,
-    as a --work folder may lie outside the plan's runs."""
+    """The phase is the run's, as a --work folder may lie outside the plan's runs."""
     meta = load_json(os.path.join(folder, "inputs.json"))["call"]
     save_json(os.path.join(folder, "handoff.json"), {
         "folder": os.path.relpath(folder, ctx.plan_dir), "label": meta["label"], "phase": phase_number(ctx),
@@ -414,7 +400,6 @@ def _save_handoff(ctx, folder, kept):
 
 
 def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found=None) -> dict:
-    """Route the stage's build or fix and keep the load computed from its brief and inputs."""
     attempts = read_stages(ctx)[sid]["record"].get("attempts", [])
     held = run_tool(attempts[-1]) if attempts else None
     text = "\n".join(inputs)
@@ -425,7 +410,6 @@ def stage_pair(ctx, sid: str, stage: dict, inputs: list[str], steps: dict, found
 
 
 def prepare_needs(ctx) -> dict:
-    """The highest of each need of the phase's stages at its start commit, as the conformance review computes them."""
     base = phase_record(ctx)["start_commit"]
     return highest([needs(dimensions(s["brief"], ctx.git, base, by_driver(s))) for s in read_stages(ctx).values()])
 
@@ -472,7 +456,7 @@ def _preference(ctx, role, pin):
 
 def _unmarked(ctx):
     """Take brief_by off every stage of the phase for a model call that may rewrite briefs: {path: the brief
-    that held it}. This happens before the call and not after it (D10): the reviser runs plan-check on the
+    that held it}. This happens before the call and not after it: the reviser runs plan-check on the
     phase during its call, and with the mark still on disk that check would judge a rewritten brief as the driver's
     and disagree with the driver's check after the call."""
     marked = {}
@@ -485,7 +469,6 @@ def _unmarked(ctx):
 
 
 def _remarked(marked):
-    """Put brief_by back on each stage of marked whose brief the call left as it was."""
     for path, brief in marked.items():
         stage = plan_doc(path)
         if stage is not None and stage.get("brief") == brief:

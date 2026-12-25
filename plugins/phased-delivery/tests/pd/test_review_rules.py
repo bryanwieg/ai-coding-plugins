@@ -29,7 +29,7 @@ def fixing(found=(LIMIT,), tries=0, moved=False, sid="01.1", outside=()):
             "tries": tries, "routed": True, "moved": moved, "outside": list(outside)}
 
 
-ROWS = [  # case, the decision, what it decides
+ROWS = [
     ("one_fix_call_per_stage",
      lambda: fix_plan({("conformance", 1, 0): finding(), ("conformance", 1, 1): finding(line=2)}, STAGES, None,
                       set(), "docs/plan"),

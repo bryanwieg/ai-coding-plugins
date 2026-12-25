@@ -1,5 +1,3 @@
-"""Tool choice by availability, preference and usage, with the feed lines that explain it."""
-
 from __future__ import annotations
 
 import datetime
@@ -12,7 +10,7 @@ if TYPE_CHECKING:
     from pd.services.tools import ToolStatus
 
 TOOLS = ("claude-code", "codex")
-TOOL_COMMANDS = dict(zip(TOOLS, ("claude", "codex")))  # the command that runs each tool
+TOOL_COMMANDS = dict(zip(TOOLS, ("claude", "codex")))
 LENGTHS = {"five_hour": 5 * 3600, "seven_day": 7 * 86400}
 
 

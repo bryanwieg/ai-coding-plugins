@@ -1,11 +1,8 @@
-"""models.md: the table's fingerprint, then for each tool the pick of each role and the table rows it offers."""
-
 from pd.rules.load import NEEDS
 
 
 def render_models(fingerprint: str, tools: dict) -> str:
-    """The models.md text: the head with the table's fingerprint, then a section for each tool in tools
-    ({tool: (its offered rows, its picks by role {label: (row, why)})})."""
+    """tools is {tool: (its offered rows, its picks by role {label: (row, why)})}."""
     lines = [
         "# Models",
         "",

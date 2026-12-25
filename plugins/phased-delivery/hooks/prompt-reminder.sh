@@ -1,7 +1,5 @@
 #!/bin/sh
-# UserPromptSubmit: when the prompt asks to plan, build or change something,
-# remind the agent which phased-delivery skill applies. Silent otherwise. The
-# skill's capped estimate sends small changes back to direct work, so a broad
+# The skill's capped estimate sends small changes back to direct work, so a broad
 # match costs one estimate, not a plan.
 
 # Take only the JSON "prompt" string, up to its closing unescaped quote, so

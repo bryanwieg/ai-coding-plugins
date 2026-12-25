@@ -1,4 +1,3 @@
-"""The checks of one stage or phase file, and the problem every check reports."""
 import itertools
 import re
 
@@ -16,7 +15,7 @@ NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.]\d)")  # 10 but not 100 or 
 
 
 def problem(file: str, where: str, kind: str, msg: str) -> dict:
-    """A problem as plan-check prints it; a kind in WARNINGS is a warning, any other an error."""
+    """A kind in WARNINGS is a warning, any other an error."""
     return {"file": file, "where": where, "kind": kind, "msg": msg,
             "level": "warning" if kind in WARNINGS else "error"}
 
@@ -63,7 +62,7 @@ def _unit_tests(sid, file, b):
     # a test the stage writes or turns on that no check runs passes the gate unseen; only pytest checks name
     # their tests, so checks through another runner or a project script are not judged
     pytest = [cmd for cmd in b["checks"] if "pytest" in cmd]
-    # a tests stage's test that passes only after integration is run by that integration stage's checks (D6)
+    # a tests stage's test that passes only after integration is run by that integration stage's checks
     after = {u["test"] for u in b.get("unrun_tests", [])
              if b.get("kind") == "tests" and u["reason"] == "passes_after_integration"}
     unrun = [problem(file, sid, "tests", f"{t['test']} ({t['action']}) is run by none of the checks")
@@ -129,14 +128,12 @@ def standalone_problems(file: str, where: str, data: object, ids: set[str]) -> l
 
 
 def phase_problems(file: str, brief: dict, ids: set[str]) -> list[dict]:
-    """The problems of a phase file's brief."""
     counts = [(k, len(re.findall(r"[.!?](?:\s|$)", brief[k]))) for k in ("before", "after")]
     return [*standalone_problems(file, "", brief, ids),
             *[problem(file, k, "length", f"{k} has {n} sentences > {SENTENCES_MAX}") for k, n in counts if n > SENTENCES_MAX]]
 
 
 def revision_problems(sid: str, s: dict) -> list[dict]:
-    """The problems of a brief changed since its revision was built."""
     revs, rev = s["record"].get("revisions", {}), s["brief"]["revision"]
     bad = [n for n in revs if not n.isdecimal()]
     msgs = [f"stage {sid}: revisions keys {bad} are not revision numbers"] if bad else []
@@ -148,7 +145,6 @@ def revision_problems(sid: str, s: dict) -> list[dict]:
 
 
 def spec_number_problems(spec: str, stages: dict, outline: bool) -> list[dict]:
-    """A warning for each number of the spec's tables or inline code that no brief holds."""
     if outline:  # an outline's briefs hold no behaviour, tests or done_when yet
         return []
     cells = [line for line in spec.splitlines() if line.lstrip().startswith("|")]

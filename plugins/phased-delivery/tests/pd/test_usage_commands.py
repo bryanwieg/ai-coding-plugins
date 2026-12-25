@@ -1,5 +1,3 @@
-"""The exits of pd.cli.usage_gate and pd.cli.claude_usage on saved usage readings, and the model rows
-pd.cli.stage_stats reports for a range of commits; each command's main run in this process."""
 import datetime
 import json
 import os
@@ -22,7 +20,6 @@ def window(used, resets_in):
 
 @pytest.fixture
 def save(tmp_path, monkeypatch):
-    """Writes the status line's claude-usage.json holding the given windows, as if written `age` seconds ago."""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
 
     def write(age=0, **windows):
@@ -33,7 +30,6 @@ def save(tmp_path, monkeypatch):
 
 
 def stream(tmp_path, used):
-    """A call's stream whose rate-limit event, written now, reports the weekly window used percent used."""
     event = {"type": "rate_limit_event", "written_at": datetime.datetime.now(datetime.UTC).isoformat(),
              "rate_limit_info": {"unifiedWindows": {"seven_day": {"utilization": used / 100,
                                                                   "resetsAt": time.time() + DAY}}}}
@@ -42,7 +38,6 @@ def stream(tmp_path, used):
     return str(path)
 
 
-# saved windows (None: no file), the newer stream's weekly percent (None: no stream), usage_gate's exit
 GATE = [
     ("no reading", None, None, 3),
     ("a live window at the limit", {"five_hour": (95, HOUR)}, None, 5),
@@ -59,7 +54,6 @@ def test_usage_gate_exit(tmp_path, save, saved, streamed, code):
     assert usage_gate.main(streams) == code
 
 
-# saved windows, claude_usage's exit: 0 on pace, 1 ahead of pace, 2 nearly out, 3 no data
 PACE = [
     ("on pace", {"five_hour": (10, HOUR)}, 0),
     ("a week 60% used a day in is ahead", {"five_hour": (10, HOUR), "seven_day": (60, 6 * DAY)}, 1),
@@ -93,7 +87,6 @@ def git(repo, *args):
 
 @pytest.fixture
 def stats(tmp_path, monkeypatch, capsys):
-    """Runs stage_stats in a repository of COMMITS: (exit, {model: its row's cells by column}, stderr)."""
     git(tmp_path, "init", "-q")
     for subject, *trailers in COMMITS:
         git(tmp_path, "commit", "-q", "--allow-empty", "-m", subject, "-m", "\n".join(trailers))

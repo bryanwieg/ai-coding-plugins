@@ -1,5 +1,3 @@
-"""Helper candidates: the modules of a repository imported from 3 or more other directories that no registry
-helper names and no reference glob matches."""
 import ast
 import collections
 import fnmatch
@@ -11,7 +9,7 @@ import sys
 from pd.data.plan import is_test
 from pd.measure import module_files, read_text
 
-# The Go import rules of pd/services/sources.py, re-written here: services is a higher layer than measure.
+# Not imported from pd/services/sources.py: services is a higher layer than measure.
 GO_IMPORTS = re.compile(r'^import\s*(?:\(([^)]*)\)|((?:[\w.]+\s+)?"[^"]+"))', re.MULTILINE)
 GO_MODULE = re.compile(r"^module\s+(\S+)", re.MULTILINE)
 MIN_IMPORTERS = 3
@@ -90,7 +88,6 @@ def _tree(top, path):
 
 
 def _text(top, path):
-    """The file's text, or "" when it is missing or does not decode."""
     try:
         return read_text(os.path.join(top, path))
     except (OSError, ValueError):

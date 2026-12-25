@@ -1,6 +1,3 @@
-"""The measurer: pd.measure.measure_stage, as the gate calls it, on a change to a small committed repository, its cases
-in a table; the parser's counting rules; and the fail_level setting's check."""
-
 import json
 import os
 import shutil
@@ -52,12 +49,9 @@ ALL = ("limit", "growth", "orphan", "unreferenced", "residue", "forbidden", "dup
 
 
 def f(kind, where, name, metric, value, level, detail=""):
-    """A finding as the table compares it."""
     return (kind, where, name, metric, value, level, detail)
 
 
-# (id, base {path: text}, change {path: text}, brief and call extras, the gate fails (a high finding), the finding
-# kinds compared, those findings)
 CASES = [
     ("long function", {}, {"src/report.py": function("build_report", 40)}, {}, True, STATEMENTS,
      [f("limit", "src/report.py:1", "build_report", "statements", 40, "high")]),
@@ -65,10 +59,7 @@ CASES = [
      [f("limit", "src/report.go:3", "BuildReport", "statements", 40, "high")]),
     ("over-limit function shrinks", {"src/t.py": function("tally", 30)}, {"src/t.py": function("tally", 27)}, {},
      False, ALL, []),
-    # the spec's defaults: statements 25, branches 10, file lines 500; levels by how far over,
-    # a file's always high
     ("params allowed in the brief", {}, {"src/m.py": MIX}, {"allow": [ALLOW]}, False, STATEMENTS, []),
-    # only the brief allows: a comment naming the limit changes nothing
     ("forbidden inside its own helper", LOGGED, {"src/log.py": "def log(x):\n    print(x)\n    return x\n"}, {},
      False, ("forbidden",), []),
     ("tests are not measured", {}, {"tests/test_x.py": function("test_long", 40), "x_test.go": GO_TEST}, {}, False,
@@ -132,7 +123,6 @@ def test_fail_level_setting_checked(tmp_path):
 
 
 def test_counting_rules():
-    # the parser counts by the spec's rules: a table of shapes a run-through cannot reach cheaply
     source = ("class K:\n"
               "    def branchy(self, a, *rest, b=1, **more):\n"
               "        \"\"\"Doc.\"\"\"\n"

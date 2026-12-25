@@ -1,5 +1,3 @@
-"""Each tool's unavailable reasons, their fixes and when they expire."""
-
 from typing import Literal, NamedTuple
 
 

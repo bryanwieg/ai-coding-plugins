@@ -1,5 +1,3 @@
-"""Counts of Go sources in the shape pd.measure's python_counts gives, from measure-go beside this module."""
-
 import collections
 import json
 import os

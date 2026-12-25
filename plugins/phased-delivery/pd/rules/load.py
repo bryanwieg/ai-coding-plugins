@@ -1,9 +1,3 @@
-"""A stage's load from its brief alone: the reasoning and modules of the brief, and the needs a stage's five
-dimensions set, as load.py computes them.
-
-An old-form brief (seven model_basis scores, no `load`) counts its reasoning as the number of P, J and S at 2.
-"""
-
 import bisect
 import os
 import re
@@ -26,7 +20,6 @@ PROMPT_TOKENS = 35000  # a prompt estimate this large needs context handling of 
 
 
 def is_code(path: str) -> bool:
-    """True for a path that is no test, documentation or data file, in any language."""
     return not is_test(path) and not path.endswith(DOCS + DATA)
 
 
@@ -43,7 +36,6 @@ def module_names(paths: list[str]) -> dict[str, str]:
 
 
 def no_load(f: dict) -> bool:
-    """True for a brief `files` entry that carries no load: a documentation file or a comments-only change."""
     return f["path"].endswith(DOCS) or f.get("comments_only", False)
 
 
@@ -60,19 +52,18 @@ def check_covers(checks: list[str], path: str) -> bool:
 
 
 def reasoning(brief: dict) -> int:
+    """An old-form brief has seven model_basis scores and no `load`; of those it counts P, J and S at 2."""
     if brief.get("load") is None:
         return sum(brief["model_basis"][k] == 2 for k in "PJS")
     return len(coding_items(brief))
 
 
 def crossing(brief: dict) -> bool:
-    """The stage crosses a boundary: it uses a contract, or works substantively in 2 or more modules."""
     return bool(brief["uses"]) or len(modules(brief)) >= 2
 
 
 def coding_items(brief: dict) -> list[str]:
-    """The writing-difficulty facts that hold: no-pattern on a crossing stage (where an established standard must be
-    followed), after_run."""
+    """The writing-difficulty facts that hold."""
     load = brief["load"]
     held = [("no-pattern", load["pattern"] is None and crossing(brief)), ("after_run", load["after_run"])]
     return [key for key, holds in held if holds]

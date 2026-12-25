@@ -48,7 +48,6 @@ WATCHDOG = {
 
 
 def current(tasks: dict) -> str:
-    """The state of a call with the open tasks {task_id: Task}."""
     return next(name for name, row in WATCHDOG.items()
                 if row.where is None or any(t.where == row.where for t in tasks.values()))
 

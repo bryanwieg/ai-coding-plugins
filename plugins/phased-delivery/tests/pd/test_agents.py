@@ -1,5 +1,4 @@
-"""The AGENTS table: one guide per agent, every shared-guidance file shared, no planning agent naming another guide,
-no guide written for whoever dispatches the call."""
+"""Guard for `agents-specialized`."""
 import os
 
 from pd.data.agents import AGENTS

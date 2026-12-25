@@ -1,6 +1,3 @@
-"""A revise after a review and its reviewer check: the ids of a review's findings, the gate of a revise's finding
-answers, the check step's args, input and verdicts, and the revise and check runs in planning.json."""
-
 import json
 import os
 import re
@@ -21,23 +18,23 @@ from pd.services.run_phase import save_json
 
 AUTHOR = ("- Revise rules: each finding is decided; change the entries so it no longer holds; open the lines it cites "
           "before answering; dispute it only with a path:line that shows it false. Answer each now finding by its id "
-          "in finding_answers.")  # D13 of the spec: the author's revise, in the planning guides' words
+          "in finding_answers.")
 
 
 def plan_docs(ctx) -> dict:
-    """The run's documents {spec, design}: each one's path, or None."""
     return {"spec": ctx.args.spec, "design": ctx.args.design}
 
 
 def amend_run(plan_dir: str, fields: dict) -> None:
-    """planning.json's last run, the call just made, with the driver's fields."""
+    """Adds fields to planning.json's last run, the call just made."""
     doc = read_planning(plan_dir)
     runs = [*doc["runs"][:-1], {**doc["runs"][-1], **fields}]
     save_json(os.path.join(plan_dir, "planning.json"), {**doc, "runs": runs})
 
 
 def items_call(ctx, call: dict, items: list, after: str) -> tuple[dict | None, dict]:
-    """Fork the draft for its items, or return the new route for a fresh draft."""
+    """(the items step's result, its pair), or (None, the new pair) when the work moves to another tool, which needs a
+    fresh draft."""
     draft, layer, phase = call["pair"], call["layer"], call["phase"]
     amend_run(ctx.plan_dir, {"result": "drafted"})
     asked = draft["asked"]
@@ -53,8 +50,8 @@ def items_call(ctx, call: dict, items: list, after: str) -> tuple[dict | None, d
 
 
 def call_args(ctx, a: dict) -> dict:
-    """The action args a as called: a fresh revise's first try with no resume, its retries continuing the failed fresh
-    session; a check resumes when its tool has the review session's transcript."""
+    """A fresh revise's first try gets no resume; its retries continue the failed fresh session. A check resumes when
+    its tool has the review session's transcript."""
     if a.get("fresh") and not a.get("retry"):
         return {k: v for k, v in a.items() if k != "resume"}
     if a.get("step") != "check" or not a.get("after"):
@@ -64,9 +61,8 @@ def call_args(ctx, a: dict) -> dict:
 
 
 def answer_lines(ctx, a: dict, after: str | None) -> list[str]:
-    """The input lines after the Problems, Verdicts and Findings of action args a: a check's answers, after, in a new
-    session, its answered findings and the entries changed since the review; the author's rules on a revise of now
-    findings."""
+    """after is the resumed session's folder; a check in a new session, None, is also given its answered findings and
+    the entries changed since the review."""
     if a.get("step") == "check":
         new = [] if after else [*_bullets("Findings", a["answered"]), *_since_review(ctx, a)]
         return [*new, *_bullets("Answers", a["answers"])]
@@ -78,15 +74,13 @@ def _bullets(title, items):
 
 
 def _since_review(ctx, a):
-    """The Changed lines of check args a since its review's own run saw."""
     seen = _review(ctx.plan_dir, a["layer"], a["phase"]).get("seen")
     return changed_since(ctx.plan_dir, plan_docs(ctx), a["phase"], seen)
 
 
 def reviewed(ctx, a: dict, out: dict) -> dict:
-    """The outcome fields of the accepted review or check step of action args a whose output is out, stored on its
-    run: its findings, an outline review's unlisted ones marked plan, numbered past those of the review it checks; a
-    check's verdicts too, the outcome's one per answer."""
+    """Stores the accepted step's findings, numbered past those of the review it checks, and a check's verdicts on its
+    run. Returns them as the outcome fields, the verdicts one per answer."""
     given = out["findings"]
     marked = (mark_unlisted(read_json(ctx.plan_dir, "plan.json"), given, plan_rel(ctx))
               if a["layer"] == "outline-review" else given)
@@ -102,8 +96,8 @@ def reviewed(ctx, a: dict, out: dict) -> dict:
 
 
 def _highest(runs, layer, phase):
-    """The highest n of the finding ids of layer's last accepted review for phase and of the check runs after it; 0
-    while the review itself is being stored."""
+    """The highest n of the finding ids of the last accepted review and of the check runs after it; 0 while the review
+    itself is being stored."""
     held = [r.get("findings") or [] for r in runs[max(last_run(runs, layer, phase, True), 0):]
             if (r["layer"], r.get("phase")) == (layer, phase)]
     ids = [f["id"] for f in chain.from_iterable(held) if f.get("id")]
@@ -111,8 +105,7 @@ def _highest(runs, layer, phase):
 
 
 def _fitted(answers, verdicts):
-    """One verdict per answer, in the answers' order: the check's first for its id when it is one the answer allows,
-    else the failing one the answer allows, with a reason saying so."""
+    """One verdict per answer, in the answers' order; an answer without a verdict it allows gets the failing one."""
     given = first_verdicts(verdicts)
     return [_fit(x, given.get(x["id"])) for x in answers]
 
@@ -126,7 +119,7 @@ def _fit(answer, verdict):
 
 
 def check_reads(ctx, a: dict, tool: str) -> None:
-    """Halt, before the call, a revise of action args a with a finding listing a file tool is denied to read."""
+    """Halts a revise with a finding listing a file tool is denied to read."""
     if not a.get("now"):
         return
     denied = denied_reads(ctx, tool)
@@ -142,9 +135,9 @@ def check_reads(ctx, a: dict, tool: str) -> None:
 
 
 def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
-    """found, the outcome of the revise of action args a whose draft call was res, resuming the after folder or, for
-    None, a new session, with its finding answers gated and, with the revise record, stored on its run, when a holds
-    now findings and the draft passed its own gate; any other outcome as it is."""
+    """found with its finding answers gated and stored on its run, when a holds now findings and the draft passed its
+    own gate; any other outcome as it is. res is the draft call; after is the folder it resumed, None for a new
+    session."""
     if not a.get("now") or found["result"] != "accepted":
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []
@@ -163,7 +156,6 @@ def _revise_record(a, after):
 
 
 def _why(a, after):
-    """Why the revise of args a, resuming the after folder or None, ran in the session it did."""
     if a.get("other_tool"):
         return "other tool"
     if a.get("fresh"):
@@ -174,18 +166,16 @@ def _why(a, after):
 
 
 def _changed(ctx, a):
-    """The entry keys whose hash now differs from what the review the revise of args a answers saw."""
     seen = _review(ctx.plan_dir, review_layer(a["phase"]), a["phase"]).get("seen")
     return changed_keys(ctx.plan_dir, plan_docs(ctx), seen)
 
 
 def _rel(ctx, path):
-    """path, as a finding spells it, normalized and relative to the repository."""
     return os.path.relpath(os.path.join(ctx.top, path), ctx.top)
 
 
 def _required(ctx, findings):
-    """The paths findings list, as spelled, that are files of the repository outside the plan folder."""
+    """As spelled, and only files of the repository outside the plan folder."""
     skipped = (plan_rel(ctx) + "/", "../")
     paths = dict.fromkeys(chain.from_iterable(f.get("files", []) for f in findings))
     rels = {p: _rel(ctx, p) for p in paths}
@@ -193,27 +183,27 @@ def _required(ctx, findings):
 
 
 def _creditable(ctx, path):
-    """Whether a read of path can earn credit: not when a link leads it out of the repository, where the gate asks for
-    none, though check_reads still judges it."""
+    """False when a link leads path out of the repository: the gate asks for no read of it, though check_reads still
+    judges it."""
     real = os.path.realpath(os.path.join(ctx.top, _rel(ctx, path)))
     return real.startswith(os.path.join(os.path.realpath(ctx.top), ""))
 
 
 def _earlier_tries(ctx, a):
-    """The call folders of the tries of the revise of args a that ran in its last run's session."""
+    """Only the tries that ran in the last run's session."""
     runs = read_planning(ctx.plan_dir)["runs"]
     return [os.path.join(ctx.plan_dir, f) for f in session_tries(runs, a["layer"], a["phase"])]
 
 
 def _opened(top, folders):
-    """The repository files the completed tool uses in the folders' stream.jsonl read, a subagent's too."""
+    """A subagent's reads count too."""
     streams = [os.path.join(f, "stream.jsonl") for f in dict.fromkeys(folders)]
     reads = chain.from_iterable(opened_files(top, s) for s in streams if os.path.isfile(s))
     return sorted(set(reads))
 
 
 def _review(plan_dir, layer, phase):
-    """layer's last accepted review run for phase, {} when there is none."""
+    """The last accepted one; {} when there is none."""
     runs = read_planning(plan_dir)["runs"]
     at = last_run(runs, layer, phase, True)
     return runs[at] if at >= 0 else {}

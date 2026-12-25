@@ -24,7 +24,8 @@ All under `plugins/phased-delivery/`:
 
 - `CONVENTIONS.md`: the standing rules and the reason for each. Read it before you plan, change or review.
 - The code, for how something works. No document describes it.
-- `README.md` is for people. Do not use it as a reference; read the code.
+- `docs_ai/index.md`: decisions with their reasons, outside limits and known traps.
+- `README.md` and `docs/` are for people. Do not use them as a reference; read the code.
 
 ## Writing code: high priority
 

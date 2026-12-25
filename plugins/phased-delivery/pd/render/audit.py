@@ -1,5 +1,3 @@
-"""The audit report audit.py prints."""
-
 import itertools
 import json
 
@@ -14,7 +12,6 @@ def finding_line(f: dict) -> str:
 
 
 def _spot_entry(number: int, spot: dict, lines: list[str]) -> str:
-    """One ranked hotspot with its findings and review lines indented under it."""
     under = [*map(finding_line, spot["findings"]), *lines]
     return (f"{number}. `{spot['file']}:{spot['line']}` {spot['name'] or '(file)'} score {spot['score']}\n"
             + "\n".join("   " + line for line in under))
@@ -30,8 +27,6 @@ def _candidate_entry(candidate: dict) -> str:
 
 
 def audit_report(result: dict, count: int) -> str:
-    """The Markdown report of result: its first count hotspots with their review lines, every finding by file, then
-    what was not measured, then the helper candidates."""
     ranked = itertools.zip_longest(result["hotspots"][:count], result["reviews"], fillvalue=[])
     spots = [_spot_entry(i, spot, lines) for i, (spot, lines) in enumerate(ranked, 1)]
     by_file = itertools.groupby(sorted(result["findings"], key=lambda f: (f["file"], f["line"])), lambda f: f["file"])

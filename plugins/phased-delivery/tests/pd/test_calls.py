@@ -1,6 +1,3 @@
-"""One model call's record check, gate errors, kept patch, report text and inputs.json, over fakes and a temporary
-git repository."""
-
 import datetime
 import json
 import subprocess
@@ -28,7 +25,8 @@ REPORT = "built\n\nProcess: the packet was long\nResult: done"
 
 
 class FakeModels:
-    """Each call runs the next scripted step on the call folder; a step returns (exit, report)."""
+    """Each call runs the next scripted step on the call folder; a step returns (exit, report) or (exit, report,
+    structured)."""
 
     def __init__(self, script):
         self.script = list(script)
@@ -172,7 +170,6 @@ def test_report_text():
                                   "deviations": ["none really"]})
     for part in ("done", "`a.txt`: c", "met: i (h)", "none really", "- h", "the packet was long"):
         assert part in built
-    # each verified item under its own case, and under no other
     sections = dict(part.split("\n\n", 1) for part in built.split("\n\n## ")[1:])
     titles = ("Verified by running", "Verified by reading only", "Could not verify")
     assert [sections[title].strip() for title in titles] == ["- pytest", "- x.py", "- gui"]

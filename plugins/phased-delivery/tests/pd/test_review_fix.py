@@ -1,5 +1,3 @@
-"""The review and fix actions over a scripted model call, a fake gate and a temporary git repository."""
-
 import datetime
 import json
 import os
@@ -29,7 +27,7 @@ def finding(stage, file, line, **more):
 
 
 def make_ctx(tmp_path, monkeypatch, script):
-    """A phase of stages 01.1-01.3 owning a.py, b.py and c.py; the calls follow script, (label, result, edit)."""
+    """The calls follow script, each (label, result, edit) and, optionally, a dict of further result fields."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     top, phase = tmp_path / "repo", tmp_path / "repo" / "plan" / "01-x"
     phase.mkdir(parents=True)
@@ -101,7 +99,6 @@ def make_ctx(tmp_path, monkeypatch, script):
 
 
 def reports(*found):
-    """A review call's checked report with those findings."""
     return lambda _top, _phase: {"findings": list(found), "verdict": "not-ready", "handoff": [], "process": None}
 
 
@@ -129,7 +126,7 @@ def test_driver_test_note_kept_across_review_and_shelve(tmp_path, monkeypatch):
                                                 by="driver"))
     assert halted.value.reason == "review-invalid"
     (phase / "review-structure.json").unlink()
-    # a rebuild shelves every pass, twice: the restarted file holds the note once, after its other findings, noted
+    # a rebuild shelves every pass; a second one must not double the note
     for found, index in (([other], 1), ([], 0)):
         review_fix.shelve(ctx, ["conformance", "structure"])
         review("review.json", *found)
@@ -192,8 +189,6 @@ def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
 
 
 def built(phase, sid, model, folder, tool="claude-code"):
-    """Stage sid's record given one accepted build on tool at model, effort high, whose session lives in folder, its
-    session file in the claude-config folder beside it."""
     session = {"id": f"build-{sid}", "mode": "new", "from": None, "folder": str(folder)}
     folder.mkdir(parents=True)
     (folder.parent / "claude-config" / "projects" / "repo").mkdir(parents=True, exist_ok=True)
@@ -207,9 +202,6 @@ def built(phase, sid, model, folder, tool="claude-code"):
 
 
 def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
-    """A build whose session file is not in this run's config folder (an earlier run's, even in the same work
-    folder), a run with no config folder, or a build holding no session, is not forked; a Codex build is forked
-    only on a codex pair while its session log is under $CODEX_HOME/sessions."""
     ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
     pair = {"tool": "claude-code", "model": "m0", "effort": "high"}
     ctx.models.config = os.path.join(ctx.work, "claude-config")

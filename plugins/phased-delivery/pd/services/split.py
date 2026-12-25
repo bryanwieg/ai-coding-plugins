@@ -1,5 +1,3 @@
-"""The run's tool choice, its split record and the wait when every tool is out."""
-
 import os
 
 from pd.rules.pushback import pick_name
@@ -25,7 +23,8 @@ def _rows(ctx, tool):
 
 
 def choose_tool(ctx, role: str, pinned: str | None, held: str | None, work: str) -> tuple[str, dict]:
-    """The call's tool and its split record; work is the parts of the exchange's key after the role."""
+    """The call's tool and its split record; work is the parts of the exchange's key after the role. Waits while every
+    tool is out; Halt no-tool when none has a time it returns."""
     exchange = f"{role}:{work}"
     rows = tool_rows(ctx)
     preferred = pin_tool(rows, pinned) or (ctx.settings.get("build_tool") if role == "build" else None)

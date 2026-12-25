@@ -1,5 +1,3 @@
-"""layer_session: which earlier run of a layer a re-entry may resume; session_tries: the tries of a revise whose reads
-its session still holds."""
 import calendar
 import time
 
@@ -34,8 +32,6 @@ def tried(folder, session, layer="outline", result="failed", **more):
     return {"layer": layer, "phase": "01", "session": session, "folder": folder, "result": result, **more}
 
 
-# the runs of a revise that halted outline-failed: the layer's draft, its review, three tries of one resumed session
-# that each read other files, then the step-up try's new session
 HALTED = [tried("draft", "author", result="accepted"), tried("review", "reviewer", "outline-review", "accepted"),
           tried("try-1", "author"), tried("try-2", "author"), tried("try-3", "author"), tried("step-up", "stepped")]
 

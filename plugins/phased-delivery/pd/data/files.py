@@ -1,9 +1,3 @@
-"""JSON files as pd reads and writes them, and their validation.
-
-Every save is indent 1 with a trailing newline. validate checks data against the plugin's JSON schemas
-and gives plan-check's (field path, problem) pairs.
-"""
-
 import json
 import re
 
@@ -12,7 +6,7 @@ TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": 
 
 
 def load_json(path: str) -> dict:
-    """The JSON object in path; ValueError naming path and the JSON error."""
+    """The JSON object in path; ValueError naming path, also when it cannot be read."""
     try:
         with open(path) as f:
             return json.load(f)
@@ -30,7 +24,6 @@ def json_object(line: str) -> dict | None:
 
 
 def save_json(path: str, data: dict) -> None:
-    """Write data to path as JSON with indent 1 and a trailing newline."""
     with open(path, "w") as f:
         json.dump(data, f, indent=1)
         f.write("\n")

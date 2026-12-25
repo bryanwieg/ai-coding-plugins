@@ -1,22 +1,14 @@
-"""The plan's entries as a planning session saw them: their hashes, the ones changed since, their Changed input
-lines, and the layer session a re-entry continues.
-
-Pure: no file, process or clock access.
-"""
-
 import hashlib
 import json
 
 from pd.rules.stamps import seconds_of
 
 NOTE = "Review round 1, at build: "  # the driver's own notes in phase.json's brief
-WITHIN = 3000  # D5: seconds a layer session stays resumable after its run ended
+WITHIN = 3000  # seconds a layer session stays resumable after its run ended
 DOCS = ("spec", "design")  # entry_hashes' keys of the documents
 
 
 def plan_slice(plan: dict, phase: str) -> dict:
-    """The plan cut to phase: goal, why, the phase's entry, its decisions and outcomes, existing, and the other
-    phases' name, kind, depends_on and provides."""
     return {"goal": plan["goal"], "why": plan["why"], "phase": next(p for p in plan["phases"] if p["phase"] == phase),
             "decisions": [d for d in plan["decisions"] if _in_slice(d, phase)],
             "outcomes": [o for o in plan["outcomes"] if o["phase"] == phase], "existing": plan["existing"],
@@ -61,7 +53,6 @@ def entry_hashes(plan: dict, outlines: dict[str, dict], docs: dict[str, str]) ->
 
 
 def changed_entries(seen: dict[str, str], now: dict[str, str]) -> list[str]:
-    """The keys whose hash differs or that one side lacks, sorted."""
     return sorted(k for k in seen.keys() | now.keys() if seen.get(k) != now.get(k))
 
 
@@ -107,7 +98,6 @@ def changed_lines(plan: dict, outlines: dict, phase: str | None, keys: list[str]
 
 
 def review_layer(phase: str | None) -> str:
-    """The review layer whose now findings a revise for phase answers: the plan's or the phase's outline's."""
     return "architecture" if phase is None else "outline-review"
 
 
@@ -148,7 +138,7 @@ def is_check(r: dict, review: str, phase: str | None) -> bool:
 
 def layer_session(planning: dict, layer: str, phase: str | None, now: float) -> dict | None:
     """The last run of layer for phase that left a session and neither stalled nor moved, when its `ended` is under
-    3000 s before now."""
+    WITHIN seconds before now."""
     found = [r for r in planning["runs"] if (r["layer"], r.get("phase")) == (layer, phase) and r.get("session")
              and r.get("folder") and r.get("ended") and r["result"] not in ("stalled", "moved")]
     if not found:

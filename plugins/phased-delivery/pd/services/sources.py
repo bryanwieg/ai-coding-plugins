@@ -1,5 +1,3 @@
-"""The repository behind a plan's citations: cited code as it is now or at a base, and its measured counts."""
-
 import itertools
 import os
 import re
@@ -32,7 +30,7 @@ def excerpt(git: Git, base: str | None, where: str, shows: str) -> tuple[str, in
 
 
 def _text_lines(full):
-    """The file's lines; None when it is missing, over TEXT_MAX bytes or binary (a NUL byte in its first block)."""
+    """None when the file is missing, over TEXT_MAX bytes or binary."""
     try:
         with open(full, "rb") as f:
             data = f.read(TEXT_MAX + 1)
@@ -44,14 +42,15 @@ def _text_lines(full):
 
 
 def _base_lines(git, base, path):
-    """The file's lines at base; none when it is not there or there is no base."""
+    """Empty when the file is not there or there is no base."""
     text = git.show(base, path) if base else None
     return [] if text is None else text.splitlines()
 
 
 def relocated(git: Git, base: str | None, where: str, shows: str,
               paths: list[str]) -> tuple[str, int, int, list[str], str | None] | None:
-    """excerpt's in the cited file, paths or the tracked files of its directory, else at base, with the base it was found at; or None."""
+    """excerpt's answer from the cited file, paths or the tracked files of its directory, then None; else the lines at
+    base, then base. None when not found."""
     m = WHERE.fullmatch(where.strip().strip("`"))
     path, lo, hi = m.group(1), m.group(2), m.group(3) or m.group(2)
     folder = os.path.dirname(path)
@@ -66,7 +65,7 @@ def relocated(git: Git, base: str | None, where: str, shows: str,
 
 
 def counts(top: str, paths: list[str]) -> dict[str, dict]:
-    """The measured counts of each of paths under top: its Python and Go files that parse; the others left out."""
+    """Only the Python and Go files that parse; the others are left out."""
     python, _ = python_parsed([p for p in paths if p.endswith(".py")], lambda p: read_text(os.path.join(top, p)))
     texts = {p: _read(top, p) for p in paths if p.endswith(".go")}
     go, _ = go_counts.counts({p: t for p, t in texts.items() if t})
@@ -74,7 +73,7 @@ def counts(top: str, paths: list[str]) -> dict[str, dict]:
 
 
 def _read(top, path):
-    """The file's text, or None when it is missing or does not decode."""
+    """None when it is missing or does not decode."""
     try:
         return read_text(os.path.join(top, path))
     except (OSError, ValueError):
@@ -97,7 +96,7 @@ def imported(top: str, path: str) -> list[str]:
 
 
 def listed(top: str, directory: str) -> list[str]:
-    """The Python and Go files of a repository directory, less test files."""
+    """Only Python and Go files, less test files."""
     full = os.path.join(top, directory)
     names = sorted(os.listdir(full)) if os.path.isdir(full) else []
     found = [os.path.join(directory, n) for n in names if n.endswith((".py", ".go"))]
@@ -105,7 +104,7 @@ def listed(top: str, directory: str) -> list[str]:
 
 
 def _go_import_dirs(top, text):
-    # shortcut: only the repository root's go.mod resolves imports; upgrade when a target nests Go modules
+    # only the repository root's go.mod resolves imports: those of a nested Go module are not found
     module = GO_MODULE.search(_read(top, "go.mod") or "")
     blocks = (block + one for block, one in GO_IMPORTS.findall(text))
     found = itertools.chain.from_iterable(re.findall(r'"([^"]+)"', b) for b in blocks)
@@ -148,7 +147,7 @@ def params_problems(file: str, where: str, owner: dict, top: str, limit: int) ->
 
 
 def _inputs(shape):
-    """The measured parameter count of the signature a contract shape starts with; 0 when none is readable."""
+    """0 when no signature is readable."""
     go = GO_SHAPE.match(shape) is not None
     text = shape.strip() if go else "def " + PYTHON_LEAD.sub("", shape, count=1)
     # the first closing parenthesis that completes a signature ends the parameter list; one inside it does not parse
@@ -157,7 +156,7 @@ def _inputs(shape):
 
 
 def _signature_params(signature, go):
-    """The parameter count of signature given an empty body, or None when it does not parse."""
+    """None when it does not parse."""
     if go:
         found, _ = go_counts.counts({"shape.go": f"package p\n{signature} {{}}"})
     else:
@@ -167,8 +166,6 @@ def _signature_params(signature, go):
 
 
 def _over_limits(top, paths, limits):
-    """{file, name, metric, value, limit} of each value of the paths' files, functions and module and class bodies
-    past its limit."""
     values = itertools.chain.from_iterable(_file_values(p, c) for p, c in counts(top, paths).items())
     return [{**v, "limit": limits[v["metric"]]} for v in values if v["value"] > limits[v["metric"]]]
 
@@ -188,9 +185,8 @@ def _cited(git, cites):
 
 
 def unlisted_types(plan: dict, stages: dict, git: Git) -> list[dict]:
-    """A warning for each type a contract shape names that a non-test file of the repository defines, when plan.json
-    existing neither names it nor holds a path in its file and no stage lists that file: the gate lets a stage
-    import only the modules the plan names."""
+    """The gate lets a stage import only the modules the plan names, so a contract shape naming a repository type that
+    the plan neither lists nor edits the file of gives a warning."""
     named = {e["name"] for e in plan["existing"]}
     listed = {e["path"].split(":")[0] for e in plan["existing"]}
     for s in stages.values():

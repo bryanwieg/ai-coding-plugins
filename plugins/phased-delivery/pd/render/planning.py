@@ -1,5 +1,3 @@
-"""The planning report: each planning call of planning.json and the plan's halts, for run-plan's report."""
-
 from collections import Counter
 import itertools
 import json
@@ -14,7 +12,6 @@ EMPTY = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
 
 def planning_report(plan_dir: str) -> list[str]:
-    """The planning report's lines for the plan folder plan_dir's planning.json."""
     planning = _read(os.path.join(plan_dir, "planning.json")) or EMPTY
     plan = _read(os.path.join(plan_dir, "plan.json"))
     stages = _stage_files(plan_dir, plan["phases"]) if plan else []
@@ -35,7 +32,6 @@ def _read(path):
 
 
 def _stage_files(plan_dir, phases):
-    """Each stage file in the plan's phase folders, in plan order."""
     found = []
     for d in [os.path.join(plan_dir, ph["dir"]) for ph in phases]:
         found += [_read(os.path.join(d, n)) for n in stage_names(d)] if os.path.isdir(d) else []
@@ -53,8 +49,6 @@ def _known(value, fmt="{}"):
 
 
 def run_line(x: dict) -> str:
-    """One call: layer and phase, its step when it is not a plain draft, role, tool, model and effort, tokens,
-    cache read, cost, seconds and result."""
     outcome = [x["result"]]
     if x.get("gate"):
         outcome.append(f"gate {len(x['gate'])} problems")
@@ -68,7 +62,6 @@ def run_line(x: dict) -> str:
 
 
 def item_verdicts_line(stages: list[dict]) -> str:
-    """The Item verdicts line: the recorded answers of the stage files' record.items by kind, verdict, model, effort."""
     items = itertools.chain.from_iterable(s.get("record", {}).get("items", []) for s in stages)
     counts = Counter((x["kind"], *(x["answer"][k] for k in ("verdict", "model", "effort"))) for x in items if "answer" in x)
     return "Item verdicts: " + (", ".join(f"{' '.join(key)} {n}" for key, n in sorted(counts.items())) or "none")
@@ -107,7 +100,7 @@ def _halt_line(halt):
 
 
 def revise_lines(runs: list[dict]) -> list[str]:
-    """One line per revise after a review and one per step-up try of runs, in call order; none for a 0.62.0 file."""
+    """One line per revise after a review and one per step-up try of runs, in call order."""
     lines = []
     for i, x in enumerate(runs):
         if x.get("revise"):

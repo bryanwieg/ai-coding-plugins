@@ -1,5 +1,3 @@
-"""The assessment fact sheet's Markdown: its title and its ## sections in order, an empty section as None."""
-
 from collections import Counter
 import itertools
 
@@ -16,24 +14,19 @@ SECTIONS = ("Plan", "Time", "Tokens by role", "Failures", "Halts", "Revisions", 
 
 
 def record_sections(plan: dict, phases: list[RecordedPhase], planned: list[dict] | tuple = ()) -> list[list[str]]:
-    """The bodies of Plan, Time, Tokens by role, Failures, Halts, Revisions, Review findings, Tests and
-    Process feedback; planned holds the planning runs, counted in Plan's calls."""
+    """The bodies of SECTIONS up to Process feedback; planned holds the planning runs, counted in Plan's calls."""
     return [_plan_lines(plan, phases, planned), _time_lines(phases), _token_lines(phases), _failure_lines(phases),
             _halt_lines(phases), _revision_lines(phases), _finding_lines(phases), _test_lines(phases),
             _feedback_lines(phases)]
 
 
 def sheet(description: str, bodies: list[list[str]], work: str | None) -> str:
-    """The fact sheet of the plan described by description: each body under its section, then the work report."""
     parts = [_section(title, body) for title, body in zip(SECTIONS, bodies)]
     return f"# Assessment facts: {description}\n\n" + "\n\n".join([*parts, work or _section(TITLE, [])]) + "\n"
 
 
 def planning_calls(planning: dict | None, phases: list[RecordedPhase], picks: dict) -> list[str]:
-    """The Planning calls body, none without planning.json: each call and the sums per layer, the recorded item
-    verdicts, the driver-written briefs, boundary rejections, the pick mix as planned and as built, and first-try
-    failures by the pick of the brief call that wrote each stage's brief, or the driver; picks maps a call's
-    (tool, model, effort) to its pick name."""
+    """picks maps a call's (tool, model, effort) to its pick name."""
     if planning is None:
         return []
     runs = planning["runs"]
@@ -175,7 +168,7 @@ def _phase_time(ph):
               if "check_started" in x and "check_seconds" in x]
     ends = starts + checks
     elapsed = _span(max(ends) - min(seconds_of(x["started"]) for x in started)) if ends else "unknown"
-    # an attempt timed by its call without check_seconds ran no checks (as the driver's time_line)
+    # an attempt timed by its call without check_seconds ran no checks
     checked = [x for x in tries if "check_seconds" in x or "seconds" not in x]
     return (f"- {ph.id} {ph.name}: elapsed {elapsed}, model {_known_sum(timed, 'model_seconds')}, "
             f"checks {_known_sum(checked, 'check_seconds')}, suite {_known_sum(suite, 'seconds')}, "
@@ -314,7 +307,6 @@ def _test_reviewer(r):
 
 
 def _test_plan_line(tests):
-    """The plan's sums over the phases' test records (record.tests)."""
     writers = [t["writer"] for t in tests if t["writer"]]
     reviewers = [t["reviewer"] for t in tests if t["reviewer"]]
     verdicts = sum((Counter(r["verdicts"]) for r in reviewers), Counter())

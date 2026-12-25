@@ -1,5 +1,3 @@
-"""A driver run's own claude config folder: open it, close it, and sweep the ones crashed runs left."""
-
 import errno
 import fcntl
 import glob
@@ -20,7 +18,6 @@ _held = {}  # folder -> its open .lock file; the lock lasts while the file stays
 
 
 def _user_config() -> str:
-    """The user's claude config folder, found as pd.effects.models.plugin_settings finds it."""
     return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
 
 
@@ -30,7 +27,7 @@ def _warn(text: str) -> None:
 
 
 def _try_lock(folder: str):
-    """The folder's .lock file opened and locked exclusively; None when another open file holds the lock."""
+    """None when another open file holds the lock."""
     lock = open(os.path.join(folder, ".lock"), "a")  # noqa: SIM115 - stays open while the lock is held (see _held)
     try:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -41,8 +38,8 @@ def _try_lock(folder: str):
 
 
 def open_config(work: str) -> str:
-    """Make <work>/claude-config linking the user's .credentials.json, .claude.json and plugins, and hold its lock:
-    the folder's path."""
+    """The path of <work>/claude-config, made with links to the user's LINKED and its lock held; RuntimeError when
+    another live run holds it."""
     folder = os.path.join(work, FOLDER)
     os.makedirs(folder, exist_ok=True)
     user = _user_config()
@@ -161,7 +158,6 @@ def _copy_files(source: str, target: str) -> list[str]:
 
 
 def _projects(config: str) -> list[str]:
-    """The project folder names under config's projects/, empty when it holds none."""
     root = os.path.join(config, "projects")
     return sorted(n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n))) if os.path.isdir(root) else []
 
@@ -188,7 +184,7 @@ def copy_out(config: str, kept: str, ids: list[str]) -> list[str]:
 
 
 def copy_in(kept: str, config: str) -> list[str]:
-    """Copy kept's projects/ tree into config's projects/: the paths copied."""
+    """The paths copied."""
     source = os.path.join(kept, "projects")
     if os.path.islink(source) or not os.path.isdir(source):
         return []
@@ -211,14 +207,12 @@ def sweep_kept(kept: str, now: float, older_than: float) -> list[str]:
 
 
 def remove_kept(kept: str) -> None:
-    """Remove the whole kept folder when it exists."""
     if os.path.isdir(kept):
         shutil.rmtree(kept)
 
 
 def session_id(plan_dir: str, folder: str) -> str | None:
-    """The id in the session.json of the call folder folder, relative to plan_dir; None when the file is missing or
-    malformed or the id is not in UUID form."""
+    """folder is relative to plan_dir. None when session.json is missing or malformed or its id is not in UUID form."""
     try:
         sid = load_json(os.path.join(plan_dir, folder, "session.json")).get("id")
     except (ValueError, AttributeError):
@@ -227,8 +221,7 @@ def session_id(plan_dir: str, folder: str) -> str | None:
 
 
 def last_ids(plan_dir: str, runs: list[dict]) -> list[str]:
-    """The session id each layer session's last run records in its folder's session.json, for each plan, outline,
-    architecture and outline-review layer and phase; a run whose folder holds no id in UUID form is skipped."""
+    """The session id of the last run of each layer and phase; a run whose folder holds no id in UUID form is skipped."""
     found = {}
     layered = [run for run in runs if run.get("layer") in LAYERS and isinstance(run.get("folder"), str)]
     for run in layered:
@@ -239,7 +232,6 @@ def last_ids(plan_dir: str, runs: list[dict]) -> list[str]:
 
 
 def session_log(config: str | None, tool: str, session_id: str) -> str | None:
-    """The tool's transcript for the session id, if it exists."""
     escaped = glob.escape(session_id)
     if tool == "codex":
         home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")

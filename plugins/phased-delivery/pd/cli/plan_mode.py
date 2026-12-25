@@ -26,7 +26,6 @@ EMPTY = {"mode": None, "total": None, "parts": [], "reasons": []}
 
 
 def parse(argv: list[str]) -> tuple[list[str], str]:
-    """The positional arguments and the repository, as plan-mode.py reads them."""
     args, repo, rest = [], ".", list(argv)
     while rest:
         word = rest.pop(0)

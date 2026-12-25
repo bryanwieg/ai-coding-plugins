@@ -1,20 +1,11 @@
 """The items a stage's brief answers by id, and the gate on those answers.
 
-An `item` is {id, kind, evidence, rule, file}: kind `kept`, `check`, `candidate` or `reader`, id its letter `k`, `t`,
-`c` or `r` and a number from 1 in listed order. rule is a kept item's fact key as `routed` gives it (`relies_on
-<module>`, `after_run`, ...), else the rule matched; file the relied-on path, the matched stage file or the reader's
-path, else empty. A plan-layer reader adds `phase`.
+An `item` is {id, kind, evidence, rule, file}: id is its kind's letter in LETTERS and a number from 1 in listed order.
+rule is a kept item's fact key as `routed` gives it (`relies_on <module>`, `ordering`, ...), else the rule matched; file
+the relied-on path, the matched stage file or the reader's path, else empty. A plan-layer reader adds `phase`.
 
-A step that lists items of a brief that has `checks` adds `covered_by` to each k item with a file: the checks commands
-that cover the file, computed by `with_cover`; the stage record's items never hold it.
-
-An `item answer` is {id, verdict, reason, command, file}, all strings, reason non-empty. Verdicts by kind: kept
-`covered_by_check` (the item has a file) or `kept`; check `in_checks`; candidate `fact dropped` or `keep` with a reason in KEEP_REASONS; reader `affected` or `not_affected`. command is the `checks` command for
-`covered_by_check` and `in_checks`, else empty; file is the affected file, else empty.
-
-The item problems are the errors `item-unanswered`, `item-repeated`, `item-unknown` (quoting the listed ids),
-`item-verdict`, `item-command` and `item-file`, each quoting the item id; `item-unanswered` also the item's evidence,
-so the answer can be written from the problem alone.
+An `item answer` is {id, verdict, reason, command, file}, all strings: command is the `checks` command of a COMMANDED
+verdict, else empty; file the affected file, else empty.
 """
 
 
@@ -38,7 +29,6 @@ RETIRED = {"candidate": {"band-edge", "one-fact", "unconnected", "no-pattern-cro
 
 
 def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) -> list[dict]:
-    """The items of a stage with brief and dims routed on rows and its check rules: k, t, c."""
     got = _routed(rows, brief, dims)
     kept = [{"evidence": f"raises {f['need']}: {f['text']}", "rule": f["key"], "file": _fact_file(f["key"], got)}
             for f in got["facts"] if f["declared"]]
@@ -48,7 +38,7 @@ def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) ->
 
 def _routed(rows, brief, dims):
     """routed's {facts, held} with the model step and relied modules; an outline (no checks field) counts each relied-on
-    module uncovered (D3), its checks an empty tuple: no check covers, yet the `no checks` flag (checks == []) is off.
+    module uncovered, its checks an empty tuple: no check covers, yet the `no checks` flag (checks == []) is off.
     No rows (no standard row offered) route at step 0, so only t and r items are listed."""
     relied = relied_on(brief)
     outline = brief.get("checks") is None
@@ -63,13 +53,11 @@ def _fact_file(key, got):
 
 
 def matched_rules(brief: dict, rules: list[dict]) -> list[tuple[dict, str]]:
-    """(rule, path) for each check rule and created or edited stage file its files pattern matches, rule then file."""
     paths = [f["path"] for f in brief["files"] if f["action"] != "delete"]
     return [(r, p) for r, p in itertools.product(rules, paths) if fnmatch.fnmatch(p, r["files"])]
 
 
 def _check_entries(brief, rules):
-    """One entry per check rule and created or edited stage file it matches, as plan-check's checks problem."""
     return [{"evidence": f"{p} matches check rule {r['files']}; a check must run {r['tests']}", "rule": r["files"],
              "file": p} for r, p in matched_rules(brief, rules)]
 
@@ -79,7 +67,7 @@ def _numbered(kind, entries):
 
 
 def item_problems(file: str, where: str, items: list[dict], answers: list[dict], scope: dict) -> list[dict]:
-    """The item problems of answers to items in file at where; scope {files, checks}, files None at the plan layer."""
+    """scope is {files, checks}, its files None at the plan layer."""
     listed = {i["id"]: i for i in items}
     counts = collections.Counter(a["id"] for a in answers)
     unanswered = [("item-unanswered", f"item {i} ({x['evidence']}) is not answered; answer it once")
@@ -123,17 +111,16 @@ def _file(item, answer, files):
 
 
 def older_items(items: list[dict]) -> bool:
-    """Whether a stored item carries a rule name retired for its kind, as the older plugin listed them."""
     return any(i.get("rule") in RETIRED.get(i.get("kind"), ()) for i in items)
 
 
 def merged_answers(kept: list[dict], given: list[dict]) -> list[dict]:
-    """kept's answers with each of given replacing the one of its id, those of new ids after them."""
     return list(({a["id"]: a for a in kept} | {a["id"]: a for a in given}).values())
 
 
 def with_cover(items: list[dict], checks: list[str]) -> list[dict]:
     """items as a step lists them once the brief has checks: each k item with a file gains `covered_by`, the checks
-    commands the gate accepts for its `covered_by_check`; with none the item is answered `kept`."""
+    commands the gate accepts for its `covered_by_check`; with none the item is answered `kept`. The stage record's
+    items never hold it."""
     return [{**i, "covered_by": [c for c in checks if check_covers([c], i["file"])]}
             if i["kind"] == "kept" and i["file"] else i for i in items]

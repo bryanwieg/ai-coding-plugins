@@ -1,10 +1,6 @@
 name: Tests
 
-# Run the phased-delivery plugin's test suite on every pull request and on
-# pushes to main. The tests use only the Python standard library, git,
-# POSIX sh and bash (the shell wrapper, shell-log.sh, needs bash); external
-# CLIs (claude, codex) are stubbed. A pull request is also held to the
-# allowance of new test cases, over its own commits.
+# The tests stub the external CLIs (claude, codex).
 
 on:
   pull_request:

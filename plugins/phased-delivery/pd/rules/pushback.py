@@ -1,6 +1,3 @@
-"""Scripted pushback on a stage's routing: the load facts behind each need, the routing candidates that hold, and the
-problems of a layered plan's (format 3) outline that leaves a candidate unanswered."""
-
 import collections
 import itertools
 
@@ -55,18 +52,15 @@ def load_facts(brief: dict, dims: dict) -> list[dict]:
 
 
 def candidates(dims: dict) -> list[str]:
-    """The candidate types that hold: top-step when comprehension or context needs 2."""
     level = needs(dims)
     return ["top-step"] if 2 in (level["comprehension"], level["context"]) else []
 
 
 def held_evidence(name: str, step: int) -> str:
-    """The evidence of a held candidate's c item, the same for a brief and the outline items step."""
     return f"routing candidate {name} holds at model step {step}: split the stage, or keep it with reason {KEEP_NAMES}"
 
 
 def routed(brief: dict, dims: dict, step: int) -> dict:
-    """{facts, held}: the load facts and the routing candidates of a stage routed to the model step, none at step 0."""
     if step == 0:
         return {"facts": [], "held": []}
     return {"facts": load_facts(brief, dims), "held": candidates(dims)}
@@ -79,7 +73,6 @@ def _needs_line(sid, need, s):
 
 
 def needs_lines(sid: str, s: dict) -> list[dict]:
-    """One info line per need of the stage's facts, naming the facts behind it."""
     held = {f["need"] for f in s["facts"]}
     msgs = [_needs_line(sid, k, s) for k in NEEDS if k in held]
     return [{"file": s["file"], "where": sid, "kind": "needs", "level": "info", "msg": m} for m in msgs]
@@ -97,7 +90,7 @@ def answer_problems(sid: str, s: dict, gate: bool = False) -> list[dict]:
     open_ = [c for c in s["held"] if not _answered(s["brief"], c)] if is_outline(s["brief"]) else []
     found = [problem(s["file"], sid, "candidate-unanswered", f"stage {sid}: routing candidate {c} has no answer split, "
                                                              f"or keep with reason {KEEP_NAMES}") for c in open_]
-    # outlines written by an older plugin pass the phase start's check, so only the outline gate fails on them (D9)
+    # outlines written by an older plugin pass the phase start's check, so only the outline gate fails on them
     return [{**x, "level": "error" if gate else "warning"} for x in found]
 
 
@@ -107,8 +100,6 @@ def _answerable(s, layered, scope):
 
 
 def pushback_problems(stages: dict, layered: bool, scope: str | None, gate: bool) -> list[dict]:
-    """The needs lines of the routed stages, and in a layered plan the answer problems of those not done in scope, at
-    the outline gate's level when gate."""
     rows = [needs_lines(sid, s) + (answer_problems(sid, s, gate) if _answerable(s, layered, scope) else [])
             for sid, s in stages.items() if "step" in s]
     return list(itertools.chain.from_iterable(rows))
@@ -119,7 +110,6 @@ def _mix_entry(rows):
 
 
 def pick_name(row: dict) -> str:
-    """A row's pick, named `model effort`."""
     return f"{row['model']} {row['effort']}"
 
 

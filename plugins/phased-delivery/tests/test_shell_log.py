@@ -59,7 +59,6 @@ def test_stop_marker(tmp_path):
     wait_for(lambda: not Path(f"/proc/{child}").exists() or "Z" in Path(f"/proc/{child}/stat").read_text().split()[2])
     assert (commands / "02.log").read_text().splitlines()[-1].endswith(" exit 143")
 
-    # The stop marker's line ends stderr and the wrapper exits 124.
     proc = start(bash_tool("echo err >&2; sleep 30"), commands)
     wait_for(lambda: (commands / "03.log").exists() and "! err" in (commands / "03.log").read_text())
     line = "[build watchdog] stopped: no output for 2 s (CLAUDE_BUILD_TASK_STALL)"

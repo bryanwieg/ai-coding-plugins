@@ -101,7 +101,6 @@ def _ignore_runs(runs):
 
 
 def _is_plugin(git, commit, path):
-    """Whether path at commit is the phased-delivery plugin's plugin.json."""
     if not re.search(r"(^|/)\.claude-plugin/plugin\.json$", path):
         return False
     try:
@@ -112,7 +111,7 @@ def _is_plugin(git, commit, path):
 
 
 def _extract(git, tree, dest):
-    """Extract git tree into dest, whole or not at all, so an interrupted extract is never reused."""
+    """Extracts whole or not at all, so an interrupted extract is never reused."""
     part = tempfile.mkdtemp(prefix=os.path.basename(dest) + ".", dir=os.path.dirname(dest))
     archive = part + ".tar"
     out = git("archive", "--format=tar", "-o", archive, tree)
@@ -126,9 +125,7 @@ def _extract(git, tree, dest):
 
 
 def _reexec_repo_plugin(runner, args, argv):
-    """When the repository tracks the phased-delivery plugin at the phase's start commit, re-execute its
-    pd.cli.run_phase as of that commit (its old driver when it has no pd), extracted under the plan's runs
-    folder; otherwise return."""
+    """Replaces the process when the repository tracks the phased-delivery plugin; otherwise returns."""
     git = partial(_git, runner, _toplevel(runner, args.repo))
     stages = [load_json(os.path.join(args.phase_dir, n)) for n in stage_names(args.phase_dir)]
     commit = pinned_start(load_json(os.path.join(args.phase_dir, "phase.json"))["record"], stages) or "HEAD"

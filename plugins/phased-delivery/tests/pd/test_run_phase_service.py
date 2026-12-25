@@ -1,6 +1,3 @@
-"""The driver's loop over fake models and routing, with the real gate on a temporary git repository, and build.json's
-review_pair and stage_pairs checks."""
-
 import datetime
 import json
 import subprocess
@@ -40,8 +37,7 @@ def git(top, *args):
 
 
 def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
-    """Phase 01-demo of stage 01.1 (src/one.txt) and two; the model calls follow script, each (top, folder) -> report
-    or (exit, report)."""
+    """The model calls follow script, each (top, folder) -> report or (exit, report)."""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     top, plan = tmp_path / "repo", tmp_path / "repo" / "docs" / "plan"
@@ -178,7 +174,6 @@ def test_relocates_before_start(tmp_path, monkeypatch):
     with pytest.raises(run_phase.Halt) as halted:
         run_phase._prepare(ctx, start)
     assert (halted.value.reason, halted.value.detail) == ("revise-failed", "out\nerr")
-    # once a stage has an attempt, start does not relocate
     one = json.loads((phase / "01.1.json").read_text())
     (phase / "01.1.json").write_text(json.dumps({**one, "record": {"attempts": [{"result": "failed"}]}}))
     ctx.planning.relocate = lambda *a: (_ for _ in ()).throw(AssertionError("relocated"))

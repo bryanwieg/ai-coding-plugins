@@ -1,5 +1,3 @@
-"""The context pack of a list of stages: their cited code, sections and changes since a base commit."""
-
 import ast
 import itertools
 import os
@@ -58,13 +56,11 @@ def _outline(brief, key):
 
 
 def _test_helpers(top, files):
-    """Excerpts, keyed like the citations, of the helpers of the Python test files the briefs edit."""
     tests = sorted({f["path"] for f in files if f["action"] == "edit" and f["path"].endswith(".py") and is_test(f["path"])})
     return dict(itertools.chain.from_iterable(_helpers(top, path).items() for path in tests))
 
 
 def _helpers(top, path):
-    """Excerpts of a Python test file's module-level functions not named test_*."""
     try:
         with open(os.path.join(top, path), errors="replace") as f:
             lines = f.read().splitlines()
@@ -95,7 +91,6 @@ def _file_blocks(key, found):
 
 
 def _merged(spans):
-    """Overlapping or touching (first, last) spans as one, in order."""
     runs = []
     for first, last in sorted(spans):
         if runs and first <= runs[-1][1] + 1:
@@ -106,8 +101,8 @@ def _merged(spans):
 
 
 def _changes_since(git, args, cap):
-    """The diff `git diff ARGS`, ARGS being options, base, -- and paths, with the paths' files not yet added, or
-    the command when over the cap; ValueError when git fails."""
+    """args are git diff's: options, base, -- and paths. The command itself when the diff is over the cap; ValueError
+    when git fails."""
     split = args.index("--")
     try:
         diff = git.patch(args[split - 1], args[split + 1:], tuple(args[:split - 1]))

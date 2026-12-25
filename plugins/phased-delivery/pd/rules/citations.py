@@ -1,5 +1,3 @@
-"""Citations of code and documents: where a cited range is now and the unit around it."""
-
 import ast
 import itertools
 import re
@@ -13,7 +11,6 @@ _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
 def norm(t: str) -> str:
-    """t without Markdown marks, curly quotes and runs of spaces, in lower case."""
     plain = t
     for a, b in _MARKS:
         plain = plain.replace(a, b)
@@ -80,7 +77,6 @@ def headings(lines: list[str]) -> list[tuple[int, int, str]]:
 
 
 def section_text(text: str, heading: str) -> str | None:
-    """The Markdown section of text under heading; None when there is none."""
     lines = text.splitlines()
     heads = headings(lines)
     found = [(i, level) for i, level, title in heads if title == heading]

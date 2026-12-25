@@ -1,4 +1,3 @@
-"""Per-tool routing: select-models available, route --tool and the models.md sections, over the plugin's table."""
 import json
 from itertools import product
 from pathlib import Path

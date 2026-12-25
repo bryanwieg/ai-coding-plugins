@@ -1,6 +1,3 @@
-"""Models.call on a codex pair: the typed answer and usage of a finished turn, the own usage of a resumed or
-forked step, no subagents, the watchdog's stop, a refusal, a failed command's feed line."""
-
 import json
 import shlex
 from types import SimpleNamespace
@@ -73,7 +70,6 @@ def test_resumed_and_forked_steps_count_their_own_usage(tmp_path):
         (13262, 19, 0), (13344, 23, 13240), (13433, 29, 0)]
     assert (totals["tokens"], totals["output_tokens"], totals["cache_read"]) == (26606, 42, 13240)
     assert forked_totals["tokens"] == 40039
-    # each step's dollars are its own, and the session's the sum
     own = [(13243 * 2 + 19 * 10) / 1e6, (13321 - 13240) * 2 / 1e6 + 13240 * 0.1 / 1e6 + 23 * 10 / 1e6,
            (13404 * 2 + 29 * 10) / 1e6]
     assert totals["cost"] == pytest.approx(own[0] + own[1])

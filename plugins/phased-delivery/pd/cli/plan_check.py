@@ -25,7 +25,6 @@ from pd.services.plan_check import check, check_outline_phase, check_plan, summa
 
 
 def parse(argv: list[str]) -> tuple[list[str], dict, dict]:
-    """The positional arguments, the options and the flags --outline and --plan-only, as plan-check.py reads them."""
     args, opts, flags = [], {"--repo": ".", "--spec": None, "--design": None, "--phase": None, "--packet": None,
                              "--pack": None, "--base": None, "--relocate": None, "--outline-phase": None}, \
         {"--outline": False, "--plan-only": False}
@@ -42,7 +41,6 @@ def parse(argv: list[str]) -> tuple[list[str], dict, dict]:
 
 
 def printed(plan_dir: str, opts: dict) -> int:
-    """--relocate, --pack or --packet, which print and check nothing; the exit status."""
     if opts["--relocate"] is not None:
         code, out, err = relocate(plan_dir, opts["--relocate"], opts["--repo"], opts["--base"])
         print("".join(f"{x}\n" for x in out), end="")

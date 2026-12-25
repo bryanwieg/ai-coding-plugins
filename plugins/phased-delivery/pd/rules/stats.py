@@ -1,5 +1,3 @@
-"""The per-model tally of implement-in-phases commit trailers, as stage-stats.sh's awk counted them."""
-
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 import re
@@ -59,7 +57,6 @@ def _settle(t: Tally) -> None:
 
 
 def _add(row: Counter, name: str, unknown: str, value: str) -> None:
-    """Add a whole-number trailer value to row's name, or count it as unknown."""
     row.update({name: int(value)} if NUMBER.fullmatch(value) else {unknown: 1})
 
 

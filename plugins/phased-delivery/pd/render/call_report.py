@@ -1,10 +1,7 @@
-"""report.md of a driver call, rendered from its checked report.json for people."""
-
 from pd.render.inputs import bullets
 
 
 def report_text(kind: str, report: dict) -> str:
-    """report.md's text for a checked report of kind: its result or verdict, reason and every files[].path."""
     head = _head(report)
     body = [*_reason(report.get("reason")), *_files(report.get("files")), *_done_when(report.get("done_when")),
             *_verified(report.get("verified")), *_findings(report.get("findings")),
@@ -38,7 +35,6 @@ def _written(report):
 
 
 def _verdicts(report):
-    """A test reviewer's tests: each with its verdict, the checks its cut parts fail, those parts and its reason."""
     return _bullets("Tests", [f"`{x['test']}`: {x['verdict']} (failed checks: {', '.join(map(str, x['failed'])) or 'none'}; "
                               f"cut: {'; '.join(x['cut']) or 'none'}): {x['reason']}" for x in report["tests"]])
 

@@ -1,5 +1,3 @@
-"""plan.md and phase.md of a plan."""
-
 import itertools
 
 from pd.data.plan import is_outline
@@ -85,8 +83,6 @@ def _pick_text(picks):
 
 
 def _outline_lines(sid, s, contracts):
-    """An outline stage's section: its outline, needs, build pick and the brief call's pick; prepare writes the rest of its
-    brief."""
     b = s["brief"]
     build = [f"Pick: {_pick_text(s['picks'])}"] if "picks" in s else []
     brief = _pick_text(s.get("brief_picks", {})) or "written at prepare"
@@ -114,7 +110,6 @@ def _stage_row(sid, s, show_picks):
 
 
 def _stage_table(found):
-    """The Stages section: the stage table, with a Pick column and the phase's picks line when the stages have picks."""
     mix = pick_mix(found)
     cols = ["Stage", "Goal", "Needs"] + (["Pick"] if mix else []) + ["Order", "Status", "Kind"]
     table = ["", "## Stages", "", f"| {' | '.join(cols)} |", "| --- " * len(cols) + "|"]
@@ -122,7 +117,6 @@ def _stage_table(found):
 
 
 def _picks_line(mix):
-    """The pick mix line, none when no stage has a pick."""
     entries = []
     for tool, picks in mix.items():
         counts = ", ".join(f"{name}: {pick['stages']}" for name, pick in picks.items())
@@ -132,7 +126,6 @@ def _picks_line(mix):
 
 
 def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> str:
-    """phase.md of the phase."""
     num, d = ph["phase"], pj["brief"]
     outcomes = {x["id"]: x["observable"] for x in plan["outcomes"]}
     rows = [t for t in outcome_rows(stages) if t["written_in"] in found or t["passes_from"] in found]

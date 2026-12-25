@@ -1,6 +1,3 @@
-"""The layered plan, format 3: plan.json's phase contracts, outline stages and the layer rules, on the rate-limit
-plan of test_pd_plan_check."""
-
 import itertools
 
 import pytest
@@ -17,7 +14,6 @@ LOAD = {"pattern": {"where": "app/views.py:1-2", "shows": "def login"}, "choices
 
 
 def layered(f):
-    """Format 3, phase 01 a work phase listing its contracts and files, O1's test in phase 01."""
     kinds("interfaces", "internals")(f)
     plan = f["plan.json"]
     plan["format"] = 3
@@ -36,7 +32,7 @@ def listing(f, sids):
 
 
 def outlined(f):
-    """01.1 and 01.2 hold outlines only: no goal, only their outcome tests."""
+    """01.1 and 01.2 hold outlines only."""
     for sid in ("01.1", "01.2"):
         b = {**brief(f, sid), "load": LOAD, "answers": []}
         b["tests"] = [t for t in b["tests"] if t["kind"] == "outcome"]
@@ -115,7 +111,6 @@ def test_plan_only_check(tmp_path):
 
 @pytest.mark.parametrize("owner", ["02", None])
 def test_outcome_outside_a_work_phase_is_refused_with_what_to_do_about_it(tmp_path, owner):
-    """An outcome owned by the docs phase, or by none, names its fix: a documentation outcome is removed."""
     plan = changed(layered)["plan.json"]
     plan["outcomes"][0].pop("phase") if owner is None else plan["outcomes"][0].update(phase=owner)
     code, rows, _ = run(tmp_path, {"plan.json": plan}, "--plan-only")
@@ -151,7 +146,6 @@ def test_layers_asks_a_scaffold_only_of_internals_stages_that_share_work():
         plan = {"phases": [{"phase": "01", "dir": "01-one", "kind": "work"}]}
         return [x["kind"] for x in shape_problems(plan, staged, {sid: i for i, sid in enumerate(staged)})
                 if x["kind"] == "layers"]
-    # two unrelated edits: nothing for a scaffold stage to lay down
     assert layers(inner("a.sh"), inner("b.sh", uses=["existing"])) == []
     assert layers(inner("a.py", provides=["f"]), inner("b.py", uses=["f"])) == ["layers"]
     assert layers(inner("a.py"), inner("a.py")) == ["layers"]
@@ -176,7 +170,7 @@ def small(*paths, uses=(), provides=(), lines="under 30"):
     ([small("a.py", "test_a.py"), small("b.py", "test_b.py")], []),
     ([small("a.py", "b.py"), small("c.py"), small("d.py")], [("small-combine", "01.2")]),
     ([small("a.py"), small("b.py"), small("a.md", "b.md")], [("small-combine", "01.1")]),
-    # a stage of 30 to 80 lines is not small
+    # a stage with a file of 30 to 150 lines is not small
     ([small("a.py", lines="30-150"), small("a.py", lines="30-150")], []),
     ([small("a.py"), small("b.py", lines="30-150")], []),
 ])

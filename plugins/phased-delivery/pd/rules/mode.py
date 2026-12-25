@@ -1,5 +1,3 @@
-"""The planning-mode score of a change: its parts' weights, sizes and reach, and the mode they give."""
-
 from itertools import chain
 
 from pd.rules.plan import stage_lines
@@ -58,7 +56,6 @@ def mode_of(total: float) -> str:
 
 
 def _span(p):
-    """A sketch part's lowest and highest score."""
     w = _weight(p)
     s_lo, s_hi = (1, 5) if p["lines"] == UNSURE else (SIZE[p["lines"]],) * 2
     r_hi = _part_reach(p)
@@ -68,7 +65,7 @@ def _span(p):
 
 
 def bounds(form: dict, parts: list[dict]) -> dict:
-    """The lowest and highest total a sketch allows, and the mode if both give the same."""
+    """The lowest and highest total a sketch allows; a mode of None means locate and read before deciding."""
     rows = [_span(p) for p in parts]
     lo = len(form["open_questions"]) + sum(r["low"] for r in rows)
     hi = len(form["open_questions"]) + sum(r["high"] for r in rows)
@@ -106,6 +103,5 @@ def _stage_part(plan, sid, b):
 
 
 def plan_parts(plan: dict, phases: list[dict]) -> list[dict]:
-    """One part per stage of the plan's phases, its kind and changed names from its provides and the existing names."""
     staged = chain.from_iterable(stages.items() for stages in phases)
     return [_stage_part(plan, sid, st["brief"]) for sid, st in staged]

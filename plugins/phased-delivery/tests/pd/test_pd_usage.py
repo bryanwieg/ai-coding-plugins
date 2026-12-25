@@ -1,6 +1,3 @@
-"""pd.rules.usage.usage_screen on the text of `claude -p /usage`."""
-
-
 SCREEN = """You are currently using your subscription to power your Claude Code usage
 
 Current session: 74% used · resets Dec 5, 4am (UTC)

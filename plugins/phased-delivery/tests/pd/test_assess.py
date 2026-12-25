@@ -1,6 +1,3 @@
-"""python3 -m pd.cli.assess_run prints the fact sheet's values for a plan not built, halted and built. What differs
-from run to run (times, commits, wall-clock spans) is named by plain(); headings, order and layout are not compared.
-Also the load line's sizes, read from a call's inputs.json."""
 import json
 import os
 from pathlib import Path
@@ -118,7 +115,7 @@ def said(t, text):
 
 
 def answer(t, request, model, tokens):
-    """One assistant entry of REQUEST whose usage sums to TOKENS."""
+    """An assistant entry whose usage sums to tokens."""
     usage = {"input_tokens": tokens - 3, "output_tokens": 1, "cache_read_input_tokens": 1,
              "cache_creation_input_tokens": 1}
     return {"type": "assistant", "timestamp": at(t, 0), "requestId": request, "effort": "high",
@@ -176,7 +173,6 @@ def test_matches_assess_run(tmp_path):
 
 
 def test_load_lines_read_inputs_json(tmp_path):
-    """The load line takes the inputs' size from inputs.json; an old run folder's sizes and reads are unknown."""
     new, old = tmp_path / "new", tmp_path / "old"
     for plan in (new, old):
         write_plan(plan, {"01.1": [tried("d")]})
@@ -193,8 +189,7 @@ def test_load_lines_read_inputs_json(tmp_path):
 
 
 def test_findings_of_a_review_file_a_restart_shelved_are_counted(tmp_path):
-    """A review restart renames the review file and drops its status entries; the fact sheet still counts its
-    findings, as shelved, beside the review that replaced it."""
+    """A review restart renames the review file and drops its status entries."""
     plan = tmp_path / "build-plan"
     write_plan(plan, {"01.1": [tried("d")]})
     found = [{"type": "duplication", "action": "refactor"}, {"type": "duplication", "action": "refactor"},
@@ -226,8 +221,7 @@ def codex_log(path, meta, turns, said_text=None, start=1000):
 
 
 def test_codex_planning_sessions_counted(tmp_path):
-    """Codex logs that name the plan are planning sessions, with their subagent files and tokens; the driver's own
-    codex exec logs and logs of other plans are not."""
+    """The driver's own calls log as codex_exec and are no planning sessions."""
     plan = tmp_path / "build-plan"
     write_plan(plan, {"01.1": [tried("d")]})
     logs = tmp_path / "codex" / "2026" / "12" / "01"
@@ -248,7 +242,6 @@ def test_codex_planning_sessions_counted(tmp_path):
 
 
 def test_codex_home_default_logs(tmp_path, monkeypatch):
-    """Without --codex-sessions the logs under $CODEX_HOME/sessions are read."""
     plan = tmp_path / "build-plan"
     write_plan(plan, {"01.1": [tried("d")]})
     codex_log(tmp_path / "home" / "sessions" / "a.jsonl", {"id": "p1", "originator": "codex-tui", "source": "cli"},

@@ -1,5 +1,3 @@
-"""The Python and Go tests a change removes from its test files."""
-
 import ast
 import os
 import re
@@ -48,14 +46,14 @@ def _tree_text(top, path):
 
 
 def _tests(path, text):
-    """The test names a source defines, in definition order; None when it is absent or cannot be parsed."""
+    """None when the source is absent or cannot be parsed."""
     if text is None or not path.endswith((".py", ".go")):
         return None
     return _python_tests(text) if path.endswith(".py") else _go_tests(path, text)
 
 
 def _bodies(path, text):
-    """Each test name a source defines mapped to its body, in definition order; None as for _tests."""
+    """Each test name mapped to its body; None as for _tests."""
     if _tests(path, text) is None:
         return None
     if path.endswith(".py"):

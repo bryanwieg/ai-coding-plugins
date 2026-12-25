@@ -1,9 +1,5 @@
 #!/bin/sh
-# SessionStart: tell the agent when to use the phased-delivery skills, and
-# list unfinished phase files written by plan-in-phases in this repository
-# (and in its ignored .ai-scratchpad/plans).
-# Phase files are found by the header line plan-in-phases puts in each one.
-
+# The header line plan-in-phases puts in each phase file.
 marker='Implement with the implement-in-phases skill'
 
 json_escape() {

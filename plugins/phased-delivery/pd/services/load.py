@@ -1,10 +1,3 @@
-"""A stage's five load dimensions: the brief's own (pd.rules.load) and those read from the repository at a base
-commit through git, as load.py computes them.
-
-An old-form brief (seven model_basis scores, no `load`) takes its thinking from K. An outline-only brief reads its
-absent fields (behaviour, checks, context) as empty, and having no checks field is not the no-checks item.
-"""
-
 import os
 import re
 
@@ -52,14 +45,13 @@ def _kept(git, base, *args):
 
 
 def by_driver(stage: dict) -> bool:
-    """Whether the stage file's record says the driver wrote its brief."""
     return stage.get("record", {}).get("brief_by") == "driver"
 
 
 def concerns(brief: dict, git: Git, base: str, by_driver: bool = False) -> list[str]:
     """The CONCERNS that hold for brief at base, in CONCERNS order: the brief's own, then untested when an edited
     non-test file has no test at base, or when a brief with loaded files has checks [] and the driver did not write it:
-    the driver writes [] when no check rule matches."""
+    the driver writes [] when no check rule matches. An outline has no checks field, which does not count as []."""
     held = brief_concerns(brief)
     loaded = _loaded(brief)
     if brief.get("load") is None or not loaded:
@@ -72,6 +64,7 @@ def concerns(brief: dict, git: Git, base: str, by_driver: bool = False) -> list[
 
 
 def thinking(brief: dict, git: Git, base: str, by_driver: bool = False) -> int:
+    """An old-form brief (seven model_basis scores, no `load`) takes it from K."""
     if brief.get("load") is None:
         return brief["model_basis"]["K"]
     return len(concerns(brief, git, base, by_driver))
@@ -87,8 +80,7 @@ def context_lines(brief: dict, git: Git, base: str) -> int:
 
 
 def dimensions(brief: dict, git: Git, base: str, by_driver: bool = False) -> dict:
-    """reasoning, span, modules, context_lines, thinking and change_lines of the brief at base; all 0 for a brief
-    whose every file is load-free, whatever its contracts, load facts and checks."""
+    """All 0 for a brief whose every file is load-free, whatever its contracts, load facts and checks."""
     if not _loaded(brief):
         return dict.fromkeys(DIMENSIONS, 0)
     mods = modules(brief)
@@ -100,5 +92,4 @@ def dimensions(brief: dict, git: Git, base: str, by_driver: bool = False) -> dic
 
 
 def _loaded(brief):
-    """The brief's files that carry load: neither a documentation file nor a comments-only change."""
     return [f for f in brief["files"] if not no_load(f)]

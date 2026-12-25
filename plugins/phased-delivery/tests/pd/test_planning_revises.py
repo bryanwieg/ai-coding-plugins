@@ -1,5 +1,3 @@
-"""The planning report and the assessment's planning section show a revise's answers with each finding's type and
-check verdict, a step-up try, and leave reviewer check runs out of the plan review rounds."""
 import json
 
 from pd.render.planning import planning_report

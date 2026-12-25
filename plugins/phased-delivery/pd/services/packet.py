@@ -1,5 +1,3 @@
-"""The stage packet, the only plan text a builder is given, and the relocation of moved citations."""
-
 import itertools
 import os
 
@@ -43,7 +41,6 @@ def _proves(plan, s, stages):
 
 
 def _head(plan, d, shown):
-    """The phase brief's lines, the decisions, assumptions, notes and the shown outcomes."""
     head = [f"Role: {d['role']}", f"Why: {d['why']}", f"How: {d['how']}",
             f"Before: {d['before']}", f"After: {d['after']}", f"Test budget: {d['test_budget']}"]
     assumptions = bullets(d["assumptions"], lambda a: f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
@@ -64,8 +61,6 @@ def relocate(plan_dir: str, phase: str, repo: str, base: str | None) -> tuple[in
 
 
 def _relocate_stage(git, base, path):
-    """Rewrites the stage file's moved citations unless it is an outline or has an attempt or a pinned revision; a
-    line per change."""
     s = load_json(path)
     # a pinned revision is checked against its hash at start, so rewriting it would halt brief-changed
     # an outline has no citations yet

@@ -1,4 +1,3 @@
-"""The shape of a plan's stages: layers, small stages, checks run later and small phases."""
 import itertools
 import re
 
@@ -19,7 +18,6 @@ SMALL_PHASE = 150
 
 
 def shape_problems(plan: dict, stages: dict, pos: dict) -> list[dict]:
-    """The layers, small-stage, small-combine, checks-later and small-phase problems of a full plan's stages."""
     ordered = sorted(stages, key=pos.get)
     phases = [(ph, {sid: stages[sid] for sid in ordered if stages[sid]["phase"] == ph["phase"]})
               for ph in plan["phases"]]
@@ -52,7 +50,6 @@ def _finding(ph, where, kind, level, msg):
 
 
 def _layers(ph, stages):
-    # a work phase not yet built whose internals stages share work but do not follow a scaffold stage
     if ph["kind"] == "docs" or _built(stages):
         return []
     inner = [sid for sid, s in stages.items()
@@ -77,7 +74,6 @@ def _linked(stages, inner):
 
 
 def _small_stages(ph, stages):
-    # each small stage not yet built, other than a scaffold stage, that overlaps another stage of its phase
     found = []
     for sid in _small(stages):
         shared = _overlapping(sid, stages)
@@ -89,7 +85,6 @@ def _small_stages(ph, stages):
 
 
 def _small_combine(ph, stages):
-    # small stages overlapping no other stage, grouped in order while the group stays within the combine bound
     groups = [[]]
     for sid in (k for k in _small(stages) if not _overlapping(k, stages)):
         fits = _within([stages[k]["brief"] for k in groups[-1] + [sid]])
@@ -112,7 +107,6 @@ def _overlapping(sid, stages):
 
 
 def _overlap(a, b):
-    # a shared file, a shared module, or a contract one provides and the other uses
     files = {f["path"] for f in a["files"]} & {f["path"] for f in b["files"]}
     contracts = set(a["uses"]) & _provided(b) or set(b["uses"]) & _provided(a)
     return bool(files or _shared_modules(a["files"], b["files"]) or contracts)
@@ -159,7 +153,6 @@ def _checks_later(ph, stages, pos):
 
 
 def _small_phases(work):
-    # each work phase not yet built under SMALL_PHASE non-test lines, when the plan has another to merge into
     found = []
     for i, (ph, stages) in enumerate(work):
         total = sum(size(s["brief"]) for s in stages.values())

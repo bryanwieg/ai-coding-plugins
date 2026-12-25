@@ -1,5 +1,3 @@
-"""Run the practice settings' linters on the changed files their globs match."""
-
 import fnmatch
 import itertools
 import os
@@ -16,7 +14,7 @@ REPORT = re.compile(r"^(?P<path>[^:]+):(?P<line>\d+):(?:\d+:)?\s*(?P<detail>.*)$
 def lint_findings(top, paths, linters, base_text):
     """{findings: [lint finding], reasons: ["<path>: <reason>"], covered: [path a linter ran on]} of the linters
     matching paths, each run from top; base_text(path) is the base's text, None when absent."""
-    # a path starting with - would be read as an option by most linters (D8)
+    # a path starting with - would be read as an option by most linters
     dashed = [p for p in paths if p.startswith("-") and linted_by(p, linters)]
     runs = [entry_result(top, e, [p for p in paths if not p.startswith("-") and linted_by(p, [e])], base_text)
             for e in linters]
@@ -31,7 +29,6 @@ def linted_by(path, linters):
 
 
 def entry_result(top, entry, passed, base_text):
-    """The lint_findings parts of one entry run once on the passed paths."""
     if not passed:
         return {"findings": [], "reasons": [], "covered": []}
     name = entry["command"][0]

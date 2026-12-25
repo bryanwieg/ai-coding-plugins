@@ -1,5 +1,3 @@
-"""The `curate` action of the driver: the curator's call, the check of its edits, then their commit or undo."""
-
 import os
 
 from pd.data.files import load_json, save_json
@@ -25,7 +23,6 @@ def curate_step(ctx, action) -> dict:
 
 
 def _curated(ctx):
-    """record.curator of the call, its checked edits committed."""
     res = _called(ctx, "curator", [], {})
     if res["failed"]:
         raise Halt("curate-failed", res["failed"])

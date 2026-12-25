@@ -1,5 +1,3 @@
-"""Snapshots of a repository: its uncommitted files as a git tree, and a revision's files in a temporary folder."""
-
 import os
 import shutil
 import tempfile
@@ -10,8 +8,6 @@ from pd.effects.system import Completed, Git, Runner
 
 
 class _IndexRunner(Runner):
-    """runner, with git reading and writing the index file at index in place of the live one."""
-
     def __init__(self, runner: Runner, index: str):
         super().__init__(runner.clock)
         self.runner = runner
@@ -42,7 +38,6 @@ def working_tree(git: Git, paths: list[str] | None = None) -> str:
 
 
 def _stage(git: Git, paths: list[str]) -> None:
-    """Put paths into git's index as their files stand."""
     # git status ends a nested repository's path with a slash: its files are not this repository's
     files = sorted(p for p in paths if not p.endswith("/"))  # sorted: a file goes before the folder that replaced it
     present = {p for p in files if _on_disk(git.top, p)}

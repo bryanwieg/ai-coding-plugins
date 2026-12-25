@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Thin entry point for pd.cli.case_gate; case-gate.py check --base REV [--head REV] [--repo DIR] | hook."""
-
 import sys
 
 import pd_command

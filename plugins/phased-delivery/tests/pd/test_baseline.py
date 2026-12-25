@@ -1,4 +1,3 @@
-"""Baseline over a real temporary git repository: what a restore puts back."""
 import os
 from pathlib import Path
 
