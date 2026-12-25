@@ -24,6 +24,7 @@ AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "outline": (os.path.join(_PLANNING, "layer-outline.md"), (_OUTLINE_FORMAT, _REVISE_ANSWERS, _READING)),
     "outline-review": (os.path.join(_PLANNING, "outline-reviewer.md"), (_OUTLINE_FORMAT, _REVISE_ANSWERS, _READING)),
     "brief": (os.path.join(_PLANNING, "layer-brief.md"), (_READING,)),
+    "spec-review": (os.path.join(_PLANNING, "spec-reviewer.md"), (_READING,)),
     "build": (_STAGE_BUILDER, (_TEXT_RULES, _READING)),
     "fix": (_STAGE_BUILDER, (_TEXT_RULES, _READING)),
     "prepare": (_REVISE_GUIDE, (_READING,)),

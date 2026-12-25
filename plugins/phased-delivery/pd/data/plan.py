@@ -13,7 +13,7 @@ SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/p
            "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json",
            "report": "implement-in-phases/report.schema.json"}
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
-LAYERS = ("plan", "outline", "brief", "architecture", "outline-review")  # the planning calls' outputs
+LAYERS = ("plan", "outline", "brief", "architecture", "outline-review", "spec-review")  # the planning calls' outputs
 # each planning layer's answers part, beside its draft part in one schema for every step of a session
 ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
 # the optional parts only a revise after a review (draft) or a reviewer check (review) fills
@@ -138,6 +138,8 @@ def layer_schema(layer: str) -> dict:
     # the embedded schemas' $refs resolve against the root, so their definitions move there
     defs = schema("plan")["definitions"] | schema("phase")["definitions"] | schema("planner")["definitions"]
     root = {"type": "object", "additionalProperties": False, "definitions": defs}
+    if layer == "spec-review":
+        return {**root, "required": ["spec_verdicts"], "properties": _ref("spec_verdicts")}
     if layer in ("architecture", "outline-review"):
         return {**root, "required": ["findings"],
                 "properties": {"findings": {"$ref": "#/definitions/findings"}, **_ref(OPTIONAL["review"])}}

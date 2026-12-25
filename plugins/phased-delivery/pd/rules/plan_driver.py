@@ -27,6 +27,13 @@ PLAN_NEXT = {
                       "`not resolved` or `upheld` or a new finding: read the problems, or the findings with the "
                       "reviewer's verdicts, in the detail, settle their cause with the user in the spec, the design "
                       "or plan.json, then rerun.",
+    "spec-format": "Fix the items or sections of the spec that the detail names, then rerun.",
+    "spec-verdicts": "For each item listed for the session, change the spec as the verdict says, or dispute the "
+                     "verdict once with an indented line `Dispute: \"copied words\"` in the item, quoting the user's "
+                     "words or a rule. For each item listed for the user, ask the user and put the answer in the "
+                     "spec. Then rerun.",
+    "spec-review-failed": "The spec reviewer's answer failed its check three times: read the problems in the detail, "
+                          "fix their cause, then rerun.",
 }
 
 
