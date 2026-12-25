@@ -17,6 +17,7 @@ import sys
 import time
 from types import SimpleNamespace
 
+from pd.effects.codex_app import hooks_warning
 from pd.effects.models import Models
 from pd.effects.system import Tee
 from pd.render.planning import planning_report
@@ -87,6 +88,8 @@ def main(argv):
         ctx.models.say = say  # Models bound the stderr it was made with, unlabelled
         try:
             say(f"work: {work}")
+            if warning := hooks_warning():
+                say(warning)
             return run_plan.run(ctx)
         finally:
             sys.stderr = stderr

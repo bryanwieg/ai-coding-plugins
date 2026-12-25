@@ -24,6 +24,7 @@ from pd.data.files import load_json
 from pd.data.plan import stage_names
 from pd.data.records import pinned_start
 from pd.data.settings import load_settings
+from pd.effects.codex_app import hooks_warning
 from pd.effects.system import Clock, Runner, Tee
 from pd.rules.split import TOOLS
 from pd.services import run_phase
@@ -163,6 +164,8 @@ def main(argv):
         ctx.models.say = say  # Models bound the stderr it was made with, unlabelled
         try:
             say(f"work: {ctx.work}")
+            if warning := hooks_warning():
+                say(warning)
             if snapshot:
                 say(f"plugin: repo at {os.path.basename(snapshot).removeprefix('plugin-')}")
             return run_phase.run(ctx)

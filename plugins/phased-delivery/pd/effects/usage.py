@@ -2,12 +2,12 @@ import datetime
 import glob
 import json
 import os
-import select
 import subprocess
 import time
 
 from pd.data.files import json_object
 from pd.effects.codex import number
+from pd.effects.codex_app import CODEX_TIMEOUT, app_server_answer
 from pd.effects.system import ENTRYPOINT
 from pd.rules.usage import usage_screen
 
@@ -161,7 +161,6 @@ def _blocking_reset(windows: dict) -> float | None:
     return max((resets for used, resets in windows.values() if used >= LIMIT), default=None)
 
 
-CODEX_TIMEOUT = 20  # seconds; the app server answers at once
 CODEX_KEYS = {"primary": "five_hour", "secondary": "seven_day"}
 
 
@@ -182,45 +181,13 @@ def _codex_windows(limits: dict, percent: str, resets: str) -> dict:
             for key, name in CODEX_KEYS.items() if isinstance(limits.get(key), dict)}
 
 
-def _answer_windows(line: str) -> dict | None:
-    """The windows of the id 2 answer in this line of the app server's output; None for any other line."""
+def _app_server_windows() -> dict:
+    """{} on any failure."""
+    result = app_server_answer("account/rateLimits/read")
     try:
-        answer = json.loads(line)
-        if answer.get("id") != 2:
-            return None
-        result = answer["result"]
         return _codex_windows(result.get("rateLimits") or result, "usedPercent", "resetsAt")
     except (ValueError, KeyError, TypeError, AttributeError):
-        return None
-
-
-def _app_server_windows() -> dict:
-    """Codex's windows from the app server, which answers only while its stdin stays open; {} on any failure."""
-    requests = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "pd", "version": "1"}}},
-                {"method": "initialized"},
-                {"id": 2, "method": "account/rateLimits/read"}]
-    try:
-        proc = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, text=True)
-    except OSError:
         return {}
-    deadline = time.monotonic() + CODEX_TIMEOUT
-    try:
-        proc.stdin.write("".join(json.dumps(r) + "\n" for r in requests))
-        proc.stdin.flush()
-        while select.select([proc.stdout], [], [], max(0.0, deadline - time.monotonic()))[0]:
-            line = proc.stdout.readline()
-            if not line:
-                break
-            windows = _answer_windows(line)
-            if windows is not None:
-                return windows
-    except OSError:
-        pass
-    finally:
-        proc.kill()
-        proc.wait()
-    return {}
 
 
 def _log_windows() -> dict:
