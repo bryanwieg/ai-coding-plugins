@@ -1,6 +1,8 @@
 import json
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 CASE_GATE = Path(__file__).parents[2] / "scripts" / "case-gate.py"
@@ -77,3 +79,71 @@ def test_removing_a_phase_row_leaves_the_unphased_addition_charged(repo):
 
     assert run.returncode == 1
     assert [refusal(line) for line in run.stdout.splitlines()] == [(0, ["test_a.py::test_x (1)"])]
+
+
+LONG = "\n" * 501
+# 26 statements on one line, so that no run of lines repeats
+SMALL = "def many():\n    " + "; ".join(["print()"] * 26) + "\n\n\nmany()\n"
+
+
+def branch_raising_the_limit(git):
+    """A feature branch off main whose uncommitted settings allow the 501 lines of app.py."""
+    commit(git, module_with(), "base")
+    git.output("checkout", "-q", "-b", "feature")
+    Path(git.top, ".phased-delivery").mkdir()
+    Path(git.top, ".phased-delivery", "helpers.json").write_text('{"limits": {"file_lines": 1000}}')
+
+
+def reply(run):
+    return json.loads(run.stdout or "{}")
+
+
+def findings(text):
+    """The level, place, metric and value of each finding line in text."""
+    shape = re.compile(r"  - (\w+) \w+ (\S+) .*?(\S+) (\d+/\d+): ")
+    return [found.groups() for found in map(shape.match, text.splitlines()) if found]
+
+
+def test_turn_reports_high_findings_after_the_edit_sends_back_once_and_tells_what_is_left(repo, tmp_path, monkeypatch):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))  # where the session's markers are kept
+    branch_raising_the_limit(repo)
+    event = {"session_id": "s1", "cwd": repo.top, "tool_name": "Bash", "tool_input": {"command": "w"}}
+    case_gate(repo, "prompt", event=event)
+    time.sleep(0.05)  # file times are coarse: the writes must be later than the prompt
+    Path(repo.top, "app.py").write_text(LONG)
+    Path(repo.top, "small.py").write_text(SMALL)
+    Path(repo.top, "broken.py").write_text("def (:\n")
+
+    edited = reply(case_gate(repo, "edit", event=event)).get("hookSpecificOutput", {})
+    again = case_gate(repo, "edit", event=event)
+    sent_back = reply(case_gate(repo, "stop", event={**event, "stop_hook_active": False}))
+    ended = reply(case_gate(repo, "stop", event={**event, "stop_hook_active": True}))
+
+    high = ("high", "app.py:1", "file_lines", "501/500")
+    assert findings(edited.get("additionalContext", "")) == [high]
+    assert again.stdout == ""
+    assert sent_back["decision"] == "block"
+    assert findings(sent_back["reason"]) == [high]
+    assert "decision" not in ended
+    assert findings(ended["systemMessage"]) == [high, ("low", "small.py:1", "statements", "26/25")]
+    lines = ended["systemMessage"].splitlines()
+    assert [line[4:].split(":")[0] for line in lines if line.startswith("  - ") and not findings(line)] == ["broken.py"]
+    assert int(lines[-1].rsplit(" ", 1)[1]) == 3
+
+
+def test_commit_and_pull_request_check_refuse_only_high_findings_under_the_base_limits(repo):
+    branch_raising_the_limit(repo)
+    Path(repo.top, "app.py").write_text(LONG)
+    Path(repo.top, "small.py").write_text(SMALL)
+    repo.output("add", "-A")
+    event = {"tool_name": "Bash", "cwd": repo.top, "tool_input": {"command": "git commit -m x"}}
+
+    denied = reply(case_gate(repo, "hook", event=event)).get("hookSpecificOutput", {})
+    repo.output("commit", "-q", "-m", "long")
+    checked = case_gate(repo, "check", "--base", "main")
+
+    high = ("high", "app.py:1", "file_lines", "501/500")
+    assert denied.get("permissionDecision") == "deny"
+    assert findings(denied.get("permissionDecisionReason", "")) == [high]
+    assert checked.returncode == 1
+    assert findings(checked.stdout) == [high]
