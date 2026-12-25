@@ -1,3 +1,4 @@
+import re
 from itertools import chain
 
 from pd.rules.plan import stage_lines
@@ -82,15 +83,24 @@ def bounds(form: dict, parts: list[dict]) -> dict:
     return {"mode": mode, "low": lo, "high": hi, "parts": rows, "reasons": reasons}
 
 
-def _stage_part(plan, sid, b):
+def _holds(texts, contract):
+    # code writes a member without its class: Models.call is defined as call
+    member = contract["kind"] in ("function", "class")
+    name = contract["name"].rsplit(".", 1)[-1] if member else contract["name"]
+    word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
+    return any(word.search(text) for text in texts)
+
+
+def _stage_part(sid, b, texts):
     # as in the estimate, deleted lines do not count and what names a deleted file is fixed with it: a deleted file
     # adds no size and no changed name, and a stage of deletions alone is a removal
     kept = [f for f in b["files"] if f["action"] != "delete"]
     paths = {f["path"] for f in kept}
-    outside = [c for c in b["provides"] if c["used_by"]]
-    names = [c["name"] for c in outside] + [e["name"] for e in plan["existing"] if e["path"] in paths]
-    listed = set().union(*(c["used_by"] for c in outside))
-    if names:
+    # a name the edited files do not hold yet is new: nothing uses it, and the edits that will are the plan's own
+    edited = [texts.get(p, "") for p in paths]
+    changed = [c for c in b["provides"] if c["used_by"] and _holds(edited, c)]
+    listed = set().union(*(c["used_by"] for c in changed))
+    if changed:
         kind = "interface"
     elif not kept:
         kind = "removal"
@@ -99,9 +109,11 @@ def _stage_part(plan, sid, b):
     else:
         kind = "internal"
     return {"title": f"{sid} {b['title']}", "kind": kind, "files": b["files"],
-            "lines": stage_lines({**b, "files": kept}), "changes": names, "listed": listed - paths - NOT_FILES}
+            "lines": stage_lines({**b, "files": kept}), "changes": [c["name"] for c in changed],
+            "listed": listed - paths - NOT_FILES}
 
 
-def plan_parts(plan: dict, phases: list[dict]) -> list[dict]:
+def plan_parts(phases: list[dict], texts: dict[str, str]) -> list[dict]:
+    """texts holds the repository's files by path as they are before the build."""
     staged = chain.from_iterable(stages.items() for stages in phases)
-    return [_stage_part(plan, sid, st["brief"]) for sid, st in staged]
+    return [_stage_part(sid, st["brief"], texts) for sid, st in staged]

@@ -60,16 +60,23 @@ def part(**changes):
     return lambda f: f["parts"][0].update(changes)
 
 
-def test_rescore_counts_no_deleted_lines_or_names():
+def test_rescore_counts_no_deleted_lines_or_new_names():
     gone = {"path": "old/tool.sh", "action": "delete", "lines": "over 150"}
     edit = {"path": "fw.sh", "action": "edit", "lines": "under 30"}
-    plan = {"existing": [{"name": "tool.sh", "path": "old/tool.sh"}]}
-    stages = {"01.1": {"brief": {"title": "a", "files": [gone], "provides": []}},
+    tool = {"kind": "cli", "name": "tool.sh", "used_by": ["run.sh"]}
+    texts = {"old/tool.sh": "tool.sh --all", "fw.sh": "check() { :; }  # --dry"}
+    stages = {"01.1": {"brief": {"title": "a", "files": [gone], "provides": [tool]}},
               "01.2": {"brief": {"title": "b", "files": [gone, edit], "provides": []}}}
-    parts = plan_parts(plan, [stages])
+    parts = plan_parts([stages], texts)
     assert [(p["kind"], p["lines"], p["changes"]) for p in parts] == [("removal", "under 30", []),
                                                                      ("internal", "under 30", [])]
     assert score(parts, [], [])[:2] == ("direct", 2)
     # a contract the user uses is an interface, but `user` and `disk` are no files of its reach
-    cli = {"title": "c", "files": [edit], "provides": [{"name": "--dry", "used_by": ["user", "disk", "run.sh"]}]}
-    assert [(p["kind"], p["listed"]) for p in plan_parts(plan, [{"01.1": {"brief": cli}}])] == [("interface", {"run.sh"})]
+    def rescored(kind, name):
+        provided = {"kind": kind, "name": name, "used_by": ["user", "disk", "run.sh"]}
+        [p] = plan_parts([{"01.1": {"brief": {"title": "c", "files": [edit], "provides": [provided]}}}], texts)
+        return p["kind"], p["listed"]
+
+    assert rescored("cli", "--dry") == rescored("function", "Firewall.check") == ("interface", {"run.sh"})
+    # a name no edited file holds is new, whatever will use it
+    assert rescored("cli", "--dry-run") == rescored("function", "recheck") == ("internal", set())

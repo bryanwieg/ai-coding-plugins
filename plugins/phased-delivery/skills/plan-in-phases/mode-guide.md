@@ -163,8 +163,9 @@ The mode holds only while the estimate is true.
   (`<plan dir>/01-name/01.n.json`; the docs phase folder holds none) pass
   `plan-check.py --outline`, run `plan-mode.py rescore <plan dir> --repo .`. It scores the plan
   itself, not your form: one part per stage from its stage file's `files`
-  and the `lines` of each, the kind and reach from the contracts the stage provides and
-  `plan.json`'s `existing`, without documentation files and without the
+  and the `lines` of each, the kind and reach from the contracts the stage provides that a
+  file it edits already holds by name (any other name is new and has no reach yet),
+  without documentation files and without the
   files the stage deletes (a stage of deletions alone is a `removal`); a
   `used_by` of `user` or `disk` is no file of the reach. Full whenever
   the plan needs more than one work phase or more than 3 stages. The final
