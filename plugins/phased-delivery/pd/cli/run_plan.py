@@ -1,5 +1,6 @@
-"""Plan a change in layers: level 1 writes plan.json, its gate and the architecture review, then level 2 writes each
-phase's outline, its gate and the outline review.
+"""Plan a change in layers: first the spec's format is checked and a reviewer judges its outcomes and decisions, then
+level 1 writes plan.json, its gate and the architecture review, then level 2 writes each phase's outline, its gate and the
+outline review.
 
 Usage:
   python3 -m pd.cli.run_plan PLAN_DIR --spec PATH [--design PATH] [--repo DIR] [--size full|quick] [--table PATH]

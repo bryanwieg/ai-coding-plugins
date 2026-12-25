@@ -46,7 +46,12 @@ from them.
 Stop when no question or concern is left whose answer would change the plan.
 A change to 1 or 2 files may need only a few questions; ask none just to fill the step.
 
-Record each answer where planning will use it: in the specification, or in
-the design when it changes the design, as a decision with the user's name and
-the date. The planning calls read those two documents and nothing of this
-conversation.
+Record the user's request and each answer word for word in the
+specification's section `The user's words`. Record what follows from them
+where planning will use it: as an item of the specification's `Outcomes` or
+`Decisions`, or in the design when it changes the design. Mark each outcome
+and decision `user` when the user asked for it or chose it, and `session` when
+you added it, in the format of "Write the specification" in
+[SKILL.md](SKILL.md). An item that neither the user's words nor a rule of the
+project's instruction files needs is cut before planning, so leave it out. The
+planning calls read those two documents and nothing of this conversation.

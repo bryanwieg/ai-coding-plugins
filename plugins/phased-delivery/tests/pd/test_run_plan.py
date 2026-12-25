@@ -24,6 +24,11 @@ AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": m, "efforts": ["low", "medium", "high"]} for m in ("haiku", "sonnet", "opus")]}
 PLANNED = changed(layered)
 REVIEW = {"structured": {"findings": []}}
+KEPT = f"O1 (user, 2026-12-25). {SPEC}"
+SPEC_FILE = f"## The user's words\n\n{SPEC}\n\n## Outcomes\n\n- {KEPT}\n\n## Decisions\n"
+SPEC_REVIEWED = {"runs": [], "halt": None, "halts": [], "planned_picks": {}, "spec_review": [
+    {"id": "O1", "item": KEPT, "verdict": "keep", "source": "user_words", "quote": SPEC, "smaller": "", "reason": "r",
+     "at": "2026-12-25T00:00:00Z"}]}
 
 
 def outline(phase_dir):
@@ -45,7 +50,8 @@ def base(tmp_path_factory):
     (r / "app").mkdir(parents=True)
     (r / "plan").mkdir()
     (r / "app" / "views.py").write_text("def login():\n    return render()\n")
-    (r / "spec.md").write_text(SPEC)
+    (r / "spec.md").write_text(SPEC_FILE)
+    (r / "plan" / "planning.json").write_text(json.dumps(SPEC_REVIEWED))
     (r / "plan" / "models-available.json").write_text(json.dumps(AVAILABLE))
     (r / "plan" / "build.json").write_text(json.dumps(BUILD))
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
