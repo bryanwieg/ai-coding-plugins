@@ -1,5 +1,4 @@
-"""The rules of a layered plan, format 3: phase contracts and interfaces first, and which problems the plan-only
-check and the level-2 gate of one phase's outline keep."""
+"""The rules of a layered plan, one of format 3."""
 
 from pd.rules.load import module_names, modules
 from pd.rules.plan import brief_items, registry
@@ -7,7 +6,7 @@ from pd.rules.stage_checks import problem
 
 F = "plan.json"
 CONTRACTS = "phase-contracts"
-# what the plan call does about an outcome with no work phase; plan-format.md's `outcomes` entry says the same
+# plan-format.md's `outcomes` entry says the same
 OUTCOME_FIX = ("name the work phase whose stages deliver it, or remove an outcome that only says what the "
                "documentation holds: the docs phase covers documentation without an outcome")
 LEVELS = frozenset({"skeleton", "interfaces"})  # the levels that provide a contract to another module
@@ -15,7 +14,6 @@ PLAN_ONLY = frozenset({"id", "phase", "departure", "ref", "registry", "existing"
 
 
 def layer_problems(plan: dict, stages: dict) -> list[dict]:
-    """The phase-contracts and interfaces-first errors of the format-3 plan with stages, its loaded stage files."""
     work = [ph for ph in plan["phases"] if ph["kind"] == "work"]
     provider = {c["name"]: c["provided_by"] for c in registry(stages)}
     existing = {e["name"] for e in plan["existing"]}
@@ -71,7 +69,6 @@ def _interfaces_first(stages, provider):
 
 
 def _crosses(user, by):
-    # user has an internals level; by shares none of user's modules and has no skeleton or interfaces level
     levels = set(by.get("kind", "").split("+"))
     return ("internals" in user.get("kind", "").split("+") and not levels & LEVELS
             and not modules(user) & modules(by))
@@ -96,7 +93,7 @@ def _later_users(work, stages, existing):
 
 
 def plan_only_problems(found: list[dict]) -> list[dict]:
-    """Of found, the plan's problems with no stage loaded, those of plan.json alone: numbering, decisions, registry."""
+    """found holds the plan's problems with no stage loaded."""
     return [x for x in found if x["kind"] in PLAN_ONLY]
 
 
@@ -104,7 +101,7 @@ def outline_phase_problems(plan: dict, found: list[dict], phase: str) -> list[di
     """Of found, those the level-2 gate of phase keeps: plan.json's and phase's own files', but other phases'
     depends_on and internal for a contract plan.json gives phase, which need phases not outlined yet."""
     ph = next(ph for ph in plan["phases"] if ph["phase"] == phase)
-    later = {c["name"] for c in ph.get("provides", [])}  # its users may be in phases not outlined yet
+    later = {c["name"] for c in ph.get("provides", [])}
     return [x for x in found if (x["file"].startswith(ph["dir"] + "/")
                                  and not (x["kind"] == "internal" and x["msg"].split(":", 1)[0] in later))
             or _plan_kept(x, phase)]

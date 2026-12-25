@@ -1,6 +1,3 @@
-"""The fact sheet's Load and routing arithmetic: first builds and their clean rates by group, the context.md headings a
-call read, Fable's weekly percent, and the Fable week's rates learned from the facts of runs' calls."""
-
 import itertools
 import math
 import re
@@ -21,14 +18,13 @@ def first_build(s: dict) -> dict | None:
 
 
 def clean(s: dict) -> bool:
-    """The stage's first build was accepted and no fix followed."""
     first = first_build(s)
     return first is not None and first["result"] == "accepted" and not any(a["fix"] for a in _attempts(s))
 
 
 def headings_read(text: str, reads: list[tuple]) -> list[str]:
-    """The headings of a context.md text whose lines a (first, last) range of reads touches, in heading order.
-    Sections come from the table of contents, since a handoff in the file may hold a '## ' line of its own."""
+    """reads holds (first, last) line ranges. Sections come from the table of contents, since a handoff in the
+    file may hold a '## ' line of its own."""
     toc = map(TOC.fullmatch, itertools.takewhile(bool, text.splitlines()[2:]))
     listed = [m.groups() for m in toc if m]
     starts = [int(line) for _, _, line in listed]
@@ -41,8 +37,7 @@ def _overlaps(ranges, a, z):
 
 
 def load_body(rows: list[dict], phases: list[RecordedPhase], rate: float) -> list[str]:
-    """The Load and routing lines of the first-build rows, grouped by routed name, with Fable's weekly percent at
-    rate percent per dollar."""
+    """rate is Fable's weekly percent per dollar."""
     by_name = _grouped(rows, _routed_name)
     pairs = list(itertools.chain.from_iterable([f"### {name}", "", *map(_row_line, group), ""]
                                        for name, group in by_name.items()))
@@ -93,7 +88,7 @@ def _fable_lines(phases, rate):
 
 
 def _premium_usd(ph):
-    """The dollars of the phase's premium calls; a call of unknown cost counts its cap, as the driver charges it."""
+    """A call of unknown cost counts its cap, as the driver charges it."""
     tried = itertools.chain.from_iterable(map(_attempts, ph.stages.values()))
     return sum(_charged_cost(x) for x in [*tried, *ph.rec.get("runs", [])] if x.get("premium"))
 
@@ -123,7 +118,7 @@ def _change(readings, window):
 
 
 def _ratio(pairs):
-    """Summed change over summed dollars of (change, dollars) pairs; None when there is nothing to learn from."""
+    """None when the (change, dollars) pairs give nothing to learn from."""
     usd = sum(u for _, u in pairs)
     rate = sum(d for d, _ in pairs) / usd if usd else None
     # a rate of 0 would leave the week's percent per dollar dividing by it
@@ -131,7 +126,6 @@ def _ratio(pairs):
 
 
 def _run_week(run, weight):
-    """(seven_day change, charged dollars) of one run's calls, a Fable call's cost times weight."""
     change = _change(list(itertools.chain.from_iterable(c["readings"] for c in run)), "seven_day")
     dollars = sum(c["cost"] * (weight if c["fable"] else 1) for c in run)
     return change, dollars

@@ -1,5 +1,3 @@
-"""The brief the driver writes itself for a small outline stage, without a brief call."""
-
 from pd.rules.items import matched_rules
 from pd.rules.load import check_covers, no_load
 from pd.rules.stage_checks import GOAL_MAX
@@ -10,13 +8,11 @@ OUT_OF_SCOPE = "any change to a file not in files"
 
 
 def is_small(brief: dict) -> bool:
-    """True when every `files` entry that carries load has `lines` `under 30`. The driver reads it to write a small
-    stage's brief, and plan-check to report its `small-stage` and `small-combine` findings."""
     return brief.get("kind") != "tests" and all(f["lines"] == "under 30" for f in brief["files"] if not no_load(f))
 
 
 def driver_brief(outline: dict, items: list[dict], rules: list[dict], test_command: str | None) -> dict | None:
-    """The full brief of an outline with its checks and item answers; None when an item cannot be answered."""
+    """None when an item cannot be answered, or a check rule matches and there is no test command."""
     checks = _checks(outline, rules, test_command)
     if checks is None:
         return None
@@ -39,7 +35,6 @@ def _checks(outline, rules, test_command):
 
 
 def _answer(item, checks):
-    """The answer to a kept or check item; None for any other kind or a check item with no command."""
     command = checks[0] if checks else ""
     if item["kind"] == "check" and command:
         return _answered(item, "in_checks", command, f"the check runs {item['rule']}'s tests")

@@ -1,8 +1,3 @@
-"""The review's decisions: the statuses of a round's findings, which of them are fixed, by which stage, which are
-no longer measured, what follows a failed fix, and the one restart.
-
-Pure: no file, process or clock access.
-"""
 import itertools
 from typing import NamedTuple
 
@@ -111,7 +106,6 @@ def _route(f, stages, plan_rel):
 
 
 def _owner(paths, stages, skip):
-    """The first stage of STAGES but SKIP whose files hold every path of PATHS, or None."""
     return next((k for k, o in stages.items() if k != skip and set(paths) <= {f["path"] for f in o["brief"]["files"]}),
                 None)
 
@@ -180,7 +174,6 @@ def after_fix(fix: dict, why: str, high: list, stages: dict) -> tuple[str, objec
 
 
 def _stopped(fix, why):
-    """The reviser's first lines for a stopped fix: why its fixer stopped, and the decision of the phase it named."""
     named = (fix.get("named") or {}).get("decision", "none")
     return [f"  - the fixer of {fix['stage']} stopped: {why}", f"  - decision named: {named}"]
 

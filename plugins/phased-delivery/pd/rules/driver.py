@@ -1,8 +1,3 @@
-"""The driver's decisions: the next step of a phase from its state, and the verdict on a model call.
-
-Pure: no file, process or clock access; the loop in pd.services.run_phase reads the state and carries out
-each action.
-"""
 import re
 from typing import NamedTuple
 
@@ -10,15 +5,12 @@ from pd.data.plan import is_outline
 from pd.data.records import stage_status
 from pd.rules.gate import FAILED, TRIES
 
-# The steps an action names, in the order a phase takes them.
 KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "curate",
          "finish", "halt")
 
 
 class State(NamedTuple):
-    """What the next step is decided from.
-
-    phase: phase.json (brief and record); stages: {stage id: stage file}; last: the previous action's outcome,
+    """phase: phase.json (brief and record); stages: {stage id: stage file}; last: the previous action's outcome,
     None at the start of a run; settings: build.json and the practice settings; now: the UTC time, ISO 8601.
 
     last is the previous action's args with its kind and stage, updated by what carrying it out found (a halt
@@ -33,7 +25,7 @@ class State(NamedTuple):
 
 
 class Action(NamedTuple):
-    """One step for the loop: kind is one of KINDS, stage the stage id or None, args the step's arguments."""
+    """kind is one of KINDS; stage is None for a step of the whole phase."""
     kind: str
     stage: str | None
     args: dict
@@ -112,7 +104,7 @@ NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT
 PASSES = ("conformance", "structure")
 PRACTICE_PASSES = ("structure",)
 TEST_STEPS = ("write", "review", "run")  # the steps of a `tests` action in the order taken
-BRIEF_TRIES = 3  # D4: tries of one brief in a run
+BRIEF_TRIES = 3  # tries of one brief in a run
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
 SIZE_KINDS = ("limit", "growth", "split", "dense")  # measured kinds the reviser resolves before the ladder does
 PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for its goal; the goal needs more "
@@ -125,7 +117,7 @@ _STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "bu
 
 
 def next_action(state: State) -> Action:
-    """The step the driver takes next in state; a halt's args hold its reason, detail, step and next text."""
+    """A halt's args hold its reason, detail, step and next text."""
     last = state.last
     if last and last.get("halt"):
         return _halt_from(last)
@@ -179,7 +171,6 @@ def _halt_from(last):
 
 
 def _step_of(last):
-    """The step a halt in carrying out last is reported at, as run-phase.py's Halt names it."""
     if last["kind"] == "revise":
         return "build" if last.get("stage") else "prepare"
     if last["kind"] == "finish" and last.get("step") in ("suite", "settle"):
@@ -212,7 +203,6 @@ def _after_prepare(state, last, run):
 
 
 def _first_outline(state):
-    """The first stage in build order whose file holds only an outline, or None."""
     return next((sid for sid in build_order(state.stages) if is_outline(state.stages[sid]["brief"])), None)
 
 
@@ -225,12 +215,7 @@ def _brief(sid, run, last, tried, problems):
 
 
 def _after_brief(state, last, run):
-    """The next brief, the same one again with its problems at the same up, a halt, or the prepare step's rest.
-
-    A failed try carries at least one problem, and its retry gets those and every earlier try's, resuming the failed
-    try's folder on its pair when it found one; the cap counts tries, not up. Questions mean the call answered with
-    questions.json.
-    """
+    """A failed try carries at least one problem; the cap counts tries, not up."""
     sid, problems, tries = last["stage"], last.get("problems"), last.get("tries", 0)
     if last.get("questions"):
         return _halt("brief-questions", f"stage {sid}: the brief call asked questions, in questions.json",
@@ -287,7 +272,6 @@ def _count(run, key, sid):
 
 
 def _stages(state, run, **extra):
-    """Build the first stage not done in build order; with every stage done, the tests step not done, then review."""
     order = build_order(state.stages)
     sid = next((x for x in order if stage_status(state.stages[x]) != "done"), None)
     chosen = _build(state, sid, run) if sid else _tests_then_review(state, run)
@@ -295,7 +279,6 @@ def _stages(state, run, **extra):
 
 
 def _tests_then_review(state, run):
-    """The first step of the `tests` action not in record.tests.done; with all done, review round 1."""
     done = state.phase["record"].get("tests", {}).get("done", [])
     # a review after `run` would commit removes and cuts that were never run
     skipped = ("review",) if "run" in done else ()
@@ -434,7 +417,6 @@ def _tried_again(state, run, attempt):
 
 
 def stop_why(report: dict) -> str | None:
-    """Why the builder's report stopped, None when it did not."""
     if report.get("result") != "stopped":
         return None
     return (report["reason"] or {}).get("why") or "the builder stopped"
@@ -479,7 +461,6 @@ def _after_fix(state, last, run):
 
 
 def _settle(state, run):
-    """After the fixes: the suite when build.json has one, then the open findings noted or asked."""
     if state.settings["suite"]:
         return Action("finish", None, {"step": "suite", "run": run})
     return Action("finish", None, {"step": "settle", "again": run.get("again", []), "run": run})

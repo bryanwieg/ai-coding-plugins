@@ -1,16 +1,11 @@
-"""The routing request of each role, the build call's token cap, and the weekly Fable arithmetic.
-
-Pure: no file, process or clock access.
-"""
-
 import math
 
 from pd.rules.tiers import week_left
 
 ROLES = ("build", "fix", "review", "top", "pass", "prepare", "brief", "revise", "plan", "outline", "test-writer",
          "test-reviewer", "curator", "curator-check")
-ROUTED_AS = {"fix": "build"}  # a fix is routed as a build of its stage
-NEEDS_ROLES = ("build", "prepare", "brief", "revise", "plan", "outline")  # the roles routed by their needs
+ROUTED_AS = {"fix": "build"}
+NEEDS_ROLES = ("build", "prepare", "brief", "revise", "plan", "outline")
 NO_NEEDS = {"comprehension": 0, "context": 0, "thinking": 0}
 CAP_TOKENS = {"pass": 400000, "review": 1000000, "top": 1000000, "plan": 1000000, "outline": 1000000,
               "test-writer": 1000000, "test-reviewer": 1000000, "curator": 1000000, "curator-check": 1000000}

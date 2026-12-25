@@ -1,8 +1,3 @@
-"""The plan driver's decisions: the next planning step from the plan folder's state.
-
-Pure: no file, process or clock access; the loop in pd.services.run_plan reads the state and carries out each
-action.
-"""
 from itertools import chain
 from typing import NamedTuple
 
@@ -13,7 +8,6 @@ from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_pa
 from pd.rules.revise_gate import FITS, first_verdicts
 from pd.rules.split import run_tool
 
-# The steps an action names, in the order a plan takes them.
 KINDS = ("plan", "architecture", "revise", "check", "outline", "outline-review", "finish", "halt")
 REVIEW_KINDS = ("architecture", "outline-review")
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
@@ -68,8 +62,7 @@ class PlanState(NamedTuple):
 
 
 def next_plan_action(state: PlanState) -> Action:
-    """The next planning step for state; a call's args hold its layer, phase and up, a halt's its reason, detail,
-    step and next text."""
+    """A call's args hold its layer, phase and up, a halt's its reason, detail, step and next text."""
     last = state.last
     if last and last.get("halt"):
         return _halt(last["halt"]["reason"], last["halt"]["detail"], last.get("layer"), last.get("phase"))
@@ -96,7 +89,6 @@ def _key(layer, phase):
 
 
 def _tries_key(layer, phase, kind):
-    """The run["tries"] key of a layer's draft, files, revise or fresh tries."""
     return f"{_key(layer, phase)} {kind}"
 
 
@@ -112,7 +104,6 @@ def _call(state, kind, phase, run, extra):
 
 
 def _resume(state, a):
-    """The recent session of a plan or outline call eligible to resume."""
     if a["layer"] in REVIEW_KINDS or "step_up" in a or (a.get("fresh") and not a.get("retry")) or _unanswered(a):
         return {}
     session = layer_session(state.planning, a["layer"], a["phase"], state.now)
@@ -213,7 +204,7 @@ def _moved(state, phase):
 
 
 def _kept(planning, phase):
-    """D6: the architecture review's build findings for phase, which go to its outline."""
+    """The architecture review's build findings for phase, which go to its outline."""
     review = _done(planning, "architecture", None) or {}
     return [f for f in review.get("findings") or [] if f["when"] == "build" and f["phase"] == phase]
 
@@ -223,7 +214,6 @@ def _revise(state, phase, now, run, extra):
 
 
 def _check(state, review, phase, run, extra):
-    """The reviewer check of a revise's answers, in the review's session when it left one within the hour."""
     held = layer_session(state.planning, review, phase, state.now)
     session = ({"after": held["folder"], "pair": held["pick"], "tool": run_tool(held)}
                if held and "step_up" not in extra else {})
@@ -294,7 +284,6 @@ def _needs_review(planning, phase):
 
 
 def _forward(state, run, extra):
-    """The first planning step still due, with stale outlines refreshed before review or check."""
     full, planning = state.size == "full", state.planning
     if state.plan is None:
         return _call(state, "plan", None, run, extra)
@@ -359,7 +348,7 @@ def _after_review(state, last, run):
     findings = last.get("findings") or []
     now = [f for f in findings if f["when"] == "now"]
     build = [f for f in findings if f["when"] == "build"]
-    # D6: an outline review's build findings go into its phase's notes; the architecture review's to the outlines
+    # an outline review's build findings go into its phase's notes; the architecture review's to the outlines
     extra = {"notes": build} if build and last["kind"] == "outline-review" else {}
     if replan := [f for f in findings if f["when"] == "plan"]:  # a file no phase lists: plan.json first
         return _revise(state, None, replan, run, extra)
@@ -429,21 +418,18 @@ def _retry(state, run, target, last):
 
 
 def _tries_kind(last):
-    """The tries key of a failed step: a fresh revise's, a revise after a review's, else its layer's draft."""
     if last.get("fresh"):
         return "fresh"
     return "revise" if last.get("review") else "draft"
 
 
 def _counted(run, key, problems):
-    """run with one more failed try under key, its problems kept in run["failed"]."""
     failed = run.get("failed", {})
     return {**run, "tries": {**run["tries"], key: run["tries"].get(key, 0) + 1},
             "failed": {**failed, key: [*failed.get(key, []), problems]}}
 
 
 def _again(last, target):
-    """A retry keeps the failed step's up when it is of the same layer and phase, else starts at 0."""
     same = last["kind"] != "finish" and (last["layer"], last["phase"]) == target
     return {"retry": True, "up": last.get("up", 0) if same else 0}
 

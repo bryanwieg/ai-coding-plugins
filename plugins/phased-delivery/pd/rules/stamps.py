@@ -1,5 +1,3 @@
-"""The records' UTC stamp."""
-
 import calendar
 import time
 

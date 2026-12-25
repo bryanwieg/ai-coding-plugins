@@ -1,4 +1,3 @@
-"""The checks of a whole plan: plan.json and what its stage files say to each other."""
 import collections
 import itertools
 import re
@@ -25,7 +24,7 @@ SIZE_LABELS = {"new_code_files": "new code files in the plan", "decisions": "dec
 
 
 def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None, suite: str) -> list[dict]:
-    """The problems of the plan; present holds the plan's paths that exist in the repository."""
+    """present holds the plan's paths that exist in the repository."""
     pos = build_positions(stages)
     contracts = registry(stages)
     names = [c["name"] for c in contracts] + [e["name"] for e in plan["existing"]]
@@ -48,8 +47,8 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
 
 
 def plan_size_problems(plan: dict, stages: dict, scope: str | None, limits: dict) -> list[dict]:
-    """The `size-limit` errors of the plan and its phases, each naming the count and the limit; limits is
-    load_settings()'s plan_limits. A phase counts once as plan.json declares it and once as all its stage files do."""
+    """limits is load_settings()'s plan_limits. A phase counts once as plan.json declares it and once as all its stage
+    files do."""
     planned = itertools.chain.from_iterable(ph.get("files", []) for ph in plan["phases"])
     counts = [(F, "decisions", "decisions", len(plan["decisions"])),
               (F, "phases", "new_code_files", _new_code_files(planned))]
@@ -70,7 +69,6 @@ def _new_code_files(files):
 
 
 def _quick(plan, stages):
-    """A quick plan's limits: QUICK_PHASES work phases before the docs phase, each of QUICK_STAGES stages."""
     work = [ph for ph in plan["phases"] if ph["kind"] != "docs"]
     found = [problem(F, "phases", "phase", f"a quick plan has at most {QUICK_PHASES} work phase, got {len(work)}: "
                                            "merge them, or the change needs a full plan")] if len(work) > QUICK_PHASES else []
@@ -220,7 +218,7 @@ def _order(sid, stages, pos):
 
 
 def _listed_tests(sid, s):
-    # only an unbuilt stage is refused: a committed stage's brief is history (D6); a tests stage lists its tests
+    # only an unbuilt stage is refused: a committed stage's brief is history; a tests stage lists its tests
     if not s["brief"].get("tests") or s["brief"].get("kind") == "tests":
         return []
     return [problem(s["file"], sid, "tests", "lists tests; builders write no tests, so `tests` must be []")]
@@ -245,7 +243,6 @@ def _cross_uses(stages, contracts):
 
 
 def _stage_depends(plan, stages, contracts):
-    # depends_on must list the earlier phases whose contracts the phase's stages use
     declared = {ph["phase"]: ph["depends_on"] for ph in plan["phases"]}
     return [problem(stages[sid]["file"], sid, "depends",
                     f"uses {name} from phase {p}, which phase {n}'s depends_on does not list")
@@ -253,7 +250,6 @@ def _stage_depends(plan, stages, contracts):
 
 
 def _phase_depends(plan, stages, contracts):
-    # depends_on names only earlier phases whose contracts it uses; docs lists every work phase
     uses = _cross_uses(stages, contracts)
     works = [ph["phase"] for ph in plan["phases"] if ph["kind"] != "docs"]
     found = []
@@ -280,13 +276,10 @@ def _levels(kind):
 
 
 def _earlier_kind(dep, b):
-    # dep's kind starts at an earlier level than b's; False when either has no kind
     return bool(dep.get("kind") and b.get("kind")) and _levels(dep["kind"])[0] < _levels(b["kind"])[0]
 
 
 def _kinds(plan, stages, pos):
-    # full plans only: every stage has a kind, docs exactly in the docs phase, and within a phase
-    # no stage starts at a level earlier than the last level of a stage built before it
     phase_kind = {ph["phase"]: ph["kind"] for ph in plan["phases"]}
     found = []
     for sid, s in stages.items():
@@ -325,7 +318,6 @@ def _tests_stages(plan, stages, pos):
 
 
 def write_limit_problems(plan: dict, stages: dict, scope: str | None, limit: int) -> list[dict]:
-    """An error for each phase in scope whose tests stages that are not done declare more than limit test writes."""
     live = {sid: s for sid, s in stages.items() if s["brief"].get("kind") == "tests" and stage_status(s) != "done"}
     writes = collections.Counter(stages[sid]["phase"] for sid, t in brief_items(live, "tests")
                                  if t["action"] == "writes")

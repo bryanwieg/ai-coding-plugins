@@ -1,9 +1,3 @@
-"""The checks of the test writer's report against the phase's outcomes and the tests it wrote, the test reviewer's
-verdicts and the removal of a test it removes.
-
-Pure: no file, process or clock access.
-"""
-
 import ast
 import itertools
 
@@ -67,7 +61,6 @@ def _python_span(path, text, name):
 
 
 def _python_test(path, tree, name):
-    """The function of tree that name selects."""
     found = [(q.replace(".", "::"), node) for q, node in defs(tree.body, "") if not isinstance(node, ast.ClassDef)]
     exact = [node for q, node in found if q == name]
     matches = exact or [node for q, node in found if q.split("::")[-1] == name]
@@ -77,7 +70,6 @@ def _python_test(path, tree, name):
 
 
 def _blocks(node):
-    """The statement lists of node: its body, else and finally blocks, None for each it lacks."""
     return [getattr(node, field, None) for field in ("body", "orelse", "finalbody")]
 
 
@@ -93,7 +85,6 @@ def _go_span(path, text, name):
 
 
 def _asserted(test):
-    """The stripped assertion lines the parts of one reported test list."""
     lines = set()
     for part in test.get("parts", []):
         lines |= {line.strip() for line in part.get("asserts", [])}
@@ -101,7 +92,6 @@ def _asserted(test):
 
 
 def _named(report):
-    """The outcome ids the report's tests, covered and skipped lists name."""
     named = {entry["outcome"] for entry in report.get("covered", []) + report.get("skipped", [])}
     for test in report.get("tests", []):
         named |= set(test.get("outcomes", []))

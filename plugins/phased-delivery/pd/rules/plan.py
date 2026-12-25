@@ -1,4 +1,3 @@
-"""The structure of a plan: its stages in order, their positions, contracts, outcome tests and status."""
 import itertools
 import re
 
@@ -19,7 +18,6 @@ def flatten(phases: list[tuple[dict, dict | None, dict]]) -> dict:
 
 
 def is_curator_phase(ph: dict, stages: dict) -> bool:
-    """True for a plan.json phase of kind docs with no stage file."""
     return ph["kind"] == "docs" and not stages
 
 
@@ -96,7 +94,6 @@ def _users(stages, name):
 
 
 def outcome_rows(stages: dict) -> list[dict]:
-    """Each outcome test: outcome, test, written_in, passes_from."""
     tests = [(sid, t) for sid, t in brief_items(stages, "tests") if t["kind"] == "outcome"]
     turned_on = {t["test"].strip("`"): sid for sid, t in tests if t["action"] == "turns on"}
     return [{"outcome": t["outcome"], "test": t["test"].strip("`"), "written_in": sid,
@@ -105,7 +102,6 @@ def outcome_rows(stages: dict) -> list[dict]:
 
 
 def phase_status(record: dict, stages: dict) -> str:
-    """The status of the phase with record and stages."""
     if record.get("built"):
         return f"built {record['built']}"
     halt = record.get("halt")
@@ -119,12 +115,11 @@ def phase_status(record: dict, stages: dict) -> str:
 
 
 def size(brief: dict) -> int:
-    """A stage's estimated non-test lines: its files' line bucket midpoints."""
+    """The stage's estimated non-test lines."""
     return sum(MIDPOINTS[f["lines"]] for f in brief["files"] if not is_test(f["path"]))
 
 
 def stage_lines(brief: dict) -> str:
-    """The stage's lines bucket: its own, else the bucket of its non-test files' summed midpoints."""
     if "lines" in brief:
         return brief["lines"]
     return list(MIDPOINTS)[band(size(brief), 30, 151)]  # 151: a total of 150 is still 30-150
