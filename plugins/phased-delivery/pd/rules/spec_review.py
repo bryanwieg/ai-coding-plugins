@@ -7,6 +7,7 @@ from pd.rules.stage_checks import quote_messages
 WORDS = "The user's words"
 SECTION_ID_LETTERS = {"Outcomes": "O", "Decisions": "D"}
 BULLET = re.compile(r"^[-*+](?!\S).*(?:\n(?:[ \t].*)?)*", re.MULTILINE)  # with the indented and blank lines after it
+NO_BULLET = re.compile(r"^(?![-*+](?!\S))\S.*", re.MULTILINE)
 MARK = r"\b( \((?:user|session), \d{4}-\d\d-\d\d\)\.)?"
 DISPUTE = re.compile(r"^[ \t]+Dispute:(.*)$", re.MULTILINE)
 QUOTED = re.compile(r'["“](.+)["”]')
@@ -27,6 +28,8 @@ def spec_items(text: str, rules: list[str]) -> tuple[list[dict], list[str]]:
             faults.append(f"section `{section}` has no item")
         items += found
         faults += wrong
+        faults += [f"section `{section}` holds only items, each a top-level bullet with its further lines indented; "
+                   f"{line[:60]!r} is neither" for line in NO_BULLET.findall(body or "")]
     ids = Counter(x["id"] for x in items)
     return items, faults + [f"{i}: {n} items have this id; give each its own" for i, n in ids.items() if n > 1]
 
