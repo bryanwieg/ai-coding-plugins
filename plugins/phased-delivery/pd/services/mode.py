@@ -179,7 +179,7 @@ def rescore(plan_dir: str, repo: str) -> dict:
     corpus = _code_texts(repo)
     plan_abs = os.path.abspath(plan_dir) + os.sep
     in_plan = {f for f, _ in corpus if os.path.abspath(os.path.join(repo, f)).startswith(plan_abs)}
-    parts = [_reached(p, (_users(corpus, p) - in_plan) | p["listed"]) for p in plan_parts(plan, phases)]
+    parts = [_reached(p, (_users(corpus, p) - in_plan) | p["listed"]) for p in plan_parts(phases, dict(corpus))]
     mode, total, rows, reasons = score(parts, [], [])
     stages = max((len(ph) for ph in phases), default=0)
     if len(phases) > QUICK_PHASES or stages > QUICK_STAGES:
