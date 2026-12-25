@@ -1,5 +1,3 @@
-"""Whole phases driven by pd.cli.run_phase with the fake claude over a temporary git repository, and the plan, steps
-and helpers other test modules build their runs from. The driver runs in this process."""
 import contextlib
 import io
 import json
@@ -26,7 +24,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
-# One pair only, so a stage's ladder is used up by three failed builds.
+# one pair only, so no build steps up to another model
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": "gpt-9-sol", "efforts": ["high"], "match": "Model C"}]}
 
@@ -66,27 +64,22 @@ VERIFIED = {"ran": ["the stage's check"], "read": [], "unverified": []}
 
 
 def build_report(*paths):
-    """A build's or fix's structured report changing paths."""
     return {"result": "done", "reason": None, "files": [{"path": p, "change": "wrote it"} for p in paths],
             "done_when": [{"item": "it exists", "met": True, "how": "the check passed"}], "verified": VERIFIED,
             "deviations": [], "handoff": [], "process": None}
 
 
 def revise_report(result, *paths):
-    """A prepare's or reviser's structured report changing paths."""
     return {"result": result, "level": None, "reason": None, "files": [{"path": p, "change": "revised"} for p in paths],
             "verified": VERIFIED, "deviations": [], "handoff": [], "process": None}
 
 
-# fake claude steps
 REVISED_NOTHING = {"structured": revise_report("unchanged")}
 BUILD_ONE = {"files": {"src/one.txt": "one\n"}, "structured": build_report("src/one.txt")}
 BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/two.txt")}
 
 
 def review_report(verdict, *findings):
-    """A conformance or structure pass's structured report, with every finding's optional fields given as null and
-    its fix_paths and removes, when not given, as empty."""
     nulls = {"size": None, "kind": None, "level": None, "fix_paths": [], "removes": []}
     return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
 
@@ -96,7 +89,6 @@ def review_step(findings=()):
 
 
 def practice():
-    """The structure pass's step, with those findings."""
     return [review_report("ready")]
 
 
@@ -110,8 +102,7 @@ def git(repo, *args):
 
 
 def make_repo(tmp_path, stages=STAGES, plan=PLAN, more=None):
-    """A git repository with one commit holding plan with phase 01 of stages and the plan folder's more files; files
-    already in it are kept."""
+    """Files already in tmp_path/repo are kept and committed."""
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True, exist_ok=True)
     (r / PHASE).mkdir(parents=True)
@@ -134,8 +125,7 @@ def make_repo(tmp_path, stages=STAGES, plan=PLAN, more=None):
 
 
 def fake_env(repo, steps):
-    """The environment of a driver run whose claude is the fake taking steps in order; each claude command line is
-    logged to claude.log beside the repository."""
+    """Each claude command line of the run is logged to claude.log beside the repository."""
     tmp = repo.parent
     (tmp / "bin").mkdir(exist_ok=True)
     stub = tmp / "bin" / "claude"
@@ -147,8 +137,6 @@ def fake_env(repo, steps):
 
 
 def drive(repo, steps, table=TABLE):
-    """pd.cli.run_phase on the phase with the fake claude, run in this process, as a finished process. The fixture
-    plan's records then pass their strict schemas."""
     env = {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}
     args = [str(x) for x in (PHASE, "--repo", repo, "--table", table, "--work", repo.parent / "work")]
     out, err = io.StringIO(), io.StringIO()
@@ -182,12 +170,10 @@ def subjects(repo):
 
 
 def call_folders(work):
-    """The call folders in work, in call order."""
     return [p for p in sorted(work.iterdir(), key=lambda p: (len(p.name), p.name)) if p.is_dir()]
 
 
 def call_inputs(work, label):
-    """The inputs.md of each call folder in work with that label, in call order."""
     return [(p / "inputs.md").read_text() for p in call_folders(work) if p.name.split("-", 1)[1] == label]
 
 
@@ -200,7 +186,6 @@ CONFORMANCE = {"type": "bug", "severity": "should-fix", "stage": "01.1", "file":
 
 
 def call_labels(work):
-    """The labels of the call folders in work, by call number."""
     return [p.name.split("-", 1)[1] for p in sorted(call_folders(work), key=lambda p: int(p.name.split("-")[0]))]
 
 
@@ -223,8 +208,6 @@ def fix_attempts(repo):
 
 
 def refused_build_is_undone(tmp_path, refused, why):
-    """A first build that also writes the files refused fails with why; the second, writing the source file alone, ends
-    the phase with none of them committed or left, the user's edit kept and the first's patch named to it."""
     one = STAGES["01.1"]
     tested = {"path": "tests/test_one.py", "action": "create", "role": "its test", "lines": "under 30"}
     repo = make_repo(tmp_path, {"01.1": {**one, "brief": {**one["brief"], "files": [*one["brief"]["files"], tested]}}})
@@ -244,7 +227,6 @@ def refused_build_is_undone(tmp_path, refused, why):
 
 
 def test_a_reviser_cannot_change_the_plans_settings(tmp_path):
-    """A prepare call that raises a limit in build.json has the file put back and halts the phase."""
     repo = make_repo(tmp_path)
     settings = repo / PLAN_DIR / "build.json"
     before = settings.read_bytes()
@@ -257,8 +239,6 @@ def test_a_reviser_cannot_change_the_plans_settings(tmp_path):
 
 
 def test_attempt_adding_a_test_fails(tmp_path):
-    """A fix or build that adds a test case, even in a test file it may change, fails the gate, and a build so refused
-    is undone before its retry."""
     repo = make_repo(tmp_path)
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
     adds = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
@@ -302,7 +282,6 @@ def test_a_build_its_tool_cannot_finish_moves_to_codex(tmp_path, claude_first, e
 
 @pytest.mark.parametrize("only_codex", ["at-limit"], indirect=True)
 def test_phase_run_keeps_the_users_uncommitted_work(tmp_path, claude_first):
-    """A refused build that overwrote the user's uncommitted work is undone before the call moves to Codex."""
     (tmp_path / "repo" / "src").mkdir(parents=True)
     (tmp_path / "repo" / "src/user.txt").write_text("base\n")
     repo = make_repo(tmp_path)
@@ -386,8 +365,6 @@ TOOL = "# runs it\necho one\n"
 
 
 def curated(tmp_path, edits, *more):
-    """A docs phase with no stage file, run with a curator call that writes edits, then the steps of more; the
-    repository, the finished run and the files of each commit it made outside the plan folder."""
     (tmp_path / "repo" / "src").mkdir(parents=True)
     (tmp_path / "repo" / "src/calc.py").write_text(CALC)
     (tmp_path / "repo" / "src/tool.sh").write_text(TOOL)

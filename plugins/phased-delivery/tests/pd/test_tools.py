@@ -1,5 +1,3 @@
-"""The run's tools object: what it reads about Claude from a stub `claude`, the status line file and the call streams."""
-
 import datetime
 import json
 import os
@@ -34,7 +32,6 @@ def run_tools(tmp_path, monkeypatch):
 
 @pytest.fixture
 def stub_claude(tmp_path, monkeypatch, no_usage_screen, no_claude_sign_in):
-    """Puts a `claude` on PATH with the given sign-in answer and /usage text; returns the file it logs its calls to."""
     def put(signed_in, screen=""):
         log = tmp_path / "claude-calls"
         (tmp_path / "screen").write_text(screen)

@@ -1,5 +1,3 @@
-"""planner_call against a fake claude or codex in a temporary repository: the session a stalled draft's rerun takes,
-a codex call's schema and answer, the calls it rejects and the files its commands open."""
 import json
 import shlex
 from pathlib import Path
@@ -27,7 +25,6 @@ PLAN = {"phases": []}
 
 @pytest.fixture
 def ctx(tmp_path, monkeypatch):
-    """A repository with app/views.py committed and an empty plan folder; the call's context for that folder."""
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))  # no status line reading
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     top = tmp_path / "repo"
@@ -49,7 +46,6 @@ def ctx(tmp_path, monkeypatch):
 
 
 def run(ctx, monkeypatch, steps, asks):
-    """planner_call of each ask at pair with the fake claude taking steps: the results and each call's arguments."""
     for k, v in fake_env(Path(ctx.top), steps).items():
         monkeypatch.setenv(k, v)
     monkeypatch.chdir(ctx.top)
@@ -63,7 +59,6 @@ def option(argv, name):
 
 
 def test_stalled_draft_rerun_takes_a_new_session_id(ctx, monkeypatch):
-    """A stalled draft's rerun starts a session with an id other than the stalled try's."""
     ask = {"layer": "plan", "phase": None, "stage": None, "inputs": ["- Layer: plan"], "step": "draft"}
     steps = [{"structured": {"plan": PLAN}, "exit": 7}, {"structured": {"plan": PLAN}}]
     [found], argvs = run(ctx, monkeypatch, steps, [ask])
@@ -74,9 +69,9 @@ def test_stalled_draft_rerun_takes_a_new_session_id(ctx, monkeypatch):
 
 
 @pytest.mark.parametrize("kept, structured, result", [
-    (True, {"item_answers": []}, "accepted"),   # the caller keeps the failed brief: the answers alone are enough
+    (True, {"item_answers": []}, "accepted"),
     (True, {"brief": {}}, "accepted"),
-    (False, {"item_answers": []}, "error"),     # no brief kept: a retry has to return one
+    (False, {"item_answers": []}, "error"),
     (True, {}, "error"),
 ])
 def test_brief_retry_may_return_the_answers_alone_only_with_a_kept_brief(ctx, monkeypatch, kept, structured, result):
@@ -104,8 +99,7 @@ CODEX = {**PAIR, "name": "gpt-6.2-sol medium", "tool": "codex", "model": "gpt-6.
 
 
 def codex_call(ctx, monkeypatch, layer, answer, commands=(), act=""):
-    """planner_call of layer's draft with a fake codex that runs the shell line act, reports each (command, output)
-    of commands as run and answers answer."""
+    """The fake codex really runs the shell line act; each (command, output) of commands it only reports as run."""
     top = Path(ctx.top)
     ran_ = [{"id": f"c{n}", "type": "command_execution", "command": command, "aggregated_output": output,
              "exit_code": 0} for n, (command, output) in enumerate(commands)]
@@ -127,7 +121,6 @@ def codex_call(ctx, monkeypatch, layer, answer, commands=(), act=""):
 
 
 def not_required(rule):
-    """The names of the properties, at any depth of the schema rule, that their object does not require."""
     if isinstance(rule, list):
         return [name for item in rule for name in not_required(item)]
     if not isinstance(rule, dict):
@@ -139,7 +132,7 @@ def not_required(rule):
 STAGE = {"id": "01.1", "brief": {"title": "t", "tests": [{"test": "t", "why_unit": None}]}}
 FINDING = {"type": "issue", "when": "now", "phase": "01", "stage": None, "files": ["app/views.py"],
            "evidence": "evidence", "recommendation": "recommendation"}
-ANSWERED = [  # layer, codex's answer with null for what it leaves out, the answer as accepted
+ANSWERED = [
     ("plan", {"plan": {"goal": "g", "outcomes": [{"id": "O1", "phase": None}], "docs": None}, "reader_answers": None,
               "finding_answers": None, "questions": None},
      {"plan": {"goal": "g", "outcomes": [{"id": "O1"}]}}),
@@ -160,7 +153,7 @@ def test_codex_answers_a_strict_schema_and_its_added_nulls_are_dropped(ctx, monk
     assert (found["result"], found["output"]) == ("accepted", accepted)
 
 
-BROKEN = [  # case, what codex's shell does, its command, the command's output, the path the call is rejected for
+BROKEN = [
     ("writes a file", "echo changed >> app/views.py", "true", "", "app/views.py"),
     ("names another call's file", "", "cat {other}", "", "{other}"),
     ("prints another call's file", "", "rg login {above}", "{other}:1:login\n", "{other}"),
@@ -230,7 +223,6 @@ def test_revise_that_only_printed_a_file_name_fails_until_it_runs_the_suggested_
 
 
 def held(top):
-    """Each file under top, git's own and planning.json left out, to its bytes; then the index."""
     found = {str(p.relative_to(top)): p.read_bytes() for p in top.rglob("*")
              if p.is_file() and ".git" not in p.parts and p.name != "planning.json"}
     return found, git(top, "ls-files", "-s")

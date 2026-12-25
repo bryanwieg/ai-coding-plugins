@@ -1,8 +1,3 @@
-"""plan-check: pd.cli.plan_check run in this process on a small rate-limit plan, its variants in tables.
-
-Nothing here starts a Python process.
-"""
-
 import contextlib
 import copy
 import io
@@ -47,7 +42,6 @@ def stage(title, order, lines, files, provides, uses):
             "record": {}}
 
 
-# the example plan: file path relative to the plan folder -> content
 FILES = {
     "plan.json": PLAN,
     P1 + "phase.json": PHASE,
@@ -76,7 +70,6 @@ def changed(*changes):
 
 
 def write(root, files):
-    """The example repository (app/views.py, spec.md) and FILES under root/plan, replacing any plan there."""
     (root / "app").mkdir(parents=True, exist_ok=True)
     if not (root / "app" / "views.py").exists():
         (root / "app" / "views.py").write_text("def login():\n    return render()\n")
@@ -88,7 +81,6 @@ def write(root, files):
 
 
 def main(argv):
-    """pd.cli.plan_check.main(argv) in this process: (exit, stdout, stderr)."""
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = plan_check.main([str(a) for a in argv])
@@ -96,7 +88,6 @@ def main(argv):
 
 
 def run(root, files, *extra):
-    """Write files and check the plan: (exit, problem rows, summary)."""
     write(root, files)
     code, out, _ = main([root / "plan", "--repo", root, "--spec", root / "spec.md", *extra])
     rows = [json.loads(x) for x in out.splitlines()]
@@ -104,7 +95,6 @@ def run(root, files, *extra):
 
 
 def commit_base(root):
-    """Commit everything under root as a new repository: (git command prefix, the commit)."""
     git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
     for cmd in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
         subprocess.run(git + cmd, check=True)
@@ -119,8 +109,6 @@ def phase_md(root, phase=P1):
     return (root / "plan" / phase / "phase.md").read_text()
 
 
-# --- plan shapes the tables use ---------------------------------------------------------------------------------
-
 def work_phase(f):
     """Phase 01 builds code, so a docs phase 02 follows it."""
     f["plan.json"]["phases"] = [{**f["plan.json"]["phases"][0], "kind": "work"},
@@ -131,7 +119,6 @@ def work_phase(f):
 
 
 def kinds(k1, k2):
-    """01.1 and 01.2 of kinds k1 and k2 (None drops the field), in a work phase."""
     def change(f):
         work_phase(f)
         for sid, kind in (("01.1", k1), ("01.2", k2)):
@@ -151,13 +138,11 @@ def docs(sid):
 
 
 def foreign_decision(f):
-    """A docs phase 02 with its own decision D2, which phase 01's file does not define."""
     work_phase(f)
     f["plan.json"]["decisions"].append({"id": "D2", "text": "Docs come last.", "reason": "r", "phases": ["02"]})
 
 
 def phased(depends, stages):
-    """Phase 01 is the example's, later phases NN-p, the last of them docs; depends: phase -> depends_on."""
     def change(f):
         last = max(depends)
         f["plan.json"]["phases"] = [{"phase": n, "dir": P1[:-1] if n == "01" else f"{n}-p", "name": n,
@@ -202,7 +187,6 @@ def cite(where, shows):
     return {"where": where, "shows": shows, "fact": "f"}
 
 
-# --- errors: (id, change, flags, error kinds expected, rendering blocked) -------------------------------------------
 ERRORS = [
     ("existing and provided", lambda f: (f["plan.json"]["phases"][0].update(
         provides=[{"kind": "function", "name": "login", "shape": "login() -> Response", "used_by": []}]),
@@ -233,7 +217,6 @@ def test_errors(tmp_path, change, flags, expected, blocked):
     assert not blocked or summary["rendered"] == []
 
 
-# --- passes: (id, change, flags); each checks with no error ---------------------------------------------------------
 PASSES = [
     ("example", lambda _: None, ()),
     ("valid citation", append("01.2", "context", "code_read", cite("app/views.py:1-2", "def login")), ()),
@@ -254,10 +237,7 @@ def test_passes(tmp_path, change, flags):
     assert code == 0 and not errors(rows), rows
 
 
-# --- a tests stage: (id, its order, its extra file, kind of its phase, error kinds expected) ----------------------
 def _tests_stage(order, extra, phase_kind):
-    """01.1 internals, 01.2 a tests stage listing tests/test_limit.py (and extra), 01.3 integration; 01.2's phase is
-    of kind phase_kind."""
     def change(f):
         work_phase(f)
         f["plan.json"]["phases"][0]["kind"] = phase_kind
@@ -291,11 +271,7 @@ def test_tests_stage_checked(tmp_path, order, extra, phase_kind, expected):
     assert code == (1 if expected else 0), rows
 
 
-# --- rendering ----------------------------------------------------------------------------------------------------
-
-
 def test_renders_only_clean_phases(tmp_path):
-    # phase 02 cites a missing file: a check renders phase 01 and the plan only; render_plan renders every phase
     def late(f):
         work_phase(f)
         for sid in ("01.1", "01.2"):
@@ -327,9 +303,6 @@ def test_independent_phases_listed(tmp_path):
                                                 "03.1": work("three", "app/three.py", ["two"])}) == set()
     assert pairs({"02": [], "03": []}, {"02.1": work("two", "app/views.py", action="edit"),
                                         "03.1": work("three", "app/three.py")}) == {("01", "03"), ("02", "03")}
-
-
-# --- checks that read the repository or the records ---------------------------------------------------------------
 
 
 def test_repository_checks_skip_done_stages(tmp_path):
@@ -396,7 +369,6 @@ def test_spec_numbers_warned(tmp_path):
 
 
 def test_script_tests_accepts_an_acknowledged_test(tmp_path):
-    # a tracked test naming a deleted file is an error until files, checks or unrun_tests names it
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_win.py").write_text("# runs tool.sh through powershell\n")
     ctx = {"git": types.SimpleNamespace(top=str(tmp_path)), "tracked": ["tests/test_win.py"]}
@@ -410,7 +382,7 @@ def test_script_tests_accepts_an_acknowledged_test(tmp_path):
     ("band-edge", [], 0, "warning"), ("band-edge", ["--phase", "01"], 0, "warning"),
     ("top-step", [], 1, "error"), ("top-step", ["--phase", "01"], 1, "error")])
 def test_retired_item_rules_turn_item_errors_into_warnings(tmp_path, rule, extra, code, level):
-    """An unbuilt brief with an unanswered item: warnings when a stored item has a retired rule, else errors."""
+    """band-edge is a retired rule, top-step a current one."""
     from test_layered_plan import layered
 
     def stored(f):

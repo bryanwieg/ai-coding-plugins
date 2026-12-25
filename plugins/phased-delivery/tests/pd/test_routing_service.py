@@ -1,4 +1,3 @@
-"""pd's routing service (pd.services.models) over a tmp plan with the fixture models.json and a tmp config folder."""
 import json
 from pathlib import Path
 
@@ -26,8 +25,6 @@ def plan(tmp_path):
 
 
 def test_premium_cap_reads_usage_screen(tmp_path, monkeypatch, capsys):
-    """The /usage week meters gate Fable: the whole week ahead of pace, or the Fable week at its limit, turns it off;
-    the run's tools keep a reading SCREEN_KEEP seconds."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     now = [1000.0]
@@ -72,7 +69,6 @@ def test_models_md_top_row_names_the_premium_pick_and_the_review_pick(tmp_path, 
     ("build", "2", "opus medium"),
 ])
 def test_brief_call_routes_at_most_at_tier_1(tmp_path, capsys, role, needs, name):
-    """The brief role takes sonnet high when the build pick is above model step 0."""
     p = plan(tmp_path)
     kinds = ("comprehension", "context", "thinking")
     argv = ["route", str(p / "models-available.json"), "--table", str(PLUGIN / "models.json"), "--role", role,

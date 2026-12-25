@@ -1,5 +1,3 @@
-"""A run's own claude config folder against a temporary user CLAUDE_CONFIG_DIR."""
-
 import json
 import os
 
@@ -12,7 +10,6 @@ TOKEN = {"claudeAiOauth": {"accessToken": "old"}}
 
 
 def user(tmp_path, monkeypatch):
-    """A user config folder holding the three linked entries and others that must not be linked."""
     folder = tmp_path / "user"
     (folder / "plugins").mkdir(parents=True)
     (folder / "plugins" / "installed_plugins.json").write_text("{}")
@@ -25,7 +22,7 @@ def user(tmp_path, monkeypatch):
 
 
 def refreshed(folder, text, age):
-    """Replace the folder's credentials link with a regular file holding text, age seconds from now."""
+    """age is in seconds from now, negative for the past."""
     path = folder / ".credentials.json"
     path.unlink()
     path.write_text(text)

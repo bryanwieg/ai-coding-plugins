@@ -1,5 +1,3 @@
-"""pd's load (pd.rules.load and pd.services.load) on the fixture plan's brief and two more, at a base on a temporary
-repository, against fixed values."""
 import json
 import os
 from pathlib import Path
@@ -16,7 +14,6 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
 
 
 def briefs():
-    """The fixture plan's brief and two more: edits with and without tests, a delete, a create and citations."""
     fixture = json.loads((FIXTURE / "01-one" / "01.1.json").read_text())["brief"]
     load = {"pattern": "a", "choices": [], "relies_on": [{"where": "`app/other.py:5-14`", "why": "w"}],
             "semantics": ["secrets"], "after_run": False, "retires": []}
@@ -35,7 +32,7 @@ def briefs():
 
 
 def repository(root, briefs):
-    """A repository holding the briefs' edited files, some with a test file, so every dimension varies."""
+    """Some of the files get a test file, so that every dimension varies."""
     paths = sorted({f["path"] for b in briefs for f in b["files"] if f["action"] != "create"})
     for i, path in enumerate(paths):
         target = root / path
@@ -51,8 +48,8 @@ def repository(root, briefs):
                           check=True).stdout.strip()
 
 
-# the dimensions, then the needs at no prompt estimate and at 35000 tokens and their arguments, for each of briefs()
-# on repository(): the values the script pd.services.load replaced gave, which the test adjusts where pd differs;
+# for each of briefs(): the dimensions, then the needs at no prompt estimate and at 35000 tokens, and their arguments.
+# Some dimensions count more or less than pd does; test_load_matches adjusts for each difference.
 # Gone's thinking is 2 concerns, as no checks and its untested file are the one untested concern
 OLD = [
     ({"reasoning": 1, "span": 1, "modules": 1, "context_lines": 4, "thinking": 1, "change_lines": 15},
@@ -73,16 +70,16 @@ def test_load_matches(tmp_path):
     git = Git(str(tmp_path), Runner())
     for brief, (expected, needs, args) in zip(given, OLD, strict=True):
         dims = service.dimensions(brief, git, base)
-        # pd counts only the brief's own substantive files' modules, the old script every file's and its cited
-        # files' too; pd holds no deleted file in context, and counts no load-free file (README.md)
+        # OLD counts the modules of every file and cited file, pd those of the brief's own substantive files; OLD
+        # also holds deleted and load-free files (README.md) in context
         unheld = sum(len((tmp_path / f["path"]).read_text().splitlines()) for f in brief["files"]
                      if f["action"] == "delete" or rules.no_load(f))
         assert dims["context_lines"] == expected["context_lines"] - unheld, brief["title"]
         free = sum(rules.MIDPOINTS[f["lines"]] for f in brief["files"] if rules.no_load(f))
         assert without(dims) == without({**expected, "change_lines": expected["change_lines"] - free}), brief["title"]
-        # coding now counts writing difficulty alone: none of these crosses with no pattern or runs after
+        # pd counts writing difficulty alone: none of these crosses with no pattern or runs after
         assert dims["reasoning"] == 0, brief["title"]
-        # span now adds the moved items: the wide brief's relies_on module no check covers
+        # OLD's span lacks the span items: the wide brief's relies_on module no check covers
         assert dims["span"] - dims["modules"] - len(rules.span_items(brief)) == \
             expected["span"] - expected["modules"], brief["title"]
         assert dims["modules"] <= expected["modules"], brief["title"]
@@ -121,8 +118,6 @@ def test_untested_skips_a_file_type_the_repository_does_not_test(tmp_path):
 
 
 def test_documentation_and_comments_only_files_carry_no_load(tmp_path):
-    """A stage of a documentation file and a comments-only change has every dimension 0, whatever its contracts and
-    load facts."""
     wide = briefs()[1]
     base = repository(tmp_path, [wide])
     files = [{"path": "README.md", "action": "edit", "lines": "30-150"},

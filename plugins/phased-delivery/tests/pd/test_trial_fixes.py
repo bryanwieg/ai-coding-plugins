@@ -1,5 +1,3 @@
-"""Plan re-review after a re-outline, the stages a brief call is told are not built and a resumed call's own cost."""
-
 import json
 
 import pytest
@@ -44,7 +42,6 @@ def stage(order, files, provides=(), uses=()):
 
 
 def test_brief_call_names_the_earlier_unbuilt_stages_and_the_contracts_it_uses_from_them():
-    # the trial's stage 01.3: it writes none of the files it depends on, and Codex took them for a blocker
     stages = {"01.1": stage("first", [("ledger/budgets.py", "create"), ("ledger/report.py", "edit")],
                             ["budgets.load", "budgets.save", "report.latest_month"]),
               "01.2": stage("after 01.1", [("ledger/budgets.py", "edit")]),

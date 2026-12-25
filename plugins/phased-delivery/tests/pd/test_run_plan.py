@@ -1,5 +1,3 @@
-"""Run-throughs of pd.cli.run_plan with the fake claude over one repository fixture: the rate-limit plan of
-test_pd_plan_check, answered by the planner calls as structured output."""
 import contextlib
 import io
 import json
@@ -29,7 +27,6 @@ REVIEW = {"structured": {"findings": []}}
 
 
 def outline(phase_dir):
-    """The outline call's answer for the phase in phase_dir of PLANNED: its brief and outline stages."""
     stages = []
     for name in sorted(n for n in PLANNED if n.startswith(phase_dir) and not n.endswith("phase.json")):
         b = {**PLANNED[name]["brief"], "load": LOAD, "answers": []}
@@ -44,7 +41,6 @@ QUICK = [LEVEL1, outline(P1)]
 
 @pytest.fixture(scope="module")
 def base(tmp_path_factory):
-    """The repository the runs share: app/views.py, spec.md and a plan folder with its models.md and build.json."""
     r = tmp_path_factory.mktemp("base") / "repo"
     (r / "app").mkdir(parents=True)
     (r / "plan").mkdir()
@@ -70,7 +66,6 @@ def repo(base, tmp_path):
 
 
 def plan(repo, steps, *extra):
-    """pd.cli.run_plan on repo's plan folder with the fake claude taking steps, in this process."""
     env = {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}
     args = [str(x) for x in (repo / "plan", "--spec", repo / "spec.md", "--repo", repo, "--table", TABLE,
                              "--work", repo.parent / "work",
@@ -86,7 +81,6 @@ def plan(repo, steps, *extra):
 
 
 def prompts(repo):
-    """Each fake claude call's prompt, in order."""
     path = repo.parent / "steps.json.calls"
     return [json.loads(line)[-1] for line in path.read_text().splitlines()] if path.exists() else []
 
@@ -99,7 +93,6 @@ HELPER = {"kind": "function", "name": "unused_helper", "shape": "unused_helper()
 
 
 def helper_draft():
-    """Phase 01's outline draft whose first stage also provides HELPER, which nothing uses."""
     draft = outline(P1)
     stages = draft["structured"]["stages"]
     first = stages[0]["brief"]
@@ -108,8 +101,6 @@ def helper_draft():
 
 
 def test_plan_listed_internal_contract_dropped(repo):
-    """A contract plan.json gives phase 01 that no stage uses is deleted from plan.json by the driver at the final
-    check and recorded under planning.json's dropped; the outline retry step left for phase 01 is not needed."""
     planned = PLANNED["plan.json"]
     phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], HELPER]},
               *planned["phases"][1:]]
@@ -133,7 +124,7 @@ def test_plan_json_size_follows_the_size_option(repo):
     assert written["phases"][1:] == [{"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs",
                                       "depends_on": ["01"]}]
     docs = repo / "plan" / "02-docs"
-    assert sorted(p.name for p in docs.iterdir()) == ["phase.json", "phase.md"]  # no stage file
+    assert sorted(p.name for p in docs.iterdir()) == ["phase.json", "phase.md"]
     size = written["size"]
     assert size == {"verdict": "quick", "evidence": ["a shared contract changes", "planned with --size quick"]}
     shutil.rmtree(docs)  # an older plan's docs phase that was never outlined has no folder
@@ -144,7 +135,6 @@ def test_plan_json_size_follows_the_size_option(repo):
 
 
 def test_rerun_outlines_a_phase_again_when_its_plan_entries_changed_since(repo):
-    """A phase whose plan.json entries changed after its outline was accepted is outlined again before its review."""
     assert plan(repo, QUICK, "--size", "quick").returncode == 0
     path = repo / "plan" / "plan.json"
     held = json.loads(path.read_text())
@@ -242,7 +232,6 @@ def finding(when, text):
 
 
 def step(runs, last=None):
-    """The next action's kind, layer, phase and its findings' evidence, from planning.json's runs and last."""
     act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}, 0.0))
     return act.kind, act.args.get("layer"), act.args.get("phase"), [f["evidence"] for f in act.args.get("findings", [])]
 
@@ -252,13 +241,11 @@ REVIEWED = [ran("plan", "accepted"), ran("architecture", "accepted", findings=[]
 
 @pytest.mark.parametrize("failed", ["failed", "error"])
 def test_plan_finding_is_revised_again_after_its_revise_halted(failed):
-    """A rerun after plan-failed takes the plan finding to a plan revise again, not to a plan call without it."""
     asked = ran("outline-review", "accepted", "01", [finding("plan", "needs spec.md")])
     assert step([*REVIEWED, asked, ran("plan", failed)]) == ("revise", "plan", None, ["needs spec.md"])
 
 
 def test_revise_answering_with_a_files_request_keeps_the_reviews_findings():
-    """The call after a listed files request is still the revise after the review, with its now findings."""
     asked = finding("plan", "the request")
     runs = [*REVIEWED, ran("outline-review", "accepted", "01", [finding("now", "the review")]),
             ran("outline", "files", "01", [asked], listed=True)]
@@ -311,8 +298,6 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
 
 
 def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
-    """A brief whose item answer fails the gate is retried once in the same session; the retry returns the corrected
-    answer alone, and the driver gates the brief it kept: no second draft and no second items step."""
     check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
     write(repo, changed(layered, outlined))
     # driver_briefs off: 01.2 is small, and the steps run out at its brief call
@@ -337,8 +322,7 @@ def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
 
 
 def brief_run(repo, build):
-    """run_phase on phase 01 of the planned repository with build.json = BUILD plus build, the fake claude holding
-    01.1's brief answers only. The steps run out at 01.2's brief call, when it makes one."""
+    """The fake claude holds 01.1's brief answers only: the steps run out at 01.2's brief call, when it makes one."""
     write(repo, changed(layered, outlined))
     (repo / "plan" / "build.json").write_text(json.dumps({**BUILD, **build}))
     git(repo, "add", ".")
@@ -363,8 +347,7 @@ RULES = [{"files": "app/*.py", "tests": "tests/test_limit.py"}]
     ({"check_rules": RULES}, False),
 ])
 def test_small_stage_brief_written_by_the_driver_or_the_brief_call(repo, build, driver):
-    """A small outline stage's brief is written by the driver when driver_briefs is on and its checks can be
-    written; otherwise the brief call writes it."""
+    """Without a test_command the driver cannot write the checks of a stage a check rule matches."""
     brief_run(repo, build)
     labels = call_labels(repo.parent / "work")
     record = json.loads((repo / "plan" / P1 / "01.2.json").read_text()).get("record", {})
@@ -374,8 +357,8 @@ def test_small_stage_brief_written_by_the_driver_or_the_brief_call(repo, build, 
 
 @pytest.mark.parametrize("count, thinking", [(8, 3), (3, 1), (1, 0)])
 def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
-    """The outline call of a phase entry planning 1500 lines or more is routed with a thinking need of 3, so it runs at
-    high effort; 500 to 1499 lines keep 1 and fewer keep 0."""
+    """A thinking need of 3 stands for 1500 planned lines or more, 1 for 500 to 1499 and 0 for fewer; an "over 150"
+    file counts as 200."""
     planned = json.loads(json.dumps(PLANNED["plan.json"]))
     first = planned["phases"][0]
     files = [{"path": f"app/n{i}.py", "action": "edit", "lines": "over 150"} for i in range(count)]
@@ -395,8 +378,6 @@ def test_outline_of_1500_lines_takes_a_high_effort_row(repo, count, thinking):
 
 
 def test_brief_call_prompt_carries_the_plan_slice_and_the_phase_stages(repo):
-    """A brief call's prompt holds the plan slice of its phase, its stage's outline, the phase brief and one bullet per
-    other stage of the phase."""
     write(repo, changed(layered, outlined))
     stages = {p.stem: json.loads(p.read_text())["brief"] for p in sorted((repo / "plan" / P1).glob("01.*.json"))}
     brief_run(repo, {"driver_briefs": False})

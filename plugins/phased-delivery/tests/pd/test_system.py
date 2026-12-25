@@ -1,11 +1,7 @@
-"""The real Git's restore in temporary repositories."""
-
-
 from pd.effects.system import Git, Runner
 
 
 def new_repo(path):
-    """A git repository at path with a.txt committed, and its Git."""
     path.mkdir()
     runner = Runner()
     for cmd in (["git", "init", "-q"], ["git", "config", "user.email", "t@example.com"],

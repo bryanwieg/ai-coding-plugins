@@ -1,5 +1,3 @@
-"""plan-mode: pd.cli.plan_mode's score, run in this process on a small repository."""
-
 import contextlib
 import io
 import json
@@ -12,7 +10,6 @@ from pd.rules.mode import plan_parts, score
 
 @pytest.fixture
 def repo(tmp_path):
-    """check_rate defined in app/ratelimit.py, called in app/views.py, named in docs.md, a binary file and a plan."""
     for path, text in {"app/views.py": "def login():\n    return check_rate(addr)\n",
                        "app/ratelimit.py": "def check_rate(addr):\n    pass\n", "docs.md": "check_rate limits logins\n",
                        "plan/01-rate.md": "# Phase 01: rate\n\nImplement with the implement-in-phases skill; check_rate\n",
@@ -24,7 +21,6 @@ def repo(tmp_path):
 
 
 def main(*argv):
-    """pd.cli.plan_mode.main(argv) in this process: (exit, problem rows, summary, empty when none printed)."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
         code = plan_mode.main([str(a) for a in argv])
@@ -45,7 +41,6 @@ def form(**part):
     return {"request": "r", "opened": ["app/ratelimit.py"], "parts": [p], "unresolved": [], "open_questions": []}
 
 
-# (id, command, input, the summary's expected fields)
 ESTIMATES = [
     ("unresolved makes it quick", "score", {**form(), "unresolved": ["where sessions live"]},
      {"mode": "quick", "total": 3}),
@@ -66,7 +61,6 @@ def part(**changes):
 
 
 def test_rescore_counts_no_deleted_lines_or_names():
-    # as the estimate: a deleted file adds no size and no changed name, and deletions alone are a removal
     gone = {"path": "old/tool.sh", "action": "delete", "lines": "over 150"}
     edit = {"path": "fw.sh", "action": "edit", "lines": "under 30"}
     plan = {"existing": [{"name": "tool.sh", "path": "old/tool.sh"}]}

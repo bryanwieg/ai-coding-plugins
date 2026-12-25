@@ -1,6 +1,3 @@
-"""The test-reviewer pass of a phase run: removes deleted, cuts sent to the writer's resumed session, one commit of
-test files; a lint line on a new test, sent to the writer and then recorded; the fact sheet's Tests section; and
-drop_test's edit of a test file."""
 import pytest
 
 from conftest import refused_for_usage
@@ -81,8 +78,7 @@ REQUIRED = "import src.one\n\n\ndef test_req():\n    assert src.one.X == 1\n"
 
 
 def required_repo(tmp_path):
-    """(repo, the steps up to the test step) of a phase whose stage 01.2, of kind tests, writes tests/test_req.py for
-    O1, with O2 left to the test step."""
+    """The tests stage 01.2 covers O1; O2 is left to the test step."""
     outcomes = [{**PLAN["outcomes"][0], "phase": "01"}, {**PLAN["outcomes"][0], "id": "O2", "phase": "01"}]
     phases = [{**PLAN["phases"][0], "kind": "work"},
               {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]
@@ -101,8 +97,6 @@ def required_repo(tmp_path):
 
 
 def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_path):
-    """An outcome a committed tests stage covers is no send-back of the writer, and the writer and the reviewer are
-    shown the tests stage's test file as required and among the existing tests."""
     repo, steps = required_repo(tmp_path)
     test = written("test_a", "assert 1 == 1")
     test["outcomes"] = ["O2"]
@@ -144,7 +138,6 @@ def test_dropped_test_leaves_valid_file(text, name, expect):
 
 
 def test_writer_changing_a_tests_stage_file_is_undone(tmp_path):
-    """A writer call that edits a tests stage's test file is rejected and undone: the file and no new test stay."""
     repo, steps = required_repo(tmp_path)
     test = written("test_a", "assert 1 == 1")
     test["outcomes"] = ["O2"]

@@ -1,5 +1,3 @@
-"""Routing candidates of pd.rules.pushback and the item problems of pd.rules.items."""
-
 import pytest
 
 from pd.rules.items import item_problems, merged_answers, with_cover
@@ -36,8 +34,6 @@ def test_merged_answers_replace_by_id_and_keep_the_rest():
 
 
 def test_with_cover_lists_the_commands_the_gate_accepts_for_each_filed_k_item():
-    """covered_by holds exactly the checks commands item_problems accepts for covered_by_check; other items keep
-    their fields."""
     checks = ["python -m pytest -q tests/test_views.py", "python -m pytest -q tests/test_other.py", "cat app/views.py"]
     filed = {"id": "k1", "kind": "kept", "evidence": "e", "rule": "relies_on app/views", "file": "app/views.py"}
     bare = {"id": "k2", "kind": "kept", "evidence": "e", "rule": "retires", "file": ""}

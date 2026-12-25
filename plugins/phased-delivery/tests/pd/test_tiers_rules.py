@@ -1,4 +1,3 @@
-"""The two-pick rules of pd.rules.tiers over the plugin's models.json rows."""
 import json
 from pathlib import Path
 
@@ -19,7 +18,7 @@ def asked(up=0, down=0):
 
 
 LOW = needs(1, 0, 1)
-CASES = [  # rows, role, needs, request, fast, the (model, effort) picked
+CASES = [
     (ROWS, "build", LOW, asked(up=1), False, ("sonnet", "high")),
     (ROWS, "build", LOW, asked(down=1), False, ("haiku", "high")),
     (ROWS, "build", needs(0, 0, 0), asked(), False, ("haiku", "high")),
