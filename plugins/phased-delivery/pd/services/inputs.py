@@ -29,7 +29,8 @@ def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
     - build: after the reasons of the retry, which the stage's record gives (failed_patch_line among them);
     - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
     - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
-    - conformance and structure: after the instructions line, up to the pack: the pass's own lines.
+    - conformance and structure: after the instructions line, up to the pack: the pass's own lines;
+    - curator-check: the paths to answer for, listed as given.
     The structure pass gets no handoffs; the others every handoff item, which prompt_inputs caps."""
     # the driver's own work between two calls prints nothing else, so a slow read of the repository is seen as such
     say(f"{kind} {sid or 'phase'}: building the call's inputs")
@@ -126,7 +127,8 @@ def _phase_decisions(ctx):
 
 
 def _diff(rec):
-    return "diff", "phase.json start_commit", [f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"]
+    return "diff", "phase.json start_commit", [
+        f"- Diff of the phase: `git diff --function-context {rec['start_commit']}`"]
 
 
 def _split(ctx, sid):
@@ -137,7 +139,8 @@ def _split(ctx, sid):
     every = render.decisions(plan.plan["decisions"])
     mine = render.decisions([x for x in plan.plan["decisions"] if {phase, "all"} & set(x["phases"])])
     # the packet holds its own phase's notes already; only the decisions are narrowed
-    packet = ctx.planning.packet(ctx.plan_dir, sid, ctx.top).replace(f"Decisions:\n{every}\n\n", f"Decisions:\n{mine}\n\n", 1)
+    packet = ctx.planning.packet(ctx.plan_dir, sid, ctx.top).replace(
+        f"Decisions:\n{every}\n\n", f"Decisions:\n{mine}\n\n", 1)
     pack = ctx.planning.pack(ctx.plan_dir, [sid], ctx.top, base)
     notes = list(itertools.chain.from_iterable(map(_notes, plan.plan["phases"], plan.phases)))
     return f"{packet}\n{pack}", [_section("Decisions", "plan.json decisions", every),
@@ -203,7 +206,8 @@ def changed_tests_lines(ctx, base):
     """The conformance input line of the existing tests the phase changed or removed since base, nested, or none."""
     paths = [p for p in ctx.git.changed_since(base) if is_test(p)]
     found = ctx.gate.measurer.changed_tests(ctx.top, base, paths)
-    return render.nested("Tests the phase changed or removed", found, lambda t: f"{t['file']}::{t['name']} ({t['change']})")
+    return render.nested("Tests the phase changed or removed", found,
+                         lambda t: f"{t['file']}::{t['name']} ({t['change']})")
 
 
 def _test_writer(ctx, sid, extra):
@@ -219,7 +223,8 @@ def _test_writer(ctx, sid, extra):
         ("brief", "phase.json brief", [*_brief_lines(brief), f"- Test budget: {brief['test_budget']}"]),
         _diff(pj["record"]),
         ("test command", "build.json test_command",
-         [f"- Test command: `{command}`" if command else "- Test command: none; the driver runs no new test afterwards"]),
+         [f"- Test command: `{command}`" if command else
+          "- Test command: none; the driver runs no new test afterwards"]),
         ("test limit", "build.json test_limit less the phase's new cases", [f"- Test limit: {places_left(ctx)}"]),
         ("existing tests", "tracked test files importing changed code",
          render.nested("Existing tests", _existing_tests(ctx, pj["record"]["start_commit"]), render.importer_line)),
@@ -288,10 +293,15 @@ def _test_reviewer(ctx, sid, extra):
 def _phase_patch(ctx, rec):
     """test-review-phase.patch's path: the diff since start_commit of the changed non-test paths outside the plan
     folder, the caches, CONVENTIONS.md and the preexisting paths."""
-    kept = {*rec["preexisting"], "CONVENTIONS.md"}
-    inside = scope(ctx.git.changed_since(rec["start_commit"]), {"files": []}, False, [], plan_rel(ctx))[0]
-    paths = [p for p in inside if not is_test(p) and p not in kept]
+    paths = [p for p in _changed_paths(ctx, rec["start_commit"], rec["preexisting"]) if not is_test(p)]
     return _saved(ctx, "test-review-phase.patch", ctx.git.patch(rec["start_commit"], paths))
+
+
+def _changed_paths(ctx, base, preexisting):
+    """The paths changed since base outside the plan folder, the caches, CONVENTIONS.md and the preexisting paths."""
+    kept = {*preexisting, "CONVENTIONS.md"}
+    inside = scope(ctx.git.changed_since(base), {"files": []}, False, [], plan_rel(ctx))[0]
+    return [p for p in inside if p not in kept]
 
 
 def _tests_patch(ctx, commit):
@@ -303,6 +313,27 @@ def _tests_patch(ctx, commit):
     return _saved(ctx, "test-review-tests.patch", ctx.git.patch(parent, paths) if paths else ""), created
 
 
+def _curator(ctx, sid, extra):
+    del sid, extra
+    first = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"][0]
+    base = load_json(os.path.join(ctx.plan_dir, first["dir"], "phase.json"))["record"]["start_commit"]
+    changed = _changed_paths(ctx, base, phase_record(ctx)["preexisting"])
+    paths = [p for p in changed if os.path.isfile(os.path.join(ctx.top, p))]
+    script = os.path.join(PLUGIN, "scripts", "check-text.py")
+    return _items(
+        ("use", "driver", ["- Use: plan"]),
+        ("base", "the first phase's phase.json start_commit", [f"- Base: {base}"]),
+        ("paths", "git diff --name-only since the base", render.nested("Paths", paths, str)),
+        ("check script", "plugin", [f"- Check script: `{script}`"])), []
+
+
+def _curator_check(ctx, sid, paths):
+    del sid
+    patch = _saved(ctx, "curator-check.patch", ctx.git.patch("HEAD", paths))
+    return _items(("diff", "git diff of the paths since HEAD", [f"- Diff: `{patch}`"]),
+                  ("paths", "driver", render.nested("Paths", paths, str))), []
+
+
 def _saved(ctx, name, text):
     """The path of name in the run's work folder, text written to it."""
     path = os.path.join(ctx.work, name)
@@ -312,4 +343,4 @@ def _saved(ctx, name, text):
 
 
 _KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
-          "test-reviewer": _test_reviewer}
+          "test-reviewer": _test_reviewer, "curator": _curator, "curator-check": _curator_check}

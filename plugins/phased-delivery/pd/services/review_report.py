@@ -14,7 +14,7 @@ from pd.rules.gate import scope
 from pd.rules.load import is_code
 
 OPTIONAL = ("size", "kind", "level")  # null in a report, absent in a review file
-PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint"},
+PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint", "comment"},
                   "leftover": {"orphan", "unreferenced", "residue"}, "reuse": {"duplicate", "forbidden", "existing"}}
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 

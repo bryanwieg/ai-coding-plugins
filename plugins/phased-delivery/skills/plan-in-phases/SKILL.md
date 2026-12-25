@@ -36,8 +36,8 @@ prints, unless the user asked for a particular one:
   read the code it touches, make it, run the tests. When the work turns
   out bigger, re-score as mode-guide.md says.
 - **quick:** grill, then run the driver below with `--size quick`: it plans
-  `plan.json`, one work phase and the final docs phase, with `size` set to
-  `quick` and the score in its evidence. Its checks stand in for a review
+  `plan.json` with one work phase and adds the final docs phase, with `size`
+  set to `quick` and the score in its evidence. Its checks stand in for a review
   and hold it to one work phase of at most 3 stages.
   When `plan.json` passes, run `scripts/plan-mode.py rescore` on the plan
   (mode-guide.md, "Re-scoring"): on full, rerun the driver with `--size
@@ -136,9 +136,9 @@ run, the layer sessions kept in `runs/sessions/` or its run's transcripts, nor
 a Codex call Codex's session logs. Claude is barred by Read deny rules; Codex
 is checked after the fact ([codex.md](codex.md)). It writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
-writes each phase's outline, gates it and runs the outline review. A phase
-whose own `plan.json` entries (its phase entry, a decision or an outcome of
-its slice) changed after its outline was accepted is outlined again before
+writes, gates and reviews the outlines of work phases and legacy docs phases
+with stage files. A phase whose own `plan.json` entries (its phase entry, a
+decision or an outcome of its slice) changed after its outline was accepted is outlined again before
 its review or the final check: on a rerun with `--size full` after a quick
 plan, for one, when the architecture revise changed them. Stage
 briefs are written later, by the build driver's prepare step. A phase outlined again after its review is reviewed

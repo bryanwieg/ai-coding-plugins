@@ -11,7 +11,8 @@ Usage:
 
 AVAILABLE.json is models-available.json, the models and thinking levels each
 tool offers; the table defaults to the plugin's models.json. ROLE is one of
-build, fix, review, top, pass, prepare, brief, revise, plan, outline, test-writer and test-reviewer. The first form
+build, fix, review, top, pass, prepare, brief, revise, plan, outline, test-writer, test-reviewer,
+curator and curator-check. The first form
 writes models.md (to stdout without --out), a section per tool of AVAILABLE.json in its order;
 check compares a models.md's Table line with the table's fingerprint;
 available keeps the file's entries and adds one for each tool the table names that the file lacks,

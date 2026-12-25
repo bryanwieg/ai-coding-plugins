@@ -116,6 +116,37 @@
                             "failed": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 4}},
                             "cut": {"type": "array", "items": {"type": "string"}},
                             "reason": {"type": "string"}}}},
+                        "process": {"$ref": "#/definitions/process"}}},
+    "curator": {"type": "object", "additionalProperties": false,
+                "required": ["result", "reason", "files", "approvals", "suggestions", "process"],
+                "properties": {
+                  "result": {"enum": ["done", "stopped"]}, "reason": {"$ref": "#/definitions/reason"},
+                  "files": {"$ref": "#/definitions/files"},
+                  "approvals": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                    "required": ["kind", "path", "why"],
+                    "properties": {
+                      "kind": {"enum": ["delete-file", "remove-section", "agent-file", "convention"]},
+                      "path": {"type": "string", "description": "Free text: the path of the file the change concerns"},
+                      "why": {"type": "string", "description": "Free text: the change and its reason, for the user who approves it"}}}},
+                  "suggestions": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                    "required": ["file", "line", "kind", "change", "comment_lines"],
+                    "properties": {
+                      "file": {"type": "string", "description": "Free text: the path of the file that holds the comment"},
+                      "line": {"type": "integer", "minimum": 0},
+                      "kind": {"enum": ["rename", "type", "split", "simplify"]},
+                      "change": {"type": "string", "description": "Free text: the code change suggested, for the user who picks from the list"},
+                      "comment_lines": {"type": "integer", "minimum": 0}}}},
+                  "process": {"$ref": "#/definitions/process"}}},
+    "curator-check": {"type": "object", "additionalProperties": false,
+                      "required": ["result", "reason", "checked", "process"],
+                      "properties": {
+                        "result": {"enum": ["text-only", "code-changed"]}, "reason": {"$ref": "#/definitions/reason"},
+                        "checked": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                          "required": ["path", "verdict", "why"],
+                          "properties": {
+                            "path": {"type": "string", "description": "Free text: the path of the file checked, as the inputs give it"},
+                            "verdict": {"enum": ["text-only", "code-changed"]},
+                            "why": {"type": "string", "description": "Free text: the reason for the verdict, for people to read"}}}},
                         "process": {"$ref": "#/definitions/process"}}}
   }
 }

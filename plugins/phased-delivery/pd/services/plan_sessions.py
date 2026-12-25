@@ -6,12 +6,43 @@ from pathlib import Path
 
 from pd.data.plan import stage_names
 from pd.effects.sessions import last_ids, session_log
+from pd.rules.plan import with_docs_phase
 from pd.rules.plan_entries import changed_entries, changed_lines, entry_hashes
 from pd.rules.split import run_tool
 from pd.services.planner_call import EMPTY_PLANNING
 from pd.services.run_phase import load_json, save_json
 
 EMPTY_PLAN = {"phases": [], "decisions": [], "outcomes": []}  # the entries before plan.json exists
+FIXED_DOCS_PHASE_BRIEF = {
+    "role": "Ends the plan: the curator corrects or removes the text the change made wrong.",
+    "why": "A change can leave documentation and comments wrong.",
+    "how": "The phase driver calls the curator and checks its edits; the phase has no stages.",
+    "before": "The work phases are built, and their change may have left text wrong.",
+    "after": "No text the change made wrong is left.",
+    "assumptions": [], "test_budget": "No new tests.", "notes": []}
+
+
+def _docs_folder(plan_dir: str, plan: dict) -> str | None:
+    phases = plan.get("phases", [])
+    return os.path.join(plan_dir, phases[-1]["dir"]) if phases and phases[-1]["kind"] == "docs" else None
+
+
+def staged_docs_phase(plan_dir: str, plan: dict) -> dict | None:
+    """The legacy docs entry identified by its stage files, even without phase.json."""
+    folder = _docs_folder(plan_dir, plan)
+    return plan["phases"][-1] if folder and os.path.isdir(folder) and stage_names(folder) else None
+
+
+def with_docs_folder(plan_dir: str, plan: dict) -> dict:
+    """Write the curator's phase.json if missing and return the plan with its dependencies set."""
+    folder = _docs_folder(plan_dir, plan)
+    if not folder or staged_docs_phase(plan_dir, plan):
+        return plan
+    path = os.path.join(folder, "phase.json")
+    if not os.path.exists(path):
+        os.makedirs(folder, exist_ok=True)
+        save_json(path, {"brief": FIXED_DOCS_PHASE_BRIEF, "record": {}})
+    return with_docs_phase(plan)
 
 
 def resumable(plan_dir: str, config: str | None, a: dict) -> str | None:

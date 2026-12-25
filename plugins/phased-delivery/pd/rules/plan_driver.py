@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pd.rules.driver import NEXT, Action
 from pd.rules.gate import TRIES
-from pd.rules.plan import brief_items
+from pd.rules.plan import brief_items, is_curator_phase
 from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_paths, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
 from pd.rules.split import run_tool
@@ -37,14 +37,7 @@ PLAN_NEXT = {
 
 
 class PlanState(NamedTuple):
-    """What the next planning step is decided from.
-
-    plan: plan.json, None before level 1 wrote it; phases: {phase number: {stage id: stage file}} of each phase
-    folder holding a phase.json; planning: planning.json, its runs' gate the gate's errors and findings the
-    review's; last: the previous action's outcome, None at the start of a run; size: full or quick; settings:
-    build.json's keys; now: the driver clock's epoch seconds.
-
-    last is the previous action's args with its kind, updated by what carrying it out found: result (planner_call's,
+    """The previous action's outcome (last) holds its args and kind, plus result (planner_call's,
     failed when the gate failed), problems (the gate's or the last full check's errors), findings (a review's),
     questions, outside; a halt the effects raised goes in as halt: {reason, detail}. args["run"] carries the run's
     tries: {layer key: failed tries}; a layer key is `<layer>[ NN] draft|files|revise|fresh`.
@@ -67,6 +60,11 @@ class PlanState(NamedTuple):
     settings: dict
     now: float
     hashes: dict | None = None  # the plan folder's entry hashes now, as a run's `seen` stamp holds them; None: unknown
+    staged_docs: str | None = None
+
+    def curator(self, ph: dict) -> bool:
+        n = ph["phase"]
+        return n != self.staged_docs and is_curator_phase(ph, self.phases.get(n, {}))
 
 
 def next_plan_action(state: PlanState) -> Action:
@@ -296,9 +294,7 @@ def _needs_review(planning, phase):
 
 
 def _forward(state, run, extra):
-    """The first step not taken yet: level 1, its review and revise, then each phase's outline, its review and
-    revise, then the check. A phase whose plan entries changed after its outline was accepted is outlined again
-    first, so neither its review nor the check reads an outline older than the plan."""
+    """The first planning step still due, with stale outlines refreshed before review or check."""
     full, planning = state.size == "full", state.planning
     if state.plan is None:
         return _call(state, "plan", None, run, extra)
@@ -310,7 +306,7 @@ def _forward(state, run, extra):
         return _call(state, "plan", None, run, extra)
     if full and _done(planning, "architecture", None) is None:
         return _call(state, "architecture", None, run, extra)
-    for n in [ph["phase"] for ph in state.plan["phases"]]:
+    for n in [p["phase"] for p in state.plan["phases"] if not state.curator(p)]:
         moved = _moved(state, n)
         if step := _pending(state, n, run, extra):
             return step
@@ -391,6 +387,11 @@ def _after_check(state, last, run):
     problems = last.get("problems") or []
     if last["step"] == "report" or not problems:
         return Action("finish", None, {"step": "report", "run": run})
+    docs = state.plan["phases"][-1]
+    if state.curator(docs):
+        folder_problems = [p for p in problems if p["file"].startswith(docs["dir"] + "/")]
+        if folder_problems:
+            return _halt("build-error", _text(folder_problems), None, docs["phase"])
     return _retry(state, run, _first_home(state, problems), last)
 
 

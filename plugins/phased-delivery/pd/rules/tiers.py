@@ -12,6 +12,7 @@ FAST_ROOM = 40  # the weekly percent left that the fast row needs at the week's 
 REVISE_NEEDS = {"comprehension": 2, "context": 2, "thinking": 0}
 PASS_NEEDS = {"comprehension": 1, "context": 1, "thinking": 3}
 PLAN_NEEDS = {"comprehension": 2, "context": 2, "thinking": 3}
+CURATOR_NEEDS = {"comprehension": 2, "context": 2, "thinking": 2}
 STILL = {"up": 0, "down": 0, "premium_cap_usd": 0}
 
 
@@ -211,9 +212,14 @@ def test_reviewer(rows: list[dict], needs: dict | None, request: dict, fast: boo
     return _cheapest(rows, {"comprehension": 2, "context": 2, "thinking": 2}), "test-reviewer: standard row for test review needs"
 
 
+def curator(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
+    del needs, request, fast
+    return _cheapest(rows, CURATOR_NEEDS), "curator: standard row for judging text and its diff"
+
+
 ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "brief": brief,
               "revise": revise, "plan": plan, "outline": outline, "test-writer": test_writer,
-              "test-reviewer": test_reviewer}
+              "test-reviewer": test_reviewer, "curator": curator, "curator-check": curator}
 
 
 def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:

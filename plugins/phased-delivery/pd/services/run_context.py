@@ -248,6 +248,12 @@ def review_suite(ctx):
     return _suite_result(*_run_suite(ctx, "review"))
 
 
+def suite_on_edits(ctx):
+    """Run build.json's suite on the uncommitted edits, never reusing a pass: the failed result, else None."""
+    entry, lines = _run_suite(ctx, "edits")
+    return _suite_result(entry, lines) if entry["exit"] else None
+
+
 def _run_suite(ctx, when):
     """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
     label = feed_label("suite")
@@ -260,7 +266,7 @@ def _run_suite(ctx, when):
     code = proc.wait()
     print(f"{label} exit {code}", file=sys.stderr, flush=True)
     entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
-             "head": ctx.git.head(), "when": when}
+             "head": "" if when == "edits" else ctx.git.head(), "when": when}  # edits are no commit
     path = os.path.join(ctx.pdir, "phase.json")
     doc = load_json(path)
     save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})

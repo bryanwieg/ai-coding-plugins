@@ -39,7 +39,8 @@ works this way is in
 1. Read the project instructions, specification, design and every `phase.md`.
 2. Check that all phase folders exist with complete stage briefs. If not, stop
    and complete the plan with plan-in-phases first; implementation never fills
-   planning gaps.
+   planning gaps. A last phase of kind `docs` that holds only `phase.json` is
+   complete: it is the curator's.
 3. Note the starting git state and any edits already present, so they are not
    mistaken for this work. The commit the plan's work starts from is the
    first phase's `record.start_commit` in its `phase.json`, written by
@@ -128,6 +129,7 @@ phase not yet built and `plan.json`, once.
 | `fix-failed` | The fix for a review finding failed. | Revise the stage's brief and raise its revision so the driver rebuilds it, or settle the finding with the user. |
 | `practice-unresolved` | A stage's measured findings, named in the detail, were not resolved by its builds and revisions. It does not occur when a review fixer names a decision of its phase and the reviser confirms it and changes nothing: those findings are noted. | Revise the whole plan once by [revise-guide.md](revise-guide.md) for those findings, then rerun; if it halts so again on the stage, stop: **the user** reviews the run and the skill. |
 | `suite-failed` | build.json's suite still fails after the review's fixes; the detail holds its exit and the end of its output. | Revise the brief of the stage at fault and raise its revision, so the driver rebuilds it and runs the suite and the review again; or, **with the user**, commit a repair or set `suite` to `''`. A rerun without either runs the suite again and halts while it fails. |
+| `curate-failed` | The curator's call failed or stopped, or its edits changed code, deleted a file, changed `CONVENTIONS.md`, a plan file or the user's edits, or did not pass the suite or the reader. The driver undid all of them and committed nothing. | Read the detail and the call's folder. Remove the cause when it is outside the call: a service or script error, or a suite that also fails without the edits (repair it **with the user**). The rerun calls the curator again; if it halts so again for the same cause, **ask the user**. |
 
 ### A session-only stage
 

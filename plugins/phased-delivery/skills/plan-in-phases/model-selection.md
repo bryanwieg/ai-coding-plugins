@@ -216,6 +216,10 @@ the matching need; no need is capped.
   the cheapest standard row rated 2 in thinking and, in comprehension and
   context, 1 for the writer (step 1 medium) and 2 for the reviewer (step 2
   medium).
+- **`curator`**, **`curator-check`**: the edit of a repository's comments and
+  documents, and the reading of its diff: the cheapest standard row rated
+  comprehension 2, context 2 and thinking 2 (step 2 medium), whatever needs
+  or steps are given.
 
 The driver's calls, flags, exit codes and caps are in "Route each stage" and "Limits" in
 [build-guide.md](../implement-in-phases/build-guide.md).

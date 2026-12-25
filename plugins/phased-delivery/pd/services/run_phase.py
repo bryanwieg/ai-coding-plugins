@@ -14,13 +14,14 @@ from pd.render.report import halt_lines, halted_line, report
 from pd.rules.driver import State, next_action
 from pd.rules.items import merged_answers, with_cover
 from pd.rules.load import needs
-from pd.rules.plan import unbuilt_stages
+from pd.rules.plan import is_curator_phase, unbuilt_stages
 from pd.rules.plan_entries import rejected_paths
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
 from pd.rules.split import run_tool
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, reroute,
                                route, stage_pair)
+from pd.services.curate import curate_step
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs, conventions_line
 from pd.services.load import dimensions
@@ -85,9 +86,6 @@ def _carry(ctx, action):
     if args.get("clean"):
         restore(ctx)
         mark_left(ctx)
-    if args.get("restore"):
-        restore(ctx, args["restore"])
-        mark_left(ctx)
     try:
         found = STEPS.get(action.kind, carry)(ctx, action)
         mark_left(ctx)
@@ -106,7 +104,7 @@ def _end(ctx, action):
             "next": a["next"]} if action.kind == "halt" else None
     if a.get("final"):  # no restore and no rendering
         return end_final(halt, lambda: _save_halt(ctx, halt, False), lambda: _report(ctx, halt))
-    if halt and halt["step"] in ("build", "fix"):
+    if halt and halt["step"] in ("build", "fix", "curate"):
         restore(ctx)  # a rerun starts from a clean tree
     if halt:
         _save_halt(ctx, halt)
@@ -140,7 +138,7 @@ def _report(ctx, halt):
 # ---- prepare and revise
 
 def _prepare(ctx, action):
-    """start: the halt cleared and the gate started; check: the models table when fresh, then the plan."""
+    """start: the halt cleared, the gate started, {curator} for the curator's phase; check: the models table, the plan."""
     if action.args["step"] == "check":
         stale = ctx.routing.stale() if action.args["fresh"] else None
         return {"models_stale": stale} if stale else {"plan_check": plan_check(ctx)}
@@ -155,7 +153,9 @@ def _prepare(ctx, action):
         if isinstance(h.__cause__, Refused) and h.reason == "build-error":
             raise Halt("revise-failed", str(h.__cause__).strip()) from None
         raise
-    return {}
+    phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
+    entry = next(p for p in phases if p["dir"] == os.path.basename(ctx.pdir))
+    return {"curator": True} if is_curator_phase(entry, read_stages(ctx)) else {}
 
 
 def _relocate(ctx):
@@ -497,4 +497,4 @@ def _save_halt(ctx, halt, render=True):
 
 
 STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,
-         "tests": test_step}
+         "tests": test_step, "curate": curate_step}

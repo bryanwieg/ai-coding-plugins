@@ -26,8 +26,8 @@ The driver fills in these lines, in this order, each present when it applies:
 - Design: the design document's path
 - Conventions: the path of the repository's CONVENTIONS.md, present only when
   that file exists
-- Size: on a quick run, the quick limits: at most one work phase before the
-  docs phase; plan-check refuses more
+- Size: on a quick run, the quick limits: at most one work phase;
+  plan-check refuses more
 - Changed: on a resumed call, the bullets `{key, entry}` of entries changed since the last step (entry null for one
   removed) and `{doc, path}` of a document whose text changed, or `none`; a resumed call carries no Plan slice or
   Spec line

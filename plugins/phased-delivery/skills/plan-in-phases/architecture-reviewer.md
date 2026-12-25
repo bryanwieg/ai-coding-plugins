@@ -24,9 +24,10 @@ each phase's `provides` and `files`, quotes against the documents, and cited
 lines. Do not re-check those. It has not yet checked `depends_on` against the
 contracts the phases use, nor `small-phase`: the full check reports them once
 every outline is written, when a phase split or order costs most to change.
-Judge both here, as `order-wrong` and `simpler-approach`. Stages and briefs do
-not exist yet: level 2 and level 3 write them, so report nothing about a
-stage's fields.
+Judge both here, as `order-wrong` and `simpler-approach`. The last phase, of
+kind `docs`, is the driver's fixed step, with no contracts or files: do not
+review it. Stages and briefs do not exist yet: level 2 and level 3 write them,
+so report nothing about a stage's fields.
 
 ## Inputs
 

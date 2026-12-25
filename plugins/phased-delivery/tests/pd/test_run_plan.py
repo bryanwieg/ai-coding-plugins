@@ -39,7 +39,7 @@ def outline(phase_dir):
 
 
 LEVEL1 = {"structured": {"plan": PLANNED["plan.json"], "reader_answers": []}}
-QUICK = [LEVEL1, outline(P1), outline("02-p/")]
+QUICK = [LEVEL1, outline(P1)]
 
 
 @pytest.fixture(scope="module")
@@ -114,7 +114,7 @@ def test_plan_listed_internal_contract_dropped(repo):
     phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], HELPER]},
               *planned["phases"][1:]]
     steps = [{"structured": {"plan": {**planned, "phases": phases}, "reader_answers": []}}, helper_draft(),
-             outline("02-p/"), outline(P1)]
+             outline(P1)]
     result = plan(repo, steps, "--size", "quick")
     assert result.returncode == 0, result.stderr
     assert "unused_helper" not in (repo / "plan" / "plan.json").read_text()
@@ -126,11 +126,20 @@ def test_plan_listed_internal_contract_dropped(repo):
 
 
 def test_plan_json_size_follows_the_size_option(repo):
-    assert plan(repo, QUICK, "--size", "quick").returncode == 0
-    size = json.loads((repo / "plan" / "plan.json").read_text())["size"]
+    work_only_draft = {**PLANNED["plan.json"], "phases": PLANNED["plan.json"]["phases"][:1]}
+    steps = [{"structured": {"plan": work_only_draft, "reader_answers": []}}, outline(P1)]
+    assert plan(repo, steps, "--size", "quick").returncode == 0
+    written = json.loads((repo / "plan" / "plan.json").read_text())
+    assert written["phases"][1:] == [{"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs",
+                                      "depends_on": ["01"]}]
+    docs = repo / "plan" / "02-docs"
+    assert sorted(p.name for p in docs.iterdir()) == ["phase.json", "phase.md"]  # no stage file
+    size = written["size"]
     assert size == {"verdict": "quick", "evidence": ["a shared contract changes", "planned with --size quick"]}
-    result = plan(repo, [REVIEW] * 3)  # the rerun after a rescore: the reviews the quick run skipped
+    shutil.rmtree(docs)  # an older plan's docs phase that was never outlined has no folder
+    result = plan(repo, [REVIEW] * 2)  # the rerun after a rescore: the reviews the quick run skipped
     assert result.returncode == 0, result.stderr
+    assert (docs / "phase.json").exists()
     assert json.loads((repo / "plan" / "plan.json").read_text())["size"]["verdict"] == "full"
 
 
@@ -141,11 +150,10 @@ def test_rerun_outlines_a_phase_again_when_its_plan_entries_changed_since(repo):
     held = json.loads(path.read_text())
     decided = [{**d, "reason": "one process only"} for d in held["decisions"]]  # D1 is in every phase's slice
     path.write_text(json.dumps({**held, "decisions": decided}))
-    result = plan(repo, [REVIEW, outline(P1), REVIEW, outline("02-p/"), REVIEW])
+    result = plan(repo, [REVIEW, outline(P1), REVIEW])
     assert result.returncode == 0, result.stderr
-    layers = [(r["layer"], r["phase"]) for r in planning(repo)["runs"]][3:]
-    assert layers == [("architecture", None), ("outline", "01"), ("outline-review", "01"), ("outline", "02"),
-                      ("outline-review", "02")]
+    layers = [(r["layer"], r["phase"]) for r in planning(repo)["runs"]][2:]
+    assert layers == [("architecture", None), ("outline", "01"), ("outline-review", "01")]
 
 
 def test_stale_outline_is_one_whose_own_plan_entries_differ_from_what_its_run_saw():
@@ -174,15 +182,13 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
     steps = [LEVEL1, REVIEW, outline(P1), {"structured": {"findings": [finding]}},
              {"structured": {"plan": {**PLANNED["plan.json"]}, "reader_answers": []}},  # forgets the file: gated
-             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), REVIEW, outline("02-p/"), REVIEW]
+             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), REVIEW]
     result = plan(repo, steps)
     assert result.returncode == 0, result.stderr
     runs = planning(repo)["runs"]
     assert [(x["layer"], x["result"]) for x in runs] == [
         ("plan", "accepted"), ("architecture", "accepted"), ("outline", "accepted"), ("outline-review", "accepted"),
-        ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"), ("outline-review", "accepted"),
-        ("outline", "accepted"),
-        ("outline-review", "accepted")]
+        ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"), ("outline-review", "accepted")]
     assert runs[3]["findings"][0]["when"] == "plan"
     calls = prompts(repo)
     assert "spec.md quotes the old label." in calls[4] and "spec.md quotes the old label." in calls[6]
@@ -196,13 +202,13 @@ def request(action):
 
 
 def test_files_request_is_listed_by_the_driver_without_a_plan_call(repo):
-    steps = [LEVEL1, REVIEW, request("edit"), outline(P1), REVIEW, outline("02-p/"), REVIEW]
+    steps = [LEVEL1, REVIEW, request("edit"), outline(P1), REVIEW]
     result = plan(repo, steps)
     assert result.returncode == 0, result.stderr
     runs = planning(repo)["runs"]
     assert [(x["layer"], x["result"]) for x in runs] == [
         ("plan", "accepted"), ("architecture", "accepted"), ("outline", "files"), ("outline", "accepted"),
-        ("outline-review", "accepted"), ("outline", "accepted"), ("outline-review", "accepted")]
+        ("outline-review", "accepted")]
     listed = json.loads((repo / "plan" / "plan.json").read_text())["phases"][0]["files"]
     assert {"path": "spec.md", "action": "edit", "lines": "under 30"} in listed
     assert "spec.md quotes the old label." in prompts(repo)[3]
@@ -412,7 +418,7 @@ def test_brief_call_prompt_carries_the_plan_slice_and_the_phase_stages(repo):
 ], ids=["out-of-quota", "stalled-twice"])
 def test_an_outline_call_its_tool_cannot_finish_is_drafted_again_on_codex(repo, claude_first, ends, earlier):
     table = claude_first(repo, repo / "plan", TABLE)
-    steps = [LEVEL1, *ends, outline(P1), outline("02-p/")]
+    steps = [LEVEL1, *ends, outline(P1)]
     plan(repo, steps, "--size", "quick", "--table", str(table))
     runs = [r for r in planning(repo)["runs"] if (r["layer"], r["phase"]) == ("outline", "01")]
     assert [(r["tool"], r["result"], r["step"]) for r in runs] == [

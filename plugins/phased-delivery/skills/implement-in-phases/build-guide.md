@@ -38,7 +38,8 @@ prints a report: every stage and its status, the review findings and their
 outcome, a `Fix test files:` section listing the test files outside their
 briefs that fixes changed (`tests_outside`), an `Outcome tests:` line and
 `Outcomes without a test:` list from the test writer's report (each outcome it
-skipped, with its reason; tell the user each one), the halt, a `Prepare:` line
+skipped, with its reason; tell the user each one), the curator's lists
+("Curator step" below), the halt, a `Prepare:` line
 (`run`, `skipped (nothing unresolved)` or `not run (halted)`), which tools built
 (`Builds:` line), how many recorded calls each tool ran (`Calls:` line), a
 `Time:` line,
@@ -109,6 +110,8 @@ measurer's findings.
   | test reviewer | nothing | its verdicts are discarded and every test is kept |
   | conformance, structure review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
   | prepare, revise | the plan, but no `record` | halts `build-error` naming the paths |
+  | curator | the repository, but no `preexisting` path and nothing in the plan | halts `curate-failed` |
+  | curator check | nothing | its verdicts stand |
 
   A change of only a stage record's `items[].answer` is put back without a
   rejection by a builder, fixer or test writer and without a halt by any call;
@@ -740,6 +743,35 @@ revises the whole plan once by [revise-guide.md](revise-guide.md) and
 reruns; a second such halt on the stage stops for the user. A review fix
 whose fixer named a decision of its phase, confirmed by a reviser that
 changed nothing, does not halt so: its findings are noted.
+
+## Curator step
+
+A phase of kind `docs` whose folder holds no stage file is the curator's. After
+the start the driver makes one `curator` call
+([curator.md](../curate-repository/curator.md)) and then finishes the phase:
+no plan check, prepare, brief, tests, review or fix. It checks the edits
+against `HEAD`:
+
+- a deleted file or a changed `CONVENTIONS.md` is refused;
+- `.py` and `.go` files are compared with comments and docstrings left out;
+  changed code is refused, and so is a changed comment a tool acts on;
+- `.md`, `.rst` and `.txt` files need no check;
+- for any other file, `build.json`'s `suite` runs on the edits, when it is not
+  `""`, and then one read-only `curator-check` call
+  ([curator-check.md](../curate-repository/curator-check.md)) must find each
+  such file `text-only`.
+
+Edits that pass are committed alone, with `Phase:`, `Model:` and `Effort:`
+trailers and `build.json`'s; with no edit there is no commit. The step is then
+kept in `record.curator` of `phase.json`, and no rerun calls the curator again.
+The report lists the edited files, each with the check used for it, or
+`no text needed an edit`, then the changes the curator leaves for approval and
+its suggestions for clearer code.
+
+A refused edit, or a call that fails or stops, undoes every edit of the step and
+halts `curate-failed`, naming the paths or the cause; the run does not retry. A
+halt of the call itself, such as `stalled`, keeps its reason, and the edits are
+undone too unless it is final.
 
 ## Handoffs
 
