@@ -5,7 +5,7 @@ from pd.rules.citations import norm, section_text
 from pd.rules.stage_checks import quote_messages
 
 WORDS = "The user's words"
-ITEM_SECTIONS = {"Outcomes": "O", "Decisions": "D"}  # each section's id letter
+SECTION_ID_LETTERS = {"Outcomes": "O", "Decisions": "D"}
 BULLET = re.compile(r"^[-*+](?!\S).*(?:\n(?:[ \t].*)?)*", re.MULTILINE)  # with the indented and blank lines after it
 MARK = r"\b( \((?:user|session), \d{4}-\d\d-\d\d\)\.)?"
 DISPUTE = re.compile(r"^[ \t]+Dispute:(.*)$", re.MULTILINE)
@@ -18,7 +18,7 @@ def spec_items(text: str, rules: list[str]) -> tuple[list[dict], list[str]]:
     words = section_text(text, WORDS) or ""
     items = []
     faults = [] if words.strip() else [f"section `{WORDS}` is missing or empty"]
-    for section in ITEM_SECTIONS:
+    for section in SECTION_ID_LETTERS:
         body = section_text(text, section)
         found, wrong = _section_items(section, body or "", [words, *rules])
         if body is None:
@@ -32,7 +32,7 @@ def spec_items(text: str, rules: list[str]) -> tuple[list[dict], list[str]]:
 
 
 def _section_items(section, body, sources):
-    letter = ITEM_SECTIONS[section]
+    letter = SECTION_ID_LETTERS[section]
     items, faults = [], []
     for bullet in BULLET.findall(body):
         item, dispute = _without_dispute(bullet)
