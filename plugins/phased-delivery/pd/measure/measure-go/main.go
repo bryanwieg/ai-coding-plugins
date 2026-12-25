@@ -1,6 +1,4 @@
-// Command measure-go prints what measure.py reads of Go files: each function's counted statements, nesting,
-// branches, parameters and returns, and each file's definitions, identifier counts, line count, residue items and
-// package-level body: the statements, nesting and branches of its declarations' function literals.
+// Command measure-go prints what pd.measure reads of Go files.
 //
 // Usage, from this directory so no measured repository's go.mod applies: go run main.go -- FILE...
 // Exit 1 on a parse error.
@@ -89,7 +87,6 @@ func main() {
 	}
 }
 
-// parse reads and parses one file.
 func parse(fset *token.FileSet, path string) (*ast.File, []byte, error) {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -99,7 +96,6 @@ func parse(fset *token.FileSet, path string) (*ast.File, []byte, error) {
 	return file, src, err
 }
 
-// measureFunctions gives the counts of the file's functions and methods that have a body.
 func measureFunctions(fset *token.FileSet, path string, file *ast.File) []function {
 	functions := []function{}
 	for _, decl := range file.Decls {
@@ -134,7 +130,6 @@ func measureFile(fset *token.FileSet, file *ast.File) ([]definition, map[string]
 	return defs, idents
 }
 
-// typeDefinitions gives the types a declaration defines and marks each one's name defined.
 func typeDefinitions(fset *token.FileSet, d *ast.GenDecl, defined map[*ast.Ident]bool) []definition {
 	defs := []definition{}
 	for _, spec := range d.Specs {
@@ -146,7 +141,6 @@ func typeDefinitions(fset *token.FileSet, d *ast.GenDecl, defined map[*ast.Ident
 	return defs
 }
 
-// qualname is Type.Method for a method, else the function's name.
 func qualname(d *ast.FuncDecl) string {
 	if d.Recv == nil {
 		return d.Name.Name
@@ -179,7 +173,7 @@ func count(fset *token.FileSet, path string, d *ast.FuncDecl) function {
 		statements, depth(d.Body, 0), branches, arity(d.Type.Params), returns, render(fset, &signature), render(fset, d.Body)}
 }
 
-// packageBody gives the counts of the file's declarations outside functions, as measure.py's `<module>` body: a
+// packageBody gives the counts of the file's declarations outside functions, as pd.measure's `<module>` body: a
 // declaration is not a statement, the statements and branches of its function literals are.
 func packageBody(file *ast.File) body {
 	b := body{Line: 1}
@@ -227,7 +221,6 @@ func arity(fields *ast.FieldList) int {
 	return n
 }
 
-// render is the node's source as gofmt prints it.
 func render(fset *token.FileSet, node ast.Node) string {
 	var text bytes.Buffer
 	if err := format.Node(&text, fset, node); err != nil {
@@ -284,8 +277,6 @@ func inner(c ast.Node, d int) int {
 	return max(depth(s.Body, d), depth(s.Else, d))
 }
 
-// residue gives the file's statements after a return, break or continue, forwarding functions, package-level
-// aliases of its functions and unused parameters of its plain functions, as measure.py's residue items.
 func residue(fset *token.FileSet, file *ast.File) []item {
 	items := []item{}
 	funcs := map[string]bool{}
@@ -332,7 +323,6 @@ func funcResidue(fset *token.FileSet, d *ast.FuncDecl) []item {
 	return items
 }
 
-// names are the field list's names; nil has none.
 func names(fields *ast.FieldList) []string {
 	found := []string{}
 	if fields == nil {
@@ -346,8 +336,7 @@ func names(fields *ast.FieldList) []string {
 	return found
 }
 
-// unreachable gives the first statement after a return, break or continue in each block; a labeled statement is
-// a goto target.
+// unreachable gives no labeled statement: it is a goto target.
 func unreachable(body *ast.BlockStmt) []ast.Stmt {
 	found := []ast.Stmt{}
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -462,7 +451,6 @@ func isCode(text string) bool {
 	return found
 }
 
-// enclosing is the name of the function holding the line, "" outside any.
 func enclosing(functions []function, line int) string {
 	for _, f := range functions {
 		if f.Line <= line && line <= f.End {

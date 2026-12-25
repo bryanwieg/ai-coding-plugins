@@ -1,5 +1,3 @@
-"""Claude's and Codex's usage readings: the 5-hour and weekly windows, and why a tool refused a call."""
-
 import datetime
 import glob
 import json
@@ -70,7 +68,7 @@ def claude_sign_in() -> str | None:
 
 
 def last_event(stream: str) -> dict | None:
-    """The last rate-limit event of a stream.jsonl, or None when it holds none or cannot be read."""
+    """None when the stream holds no rate-limit event or cannot be read."""
     try:
         # errors="replace": a last line cut off inside a character must not hide the events before it
         with open(stream, encoding="utf-8", errors="replace") as f:
@@ -103,7 +101,7 @@ def windows_of(event: dict) -> dict:
 
 
 def _window_reading(window) -> tuple | None:
-    """(percent used, resets_at) of one window of a rate-limit event, None unless both are numbers."""
+    """(percent used, resets_at), None unless both are numbers."""
     if not isinstance(window, dict):
         return None
     used, resets = window.get("utilization"), window.get("resetsAt")
@@ -168,7 +166,7 @@ CODEX_KEYS = {"primary": "five_hour", "secondary": "seven_day"}
 
 
 def _login_status():
-    """The finished `codex login status`; None when it timed out or could not run; FileNotFoundError when codex is missing."""
+    """None when it timed out or could not run; FileNotFoundError when codex is missing."""
     try:
         return subprocess.run(["codex", "login", "status"], stdin=subprocess.DEVNULL, check=False,
                               capture_output=True, text=True, timeout=CODEX_TIMEOUT)

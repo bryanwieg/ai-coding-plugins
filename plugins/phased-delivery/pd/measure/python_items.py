@@ -1,6 +1,3 @@
-"""Residue and boundary items of a Python source, and the definitions and defaulted parameters they share
-with pd.measure."""
-
 import ast
 import io
 import itertools
@@ -155,5 +152,4 @@ def is_code(comments):
 
 
 def scope_of(functions, line):
-    """The qualname of the function holding line, "" outside every function."""
     return next((q for q, f in functions if f.lineno <= line <= f.end_lineno), "")

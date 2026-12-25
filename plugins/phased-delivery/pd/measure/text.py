@@ -1,6 +1,3 @@
-"""Text findings of a change: duplicates, runs of added lines whose normalized text matches another place, and
-forbidden lines, added lines matching a helper's forbid pattern outside its own files."""
-
 import collections
 import difflib
 import fnmatch
@@ -143,7 +140,6 @@ def file_findings(path, text, base, helpers):
 
 
 def skipped(path, helper):
-    """Whether the path is the helper's interface file or matches one of its exempt globs."""
     own = [helper["interface"]["where"].split(":")[0]] if "interface" in helper else []
     return any(fnmatch.fnmatch(path, g) for g in own + helper.get("exempt", []))
 
@@ -156,5 +152,4 @@ def code_of(path, text):
 
 
 def matched(forbid, line):
-    """The first forbid pattern the line matches, None without one."""
     return next((r for r in forbid if re.search(r, line)), None)

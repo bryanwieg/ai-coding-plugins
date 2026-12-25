@@ -1,5 +1,3 @@
-"""What a call read, in all and beyond its inputs' excerpts, and how often it ran tests, read from its stream.jsonl."""
-
 import glob
 import math
 import os
@@ -53,7 +51,6 @@ OUTSIDE_QUOTES = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|(?<!\S)\#[^\n]*|
 
 
 class _Reader(NamedTuple):
-    """A supported reader's command."""
     name: str
     options: list[tuple[str, str]]
     script: str  # sed's
@@ -103,7 +100,7 @@ def _above(rel):
 
 
 def measures(top, out):
-    """{beyond_pack, test_runs} of the call whose folder is OUT, from its stream.jsonl; {} without one."""
+    """{} when the call folder OUT holds no stream.jsonl."""
     stream = os.path.join(out, "stream.jsonl")
     if not os.path.isfile(stream):
         return {}
@@ -120,7 +117,6 @@ def tool_reads(top, b):
 
 
 def _given(use, name):
-    """The value the tool use's input gives name, else None."""
     args = use.get("input")
     return args.get(name) if isinstance(args, dict) else None
 
@@ -352,13 +348,12 @@ def _byte_lines(path, name, n):
 
 
 def outside(read, excerpts):
-    """The count of the lines of READ (path, first, last) in no excerpt."""
     path, a, z = read
     return sum(1 for n in range(a, z + 1) if not excerpted(path, n, excerpts))
 
 
 def excerpted(path, n, excerpts):
-    """Whether line N of PATH is in one of EXCERPTS, each (path, first, last)."""
+    """Each of EXCERPTS is (path, first, last)."""
     return any(p == path and x <= n <= y for p, x, y in excerpts)
 
 
@@ -391,13 +386,11 @@ def bare(words: list[Word]) -> list[Word]:
 
 
 def program(words: list[Word]) -> str:
-    """The name of the program words run, `git grep` for that one; empty without words."""
     name = os.path.basename(words[0].text) if words else ""
     return "git grep" if name == "git" and [w.text for w in words[1:2]] == ["grep"] else name
 
 
 def _use_tests(use):
-    """The test commands of a Bash use, those in its command substitutions included."""
     command = _given(use, "command")
     if use.get("name") != "Bash" or not isinstance(command, str):
         return 0
@@ -423,7 +416,6 @@ def _substitutions(command):
 
 
 def tested(words):
-    """1 when the simple command runs tests, else 0."""
     run = [w.text for w in bare(words)]
     name, rest = (os.path.basename(run[0]), run[1:]) if run else ("", [])
     if name in ("python", "python3"):

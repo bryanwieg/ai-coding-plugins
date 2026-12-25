@@ -1,7 +1,5 @@
-"""Codex: one codex exec call's command, its events translated into claude -p's stream form as they come, its
-usage, cost and session record, and its refusal kept as unavailable.json.
-
-The translation reads only the event shapes codex-cli 0.179.0 was seen to print under --json --ignore-user-config:
+"""The translation into claude -p's stream form reads only the event shapes codex-cli 0.179.0 was seen to print under
+--json --ignore-user-config:
 thread.started, turn.completed's usage, item.started and item.completed of agent_message, reasoning,
 command_execution and file_change items, and the error and turn.failed events' text.
 
@@ -33,20 +31,18 @@ HIDDEN_ENV = ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS")
 
 
 def sandbox() -> str:
-    """CODEX_BUILD_SANDBOX, workspace-write when unset; the caller refuses a value outside SANDBOXES."""
+    """The caller refuses a value outside SANDBOXES."""
     return os.environ.get("CODEX_BUILD_SANDBOX") or "workspace-write"
 
 
 def child_env() -> dict:
-    """codex's environment: the process's, without the claude command-log wrapper."""
     return {**{k: v for k, v in os.environ.items() if k not in HIDDEN_ENV}, "PYTHONDONTWRITEBYTECODE": "1"}
 
 
 def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
-    """The codex exec command of pair in repo, the prompt read from stdin; step is the call's session step and mode
-    its sandbox, read-only in place of workspace-write when pair's tools hold neither Edit nor Write. A json_schema is
-    written in its strict form to folder/schema.json for --output-schema. A new thread gets no subagent tools, and
-    its resumed and forked steps keep that; codex refuses the option for them."""
+    """The command reads the prompt from stdin. mode is its sandbox, read-only in place of workspace-write when pair's
+    tools hold neither Edit nor Write. A json_schema is written in its strict form to folder/schema.json. A new thread
+    gets no subagent tools, and its resumed and forked steps keep that; codex refuses the option for them."""
     trust = ["--dangerously-bypass-hook-trust"] if mode == "danger-full-access" else []
     schema = []
     if "json_schema" in pair:
@@ -62,7 +58,6 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
 
 
 def denied_note(pair: dict) -> str:
-    """What the prompt says of the paths a call of pair may not read; empty when there are none."""
     folders, files = barred(pair)
     if not folders:
         return ""
@@ -93,18 +88,16 @@ def denied_by(path: str, denied: tuple) -> str | None:
 
 
 def _fits(parts: list[str], wanted: list[str]) -> bool:
-    """Whether the path of parts is the glob of wanted or under it; matched by part, so no `*` crosses a `/`."""
+    """Matched by part, so no `*` crosses a `/`."""
     return len(parts) >= len(wanted) and all(map(fnmatchcase, parts, wanted))
 
 
 def _expanded(text: str) -> str:
-    """text with variables and `~` expanded, as a shell or a script may."""
     home = r"(?<![^\s'\"=<>;&|(])~[\w.-]*"
     return re.sub(home, lambda m: os.path.expanduser(m[0]), os.path.expandvars(text))
 
 
 def _named(command: Command, place: str) -> list[str]:
-    """The paths, from place, of command's words and redirections."""
     words = (*command.words, *command.reads, *command.writes)
     expanded = (w._replace(text=_expanded(w.text), glob=w.glob and _expanded(w.glob)) for w in words)
     return [*chain.from_iterable(word_paths(w, place) for w in expanded)]
@@ -141,14 +134,13 @@ def _reached(item: dict, repo: str, barred: tuple) -> list[str]:
 
 
 def refuse(folder: str, reason: str, message: str) -> None:
-    """folder/unavailable.json for a call Codex refused for a reason in UNAVAILABLE["codex"]."""
+    """Writes folder/unavailable.json; reason is a key of UNAVAILABLE["codex"]."""
     save_json(os.path.join(folder, "unavailable.json"), {"reason": reason, "message": message})
 
 
 def session_record(step, outcome, proc) -> dict:
-    """session.json of a Codex session step run by proc: the token totals are the thread's as Codex reported them,
-    unknown when no turn completed; cost, cache writes and model seconds, which Codex does not report, are the
-    parent's plus this call's, unknown where either is."""
+    """The token totals are the thread's as Codex reported them, unknown when no turn completed; cost, cache writes and
+    model seconds, which Codex does not report, are the parent's plus this call's, unknown where either is."""
     counted = dict.fromkeys(("tokens", "output_tokens", "cache_read"), UNKNOWN)
     if proc.usage is not None:
         given, cached, output = (proc.usage[k] for k in TURN_USAGE)
@@ -315,8 +307,7 @@ class CodexProc:
         return _edited(item) if kind == "file_change" else []
 
     def _result(self) -> dict:
-        """The Claude-form result event of the completed turns, with the call's own usage and cost; neither when
-        its own usage is unknown."""
+        """Without usage and cost when the call's own usage is unknown."""
         answer = None
         if self.schema is not None:
             answer = without_added_nulls(json_object(self.final.strip()), self.schema)

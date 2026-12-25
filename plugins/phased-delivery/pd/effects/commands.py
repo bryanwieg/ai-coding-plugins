@@ -1,5 +1,4 @@
-"""The command-log watcher of a model call: the watchdog's state kept from the stream and the commands/NN.log
-files shell-log.sh writes, and the hung commands and those the call leaves running stopped."""
+"""The commands/NN.log and NN.pid files are written by scripts/shell-log.sh."""
 
 import os
 import re
@@ -26,8 +25,6 @@ def short(text, n: int = 300) -> str:
 
 
 def failure(content) -> str:
-    """The progress.log line of a failed tool result: a command's exit with the check that failed or else the end of
-    its output, and a tool error for a tool that could not run."""
     text = str(content)
     exited = EXITED.match(text)
     if exited is None:
@@ -38,7 +35,6 @@ def failure(content) -> str:
 
 
 def _failed_check(output: str) -> str:
-    """Names the first check that failed in the output of a run of a stage's checks; empty when none did."""
     command = ""
     for line in map(CHECKED.fullmatch, output.splitlines()):
         if line and line[2] is None:
@@ -79,12 +75,9 @@ class _Log(NamedTuple):  # a command log, commands/NN.log
 
 
 class Watch:
-    """The watchdog applied to one call: the state verdict judges, kept from the stream and the command logs,
-    and the command lines of progress.log and live.log, a waiting line for each open task every `every` seconds."""
-
     def __init__(self, commands: str | None, limits: dict, clock: Clock, runner: Runner, every: int,
                  tool: str = "claude-code"):
-        """tool is the tool the call runs on, which stall.md names."""
+        """every is the seconds between waiting lines; tool is the one the call runs on, which stall.md names."""
         self.commands, self.limits, self.clock, self.runner, self.tool = commands, limits, clock, runner, tool
         self.began, self.now, self.every, self.beat = clock.monotonic(), 0.0, every, 0.0
         self.tick = min(1, min(limits.values()) / 4)  # checks often enough for the short limits tests use
@@ -101,7 +94,6 @@ class Watch:
         self.lines, self.shown = [], []  # progress.log and live.log lines not yet drained
 
     def heard(self, event: dict) -> None:
-        """Take one stream event."""
         now = self.clock.monotonic() - self.began
         tasks, changes = watch(self.state["tasks"], event, now), self.state["changes"]
         said = [b["text"] for b in blocks(event) if event.get("type") == "assistant"
@@ -155,7 +147,6 @@ class Watch:
         return stall_text(why, self.state, self.now, self.limits, logs, self.tool)
 
     def _name(self, number: str) -> str:
-        """A command's name: its Bash call's description when one took its log, else its text."""
         log = self.logs[number]
         return short((self.calls[log.tool].description if log.tool else "") or log.command, 160)
 
@@ -164,7 +155,6 @@ class Watch:
         return next((k for k in self.state["tasks"] if tool and tool == self.links.get(k)), None)
 
     def _take_logs(self) -> None:
-        """Read the logs again, match them to the Bash calls, and note what started, ended or printed."""
         read, shown = _read_logs(self.commands, self.logs, self.now)
         taken = {x.tool for x in read.values()}
         logs = _match(read, {k: c for k, c in self.calls.items() if k not in self.dropped and k not in taken})
@@ -197,7 +187,6 @@ class Watch:
         self.killing = {n: (g, float("inf") if wall >= at else at) for n, (g, at) in self.killing.items()}
 
     def _beat(self) -> None:
-        """The waiting lines: each open task and each other running command, with its time and last output."""
         if self.now - self.beat < self.every:
             return
         self.beat, tasks = self.now, self.state["tasks"]
@@ -230,7 +219,7 @@ def _command(block: dict) -> str:
 
 
 def _bash_calls(event: dict, now: float) -> dict:
-    """The Bash tool calls of a stream event heard now, tool_use id -> _Call."""
+    """tool_use id -> _Call."""
     found = [b for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"
              and b.get("name") == "Bash"]
     return {b.get("id"): _Call(_command(b), str((b.get("input") or {}).get("description") or ""),
@@ -241,7 +230,7 @@ def _match(logs: dict, calls: dict) -> dict:
     """logs with each of calls, in stream order, given the first free log of its command seen since it was heard."""
     taken = dict(logs)
     for key, c in calls.items():
-        # the start line's time is in whole seconds, so today's match let a log start in the second before
+        # the start line's time is in whole seconds, so a log may seem to start in the second before its call
         free = [n for n, x in sorted(taken.items()) if x.tool is None and x.command == c.command and x.seen >= c.read - 1]
         taken = {**taken, free[0]: taken[free[0]]._replace(tool=key)} if free else taken
     return taken
@@ -286,7 +275,6 @@ def _read_log(path: str, now: float, old: _Log | None) -> tuple | None:
 
 
 def _footer(line: str) -> re.Match | None:
-    """The match when line is a log's end line."""
     found = FOOTER.fullmatch(line)
     if found:
         try:
@@ -305,7 +293,7 @@ def _mark(commands: str) -> str:
 
 
 def _group(commands: str, number: str) -> int | None:
-    """The process group commands/NN.pid names, or None while it is not written."""
+    """None while commands/NN.pid is not written."""
     try:
         with open(os.path.join(commands, f"{number}.pid")) as f:
             text = f.read().strip()

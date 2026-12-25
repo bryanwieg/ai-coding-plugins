@@ -1,5 +1,3 @@
-"""What an edit of comments, docstrings and documents must keep, and the text limits it is held to."""
-
 import ast
 import bisect
 import io
@@ -76,8 +74,8 @@ def _code_differs(path, was, now):
 
 
 def _python_code(text):
-    """What two sources with the same code share. The tree holds the block structure and the spacing an f-string
-    prints; the tokens hold the spelling and the place of each directive."""
+    """The tree holds the block structure and the spacing an f-string prints; the tokens hold the spelling and the place
+    of each directive."""
     source = text.removeprefix(BOM).replace("\r", "\n")
     tree = ast.parse(source)
     documented = _documented(tree)
@@ -265,7 +263,6 @@ def _go_functions(tokens):
 
 
 def _covered(spans):
-    """The numbers of the lines of SPANS, (first, last) pairs."""
     covered = set()
     for first, last in spans:
         covered.update(range(first, last + 1))
@@ -273,7 +270,6 @@ def _covered(spans):
 
 
 def _filled(lines, spans):
-    """The numbers of the lines of SPANS that are not blank."""
     return {n for n in _covered(spans) if lines[n - 1].strip()}
 
 

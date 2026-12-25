@@ -1,13 +1,6 @@
-"""Measure a change's code against the practice limits.
-
-measure() gives the findings of a change from a base commit to the working tree; measure_stage() those of a
-stage brief's files, less the phase's preexisting paths and the plan directory, with the brief's allow, the paths
-of the existing contracts it uses and the plan directory's build.json merged into the repository's
-.phased-delivery/helpers.json as settings.
-
-A finding: {kind, file, line, name, metric, value, limit, level, edited,
+"""A finding: {kind, file, line, name, metric, value, limit, level, edited,
 detail}. kind is limit, growth, split, dense, boundary, duplicate, orphan,
-unreferenced, residue or forbidden; level low, medium or high;
+unreferenced, residue, forbidden or lint; level low, medium or high;
 edited whether the code existed at the base.
 """
 
@@ -33,7 +26,7 @@ from .named_tests import test_assertions as test_assertions
 LIMITS = {"statements": 25, "nesting": 3, "branches": 10, "params": 5, "returns": 4, "file_lines": 500}
 METRICS = ("statements", "nesting", "branches", "params", "returns")
 BODY_METRICS = ("statements", "nesting", "branches")  # a module or class body is measured for these alone
-# the rules of new code beside the limits; the builder's and the structure reviewer's guides name each
+# the builder's and the structure reviewer's guides name each of these rules
 DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
 SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_returns")
 SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
@@ -50,9 +43,7 @@ SCAFFOLD_FINDINGS = {("unreferenced", "references"), ("residue", "unused_param")
 
 
 def measure(top, base, paths, settings, scope):
-    """{findings, not_measured} of the paths' change from base to the working tree under top.
-
-    settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path], and
+    """settings is load_settings()'s object; scope is {allow: the brief's allow list, contract_paths: [path], and
     optionally provided: [name] of functions and classes the stage provides, never reported unreferenced}.
     """
     kept = [p for p in paths if not is_test(p)]
@@ -116,8 +107,6 @@ def parse_python(read, path):
 
 
 def python_counts(text):
-    """{functions: {qualname: counts}, bodies: {`<module>` | class qualname: counts}, names: bindings, refs: Counter
-    of referenced names, lines, residue, calls} of a Python source."""
     tree = ast.parse(text)
     names = bindings(tree)
     return {"functions": {q: function_counts(f) for q, f in python_items.defs(tree.body, "")
@@ -219,14 +208,13 @@ def stmt_depth(s, depth):
 
 
 def places(files):
-    """{(path, qualname): counts} of every function in files {path: python_counts}."""
     return dict(itertools.chain.from_iterable(
         (((path, q), c) for q, c in counts["functions"].items()) for path, counts in files.items()))
 
 
 def python_findings(olds, news, limits):
-    """Findings of the change from olds to news, {path: python_counts}; a function whose body matches a
-    removed function's body is moved, and measured as an edit of it."""
+    """olds and news are {path: python_counts}; a function whose body matches a removed function's body is moved, and
+    measured as an edit of it."""
     was_at, now_at = places(olds), places(news)
     moved = {c["body"]: c for k, c in was_at.items() if k not in now_at}
     functions = [function_findings(p, q, c, was_at.get((p, q)) or moved.get(c["body"]),
@@ -237,7 +225,6 @@ def python_findings(olds, news, limits):
 
 
 def file_length_findings(top, paths, limit, base_text):
-    """The file_lines findings of the code files among paths that text_of reads, in any language."""
     texts = {p: text.text_of(os.path.join(top, p)) for p in paths if is_code(p)}
     lines = {p: len(t.splitlines()) for p, t in texts.items() if t is not None}
     bases = {p: base_text(p) for p, n in lines.items() if n > limit}
@@ -247,8 +234,7 @@ def file_length_findings(top, paths, limit, base_text):
 
 
 def body_findings(path, now, was, limits):
-    """Limit and growth findings of a file's module and class bodies (a Go file's `<package>` body), now and was its
-    counts."""
+    """now and was are the file's counts; a Go file's one body is `<package>`."""
     before = (was or {}).get("bodies", {})
     sites = [({"file": path, "line": c["line"], "name": q, "edited": q in before}, c, before.get(q, {}))
              for q, c in now.get("bodies", {}).items()]
@@ -268,7 +254,6 @@ def function_findings(path, qual, now, was, context):
 
 
 def split_rules(qual, now, refs):
-    """The split rules a new private function with one call site breaks."""
     name = qual.rsplit(".", 1)[-1]
     if not now["private"] or refs[name] != 1:
         return []
@@ -337,7 +322,6 @@ def boundary_findings(top, olds, news, paths, exempt):
 
 
 def detail(rule):
-    """A boundary finding's detail: an outside import's says how to clear it."""
     if rule[0] != "outside_import":
         return rule[2]
     return f"{rule[2]}: list its contract in the stage's uses or in plan.json existing"
@@ -420,7 +404,6 @@ def rule_finding(kind, site, rule):
 
 
 def allowed(finding, allow):
-    """Whether a brief allow entry covers the finding's metric up to its value."""
     where = f"{finding['file']}:{finding['name']}" if finding["name"] else finding["file"]
     return any(a["where"] == where and a["metric"] == finding["metric"] and finding["value"] <= a["value"]
                for a in allow)
