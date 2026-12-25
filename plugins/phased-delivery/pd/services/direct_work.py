@@ -77,7 +77,7 @@ def mark_prompt(event: dict) -> None:
 
 def edit_answer(event: dict, git: Git) -> dict | None:
     """The answer to a PostToolUse event, git the repository at its cwd: the high findings in the files changed since
-    the session's last check."""
+    the session's last prompt or edit check."""
     work = _work(_edited_folder(event, git), git.runner)
     if work is None:
         return None
@@ -144,7 +144,7 @@ def _edited_folder(event: dict, git: Git) -> str:
 
 
 def _work(folder: str, runner: Runner) -> tuple[Git, str] | None:
-    """The repository holding folder and the commit its uncommitted work is compared with; None without either."""
+    """The repository holding folder and the commit its change is compared with; None without either."""
     top = Git(folder, runner).toplevel()
     if top is None:
         return None

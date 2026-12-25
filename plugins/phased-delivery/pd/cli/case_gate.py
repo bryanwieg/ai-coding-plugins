@@ -73,7 +73,6 @@ def cmd_check(a: argparse.Namespace) -> int:
 
 
 def _event() -> dict:
-    """The hook event on stdin, a cwd that is no string taken as empty."""
     event = json.load(sys.stdin.buffer)
     if not isinstance(event, dict):
         raise ValueError("not a JSON object")

@@ -51,15 +51,17 @@ works this way is in
    does not lift any rule.
 5. The plugin's `Bash` hook (in Codex, once the user has approved it) refuses
    your `git commit` when it would take the branch over its allowance of
-   surviving new test cases: 2 per phase; outside a phase, none on a branch
-   with phase commits, else 2 in total. On `adds <n> test cases, ...`, remove
-   cases of the tests it names until the count is within the allowance. On
-   `test cases not counted: <reason>`, remove the cause it gives, then give
-   `git commit` with its message in `-m` or `-F <file>`. Before it in the same
-   command only `cd`, `git add` (`-A`, `-u`, `.` or paths, no variable or
-   unquoted glob) and `git status`, `diff`, `log` and `show` may stand, without
-   a redirect to a file, joined by `&&`, `;` or a new line. When `&&` follows
-   one of those four, join a later `git add` or `cd` to the commit by `&&` too.
+   surviving new test cases (2 per phase; outside a phase, none on a branch
+   with phase commits, else 2 in total) or when the branch's change holds a
+   high finding. On `adds <n> test cases, ...`, remove cases of the tests it
+   names until the count is within the allowance. On a `high` line, fix the
+   finding. On `test cases not counted or findings not measured: <reason>`,
+   remove the cause it gives, then give `git commit` with its message in `-m`
+   or `-F <file>`. Before it in the same command only `cd`, `git add` (`-A`,
+   `-u`, `.` or paths, no variable or unquoted glob) and `git status`, `diff`,
+   `log` and `show` may stand, without a redirect to a file, joined by `&&`,
+   `;` or a new line. When `&&` follows one of those four, join a later
+   `git add` or `cd` to the commit by `&&` too.
 
 ## Each phase
 

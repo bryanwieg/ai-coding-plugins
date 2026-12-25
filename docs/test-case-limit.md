@@ -14,7 +14,7 @@ The hook uses the pytest of the `python3` on `PATH`. To use another, set the env
 ## The CI step
 
 The hook sees only the agent's own commits, so CI is the final check. In your own repository, add a step on pull
-requests that runs the plugin's script on the full Git history. It exits 1 over the limit:
+requests that runs the plugin's script on the full Git history. It exits 1 over the limit or on a high code finding:
 
 ```
 python <plugin>/scripts/case-gate.py check --base <base commit> --head <head commit>
