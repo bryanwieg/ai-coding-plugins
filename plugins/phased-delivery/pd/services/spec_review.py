@@ -10,7 +10,7 @@ from pd.services.phase_tests import CONVENTIONS
 from pd.services.plan_revise import amend_run
 from pd.services.plan_sessions import read_planning
 from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
-from pd.services.run_context import Halt, gated, utc
+from pd.services.run_context import Halt, gated, say, utc
 
 LAYER = "spec-review"
 
@@ -71,6 +71,7 @@ def _call(ctx, inputs):
     ask, pin = {"layer": LAYER, "inputs": inputs}, ctx.settings.get("review_pair")
     steps = {"work": LAYER, "up": 0, **({"pinned": pin, "pin_from": "build.json"} if pin else {})}
     pair = route(ctx, LAYER_ROLES[LAYER], {}, steps)
+    say(f"{LAYER}: role {LAYER_ROLES[LAYER]}, up {steps['up']}, {pair['name']}: {pair['why']}")
     res = planner_call(ctx, ask, pair)
     while res["result"] == "moved":
         pair = reroute(ctx, res["label"], pair, res["refusal"])
