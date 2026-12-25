@@ -1,16 +1,30 @@
-"""Hold a branch to its allowance of new test cases.
+"""Hold direct work to the allowance of new test cases and the code measures.
 
 Usage:
   case-gate.py check --base REV [--head REV] [--repo DIR]
   case-gate.py hook
+  case-gate.py prompt
+  case-gate.py edit
+  case-gate.py stop
 
-check  counts the surviving new test cases of --head (by default HEAD) against
-       its merge base with --base, in the repository holding --repo (by
-       default the current folder). Exit 0 within the allowance; 1 over it,
-       with a line for each excess; 2 when the cases cannot be counted.
-hook   reads a PreToolUse event for Bash as JSON on stdin and prints the
-       denial of a git commit over the allowance as JSON, or a warning when
-       there is no branch to compare it with, else nothing. Exit 0.
+check   judges the change from the merge base of --base and --head (by default
+        HEAD) to --head, in the repository holding --repo (by default the
+        current folder): its surviving new test cases and its high findings.
+        Files not measured are named on stderr. Exit 0 with no refusal; 1 with
+        a line for each; 2 when the change cannot be counted or measured.
+
+The others read a hook event as JSON on stdin and print their answer as JSON,
+or nothing when there is none:
+
+hook    PreToolUse for Bash: the denial of a git commit that check would
+        refuse, or a warning when there is no branch to compare it with.
+        Exit 0.
+prompt  UserPromptSubmit: records the start of the turn and prints nothing.
+edit    PostToolUse: the high findings in the files just changed.
+stop    Stop: sends the turn back once for the high findings of the whole
+        change, else tells the user what is left.
+
+prompt, edit and stop exit 0, or 1 with one line on stderr on an error.
 """
 
 import argparse
@@ -18,9 +32,8 @@ import json
 import sys
 
 from pd.effects.system import Git, Runner
-from pd.rules.case_limit import branch_refusals
-from pd.services.branch_cases import phase_charges
-from pd.services.commit_preview import hook_decision
+from pd.services.commit_preview import NOT_JUDGED, hook_decision
+from pd.services.direct_work import change_refusals, edit_answer, mark_prompt, stop_answer
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -31,7 +44,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     check.add_argument("--base", required=True, metavar="REV")
     check.add_argument("--head", default="HEAD", metavar="REV")
     check.add_argument("--repo", default=".", metavar="DIR")
-    sub.add_parser("hook")
+    for event_command in ("hook", *ANSWERS):
+        sub.add_parser(event_command)
     return p.parse_args(argv)
 
 
@@ -47,32 +61,52 @@ def cmd_check(a: argparse.Namespace) -> int:
         if top is None:
             raise RuntimeError(f"--repo {a.repo} is in no git repository")
         git = Git(top, runner)
-        lines = branch_refusals(phase_charges(git, _commit(git, a.base), _commit(git, a.head)))
+        lines, unmeasured = change_refusals(git, _commit(git, a.base), _commit(git, a.head))
     except (OSError, RuntimeError, ValueError) as error:
-        print(f"test cases not counted: {error}", file=sys.stderr)
+        print(f"{NOT_JUDGED}: {error}", file=sys.stderr)
         return 2
+    for entry in unmeasured:
+        print(f"not measured: {entry}", file=sys.stderr)
     for line in lines:
         print(line)
     return 1 if lines else 0
 
 
+def _event() -> dict:
+    """The hook event on stdin, a cwd that is no string taken as empty."""
+    event = json.load(sys.stdin.buffer)
+    if not isinstance(event, dict):
+        raise ValueError("not a JSON object")
+    cwd = event.get("cwd")
+    return {**event, "cwd": cwd if isinstance(cwd, str) else ""}
+
+
 def cmd_hook(_: argparse.Namespace) -> int:
     try:
-        event = json.load(sys.stdin.buffer)
-        if not isinstance(event, dict):
-            raise ValueError("not a JSON object")
+        event = _event()
     except (ValueError, RecursionError) as error:
         print(f"case-gate.py: the hook event on stdin is unreadable, so nothing was checked: {error}", file=sys.stderr)
         return 0
-    cwd = event.get("cwd")
-    folder = cwd if isinstance(cwd, str) else ""
-    answer = hook_decision({**event, "cwd": folder}, Git(folder, Runner()))
+    answer = hook_decision(event, Git(event["cwd"], Runner()))
     if answer:
         print(json.dumps(answer))
     return 0
 
 
-COMMANDS = {"check": cmd_check, "hook": cmd_hook}
+def cmd_answer(a: argparse.Namespace) -> int:
+    try:
+        event = _event()
+        answer = ANSWERS[a.cmd](event, Git(event["cwd"], Runner()))
+    except Exception as error:  # noqa: BLE001 -- the hook's contract: any error is one line and exit 1
+        print(f"case-gate.py {a.cmd}: {' '.join(str(error).split())}", file=sys.stderr)
+        return 1
+    if answer:
+        print(json.dumps(answer))
+    return 0
+
+
+ANSWERS = {"prompt": lambda event, _: mark_prompt(event), "edit": edit_answer, "stop": stop_answer}
+COMMANDS = {"check": cmd_check, "hook": cmd_hook, **dict.fromkeys(ANSWERS, cmd_answer)}
 
 
 def main(argv: list[str]) -> int:

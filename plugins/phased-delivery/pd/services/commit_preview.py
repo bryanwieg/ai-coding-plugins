@@ -12,11 +12,10 @@ from typing import NamedTuple
 
 from pd.effects.shell import Command, Word, executable_index, parse_commands
 from pd.effects.system import Completed, Git, Runner
-from pd.rules.case_limit import branch_refusals
-from pd.services.branch_cases import phase_charges
+from pd.services.direct_work import SETTING, NoTarget, change_refusals, target_commit
 
 DEADLINE = 90  # seconds the whole decision may take; the hook's own timeout must be longer
-SETTING = "phased-delivery.base"
+NOT_JUDGED = "test cases not counted or findings not measured"
 ADVICE = "give Git an explicit commit command on its own, its message in -m or -F"
 SCRIPTED = ("sh", "bash", "dash", "ksh", "zsh", "eval")  # they run a text among their words
 WRAPPERS = ("env", "command", "nohup", "time", "timeout", "exec", "eval", "nice", "sudo", "xargs")
@@ -68,13 +67,10 @@ class _Asked(NamedTuple):
     args: list[str]  # git's, its signature left out
 
 
-class _NoTarget(RuntimeError):
-    """No branch to compare the commit with: it is let through with a warning, as a new local repository has none."""
-
-
 def hook_decision(event: dict, git: Git) -> dict | None:
     """The answer to a PreToolUse Bash event, git the repository at its cwd: the denial of a commit over the branch
-    allowance or not countable, a warning for one with no branch to compare with, else None."""
+    allowance, with a high finding, or not countable or measurable, a warning for one with no branch to compare with,
+    else None."""
     given = event.get("tool_input")
     text = given.get("command") if isinstance(given, dict) else None
     if event.get("tool_name") != "Bash" or not isinstance(text, str):
@@ -87,11 +83,11 @@ def hook_decision(event: dict, git: Git) -> dict | None:
             commands = parse_commands(text, folder)
             found = [at for at, command in enumerate(commands) if _commits(command.words)]
             lines = _refusals(commands[:found[-1] + 1], git) if found else []
-    except _NoTarget as error:
-        return {"systemMessage": f"test cases not counted: {error}"}
+    except NoTarget as error:
+        return {"systemMessage": f"{NOT_JUDGED}: {error}"}
     except Exception as error:  # noqa: BLE001 -- an error that left the hook would let the commit run
         # a command that cannot be read is taken to commit when it says so
-        lines = [f"test cases not counted: {error}"] if found or "commit" in text else []
+        lines = [f"{NOT_JUDGED}: {error}"] if found or "commit" in text else []
     return _denial("\n".join(lines)) if lines else None
 
 
@@ -184,7 +180,7 @@ def _makes_commit(words: list[Word]) -> bool:
 
 
 def _refusals(commands: list[Command], git: Git) -> list[str]:
-    """The allowance lines the commit that ends commands would break."""
+    """The lines that refuse the commit that ends commands."""
     *before, commit = commands
     adds = [c for c in before if _adds(c)]
     if not all(_harmless(c) for c in before if c not in adds):
@@ -203,11 +199,11 @@ def _refusals(commands: list[Command], git: Git) -> list[str]:
     staged = [*map(_asked, adds)]
     if any(Git(add.folder, runner).toplevel() != top for add in staged):
         raise _unclear("git add before the commit is for another repository")
-    base, tip = _target(repo), _candidate(repo, asked, staged)
+    base, tip = target_commit(repo), _candidate(repo, asked, staged)
     # a first commit is compared with the empty tree, which has no history
     if repo.head_state()[1] and repo.runner.run(["git", "-C", top, "merge-base", base, tip], top).code:
         raise RuntimeError(f"the commit has no history in common with {base}; set git config {SETTING} to one that has")
-    return branch_refusals(phase_charges(repo, base, tip))
+    return change_refusals(repo, base, tip)[0]
 
 
 def _may_skip(commands: list[Command]) -> bool:
@@ -299,32 +295,6 @@ def _commit_args(texts: list[str]) -> list[str]:
         else:
             args.append(f"{key}={value}" if value and key.startswith("--") else key + value)
     return [*args, "--no-gpg-sign", "--", *paths]
-
-
-def _target(repo: Git) -> str:
-    """The commit the branch is compared with, the empty tree before a first commit."""
-    branch, head = repo.head_state()
-    if not head:
-        return repo.output("hash-object", "-t", "tree", "--stdin", stdin="").strip()
-    asked = repo.runner.run(["git", "-C", repo.top, "config", "--get", SETTING], repo.top)
-    if asked.code not in (0, 1):  # 1: not set
-        raise RuntimeError(f"git config {SETTING}: {asked.err.strip()}")
-    refs = _default_refs(repo, branch) if asked.code else [asked.out.strip()]
-    for ref in refs:
-        found = repo.runner.run(["git", "-C", repo.top, "rev-parse", "-q", "--verify", "--end-of-options",
-                                 f"{ref}^{{commit}}"], repo.top)
-        if found.code == 0:
-            return found.out.strip()
-    missing = f"no commit to compare with ({', '.join(refs)}); set git config {SETTING} to one"
-    raise _NoTarget(missing) if asked.code else RuntimeError(missing)
-
-
-def _default_refs(repo: Git, branch: str) -> list[str]:
-    """The refs that may stand for the target without a setting, the first choice first."""
-    remotes = repo.output("remote").split()
-    chosen = ["origin"] if "origin" in remotes else remotes
-    remote = [f"refs/remotes/{name}/HEAD" for name in chosen if len(chosen) == 1]
-    return remote + [ref for ref in ("refs/heads/main", "refs/heads/master") if ref != branch]
 
 
 def _candidate(repo: Git, asked: _Asked, staged: list[_Asked]) -> str:
