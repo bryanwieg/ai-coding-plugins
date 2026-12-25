@@ -28,8 +28,12 @@ Create the branch `curate-<YYYY-MM-DD>` (today, UTC; add `-2`, `-3` and so on wh
 
 ## 2. Curate
 
-Work on the files of `git ls-files`, without vendored and generated ones. Make one group of each top-level folder's
-files and one of the files at the top, and finish this step and the next for one group before you start the next.
+Work on the files of `git ls-files`, without vendored and generated ones. Leave out too the files the project's agent
+files or conventions call its product and not its documentation, such as prompts and guides that agents follow.
+
+Make one group of each top-level folder's files and one of the files at the top. Split a group of more than 250,000
+bytes by its subfolders, and a subfolder still over that into lists of files. Groups that together stay within the
+limit may be joined. Finish this step and the next for one group before you start the next.
 
 Start an agent of your session on the `curator` pick's `model` and `effort`, in the repository's top folder. Tell it to
 read these files whole and follow them, then give it its inputs:
@@ -89,6 +93,7 @@ where `<repo>` is the basename of the repository's top folder; if the file exist
 
 - the approvals: each change left to the user, with its kind, path and reason;
 - the clearer-code suggestions: file, line, kind, change and comment lines saved, most lines saved first;
+- the files left out as the project's product, with the line that calls them so;
 - the check used for each edited file: the script, or the tests and the second agent; name the edits you undid and
   why, and say when the project has no tests.
 

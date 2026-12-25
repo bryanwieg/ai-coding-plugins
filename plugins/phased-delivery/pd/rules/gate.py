@@ -95,9 +95,9 @@ TRIES = 3  # tries on one pick before one step up: a planning layer's, a build's
 FAILED = ("failed", "rejected")
 
 
-def can_try(attempts: list[dict], model: str, effort: str, revision: int) -> dict | None:
-    """The last attempt of a pair that is used up at revision, by TRIES failed or rejected attempts or by one that was
-    accepted or stopped, or None when the pair may try; an error or blocked attempt counts for nothing."""
+def used_up_by(attempts: list[dict], model: str, effort: str, revision: int) -> dict | None:
+    """The pair's last attempt at revision once TRIES failed or were rejected, or one was accepted or stopped, else
+    None; an error or blocked attempt counts for nothing."""
     tried = [x for x in attempts if (x["model"], x["effort"], x["revision"]) == (model, effort, revision)
              and x["result"] not in ("error", "blocked")]
     used = len(tried) >= TRIES or any(x["result"] not in FAILED for x in tried)

@@ -12,7 +12,7 @@ from pd.data.records import stage_status
 from pd.data.settings import PLAN_LIMITS, load_settings
 from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
-from pd.render.plan import render_overview, render_phase
+from pd.render.plan import render_phase, render_plan_md
 from pd.rules.case_limit import phase_limit
 from pd.rules.citations import WHERE, norm
 from pd.rules.items import LETTERS, item_problems, older_items, stage_items
@@ -467,7 +467,7 @@ def write(plan_dir: str, plan: dict, phases: list, nums: list[str]) -> list[str]
     stages = flatten(phases)
     texts = {f"{ph['dir']}/phase.md": render_phase(ph, pj, found, plan, stages)
              for ph, pj, found in phases if ph["phase"] in nums}
-    texts["plan.md"] = render_overview(plan, phases, stages)
+    texts["plan.md"] = render_plan_md(plan, phases, stages)
     for name, text in texts.items():
         with open(os.path.join(plan_dir, name), "w") as f:
             f.write(text)

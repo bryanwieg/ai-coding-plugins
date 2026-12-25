@@ -21,12 +21,11 @@ def user(tmp_path, monkeypatch):
     return folder
 
 
-def refreshed(folder, text, age):
-    """age is in seconds from now, negative for the past."""
+def refreshed(folder, text, seconds_from_now):
     path = folder / ".credentials.json"
     path.unlink()
     path.write_text(text)
-    when = os.path.getmtime(path) + age
+    when = os.path.getmtime(path) + seconds_from_now
     os.utime(path, (when, when))
 
 

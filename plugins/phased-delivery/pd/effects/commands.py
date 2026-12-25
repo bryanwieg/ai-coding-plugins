@@ -55,7 +55,7 @@ def blocks(event: dict) -> list:
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
-class _Call(NamedTuple):  # a Bash tool call
+class _BashCall(NamedTuple):
     command: str      # as a command log's start line holds it
     description: str
     background: bool
@@ -84,7 +84,7 @@ class Watch:
         self.followed = float("-inf")  # seconds into the call of the last follow of the command logs
         self.state = {"tasks": {}, "changes": [(0, current({}))], "heard": 0, "grown": 0, "covered": False,
                       "quiet": {}, "stops": [], "said": ""}
-        self.calls = {}         # tool_use id -> _Call, in stream order
+        self.calls = {}         # tool_use id -> _BashCall, in stream order
         self.answered = set()   # tool_use ids whose result came since the last follow
         self.dropped = set()    # tool_use ids whose result came without a log
         self.links = {}         # task_id -> its tool_use id
@@ -219,10 +219,10 @@ def _command(block: dict) -> str:
 
 
 def _bash_calls(event: dict, now: float) -> dict:
-    """tool_use id -> _Call."""
+    """tool_use id -> _BashCall."""
     found = [b for b in blocks(event) if event.get("type") == "assistant" and b.get("type") == "tool_use"
              and b.get("name") == "Bash"]
-    return {b.get("id"): _Call(_command(b), str((b.get("input") or {}).get("description") or ""),
+    return {b.get("id"): _BashCall(_command(b), str((b.get("input") or {}).get("description") or ""),
                                (b.get("input") or {}).get("run_in_background") is True, now) for b in found}
 
 
