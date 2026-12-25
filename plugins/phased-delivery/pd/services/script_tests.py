@@ -1,5 +1,3 @@
-"""The tracked test files that name a file a stage edits or deletes."""
-
 import os
 import re
 
@@ -7,9 +5,8 @@ from pd.data.plan import is_test
 
 
 def script_tests(b, ctx):
-    """(kind, what, tests) for the tracked test files, named by none of the stage's files, checks and unrun_tests,
-    naming a non-test file it deletes or edits by over 150 lines (an error: such tests likely break), or that it
-    edits less."""
+    """(kind, what, tests) rows: a test naming a non-test file the stage deletes or edits by over 150 lines likely
+    breaks, so that kind is an error; the kind of a smaller edit is a warning."""
     code = [f for f in b["files"] if f["action"] in ("edit", "delete") and not is_test(f["path"])]
     big = {os.path.basename(f["path"]) for f in code if f["action"] == "delete" or f.get("lines") == "over 150"}
     small = {os.path.basename(f["path"]) for f in code if f["action"] == "edit"} - big
@@ -19,7 +16,7 @@ def script_tests(b, ctx):
 
 
 def _naming(b, ctx, names):
-    """Tracked test files naming one of names, named by none of the brief's files, checks and unrun_tests."""
+    """Leaves out the tests that the brief's files, checks or unrun_tests name."""
     if not names:
         return []
     named = {f["path"] for f in b["files"]} | {x["test"] for x in b.get("unrun_tests", [])}

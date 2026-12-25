@@ -1,6 +1,3 @@
-"""The `tests` action of the driver: the writer's call, its commit, the test reviewer's call with its removes and
-cuts, and the run of the new tests, one step at a time."""
-
 import os
 import re
 import shlex
@@ -39,8 +36,8 @@ LINT_REQUEST = ("- Lint request: a linter reports each line below, on lines you 
 
 
 def test_step(ctx, action) -> dict:
-    """Carry the step action names of a `tests` action and add it to phase.json's record.tests.done; the `run` step
-    gives {failed: [selector]}. Raises Halt."""
+    """The `run` step gives {failed: [selector]}, every other step {}. Adds the step to phase.json's record.tests.done.
+    Raises Halt."""
     step = action.args["step"]
     tests = phase_record(ctx).get("tests", {"done": [], "writer": None, "reviewer": None})
     writer = _write(ctx) if step == "write" else tests["writer"]
@@ -55,8 +52,6 @@ def test_step(ctx, action) -> dict:
 
 
 def _review(ctx, tests):
-    """record.tests.reviewer: None when the writer made no call, was rejected or wrote no test, or build.json sets
-    test_review false; else the test-reviewer call's verdicts. Either way the writer's tests are amended once."""
     writer = tests["writer"]
     if not writer or writer.get("rejected") or not writer["written"]:
         say("tests: no new tests to review; no test-reviewer call")
@@ -82,8 +77,8 @@ def _review(ctx, tests):
 
 
 def _reviewer_call(ctx, ask, pair):
-    """The test-reviewer call, charged, with `rejected` naming the cost cap, the paths it changed, which call put
-    back, or the first denied path it read; a call that failed to run halts."""
+    """`rejected` says why the call does not count, else it is empty; the paths the call changed are already put
+    back."""
     res = _charged(ctx, ask, pair)
     paths = res["protected"]
     capped = "the test-reviewer call reached its cost cap" if res["exit"] else ""
@@ -96,7 +91,6 @@ def _reviewer_call(ctx, ask, pair):
 
 
 def _remove(ctx, removed):
-    """Delete each removed test, a qualified selector, from its file."""
     for test in removed:
         path, name = test.split("::", 1)
         full = os.path.join(ctx.top, path)
@@ -108,9 +102,9 @@ def _remove(ctx, removed):
 
 
 def _amend(ctx, writer, verdicts, pair):
-    """The rejection of the writer's resumed call, empty when accepted or not made: verdicts' removed tests deleted,
-    its cuts and the lint lines on the lines the writer added sent to the writer's session in one call, the removes
-    applied again when that call was rejected, then committed once with pair's trailers."""
+    """The rejection of the writer's resumed call, empty when accepted or not made. verdicts is (removed tests, cuts).
+    Adds the resumed call's tokens, cost and seconds to writer, and commits what stands with pair's trailers, or with
+    the resumed call's pair when that call was accepted."""
     removed, cuts = verdicts
     _remove(ctx, removed)
     lines = [f"- Cut from `{x['test']}` (fails checks {', '.join(map(str, x['failed']))}): {'; '.join(x['cut'])}"
@@ -130,8 +124,7 @@ def _amend(ctx, writer, verdicts, pair):
 
 
 def _cut(ctx, writer, extra, removed):
-    """The writer's later call, on its tests but the removed ones; one rejected, for the cases it leaves too, is
-    undone."""
+    """A call that is rejected, or that leaves refused cases, is undone."""
     runs = [r for r in phase_record(ctx)["runs"] if r["stage"] == "test-writer"
             and r["model"] == writer["model"] and r["effort"] == writer["effort"]]
     held, folder = run_tool(runs[-1]), os.path.join(ctx.plan_dir, writer["folder"])
@@ -148,8 +141,8 @@ def _cut(ctx, writer, extra, removed):
 
 
 def _drop_restored(ctx, before, removed):
-    """Delete each removed test the writer's later call brought back, in its file or another, since before, the tree
-    that call started from; why the tree it left cannot be read, else nothing."""
+    """Delete each removed test the writer's later call brought back, in its file or another. before is the tree that
+    call started from. Returns why the tree it left cannot be read, else nothing."""
     try:
         tree = working_tree(ctx.git, _written(ctx))
     except RuntimeError as e:
@@ -163,8 +156,8 @@ def _drop_restored(ctx, before, removed):
 
 
 def _again(extra, tests, after):
-    """The ask of a later writer call with extra: the session of the after folder resumed, or a new one for None. A
-    new session, one started by a move too, is told the tests, by selector, that the tree holds."""
+    """after is the folder of the session to resume, None for a new one. A new session, one started by a move too, is
+    told the tests the tree holds."""
     told = [(f"- The tree holds these tests of an earlier test-writer call: {', '.join(tests) or 'none'}. Change them in "
              "place, write none of them a second time, and report them with the ones you add.")]
     if after is None:
@@ -173,8 +166,8 @@ def _again(extra, tests, after):
 
 
 def _lint(ctx, writer):
-    """The lint findings of the linters (load_settings) on the lines added to the test files since the parent of the
-    writer's commit, run from the repository root; none when the writer made no commit or no linter is set."""
+    """Only the lines added since the parent of the writer's commit count; empty when the writer made no commit or no
+    linter is set."""
     commit = writer and writer["commit"]
     linters = load_settings(ctx.top, ctx.plan_dir)["linters"]
     if not (commit and linters):
@@ -192,9 +185,7 @@ def _report_line(lint):
 
 
 def _write(ctx):
-    """record.tests.writer: None when no plan outcome names the phase or its allowance of new cases is used up, else
-    the writer's call, its failing report sent back once to its session, then its tests committed or the whole call
-    undone and rejected."""
+    """None when no writer call was made. A failing report is sent back once."""
     number = phase_number(ctx)
     outcomes = [x["id"] for x in load_json(os.path.join(ctx.plan_dir, "plan.json"))["outcomes"]
                 if x.get("phase") == number]
@@ -226,9 +217,7 @@ def _write(ctx):
 
 
 def _writer_call(ctx, ask, pair):
-    """One writer call, charged: its result with `rejected`, naming the cost cap, the preexisting and plan paths it
-    changed, which call put back, the first non-test path it left changed or the first test file of the phase's tests
-    stages it left changed, else empty; a call that failed to run halts."""
+    """`rejected` says why the call does not count, else it is empty."""
     res = _charged(ctx, ask, pair)
     paths = _written(ctx)
     other = [f"it changed a path it may not: {', '.join(res['protected'])}"] if res["protected"] else []
@@ -240,7 +229,7 @@ def _writer_call(ctx, ask, pair):
 
 
 def _charged(ctx, ask, pair):
-    """The call's result, charged as ask's `what`; a call that failed to run halts."""
+    """Halts when the call failed to run; one stopped at its cost cap did run."""
     res = call(ctx, ask, pair)
     if res["exit"] not in (0, CAPPED):
         raise Halt("build-error", res["stderr"])
@@ -249,8 +238,6 @@ def _charged(ctx, ask, pair):
 
 
 def _checked(ctx, res, outcomes):
-    """The refusals of the cases the writer added and the completeness problems of res's report against the phase's
-    outcomes and the new tests' assertions; none for a rejected call."""
     if res["rejected"]:
         return []
     new = ctx.gate.added_tests(phase_record(ctx)["preexisting"])
@@ -262,9 +249,8 @@ def _checked(ctx, res, outcomes):
 
 
 def _refused_cases(ctx, base):
-    """The refusals of the cases the writer added since base, the commit before its first call: those of tests that had
-    cases at base or that it did not define, then the phase's total over its allowance; or why the tree it left cannot
-    be counted. Halts when a commit cannot be counted."""
+    """base is the commit before the writer's first call. A tree of the writer's that cannot be counted is a refusal; a
+    commit that cannot be counted halts."""
     old = gated("count the test cases", count_cases, ctx.git, base)
     own = _written(ctx)
     try:
@@ -286,13 +272,13 @@ def _refused_cases(ctx, base):
 
 
 def _defined_since(ctx, base, tree):
-    """The selectors of the test functions tree, the working files as a tree, defines and base does not."""
+    """The selectors of the tests that tree, a git tree of the working files, defines and base does not."""
     paths = [p for p in ctx.git.changed_since(base) if is_test(p) and p.endswith((".py", ".go"))]
     return added_tests({p: (ctx.git.show(base, p) or "", ctx.git.show(tree, p) or "") for p in paths})
 
 
 def _kept(ctx, pair, rejected):
-    """The commit of the paths the writer's call changed; None with none, and the whole call undone when rejected."""
+    """The commit; None when no path changed or the call was rejected, which undoes the whole call."""
     if rejected:
         say(f"tests: the writer's call is undone: {rejected}")
         restore(ctx)
@@ -303,8 +289,6 @@ def _kept(ctx, pair, rejected):
 
 
 def _record(tried, pair, kept):
-    """record.tests.writer of the tried calls with kept's written, rejected, commit and folder; a rejected call's
-    report lists count as empty."""
     report = {} if kept["rejected"] else tried[-1]["report"]
     return {"model": pair["model"], "effort": pair["effort"], "calls": len(tried), "tokens": _total(tried, "tokens"),
             "cost": _total(tried, "cost"), "seconds": sum(x["seconds"] for x in tried),
@@ -314,20 +298,19 @@ def _record(tried, pair, kept):
 
 
 def _written(ctx):
-    """The paths changed since the last commit, outside the plan folder, the caches and the preexisting ones."""
+    """Leaves out the plan folder, the caches and the paths changed before the phase began."""
     return scope(changed(ctx), {"files": []}, False, [], plan_rel(ctx))[0]
 
 
 def _total(tried, key):
-    """The sum of key over the tried calls; None when one is unknown."""
+    """None when one is unknown."""
     values = [x[key] for x in tried]
     return sum(values) if all(isinstance(v, (int, float)) for v in values) else None
 
 
 def _run(ctx, writer, removed):
-    """The failing new tests but the removed ones, in report order, with review-tests.json written: one finding per
-    failing test, none when the writer made no call, was rejected or build.json has no test_command, then one per
-    line a linter still reports on the lines the writer's tests added."""
+    """The failing new tests, in report order. Writes review-tests.json: a finding for each, then one per lint finding
+    left."""
     accepted = writer and not writer.get("rejected")
     reported = load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"] if accepted else []
     tests = [t for t in reported if t["test"] not in removed]
@@ -342,7 +325,7 @@ def _run(ctx, writer, removed):
 
 
 def _failing(ctx, command, ids):
-    """The ids the test command's output names when it fails on them; a failure naming none halts."""
+    """Halts when the command fails and its output names none of ids."""
     say(f"tests: running {len(ids)} new tests")
     ran = ctx.runner.run(["sh", "-c", " ".join([command, *map(shlex.quote, ids)])], ctx.top)
     output = ran.out + ran.err
@@ -355,8 +338,6 @@ def _failing(ctx, command, ids):
 
 
 def _finding(test, owner):
-    """The review finding of a failing new test: a fix of the non-test file its first deciding part names, owned as
-    _driver_findings owns a path; a note when no part names one."""
     matches = [DECIDES.match(part.get("decides", "")) for part in test.get("parts", [])]
     places = [m for m in matches if m and not is_test(m[1])]
     file, line = (places[0][1], int(places[0][2])) if places else ("", 0)
@@ -366,8 +347,6 @@ def _finding(test, owner):
 
 
 def _lint_finding(lint, owner):
-    """The review finding of a line a linter still reports: a structure/lint finding as _driver_findings makes a
-    measured one, its action from the same decision table."""
     level = lint["level"]
     return {"type": "structure", "kind": "lint", "level": level,
             "severity": "blocking" if level == "high" else "should-fix", "stage": owner.get(lint["file"], "phase"),

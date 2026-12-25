@@ -1,5 +1,3 @@
-"""The context the driver's steps share: the run's folders, effects and services, its halts and its restore."""
-
 import os
 import sys
 import time
@@ -23,8 +21,8 @@ from pd.services.tools import RunTools
 
 
 class Halt(Exception):
-    """A halt of the run: reason (a key of the halts' next texts), its detail, the step and stage it stopped at
-    when known, and whether it is final: nothing but the halt itself is written or restored after it."""
+    """reason is a key of the halts' next texts. After a final halt nothing but the halt itself is written or
+    restored."""
 
     def __init__(self, reason: str, detail: str):
         super().__init__(f"{reason}: {detail}")
@@ -35,15 +33,14 @@ class Halt(Exception):
         self.final = False
 
     def at(self, step: str, stage: str | None) -> "Halt":
-        """This halt, placed at step and stage."""
         self.step = step
         self.stage = stage
         return self
 
 
 def context(args, runner, clock, measurer) -> SimpleNamespace:
-    """The run's context from the command's parsed arguments, args.build holding build.json's keys; the work
-    folder is made. Each effect and service may be replaced by a fake after."""
+    """args.build holds build.json's keys. Makes the work folder; RuntimeError when args.repo is in no git
+    repository."""
     pdir = os.path.realpath(args.phase_dir)
     plan_dir = os.path.dirname(pdir)
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(clock.now()))
@@ -64,38 +61,36 @@ def context(args, runner, clock, measurer) -> SimpleNamespace:
 
 
 def planning() -> SimpleNamespace:
-    """The pd planning services the driver calls in-process: packet, pack, check_phase, render_plan and relocate."""
     return SimpleNamespace(packet=packet, pack=pack, check_phase=check_phase, render_plan=render_plan,
                            relocate=relocate)
 
 
 def say(text: str) -> None:
-    """Print text to stderr as driver feed lines, each line labelled."""
+    """Prints to stderr, each line labelled."""
     label = feed_label("driver")
     print("\n".join(f"{label} {line}" for line in text.split("\n")), file=sys.stderr, flush=True)
 
 
 def phase_record(ctx) -> dict:
-    """The record of phase.json, as it is now."""
+    """Read again on each call."""
     return load_json(os.path.join(ctx.pdir, "phase.json"))["record"]
 
 
 def changed(ctx) -> list[str]:
-    """The paths changed now but the ones the phase began with (phase.json's preexisting)."""
+    """Leaves out the paths the phase began with (phase.json's preexisting)."""
     kept = set(phase_record(ctx)["preexisting"])
     return [p for p in ctx.git.changed_paths() if p not in kept]
 
 
 def read_stages(ctx) -> dict:
-    """The phase's stage files by id, in numeric order."""
+    """By id, in numeric order."""
     names = sorted(filter(STAGE_FILE.fullmatch, os.listdir(ctx.pdir)),
                    key=lambda n: [int(x) for x in n[:-5].split(".")])
     return {n[:-5]: load_json(os.path.join(ctx.pdir, n)) for n in names}
 
 
 def file_owners(stages: dict) -> dict:
-    """{path: the stage owning it}: several stages may edit a path, and the last of them in build order built it as it
-    is now."""
+    """{path: stage id}: several stages may edit a path, and the last of them in build order built it as it is now."""
     owner = {}
     for sid in build_order(stages):
         owner.update({f["path"]: sid for f in stages[sid]["brief"]["files"]})
@@ -103,7 +98,7 @@ def file_owners(stages: dict) -> dict:
 
 
 def plan_doc(path: str) -> dict | None:
-    """The plan's document at path; None when it is gone or no JSON object."""
+    """None when it is gone or no JSON object."""
     try:
         doc = load_json(path)
     except ValueError:  # load_json raises ValueError for a missing file too
@@ -122,8 +117,8 @@ def plan_docs(plan_dir: str) -> dict[str, dict]:
 
 
 def record_changed(old: dict, doc: dict | None) -> bool:
-    """Whether doc, the plan file after the call (None: gone or unreadable), holds a record other than old, a stage
-    record's items[].answer apart."""
+    """doc is the plan file after the call, None when gone or unreadable, which counts as changed. A stage record's
+    items[].answer may differ."""
     return doc is None or _unanswered(doc.get("record")) != _unanswered(old)
 
 
@@ -142,19 +137,19 @@ def plan_check(ctx) -> str | None:
 
 
 def phase_number(ctx) -> str:
-    """The phase's number in plan.json, such as "05"."""
+    """As plan.json has it, such as "05"."""
     phases = load_json(os.path.join(ctx.plan_dir, "plan.json"))["phases"]
     return next(p["phase"] for p in phases if p["dir"] == os.path.basename(ctx.pdir))
 
 
 def utc(seconds: float) -> str:
-    """seconds since the epoch as the records' UTC time."""
+    """seconds is counted from the epoch."""
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
 
 
 def gated(what: str, fn, *args):
-    """fn(*args); its errors become halts as build-check.py's exits did: brief-changed for a refusal with exit 5,
-    build-error naming what for any other."""
+    """fn(*args); its errors become halts: brief-changed for a refusal with exit 5, build-error naming what for any
+    other."""
     try:
         return fn(*args)
     except (OSError, ValueError, RuntimeError) as e:  # Refused and Declined are ValueErrors
@@ -179,13 +174,13 @@ def _final(detail):
 
 
 def mark_left(ctx) -> None:
-    """Keep the tree's state as the one the driver's last step or call left."""
+    """Keeps the tree's state, so that claim can tell the user's later edits from the driver's."""
     ctx.left = gated("claim", tree_state, ctx.git)
 
 
 def claim(ctx) -> None:
     """Add the paths changed since mark_left to the phase's preexisting ones, as the user's; a final build-error halt
-    when a path's ownership is unclear. Nothing before the first mark_left."""
+    when a path's ownership is unclear. Does nothing before the first mark_left."""
     left = getattr(ctx, "left", None)
     if left is None:
         return
@@ -204,7 +199,7 @@ def claim(ctx) -> None:
 
 
 def _in_work(ctx, path):
-    """Whether path lies in the work folder; as for the baseline, one that holds the plan is not left out."""
+    """As for the baseline, a work folder that holds the plan is not left out."""
     work = os.path.relpath(os.path.realpath(ctx.work), ctx.top) + "/"
     return (path + "/").startswith(work) and not (plan_rel(ctx) + "/").startswith(work)
 
@@ -220,18 +215,16 @@ def restore(ctx, paths: list[str] | None = None) -> None:
 
 
 def plan_rel(ctx) -> str:
-    """The plan folder relative to the repository."""
     return os.path.relpath(ctx.plan_dir, ctx.top)
 
 
 def last_line(text: str) -> str:
-    """The last non-blank line of text, trimmed; empty when there is none."""
     lines = [x for x in text.splitlines() if x.strip()]
     return lines[-1].strip() if lines else ""
 
 
 def suite_after_fixes(ctx, _args):
-    """The suite after the fixes, unless a passing run on HEAD is reused: {failed: its result, or None}."""
+    """{failed: the failed result, or None}; a passing run on HEAD is reused."""
     if suite_reused(phase_record(ctx).get("suite", []), ctx.git.head()):
         return {"failed": None}
     say("suite: after fixes")
@@ -240,7 +233,7 @@ def suite_after_fixes(ctx, _args):
 
 
 def review_suite(ctx):
-    """The suite's result for the review: a passing run on this commit is reused, otherwise the suite runs."""
+    """A passing run on this commit is reused."""
     entry = suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
     if entry:
         say("suite: reused")
@@ -249,13 +242,13 @@ def review_suite(ctx):
 
 
 def suite_on_edits(ctx):
-    """Run build.json's suite on the uncommitted edits, never reusing a pass: the failed result, else None."""
+    """Never reuses a pass; None when the suite passes."""
     entry, lines = _run_suite(ctx, "edits")
     return _suite_result(entry, lines) if entry["exit"] else None
 
 
 def _run_suite(ctx, when):
-    """Run build.json's suite from the repository root and record it: (its entry, the last 60 lines of its output)."""
+    """(the run's entry, the last 60 lines of its output). Adds the entry to phase.json's record."""
     label = feed_label("suite")
     print(f"{label} $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()

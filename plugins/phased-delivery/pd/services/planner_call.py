@@ -1,6 +1,3 @@
-"""One planning call: a claude -p call with its layer's guide as its system prompt and the layer's JSON schema,
-on read-only tools, every change it leaves in the repository or the plan folder undone."""
-
 import contextlib
 import os
 
@@ -15,7 +12,7 @@ from pd.services.calls import call_folder, call_limits, following, refused
 from pd.services.run_context import Halt, guarded, say, utc
 from pd.services.run_phase import load_json, save_json
 
-# D7: planning only, by its tools: the call reads the repository and the driver writes the plan JSON
+# no tool that writes: only the driver writes the plan JSON
 PLANNING_TOOLS = ("Read", "Grep", "Glob")
 LAYER_ROLES = {"plan": "plan", "outline": "outline", "brief": "brief", "architecture": "review",
                "outline-review": "pass"}
@@ -25,30 +22,25 @@ EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 
 
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
-    """Run ask's planning call ({layer, phase, stage, inputs, step, after}) at pair; {exit, result, output, tokens,
-    cache_read, cost, seconds, outside, denied, session_id, own_session, folder}. Reads only ctx.plan_dir, top, work,
-    git, models, clock and routing.
+    """Run ask's planning call ({layer, phase, stage, inputs, step, after, kept, resume}) at pair.
 
-    A draft (step draft or none), or a retry with no after folder, starts a new session; an items step, or a retry
-    with an after folder, forks the session of that folder with the same pair, schema, tools and guide. A retry
-    whose ask has `kept` true may answer with the answers part alone, its caller keeping the draft. session_id
-    is the exchange's: its draft's, or a new session's own; own_session is the step's own, None when it ended with
-    none, which a retry must not resume.
+    A call with no after folder starts a new session; one with it forks that folder's session, or continues it when
+    resume is true, with the same pair, schema, tools and guide. A retry with `kept` true may answer with the answers
+    part alone, its caller keeping the draft. session_id is the exchange's: its draft's, or a new session's own;
+    own_session is the step's own, None when it ended with none, which a retry must not resume.
 
     Every change the call leaves in the repository or the plan folder is undone and rejects it, as does each denied
     path a codex call reached; outside holds both, denied the latter. A first stall reruns; a second is a
-    refusal while the other tool is not out, else it raises Halt stalled. Each try is appended to planning.json, its gate and findings None for the driver's gate to fill.
-    A try whose baseline cannot be taken or put back raises a final Halt build-error and appends no run.
+    refusal while the other tool is not out, else it raises Halt stalled. Each try is appended to planning.json, its
+    gate and findings None for the driver's gate to fill. A try whose baseline cannot be taken or put back raises a
+    final Halt build-error and appends no run.
 
     A call its tool refused is not rerun: its folder is kept as <folder>.rejected-1, its changes undone without
-    rejecting it, and its result `moved` comes with label (the call's label) and refusal (tool_refusal's answer).
-
-    An ask's `resume` true beside after continues that folder's session instead of forking it."""
+    rejecting it, and its result `moved` comes with label (the call's label) and refusal (tool_refusal's answer)."""
     step = ask.get("step") or "draft"
     after = ask.get("after")
     continued = "resume" if ask.get("resume") else "fork"
     begun = {"mode": "new"} if after is None else {"mode": continued, "after": after}
-    # each later step its own run folder after the draft's label (D2)
     label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), step != "draft" and step)
                      if x)
     folder = call_folder(ctx.work, label)
@@ -92,14 +84,9 @@ def denied_reads(ctx, tool: str) -> tuple[list[str], list[str]]:
 
 
 def _deny_rules(ctx):
-    """The pair's deny_reads and deny_files.
-
-    deny_reads are the folders a planning call may not read: this run's call folders, in the work folder, which a
-    --work option may put outside runs/, every run's under the plan folder's runs/, then the kept layer sessions. The
-    run's claude-config, where Claude Code saves oversized tool results for the call to read, stays readable.
-
-    deny_files are the transcripts in that config folder, none when no config is set; the <session id>/ folders beside
-    them, which hold the call's own saved tool results, stay readable."""
+    """deny_reads covers this run's call folders by the work folder too, which a --work option may put outside runs/.
+    The run's claude-config stays readable but for its transcripts, deny_files: Claude Code saves oversized tool results
+    there for the call to read."""
     runs = os.path.join(ctx.plan_dir, "runs")
     folders = [*_forms([(ctx.work, "[0-9]*"), (runs, "*/*/[0-9]*")]), *_forms([(runs, "sessions")])]
     config = ctx.models.config
@@ -108,15 +95,14 @@ def _deny_rules(ctx):
 
 
 def _forms(folders):
-    """Each (folder, glob) joined, from the folder's absolute path and then from its realpath, deduplicated."""
+    """By the folder's absolute path and by its realpath, as a call may spell either."""
     named = [os.path.join(os.path.abspath(folder), glob) for folder, glob in folders]
     real = [os.path.join(os.path.realpath(folder), glob) for folder, glob in folders]
     return list(dict.fromkeys([*named, *real]))
 
 
 def _tries(ctx, job):
-    """(result, {started, seconds, outside, folder, refusal}) of the call's last try, after its reruns; each try's
-    changes undone."""
+    """(result, {started, seconds, outside, folder, refusal}) of the last try; each try's changes are undone."""
     folder = job["folder"]
     stalls = 0
     while True:
@@ -134,12 +120,11 @@ def _tries(ctx, job):
             twice = " twice" if stalls else ""
             raise Halt("stalled", f"the {job['label']} call stalled{twice}; see {folder}/stall.md")
         stalls += 1
-        os.rename(folder, f"{folder}.stalled-{stalls}")  # kept beside the rerun's folder
+        os.rename(folder, f"{folder}.stalled-{stalls}")
 
 
 def _one(ctx, job):
-    """One try of the call, its progress.log (thinking, tool calls) followed into the feed: (CallResult,
-    {started, seconds})."""
+    """(CallResult, {started, seconds}) of one try."""
     pair, folder = job["pair"], job["folder"]
     say(f"{job['label']}: {pair['model']} {pair['effort']}, cap ${pair['cap_usd']}; progress: {folder}/progress.log")
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
@@ -149,7 +134,7 @@ def _one(ctx, job):
 
 
 def undone(ctx, run) -> tuple:
-    """(run()'s result, the paths it changed), each change it left in ctx's repository and plan folder put back.
+    """(run()'s result, the paths it changed), each change in ctx's repository and plan folder put back.
     A baseline that cannot be taken, compared or put back raises a final Halt build-error."""
     baseline = guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work])
     try:
@@ -175,9 +160,8 @@ def unless_final(ctx, write_after):
 
 
 def _verdict(result, layer, step, kept=False):
-    """error, questions, files or accepted: files for an outline's files_request; an accepted output holds every
-    field of the part its step must fill, the answers part for an items step, the draft part for any other (D1);
-    with kept, the answers part alone is accepted too; a check step holds findings and verdicts."""
+    """error, questions, files or accepted. An accepted output holds every field of the part its step must fill: the
+    answers part for an items step, the draft part for any other, or with kept the answers part alone."""
     out = result.structured
     if result.exit != 0 or not isinstance(out, dict):
         return "error"
@@ -195,8 +179,7 @@ def _verdict(result, layer, step, kept=False):
 
 
 def _record(ctx, job, result, outcome):
-    """Append the try to planning.json and charge a premium pair's cost to the plan folder's Fable share, nothing
-    for a moved try of unknown cost; the exchange's session id, which the run records."""
+    """Returns the exchange's session id. Also charges the call; a moved try of unknown cost is not charged."""
     ask, pair = job["ask"], job["pair"]
     session = result.session_id if pair["session"]["mode"] == "new" else job["exchange"]
     run = {"layer": ask["layer"], "phase": ask.get("phase"), "stage": ask.get("stage"),

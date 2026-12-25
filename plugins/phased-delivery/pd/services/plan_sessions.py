@@ -1,6 +1,3 @@
-"""The plan driver's layer sessions: whether a resume's transcript exists, a resumed call's
-Changed input, the plan folder's entry hashes and the stamping of the runs a call appended."""
-
 import os
 from pathlib import Path
 
@@ -12,7 +9,7 @@ from pd.rules.split import run_tool
 from pd.services.planner_call import EMPTY_PLANNING
 from pd.services.run_phase import load_json, save_json
 
-EMPTY_PLAN = {"phases": [], "decisions": [], "outcomes": []}  # the entries before plan.json exists
+EMPTY_PLAN = {"phases": [], "decisions": [], "outcomes": []}
 FIXED_DOCS_PHASE_BRIEF = {
     "role": "Ends the plan: the curator corrects or removes the text the change made wrong.",
     "why": "A change can leave documentation and comments wrong.",
@@ -46,7 +43,7 @@ def with_docs_folder(plan_dir: str, plan: dict) -> dict:
 
 
 def resumable(plan_dir: str, config: str | None, a: dict) -> str | None:
-    """The absolute folder of the resumed call when its tool has the transcript."""
+    """The absolute folder of the resumed call; None when its tool does not have the transcript."""
     held = a.get("resume")
     ids = last_ids(plan_dir, [{"layer": a["layer"], "folder": held["after"]}]) if held else []
     found = ids and session_log(config, run_tool(held), ids[0])
@@ -54,34 +51,32 @@ def resumable(plan_dir: str, config: str | None, a: dict) -> str | None:
 
 
 def changed_input(plan_dir: str, docs: dict, a: dict) -> list[str]:
-    """D4: the Changed lines of the resumed call of args a: its layer's entries and documents whose hashes differ
-    from those the run of its resumed folder saw, every one when it saw none."""
+    """Every entry and document counts as changed when the run of the resumed folder saw none."""
     runs = [r for r in read_planning(plan_dir)["runs"] if r.get("folder") == a["resume"]["after"]]
     return changed_since(plan_dir, docs, a["phase"], (runs or [{}])[-1].get("seen"))
 
 
 def changed_since(plan_dir: str, docs: dict, phase: str | None, seen: dict | None) -> list[str]:
-    """The Changed lines for phase's layer of the entries and documents changed_keys gives for seen."""
     plan = read_json(plan_dir, "plan.json") or EMPTY_PLAN
     named = {k: v for k, v in docs.items() if v}
     return changed_lines(plan, _outlines(plan_dir, plan), phase, changed_keys(plan_dir, docs, seen), named)
 
 
 def changed_keys(plan_dir: str, docs: dict, seen: dict | None) -> list[str]:
-    """The entry and document keys whose hashes now differ from seen, a run's stamp; every one when it saw none."""
+    """seen is a run's stamp; without one every key is given."""
     return changed_entries(seen or {}, plan_hashes(plan_dir, docs))
 
 
 def plan_hashes(plan_dir: str, docs: dict) -> dict:
-    """entry_hashes of the plan folder as it is now and of the text of docs {spec/design: path or None}."""
+    """docs is {spec/design: path or None}."""
     plan = read_json(plan_dir, "plan.json") or EMPTY_PLAN
     texts = {k: Path(v).read_text(encoding="utf-8") for k, v in docs.items() if v}
     return entry_hashes(plan, _outlines(plan_dir, plan), texts)
 
 
 def stamp_runs(plan_dir: str, docs: dict, held: int, step_up: dict | None) -> None:
-    """D4: planning.json's runs from index held on with seen, the plan folder's hashes now; a step-up try's runs but
-    a stalled one also with the pick it left and the three failed tries' problems."""
+    """Stores the plan folder's hashes now as `seen` in planning.json's runs from index held on. A step-up try's runs
+    but a stalled one also get the pick it left and the three failed tries' problems."""
     doc = read_planning(plan_dir)
     if len(doc["runs"]) <= held:
         return
@@ -109,11 +104,10 @@ def _outlines(plan_dir, plan):
 
 
 def read_planning(plan_dir: str) -> dict:
-    """planning.json, empty before the first call."""
     return read_json(plan_dir, "planning.json") or EMPTY_PLANNING
 
 
 def read_json(folder: str, name: str) -> dict | None:
-    """The JSON file name in folder, None when it is not there yet."""
+    """None when it is not there yet."""
     path = os.path.join(folder, name)
     return load_json(path) if os.path.exists(path) else None
