@@ -159,7 +159,7 @@ is checked after the fact ([codex.md](codex.md)). The driver first checks the
 spec's format, then has the spec reviewer give a verdict on each outcome and
 decision that has no `keep` on its present text; an answer that fails its
 check is asked for again in a new session, at most three calls in all. When
-every item is kept, planning goes on in the same run. It writes `plan.json`, gates it
+every item is kept, the driver goes on in the same run: it writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
 writes, gates and reviews the outlines of work phases and legacy docs phases
 with stage files. A phase whose own `plan.json` entries (its phase entry, a
@@ -284,7 +284,8 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
 - **Raising a limit:** after a `questions` halt or a `size-limit` problem, and
   only when the user approves the larger plan, record the answer in the spec,
   write only the approved keys into `build.json` and rerun: `plan_limits`
-  (`new_code_files`, `decisions`, `phase_new_code_files`, `phase_contracts`),
+  (`new_code_files`, `decisions` on a full plan, `phase_new_code_files`,
+  `phase_contracts`),
   or `limits.file_lines` for a file's length.
 - **`models-stale`, `build-error`, `no-tool`, `stalled`, `review-capped`:** as
   implement-in-phases' halt table says; they mean the same here.

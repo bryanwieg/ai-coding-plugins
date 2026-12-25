@@ -90,9 +90,9 @@ its verdict does not use is an empty string:
 - `source`: for `keep`, `user_words` when the quote is from the section `The
   user's words`, `rule` when it is from a rule file; for any other verdict
   `none`
-- `quote`: for `keep`, the words that need the item, copied exactly from that
-  source; a rule may be quoted by its id. A script looks the quote up and
-  rejects one it does not find
+- `quote`: for `keep`, the words that need the item, 8 or more characters
+  copied exactly from that source; a rule may be quoted by an id of that
+  length. A script looks the quote up and rejects one it does not find
 - `smaller`: for `smaller`, the smaller version
 - `reason`: one to three sentences. For `keep`, what would be missing or
   broken without the item; for `smaller` and `cut`, what nothing needs; for
