@@ -18,6 +18,17 @@ class Task(NamedTuple):  # an open task of the call
     since: float      # seconds from the call's start
 
 
+class CallState(NamedTuple):  # its times are seconds from the call's start
+    tasks: dict       # {task_id: Task}, the open ones
+    changes: list     # (time, state entered)
+    heard: float      # the last stream line
+    grown: float      # the last command output
+    covered: bool     # every background task's own command still runs: the hung rule judges it then
+    quiet: dict       # {NN: its last output}, the running commands not yet stopped
+    stops: list       # (time, name, its last output) of each hung command stopped, the call's last after a "hung" stop
+    said: str         # the builder's last text
+
+
 class Row(NamedTuple):
     where: str | None  # the state holds while a task is open there; None: always
     progress: str      # what restarts the state's clock
@@ -74,34 +85,29 @@ def watch(tasks: dict, event: dict, now: float) -> dict:
     return tasks
 
 
-def hung(state: dict, now: float, limits: dict) -> list[str]:
+def hung(state: CallState, now: float, limits: dict) -> list[str]:
     """The quiet commands without output for limits["hung"] seconds at NOW, by number."""
-    return sorted(n for n, at in state["quiet"].items() if now - at >= limits["hung"])
+    return sorted(n for n, at in state.quiet.items() if now - at >= limits["hung"])
 
 
-def verdict(state: dict, now: float, limits: dict) -> str | None:
+def verdict(state: CallState, now: float, limits: dict) -> str | None:
     """None while the call works, else the stop reason: the watchdog state that stalled at NOW seconds into the call.
 
-    state: "tasks" {task_id: Task}; "heard" and "grown", the seconds of the last stream line and of the last
-    command output; "covered", whether every background task's own command still runs (the hung rule judges
-    it then); "quiet" {NN: seconds of its last output}, the running commands not yet stopped; "stops", the hung
-    commands stopped so far. limits maps each state name and "hung" to its seconds without progress.
+    limits maps each state name and "hung" to its seconds without progress.
     """
-    name = current(state["tasks"])
+    name = current(state.tasks)
     row = WATCHDOG[name]
-    if now - _since(row, state) >= limits[name] and not (row.where == "background" and state["covered"]):
+    if now - _since(row, state) >= limits[name] and not (row.where == "background" and state.covered):
         return name
-    return "hung" if len(state["stops"]) + len(hung(state, now, limits)) > 2 else None
+    return "hung" if len(state.stops) + len(hung(state, now, limits)) > 2 else None
 
 
-def stall_text(why: str, state: dict, now: float, limits: dict, logs: list, tool: str = "claude-code") -> str:
+def stall_text(why: str, state: CallState, now: float, limits: dict, logs: list, tool: str = "claude-code") -> str:
     """stall.md for a call of tool, one of TOOLS, stopped NOW by WATCHDOG[why]; its first line is the verdict.
 
-    state is verdict's, with "changes", the (seconds, state entered) of the call, "said", the builder's last
-    text, and "stops" as (seconds, name, seconds of its last output), the call's last after a "hung" stop.
     logs: the open command logs, (task_id or None, name, path, whether a tool call took it, last lines).
     """
-    row, tasks, stops = WATCHDOG[why], state["tasks"], state["stops"]
+    row, tasks, stops = WATCHDOG[why], state.tasks, state.stops
     names = (f"`{stops[-1][1]}`" if why == "hung" else
              ", ".join(f"`{t.description}`" for t in tasks.values() if t.where == row.where))
     first = f"Stopped: no progress for {limits[why]:g} s while {row.doing} {names}".rstrip() + f" ({row.limit[-1]})"
@@ -115,22 +121,22 @@ def stall_text(why: str, state: dict, now: float, limits: dict, logs: list, tool
     return "\n".join([first, "", "## Timeline", "", *_timeline(why, state),
                       f"- {heard:.0f} s: last {row.progress}", f"- {now:.0f} s: stopped", "", "## Open tasks", "",
                       *(opened + loose or ["None."]), "", "## Last output", "", *tails,
-                      state["said"].strip() or "None.", "", "## What to check", "", _check(row, tool), ""])
+                      state.said.strip() or "None.", "", "## What to check", "", _check(row, tool), ""])
 
 
 def _check(row: Row, tool: str) -> str:
     return row.check.format(product=PRODUCTS[tool], cli=TOOL_COMMANDS[tool])
 
 
-def _timeline(why: str, state: dict) -> list[str]:
-    stops = state["stops"]
+def _timeline(why: str, state: CallState) -> list[str]:
+    stops = state.stops
     earlier = stops[:-1] if why == "hung" else stops
     entered = [(at, f"{'entered' if n else 'the call started in'} state `{name}`")
-               for n, (at, name) in enumerate(state["changes"])]
+               for n, (at, name) in enumerate(state.changes)]
     stopped = [(at, f"stopped command `{name}`: no output for {WATCHDOG['hung'].limit[-1]}") for at, name, _ in earlier]
     return [f"- {at:.0f} s: {text}" for at, text in sorted(entered + stopped)]
 
 
-def _since(row: Row, state: dict) -> float:
+def _since(row: Row, state: CallState) -> float:
     """The seconds of the last progress in row's state."""
-    return max(state["heard"], state["grown"]) if row.where else state["heard"]
+    return max(state.heard, state.grown) if row.where else state.heard

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import NamedTuple
 
 from pd.effects.system import STOP_GRACE, Clock, Runner
-from pd.rules.watchdog import current, hung, stall_text, verdict, watch
+from pd.rules.watchdog import CallState, current, hung, stall_text, verdict, watch
 
 FOOTER = re.compile(r"-- end (\S+) exit (\d+(?: \(stopped\))?)")
 EXITED = re.compile(r"Exit code (-?\d+)(?:\n|$)")  # how the result of a Bash command that failed begins
@@ -82,8 +82,8 @@ class Watch:
         self.began, self.now, self.every, self.beat = clock.monotonic(), 0.0, every, 0.0
         self.tick = min(1, min(limits.values()) / 4)  # checks often enough for the short limits tests use
         self.followed = float("-inf")  # seconds into the call of the last follow of the command logs
-        self.state = {"tasks": {}, "changes": [(0, current({}))], "heard": 0, "grown": 0, "covered": False,
-                      "quiet": {}, "stops": [], "said": ""}
+        self.state = CallState(tasks={}, changes=[(0, current({}))], heard=0, grown=0, covered=False, quiet={},
+                               stops=[], said="")
         self.calls = {}         # tool_use id -> _BashCall, in stream order
         self.answered = set()   # tool_use ids whose result came since the last follow
         self.dropped = set()    # tool_use ids whose result came without a log
@@ -95,7 +95,7 @@ class Watch:
 
     def heard(self, event: dict) -> None:
         now = self.clock.monotonic() - self.began
-        tasks, changes = watch(self.state["tasks"], event, now), self.state["changes"]
+        tasks, changes = watch(self.state.tasks, event, now), self.state.changes
         said = [b["text"] for b in blocks(event) if event.get("type") == "assistant"
                 and not event.get("parent_tool_use_id") and b.get("type") == "text" and str(b.get("text", "")).strip()]
         started = event.get("type") == "system" and event.get("subtype") == "task_started"
@@ -103,8 +103,9 @@ class Watch:
         self.answered = self.answered | {b.get("tool_use_id") for b in blocks(event)
                                          if event.get("type") == "user" and b.get("type") == "tool_result"}
         self.links = {**self.links, event.get("task_id"): event.get("tool_use_id")} if started else self.links
-        self.state = {**self.state, "tasks": tasks, "heard": now, "said": str(said[-1]) if said else self.state["said"],
-                      "changes": changes if current(tasks) == changes[-1][1] else [*changes, (now, current(tasks))]}
+        self.state = self.state._replace(
+            tasks=tasks, heard=now, said=str(said[-1]) if said else self.state.said,
+            changes=changes if current(tasks) == changes[-1][1] else [*changes, (now, current(tasks))])
 
     def check(self) -> str | None:
         """The stop reason now, or None; the hung commands the call outlives are stopped alone."""
@@ -116,14 +117,14 @@ class Watch:
         why = verdict(self.state, self.now, self.limits)
         if why not in (None, "hung"):
             return why
-        found, stops = hung(self.state, self.now, self.limits), self.state["stops"]
+        found, stops = hung(self.state, self.now, self.limits), self.state.stops
         room = 2 - len(stops)  # the third stop ends the call
         for number in found[:room]:
             self._stop(number)
         # stopped ones leave quiet now, not at the next follow, so a check before it does not stop them again
-        quiet = {n: at for n, at in self.state["quiet"].items() if n not in found[:room]}
-        self.state = {**self.state, "quiet": quiet, "stops": [*stops, *((self.now, self._name(n),
-                                                          self.state["quiet"][n]) for n in found[:room + 1])]}
+        quiet = {n: at for n, at in self.state.quiet.items() if n not in found[:room]}
+        stopped = [(self.now, self._name(n), self.state.quiet[n]) for n in found[:room + 1]]
+        self.state = self.state._replace(quiet=quiet, stops=[*stops, *stopped])
         if followed and not why:
             self._beat()
         return why
@@ -152,7 +153,7 @@ class Watch:
 
     def _task_of(self, number: str) -> str | None:
         tool = self.logs[number].tool
-        return next((k for k in self.state["tasks"] if tool and tool == self.links.get(k)), None)
+        return next((k for k in self.state.tasks if tool and tool == self.links.get(k)), None)
 
     def _take_logs(self) -> None:
         read, shown = _read_logs(self.commands, self.logs, self.now)
@@ -177,10 +178,10 @@ class Watch:
         self.opened = {n: self.logs[n].at for n, g in groups.items()
                        if g is None or _live_group(g, mark, self.runner)}
         running = {self.logs[n].tool for n in self.opened} - {None}
-        covered = all(self.links.get(k) in running for k, t in self.state["tasks"].items() if t.where == "background")
-        grown = max([self.state["grown"], *(self.logs[n].at for n in groups)])
-        self.state = {**self.state, "covered": covered, "grown": grown,
-                      "quiet": {n: at for n, at in self.opened.items() if groups[n] is not None and n not in self.killing}}
+        covered = all(self.links.get(k) in running for k, t in self.state.tasks.items() if t.where == "background")
+        grown = max([self.state.grown, *(self.logs[n].at for n in groups)])
+        quiet = {n: at for n, at in self.opened.items() if groups[n] is not None and n not in self.killing}
+        self.state = self.state._replace(covered=covered, grown=grown, quiet=quiet)
         for g, at in self.killing.values():
             if wall >= at and _live_group(g, mark, self.runner):
                 _signal(g, signal.SIGKILL)
@@ -189,7 +190,7 @@ class Watch:
     def _beat(self) -> None:
         if self.now - self.beat < self.every:
             return
-        self.beat, tasks = self.now, self.state["tasks"]
+        self.beat, tasks = self.now, self.state.tasks
         first = {}
         for n in self.logs:
             first.setdefault(self._task_of(n), n)
