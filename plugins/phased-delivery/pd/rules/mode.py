@@ -11,6 +11,7 @@ NOT_FILES = {"user", "disk"}  # used_by words for users that are no file, so the
 REACHES = {"interface", "architecture", "data"}
 DIRECT_MAX, QUICK_MAX = 4, 15
 QUICK_PHASES, QUICK_STAGES = 1, 3  # a quick plan's work phases and stages per phase; more is full
+QUICK_DECISIONS = 8
 MODES = ["direct", "quick", "full"]
 MAX_TERMS, MAX_FILES_PER_TERM = 5, 10
 

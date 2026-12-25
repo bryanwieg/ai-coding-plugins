@@ -27,6 +27,7 @@ from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
 from pd.services.readers import plan_readers
 from pd.services.run_context import Halt, gated, plan_rel, say, utc
 from pd.services.run_phase import configured, end_final, load_json, save_json, set_halt
+from pd.services.spec_review import reviewed_spec
 
 PLANNED, HALTED = 0, 10
 KEPT_SECONDS = 3600  # a kept session older than this is removed when a run starts
@@ -64,7 +65,7 @@ def _loop(ctx):
     plan = _sized(with_docs_folder(ctx.plan_dir, held), ctx.args.size) if held else None
     if plan != held:
         save_json(os.path.join(ctx.plan_dir, "plan.json"), plan)
-    last = None
+    last = reviewed_spec(ctx)
     while True:
         action = next_plan_action(_state(ctx, last))
         if action.kind == "halt" or action.args.get("step") == "report":

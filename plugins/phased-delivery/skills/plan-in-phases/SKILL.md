@@ -38,7 +38,8 @@ prints, unless the user asked for a particular one:
 - **quick:** grill, then run the driver below with `--size quick`: it plans
   `plan.json` with one work phase and adds the final docs phase, with `size`
   set to `quick` and the score in its evidence. Its checks stand in for a review
-  and hold it to one work phase of at most 3 stages.
+  of the plan and hold it to one work phase of at most 3 stages and to at
+  most 8 decisions, which `plan_limits` does not raise.
   When `plan.json` passes, run `scripts/plan-mode.py rescore` on the plan
   (mode-guide.md, "Re-scoring"): on full, rerun the driver with `--size
   full`; on direct, stop planning and make the change.
@@ -50,6 +51,26 @@ and say so in the evidence.
 ## Grill the spec and design
 
 Read [grill.md](grill.md) now and follow all of it before phasing anything.
+
+## Write the specification
+
+The planner builds every outcome and decision of the specification. So before
+the plan call the driver checks the format below, and a reviewer judges
+whether the user's words or a project rule need each item. The specification
+has these three headings, and may have others:
+
+- `The user's words`: what the user asked for and answered, copied word for
+  word. Your own wording does not go here: the reviewer takes this section as
+  the evidence of what the user wants.
+- `Outcomes`: at least one item.
+- `Decisions`: the items may be none, but the heading is there.
+
+An item is a top-level bullet that opens with its id, its mark and the date,
+as in `- O1 (user, 2026-12-25). An address is blocked after 5 wrong
+passwords.`, continued on indented lines. The id is `O` (outcome) or `D`
+(decision) and a number no other item has or had: verdicts are counted by id,
+so a removed item's id is never given to another. The mark is `user` when the
+user asked for the item or chose it, `session` when you added it.
 
 ## Write the models and build.json
 
@@ -103,10 +124,10 @@ measured finding fail the stage gate as a high one does; the default is
 `checks` error for an unbuilt stage that edits a file matching `files` (an
 fnmatch glob, `*` crossing `/`) when no check command contains `tests`;
 build.json's and the registry's lists are joined. `review_pair: "<model>
-<effort>"`, a row of the plan's `models.md`, pins the phase review and the
-architecture review to that row instead of the `review` or `top` pick, for a
-trial of a cheaper reviewer; the driver halts when no offered row has that
-name. `linters`, a list of `{files: glob, command: [argv], level}`, runs each
+<effort>"`, a row of the plan's `models.md`, pins the phase review, the
+architecture review and the spec review to that row instead of the `review`
+or `top` pick, for a trial of a cheaper reviewer; the driver halts when no
+offered row has that name. `linters`, a list of `{files: glob, command: [argv], level}`, runs each
 entry's `command` from the repository root, with each changed non-test file
 matching `files` (an fnmatch glob) appended, and gives each
 report line on an added or changed line as a `lint` finding of `level`
@@ -125,7 +146,7 @@ of kind `lint` in `review-tests.json`.
 directory) plans the whole change in layers, each model call a headless
 `claude` whose system prompt is its agent's guide followed by the
 shared-guidance files that `AGENTS` in `pd/data/agents.py` declares for it:
-[layer-plan.md](layer-plan.md) and
+[spec-reviewer.md](spec-reviewer.md), [layer-plan.md](layer-plan.md) and
 [architecture-reviewer.md](architecture-reviewer.md) with the plan format,
 [plan-format.md](../../shared-guidance/plan-format.md), [layer-outline.md](layer-outline.md) and
 [outline-reviewer.md](outline-reviewer.md) with the outline format,
@@ -134,7 +155,11 @@ reading file, [reading.md](../../shared-guidance/reading.md). A planning call
 may not read the call folders under the plan folder's `runs/` or of its own
 run, the layer sessions kept in `runs/sessions/` or its run's transcripts, nor
 a Codex call Codex's session logs. Claude is barred by Read deny rules; Codex
-is checked after the fact ([codex.md](codex.md)). It writes `plan.json`, gates it
+is checked after the fact ([codex.md](codex.md)). The driver first checks the
+spec's format, then has the spec reviewer give a verdict on each outcome and
+decision that has no `keep` on its present text; an answer that fails its
+check is asked for again in a new session, at most three calls in all. When
+every item is kept, the driver goes on in the same run: it writes `plan.json`, gates it
 with `plan-check.py`, runs the architecture review and its revise, then
 writes, gates and reviews the outlines of work phases and legacy docs phases
 with stage files. A phase whose own `plan.json` entries (its phase entry, a
@@ -142,7 +167,7 @@ decision or an outcome of its slice) changed after its outline was accepted is o
 its review or the final check: on a rerun with `--size full` after a quick
 plan, for one, when the architecture revise changed them. Stage
 briefs are written later, by the build driver's prepare step. A phase outlined again after its review is reviewed
-again. Paths inside the plan folder never make a finding a plan finding. A planning
+again. Paths inside the plan folder never make a finding a plan finding. Any other planning
 call takes a draft step, then an items step in the same session that
 answers the readers, routing candidates or items the draft raised; a draft
 with none skips the items step. A call that fails its gate is retried by
@@ -206,13 +231,35 @@ On exit 10 read the halt in `planning.json` (the report prints it too):
 same command; the rerun clears the halt and plans on from the files on
 disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get past a halt; `plan.json` changes only as an `outline-failed` halt's `next` allows, with the user.
 
+- **`spec-format`:** the detail names each item or section of the spec that is
+  not in the format of "Write the specification". Correct it and
+  rerun.
+- **`spec-verdicts`:** the detail lists the items without a `keep`, each with
+  its verdict and reason, for you or for the user.
+  - **For the session:** on `cut` remove the item, on `smaller` change it to
+    the simpler version named. You may instead dispute a verdict, once, and
+    only by quoting the user's words or a rule of an instruction file: add an
+    indented line `Dispute: "the copied words"` to the item, with 8 or more
+    characters of that text on the one line and none of your reasoning.
+  - **For the user:** ask the user about each item, with the reason, the
+    options and your recommendation. Copy the answer into `The user's words`,
+    then change, keep or remove the item as it says. Do not dispute these.
+
+  The rerun has the reviewer judge the listed items that remain, and any
+  changed or new one. An item still without a `keep` after its second verdict
+  is listed for the user, and the next rerun takes it as it then stands
+  without another review: never rerun before the user has answered.
+- **`spec-review-failed`:** three calls of the spec reviewer gave no answer
+  that passed its check. Read the problems in the detail, remove their
+  cause, and rerun; the tries start again.
 - **`questions`:** a planning call asked questions, written to
   `questions.json` in the plan folder (`layer`, `phase`, `stage` and the
   questions, each with options and a recommendation). Ask the user each
-  question with its options and recommendation, record each answer in the
-  spec (or the design) as a decision with the user's name and the date, and
-  rerun; the layer that asked is called again from the plan on disk and the
-  updated spec. An outline that needs a file its phase does not list asks no
+  question with its options and recommendation, copy each answer into the
+  spec's `The user's words` and record it as an item of `Decisions` marked
+  `user` (or in the design when it changes the design), and rerun: the spec
+  reviewer judges the new items, then the layer that asked is called again
+  from the plan on disk and the updated spec. An outline that needs a file its phase does not list asks no
   question: it returns a file request, the driver lists the file in that
   phase's files (a plan revise lists it only when the plan then fails its
   check), and that phase's outline is called again, with no halt and no
@@ -237,14 +284,16 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
 - **Raising a limit:** after a `questions` halt or a `size-limit` problem, and
   only when the user approves the larger plan, record the answer in the spec,
   write only the approved keys into `build.json` and rerun: `plan_limits`
-  (`new_code_files`, `decisions`, `phase_new_code_files`, `phase_contracts`),
+  (`new_code_files`, `decisions` on a full plan, `phase_new_code_files`,
+  `phase_contracts`),
   or `limits.file_lines` for a file's length.
 - **`models-stale`, `build-error`, `no-tool`, `stalled`, `review-capped`:** as
   implement-in-phases' halt table says; they mean the same here.
 
 When the driver exits 0, report the plan to the user from its report:
-the phases and their stages, each review's findings and outcome, every halt
-and how it was answered, and the open assumptions. Then the user starts
+the phases and their stages, each spec item that was cut or made smaller, so
+that the user can have it restored, each review's findings and outcome, every
+halt and how it was answered, and the open assumptions. Then the user starts
 [implement-in-phases](../implement-in-phases/SKILL.md).
 
 ## Revising the plan

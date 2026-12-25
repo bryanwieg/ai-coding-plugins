@@ -24,6 +24,11 @@ AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
              "models": [{"id": m, "efforts": ["low", "medium", "high"]} for m in ("haiku", "sonnet", "opus")]}
 PLANNED = changed(layered)
 REVIEW = {"structured": {"findings": []}}
+KEPT = f"O1 (user, 2026-12-25). {SPEC}"
+SPEC_FILE = f"## The user's words\n\n{SPEC}\n\n## Outcomes\n\n- {KEPT}\n\n## Decisions\n"
+SPEC_REVIEWED = {"runs": [], "halt": None, "halts": [], "planned_picks": {}, "spec_review": [
+    {"id": "O1", "item": KEPT, "verdict": "keep", "source": "user_words", "quote": SPEC, "smaller": "", "reason": "r",
+     "at": "2026-12-25T00:00:00Z"}]}
 
 
 def outline(phase_dir):
@@ -45,7 +50,8 @@ def base(tmp_path_factory):
     (r / "app").mkdir(parents=True)
     (r / "plan").mkdir()
     (r / "app" / "views.py").write_text("def login():\n    return render()\n")
-    (r / "spec.md").write_text(SPEC)
+    (r / "spec.md").write_text(SPEC_FILE)
+    (r / "plan" / "planning.json").write_text(json.dumps(SPEC_REVIEWED))
     (r / "plan" / "models-available.json").write_text(json.dumps(AVAILABLE))
     (r / "plan" / "build.json").write_text(json.dumps(BUILD))
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -404,3 +410,53 @@ def test_an_outline_call_its_tool_cannot_finish_is_drafted_again_on_codex(repo, 
     runs = [r for r in planning(repo)["runs"] if (r["layer"], r["phase"]) == ("outline", "01")]
     assert [(r["tool"], r["result"], r["step"]) for r in runs] == [
         *earlier, ("claude-code", "moved", "draft"), ("codex", "accepted", "draft")]
+
+
+def test_unmarked_item_and_missing_users_words_halt_before_any_model_call(repo):
+    (repo / "spec.md").write_text(f"## Outcomes\n\n- {KEPT}\n\n## Decisions\n\n- D2. Count logins in memory.\n")
+    result = plan(repo, [])
+    halt, runs = planning(repo)["halt"], planning(repo)["runs"]
+    assert (result.returncode, halt["reason"], runs, prompts(repo)) == (10, "spec-format", [], [])
+    faults = halt["detail"].splitlines()
+    assert [faults[0].split("`")[1], *(f.split(":")[0] for f in faults[1:])] == ["The user's words", "D2"]
+
+
+def verdict(item_id, name, quote=""):
+    return {"id": item_id, "verdict": name, "source": "user_words" if quote else "none", "quote": quote,
+            "smaller": "", "reason": f"reason for {item_id}"}
+
+
+def listed(detail):
+    sides, side = {}, None
+    for line in detail.splitlines():
+        if line.startswith("- "):
+            sides[side].append(tuple(line.split()[1:3]))
+        else:
+            side = line.split()[-1].rstrip(":")
+            sides[side] = []
+    return sides
+
+
+def test_spec_items_are_judged_until_kept_or_twice_refused_and_cut_items_are_reported(repo):
+    (repo / "plan" / "planning.json").unlink()
+    d2, d3, d4 = ("D2 (session, 2026-12-25). Count logins in memory.",
+                  "D3 (session, 2026-12-25). Lock the account.", "D4 (session, 2026-12-25). Mail an alert.")
+    spec = f"## The user's words\n\n{SPEC}\n\n## Outcomes\n\n- {KEPT}\n\n## Decisions\n\n- {d2}\n"
+    (repo / "spec.md").write_text(f"{spec}- {d3}\n- {d4}\n")
+    first = plan(repo, [{"structured": {"spec_verdicts": [
+        verdict("O1", "keep", SPEC), verdict("D2", "cut"), verdict("D3", "ask"), verdict("D4", "cut")]}}])
+    assert (first.returncode, planning(repo)["halt"]["reason"], len(prompts(repo))) == (10, "spec-verdicts", 1)
+    assert listed(planning(repo)["halt"]["detail"]) == {"session": [("D2", "cut"), ("D4", "cut")],
+                                                        "user": [("D3", "ask")]}
+    (repo / "spec.md").write_text(f"{spec}- {d3} Only for an hour.\n")
+    second = plan(repo, [{"structured": {"spec_verdicts": [verdict("D2", "cut"), verdict("D3", "keep", SPEC)]}}])
+    assert second.returncode == 10, second.stderr
+    sent = [json.loads(line[4:])["id"] for line in prompts(repo)[0].splitlines() if line.startswith('  - {"id"')]
+    assert sent == ["D2", "D3"]
+    assert listed(planning(repo)["halt"]["detail"]) == {"user": [("D2", "cut")]}
+    third = plan(repo, QUICK, "--size", "quick")
+    assert third.returncode == 0, third.stderr
+    assert [x["layer"] for x in planning(repo)["runs"]] == ["spec-review", "spec-review", "plan", "outline"]
+    trimmed = [line.split(": ", 1) for line in third.stdout.splitlines() if line.startswith("Spec item ")]
+    assert [(head.split()[2:], rest.split("; reason: ")) for head, rest in trimmed] == [
+        (["D4", "cut"], [d4, "reason for D4"])]

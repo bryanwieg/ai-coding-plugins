@@ -28,6 +28,17 @@
       "required": ["id", "verdict", "reason"],
       "properties": {"id": {"$ref": "#/definitions/finding_id"},
         "verdict": {"enum": ["resolved", "not resolved", "withdrawn", "upheld"]},
-        "reason": {"type": "string", "description": "Free text: prose the driver's halt detail shows a person"}}}}
+        "reason": {"type": "string", "description": "Free text: prose the driver's halt detail shows a person"}}}},
+    "spec_verdicts": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "verdict", "source", "quote", "smaller", "reason"],
+      "properties": {"id": {"type": "string", "pattern": "^[OD]\\d+$"},
+        "verdict": {"enum": ["keep", "smaller", "cut", "ask"]},
+        "source": {"enum": ["user_words", "rule", "none"]},
+        "quote": {"type": "string",
+          "description": "Free text: for keep, words copied from the user's words or a rule file; else empty"},
+        "smaller": {"type": "string",
+          "description": "Free text: for smaller, prose naming the simpler version of the item; else empty"},
+        "reason": {"type": "string",
+          "description": "Free text: prose on why the verdict holds, for the session or the user"}}}}
   }
 }
