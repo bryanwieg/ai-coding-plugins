@@ -27,7 +27,7 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
 LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "tests", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
-_FIRST = {"up": 0, "high": [], "tried": [], "patch": None, "stopped": False, "outside": [], "named": None}  # a fix's first try
+FIRST_FIX_TRY = {"up": 0, "high": [], "tried": [], "patch": None, "stopped": False, "outside": [], "named": None}
 
 
 def carry(ctx, action) -> dict:
@@ -278,7 +278,7 @@ def _plan_gap(ctx, steps, found):
 
 def _ladder(ctx, fix):
     """The follow-ups the fix leads to, [] once committed."""
-    stages, at = read_stages(ctx), _FIRST
+    stages, at = read_stages(ctx), FIRST_FIX_TRY
     while True:
         why, at = _fix_try(ctx, fix, at)
         mark_left(ctx)  # its checks, commit and restore are no edits of the user's

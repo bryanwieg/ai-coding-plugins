@@ -120,19 +120,18 @@ def _unclear(why: str) -> ValueError:
     return ValueError(f"{why}; {ADVICE}")
 
 
-def _run(words: list[Word]) -> list[Word]:
-    """The words from the program's name on."""
+def _from_program(words: list[Word]) -> list[Word]:
     return words[executable_index(words):]
 
 
 def _program(words: list[Word]) -> str:
     """The name of the program a command runs, empty without one."""
-    return "".join(os.path.basename(w.text) for w in _run(words)[:1])
+    return "".join(os.path.basename(w.text) for w in _from_program(words)[:1])
 
 
 def _commits(words: list[Word]) -> bool:
     """Whether a command makes a commit itself, through a wrapper or in a script or substitution among its words."""
-    run = _run(words)
+    run = _from_program(words)
     name = _program(run)
     if name == "git" and _makes_commit(run):
         return True
@@ -223,7 +222,7 @@ def _may_skip(commands: list[Command]) -> bool:
 
 def _harmless(command: Command) -> bool:
     """Whether command, run before a commit, leaves the commit as it is."""
-    run = [w.text for w in _run(command.words)]
+    run = [w.text for w in _from_program(command.words)]
     if command.writes or not run or not all(w.known for w in command.words):
         return False
     if run[0] == "cd":
@@ -235,13 +234,13 @@ def _harmless(command: Command) -> bool:
 def _adds(command: Command) -> bool:
     """Whether command is a git add whose effect on the index can be replayed."""
     # words before git, as `!` or `then`, would make its run depend on more than the join
-    return (not command.writes and _program(command.words) == "git" and _run(command.words) == command.words
+    return (not command.writes and _program(command.words) == "git" and _from_program(command.words) == command.words
             and _git_parts([w.text for w in command.words])[1][:1] == ["add"])
 
 
 def _asked(command: Command) -> _Asked:
     """What the commit or add command asks of git, every word of it settled."""
-    run = _run(command.words)
+    run = _from_program(command.words)
     lead = [_literal(w) for w in command.words[:len(command.words) - len(run)]]
     if _program(run) != "git":
         raise _unclear("the commit runs through another command")

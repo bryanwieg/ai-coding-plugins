@@ -175,8 +175,7 @@ def _existing_line(e, stages):
     return f"{e['kind']} `{e['name']}` (`{e['path']}`; used by {users or 'none'}): {e['shape']}"
 
 
-def render_overview(plan: dict, phases: list, stages: dict) -> str:
-    """plan.md."""
+def render_plan_md(plan: dict, phases: list, stages: dict) -> str:
     head = [f"# Plan: {plan['description']}", "",
             "Rendered by plan-check.py from plan.json and the stage files; never edited by hand.", "",
             f"Goal: {plan['goal']}", f"Why: {plan['why']}", "", "## Outcomes"]

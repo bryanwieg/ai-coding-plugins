@@ -97,7 +97,7 @@ def test_prompt_threshold():
     assert [rules.needs(dims, t)["context"] for t in (34999, 35000)] == [0, 1]
 
 
-def test_thinking_capped_for_a_stage_of_short_files(tmp_path):
+def test_thinking_is_not_capped_for_a_stage_of_short_files(tmp_path):
     # three concerns hold (retires by the delete, untested by no checks, five behaviours on one target), and the
     # secret adds security; every file under 30 lines caps nothing
     load = {"pattern": None, "choices": [], "relies_on": [], "semantics": [], "after_run": False, "retires": []}

@@ -155,7 +155,7 @@ class Gate:
         pinned = pin_revision(s)
         if pinned is not s:
             self._save_stage(sid, pinned)
-        blocking = rules.can_try(_attempts(pinned), model, effort, pinned["brief"]["revision"])
+        blocking = rules.used_up_by(_attempts(pinned), model, effort, pinned["brief"]["revision"])
         return blocking is None, json.dumps(blocking) if blocking else ""
 
     def reject(self, sid: str, why: str) -> None:
