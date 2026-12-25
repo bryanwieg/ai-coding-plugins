@@ -6,7 +6,7 @@ from pd.data.plan import is_test
 from pd.data.records import stage_status
 from pd.rules.citations import WHERE
 from pd.rules.load import is_code
-from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
+from pd.rules.mode import QUICK_DECISIONS, QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import brief_items, build_positions, outcome_rows, registry
 from pd.rules.stage_checks import problem
 from pd.rules.stage_shape import shape_problems
@@ -60,8 +60,17 @@ def plan_size_problems(plan: dict, stages: dict, scope: str | None, limits: dict
                    (F, n, "phase_contracts", len(ph.get("provides", []))),
                    (staged, n, "phase_new_code_files", _new_code_files(f for _, f in brief_items(own, "files"))),
                    (staged, n, "phase_contracts", len(list(brief_items(own, "provides"))))]
-    return [problem(file, where, "size-limit", f"{count} {SIZE_LABELS[key]}, over the limit of {limits[key]}")
+    over = [problem(file, where, "size-limit", f"{count} {SIZE_LABELS[key]}, over the limit of {limits[key]}")
             for file, where, key, count in counts if count > limits[key]]
+    return over + _quick_decisions(plan)
+
+
+def _quick_decisions(plan):
+    count = len(plan["decisions"])
+    if plan["size"]["verdict"] != "quick" or count <= QUICK_DECISIONS:
+        return []
+    return [problem(F, "decisions", "size-limit", f"{count} decisions in a quick plan, over the limit of "
+                                                  f"{QUICK_DECISIONS}: cut decisions or plan the change as full")]
 
 
 def _new_code_files(files):

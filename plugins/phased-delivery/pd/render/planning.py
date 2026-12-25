@@ -6,6 +6,7 @@ import os
 from pd.data.plan import stage_names
 from pd.render.report import calls_line
 from pd.rules.plan_entries import is_check
+from pd.rules.spec_review import trimmed_items
 from pd.rules.split import run_tool
 
 EMPTY = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
@@ -21,7 +22,8 @@ def planning_report(plan_dir: str) -> list[str]:
              *(f"  - {line}" for line in revise_lines(runs)), calls_line(runs), f"Boundary rejections: {len(rejected)}",
              *(f"  - {_where(x)}: {', '.join(x['outside'])}" for x in rejected), item_verdicts_line(stages),
              driver_briefs_line(stages),
-             planned_line(planning), _halt_line(planning.get("halt"))])
+             planned_line(planning), *(_trimmed_line(e) for e in trimmed_items(planning.get("spec_review", []))),
+             _halt_line(planning.get("halt"))])
 
 
 def _read(path):
@@ -93,6 +95,11 @@ def _counts(mix):
 
 def _cost(mix):
     return f"{sum(m['cost'] for m in mix.values()):g}"
+
+
+def _trimmed_line(e):
+    simpler = f"; simpler version: {e['smaller']}" if e["verdict"] == "smaller" else ""
+    return f"Spec item {e['id']} {e['verdict']}: {e['item']}{simpler}; reason: {e['reason']}"
 
 
 def _halt_line(halt):

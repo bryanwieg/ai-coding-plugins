@@ -106,7 +106,8 @@ quick run no reviewer reads the plan after you.
 - On a revise, remove a finding's cause where that works before you add a mechanism.
 - `plan-check.py` holds the plan to 8 new code files and 16 decisions, and each
   phase to 3 new code files and 14 contracts, or to `plan_limits` in the plan
-  folder's `build.json`. A new code file has action `create` and is no test,
+  folder's `build.json`. On a quick run the plan holds at most 8 decisions,
+  whatever `plan_limits` says. A new code file has action `create` and is no test,
   documentation or data file.
 - The stage gate fails a code file that is new or grows and ends over 500 lines
   (`limits.file_lines`). When a change would take a file past that, plan
