@@ -1,5 +1,3 @@
-"""removed_tests: the Python and Go tests a change removes from test files, in real git repositories."""
-
 import os
 import shutil
 import subprocess

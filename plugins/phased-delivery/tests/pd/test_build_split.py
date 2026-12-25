@@ -1,5 +1,3 @@
-"""The per-build split: the tool each build or fix runs on, the feed lines that say why, and the report's count."""
-
 from types import SimpleNamespace
 
 import pytest
@@ -47,7 +45,6 @@ def run_split(monkeypatch, *, env=None, claude_off=False, claude_used=60, build_
 
 
 def shown(answer):
-    """The tool, Codex's reason and the split's deciding fields, or the halt reason and detail."""
     if isinstance(answer, Halt):
         return answer.reason, answer.detail
     tool, record = answer

@@ -1,5 +1,3 @@
-"""python3 -m pd.cli.audit's report on a small repository, reviews included, the linters it runs on
-matching files, and the helper candidates' threshold and exclusions."""
 import json
 import os
 from pathlib import Path
@@ -113,7 +111,6 @@ def test_audit_lints_matching_files(tmp_path, monkeypatch):
 
 
 def candidates(tmp_path, texts, settings=None):
-    """helper_candidates of the texts, written under tmp_path and all listed."""
     for path, text in texts.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)

@@ -1,6 +1,3 @@
-"""The stage packet, the context pack and --relocate of plan-check, in this process on the example plan of
-test_pd_plan_check committed to a temporary repository."""
-
 import copy
 import json
 import subprocess
@@ -47,15 +44,11 @@ def packet_of(root, sid):
 
 
 def packed(root, base, sids=("01.2",), **options):
-    """pack's text."""
     return pack(str(root / "plan"), list(sids), str(root), base, **options)
 
 
 def stage_json(root, sid):
     return json.loads((root / "plan" / P1 / f"{sid}.json").read_text())
-
-
-# --- the packet -----------------------------------------------------------------------------------------------------
 
 
 def test_outcomes_sharing_a_test(tmp_path):
@@ -72,9 +65,6 @@ def test_outcomes_sharing_a_test(tmp_path):
     phase_md = (tmp_path / "plan" / P1 / "phase.md").read_text()
     assert "| the sixth failed login answers 429 | `tests/test_limit.py::test_sixth` |" in phase_md
     assert "| o2 | `tests/test_limit.py::test_sixth` |" in phase_md
-
-
-# --- the context pack -----------------------------------------------------------------------------------------------
 
 
 def test_pack_holds_test_helpers(tmp_path):
@@ -120,8 +110,6 @@ def test_pack_plan_changes_for_docs_stage(tmp_path):
     with pytest.raises(ValueError, match=f"^git diff {'0' * 40}:"):
         packed(tmp_path, base, ("02.1",))
 
-
-# --- relocate -------------------------------------------------------------------------------------------------------
 
 def test_relocate_rewrites_moved_citations(tmp_path):
     moved = [cite("app/limit.py:4-5", "def check_rate"), cite("app/limit.py:1", "LIMIT = 5"),

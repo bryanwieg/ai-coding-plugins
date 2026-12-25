@@ -1,5 +1,3 @@
-"""Gate scenarios: pd.cli.build_check, run in this process, over temporary git repositories; one scenario also runs
-scripts/plan-check.py on the plan."""
 import contextlib
 import io
 import json
@@ -73,7 +71,6 @@ def git_env(monkeypatch):
 
 @pytest.fixture
 def repo(tmp_path):
-    """A git repository with one commit holding a plan with one phase folder of two stage files."""
     r = tmp_path / "repo"
     (r / "src").mkdir(parents=True)
     (r / PHASE).mkdir(parents=True)
@@ -100,7 +97,6 @@ def edit_brief(repo, sid, **fields):
 
 
 def strict_problems(repo):
-    """Each phase.json and stage file of the fixture plan against its strict schema: (file, where, problem)."""
     phase_schema, stage_schema = (files.load_json(os.path.join(SKILLS, SCHEMAS[n])) for n in ("phase", "stage"))
     problems = []
     for pj in (repo / PLAN_DIR).glob("*/phase.json"):
@@ -111,7 +107,6 @@ def strict_problems(repo):
 
 
 def in_process(repo, args):
-    """pd.cli.build_check.main(args) run in REPO, as a finished process."""
     out, err = io.StringIO(), io.StringIO()
     with contextlib.chdir(repo), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
@@ -122,7 +117,6 @@ def in_process(repo, args):
 
 
 def bc(repo, *args):
-    """Run pd.cli.build_check in this process; the fixture plan's records then pass their strict schemas."""
     result = in_process(repo, args)
     assert strict_problems(repo) == [], strict_problems(repo)
     return result

@@ -7,7 +7,6 @@ HOOK = Path(__file__).resolve().parents[1] / "hooks" / "session-start.sh"
 
 
 def hook_context(tmp_path):
-    """Run the hook outside any git repository with a stub `codex` on the path."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "codex"

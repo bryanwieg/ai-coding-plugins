@@ -1,5 +1,3 @@
-"""hooks/prompt-reminder.sh on a UserPromptSubmit input: it adds context only when the prompt itself asks for a
-change, and is silent otherwise."""
 import json
 from pathlib import Path
 import subprocess
@@ -8,7 +6,6 @@ import pytest
 
 HOOK = Path(__file__).resolve().parents[1] / "hooks" / "prompt-reminder.sh"
 
-# the hook's input, whether it reminds
 PROMPTS = [
     ("a prompt asking for a change", {"prompt": "please refactor the parser"}, True),
     ("a prompt asking for none", {"prompt": "what does the parser do?"}, False),

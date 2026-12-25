@@ -1,5 +1,3 @@
-"""The case gate's two commands: the session hook's denial of a commit and the check of a branch's history."""
-
 import json
 import subprocess
 import sys
