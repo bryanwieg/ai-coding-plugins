@@ -55,8 +55,8 @@ A session of either tool can plan and build; the model calls run on whichever
 tool has quota.
 
 Codex lists each skill as `phased-delivery:<skill>`. It runs a hook only after
-you approve it, so approve the plugin's three hooks when Codex asks; until
-then the skills work, but the reminders and the commit check are missing. To
+you approve it, so approve the plugin's hooks when Codex asks; until
+then the skills work, but the reminders and the checks are missing. To
 update, refresh the marketplace and add the plugin again, then start a new
 session:
 

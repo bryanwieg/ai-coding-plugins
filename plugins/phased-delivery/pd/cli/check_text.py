@@ -41,24 +41,18 @@ def _commit(git: Git, rev: str) -> str:
     return git.output("rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}").strip()
 
 
-def _changed(git: Git, commit: str) -> list[str]:
-    # changed_since lists a renamed file only under its new path
-    sources = git.output("diff", "--name-only", "--no-renames", "-z", commit).split("\0")
-    return sorted({*git.changed_since(commit), *sources} - {""})
-
-
 def _not_checked(paths: list[str]) -> list[str]:
     return [f"{p}: not checked for this language" for p in paths]
 
 
 def cmd_unchanged(git: Git, a: argparse.Namespace) -> tuple[list[str], list[str]]:
     base = _commit(git, a.base)
-    differing, unchecked = code_changes(git.top, base, _changed(git, base))
+    differing, unchecked = code_changes(git.top, base, git.changed_with_rename_sources(base))
     return [f"{p}:1: code differs" for p in differing], _not_checked(unchecked)
 
 
 def cmd_comments(git: Git, a: argparse.Namespace) -> tuple[list[str], list[str]]:
-    paths = git.tracked() if a.base is None else _changed(git, _commit(git, a.base))
+    paths = git.tracked() if a.base is None else git.changed_with_rename_sources(_commit(git, a.base))
     faults, unchecked = long_comments(git.top, paths)
     return faults, _not_checked(unchecked)
 
