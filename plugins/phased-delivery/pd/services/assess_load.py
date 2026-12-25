@@ -1,5 +1,3 @@
-"""The fact sheet's Load and routing facts, and the Fable week's rates relearned from the plans' call folders."""
-
 import glob
 import itertools
 import os
@@ -20,8 +18,7 @@ FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 
 
 def load_lines(plan_dir: str, phases: list[RecordedPhase], repo: str) -> list[str]:
-    """The Load and routing body: each stage's first build with its load, clean rates and Fable's weekly percent;
-    none when no stage has a first build."""
+    """Empty when no stage has a first build."""
     git = Git(repo, Runner())
     rows = list(itertools.chain.from_iterable(_phase_rows(plan_dir, ph, git) for ph in phases))
     if not rows:
@@ -37,7 +34,6 @@ def _phase_rows(plan_dir, ph, git):
 
 
 def _stage_row(sid, s, folder):
-    """One stage's first build, its call in folder."""
     first = first_build(s)
     size = _inputs_size(folder)
     return {"stage": sid, "name": (first.get("routed") or {}).get("name"),
@@ -60,8 +56,7 @@ def _stage_load(s, git, base):
 
 
 def _subfolders(folder):
-    """The folders in folder, by name: a plan's runs/<phase dir>/ or a phase's run folders <stamp>/, earliest
-    first."""
+    """By name, which puts run folders, named by their start time, earliest first."""
     return sorted(p for p in glob.glob(os.path.join(folder, "*")) if os.path.isdir(p))
 
 
@@ -72,13 +67,12 @@ def _numbered(run):
 
 
 def _first_folder(runs, sid):
-    """The stage's earliest build call folder under the phase's runs folder, or None."""
     called = itertools.chain.from_iterable(map(_numbered, _subfolders(runs)))
     return next((p for _, label, p in called if label == f"build-{sid}"), None)
 
 
 def _events(path):
-    """The JSON objects of a stream.jsonl's lines; none when it cannot be read."""
+    """Empty when the file cannot be read."""
     try:
         with open(path, encoding="utf-8") as f:
             lines = f.readlines()
@@ -88,7 +82,6 @@ def _events(path):
 
 
 def _first_turn(folder):
-    """Input, cache creation and cache read tokens of the first answer of the call in folder, or None."""
     entries = _events(os.path.join(folder, "stream.jsonl")) if folder else []
     usage = next((e["message"]["usage"] for e in entries
                   if e.get("type") == "assistant" and (e.get("message") or {}).get("usage")), None)
@@ -96,8 +89,7 @@ def _first_turn(folder):
 
 
 def _inputs_size(folder):
-    """The prompt's characters from folder's inputs.json `sizes.prompt`; None without a usable inputs.json, as for a
-    run from before it, whose inputs.md is ignored."""
+    """In characters; None without a usable inputs.json, as for a run from before it."""
     path = os.path.join(folder, "inputs.json") if folder else ""
     if not os.path.isfile(path):
         return None
@@ -108,7 +100,6 @@ def _inputs_size(folder):
 
 
 def _context_read(folder):
-    """The headings of folder's context.md whose lines its call read; none without context.md."""
     path = os.path.join(folder, "context.md")
     if not os.path.isfile(path):
         return []
@@ -121,8 +112,7 @@ def _context_read(folder):
 
 
 def relearn_rates(plan_dirs: list[str]) -> None:
-    """Relearns the Fable week's percent_per_usd and fable_weight from the call folders of plan_dirs' runs into
-    fable-week.json, keeping the record's week, use and calls."""
+    """Writes the learned rates into fable-week.json, keeping the record's week, use and calls."""
     path = fable_path()
     runs = [_run_facts(run) for run in itertools.chain.from_iterable(map(_plan_runs, plan_dirs))]
     rates = rates_learned(runs, load_week(path, None)["rates"])

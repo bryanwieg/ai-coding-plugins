@@ -1,5 +1,3 @@
-"""The counter of test cases that the build gate, the test step, the session hook and CI share."""
-
 import os
 import posixpath
 import re
@@ -98,7 +96,6 @@ def _bounds(root: str, configured: set[str]) -> list[str]:
 
 
 def _collected(runner: Runner, folder: str, command: list[str]) -> dict[str, list[str]]:
-    """The row ids by selector, relative to folder, that command's collection there prints."""
     run = runner.run(command, folder, timeout=TIMEOUT)
     if run.code not in (0, 5):  # 5: no tests
         raise RuntimeError(f"pytest's collection ended with status {run.code}:\n{(run.out + run.err).strip()}")

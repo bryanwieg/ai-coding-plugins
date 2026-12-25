@@ -1,8 +1,3 @@
-"""Model routing for the driver: the pair of each call by role and pick from models.json, the Fable cap and the weekly Fable
-record.
-
-The Fable cap and record are copied from route_call.py and fable_week.py, reading the files in-process.
-"""
 import glob
 import hashlib
 import json
@@ -88,7 +83,6 @@ class Routing:
         return cap
 
     def route(self, role: str, needs: dict, steps: dict, tool: str) -> dict:
-        """The pair for role with needs and steps among tool's offered rows."""
         rows = offered_rows(os.path.join(self.plan_dir, "models-available.json"), self.table, tool)
         cap = self.premium_cap() if any(row["premium"] for row in rows) else 0.0
         week = self.tools.week()[:2] if any(row["fast"] for row in rows) else (None, None)
@@ -116,7 +110,7 @@ class Routing:
 
 
 def prompt_tokens(inputs: str) -> int:
-    """The estimated tokens of a stage builder's prompt: the builder's directions and inputs."""
+    """An estimate for the whole prompt: the builder's directions and inputs."""
     with open(STAGE_BUILDER, encoding="utf-8") as f:
         return len(f.read() + inputs) // 4
 
@@ -144,13 +138,12 @@ def fable_path() -> str:
 
 
 def recent_streams(folder: str) -> list[str]:
-    """The newest few stream.jsonl files under folder, newest first."""
     paths = glob.glob(os.path.join(folder, "**", "stream.jsonl"), recursive=True)
     return sorted(paths, key=os.path.getmtime, reverse=True)[:3]
 
 
 def read_week(path: str) -> dict | None:
-    """The Fable week record in path, or None when there is none."""
+    """None when path does not exist; ValueError when the record lacks a key."""
     if not os.path.exists(path):
         return None
     record = load_json(path)
@@ -212,7 +205,7 @@ def efforts_of(entry: dict) -> set[str]:
 
 
 def load_models(path: str) -> dict:
-    """The models.json table in path; ValueError naming the file and the first missing key."""
+    """ValueError naming the file and the first missing key."""
     table = load_json(path)
     rows = table.get("candidates", []) if isinstance(table, dict) else []
     missing = [k for k in MODELS_KEYS if not isinstance(table, dict) or k not in table]
@@ -256,21 +249,18 @@ def week_reading(streams: list[str]) -> tuple[float | None, float | None]:
 
 
 def fingerprint(table: dict) -> str:
-    """The sha256 of the table's candidates."""
     return hashlib.sha256(json.dumps(table["candidates"], sort_keys=True).encode()).hexdigest()
 
 
 def pair_for(rows: list[dict], role: str, needs: dict | None, asked: dict,
              week: tuple[float | None, float | None]) -> dict:
-    """The pair of the row choose picks for role, needs and asked, a step-0 pick fast while the week (percent used, reset
-    time) has room."""
+    """week is (percent used, reset time); a step-0 pick is fast while the week has room."""
     used, resets_at = week
     pick, why = choose(rows, role, needs, asked, tier0_fast(used, resets_at, Clock().now()))
     return routed(pick, why, asked)
 
 
 def routed(pick: dict, why: str, asked: dict) -> dict:
-    """The pair route prints: the pick with its needs and its token and dollar caps."""
     role = asked["role"]
     # prepare and revise keep the review's caps they had on the review pick
     review_cap = rules.CAP_TOKENS["review"]

@@ -1,5 +1,3 @@
-"""The surviving new test cases of a branch or a phase, charged to the commits that added them."""
-
 import functools
 import posixpath
 import re

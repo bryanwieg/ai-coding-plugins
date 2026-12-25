@@ -1,6 +1,3 @@
-"""The gate of a phase's stages: the start state, the record of each attempt and run, the checks, rejection,
-the stage commit, the premium spend and the phase's finish, as build-check does them."""
-
 import hashlib
 import itertools
 import json
@@ -50,8 +47,8 @@ class Declined(ValueError):
 
 
 class Gate:
-    """The gate of the phase in phase_dir, in the git repository at top: git a pd.effects.system.Git, runner its
-    Runner, and measurer the measurer of a stage's change."""
+    """top is the git repository that holds phase_dir; git is a pd.effects.system.Git, runner its Runner, and measurer
+    the measurer of a stage's change."""
 
     def __init__(self, top: str, phase_dir: str, git, runner, measurer):
         self.top = top
@@ -168,7 +165,8 @@ class Gate:
         self._save_stage(sid, _with_attempts(s, _replaced(s, [_open_attempt(s, sid)], result="rejected", why=why)))
 
     def commit(self, sid: str, suffix: str, trailers: list[str]) -> str:
-        """Commit stage sid's changed files with its trailers and the extra trailers; the commit."""
+        """The new commit; Declined without an accepted, uncommitted attempt, or without changed files unless the stage
+        is session-only or reopened."""
         pj, stages = self._started()
         s = _stage_of(stages, sid)
         x = _open_attempt(s, sid)
@@ -190,8 +188,7 @@ class Gate:
         return sha
 
     def commit_tests(self, paths: list[str], trailers: list[str]) -> str:
-        """Commit the test writer's paths, each a test file or CONVENTIONS.md, with a Phase trailer and the extra
-        trailers; the commit. Declined for another path or none."""
+        """The new commit; Declined for no path or one that is neither a test file nor CONVENTIONS.md."""
         other = [p for p in paths if not (is_test(p) or p == "CONVENTIONS.md")]
         if other or not paths:
             raise Declined(f"not a test file: {other[0]}" if other else "no test files to commit")
@@ -199,7 +196,7 @@ class Gate:
         return self.git.commit(paths, f"{os.path.basename(self.pdir)} tests\n\n" + "\n".join([f"Phase: {phase}", *trailers]))
 
     def spend(self) -> float:
-        """The phase's premium spend."""
+        """In dollars, of the premium calls only."""
         pj, stages = self._started()
         attempts = itertools.chain.from_iterable(map(_attempts, stages.values()))
         return rules.spend(pj["record"].get("runs", []) + list(attempts))
@@ -224,7 +221,6 @@ class Gate:
         return self.git.commit([where], subject + "\n\n" + "\n".join([phase, *trailers]))
 
     def _built(self, pj, stages):
-        """Refuse an invalid review file or a stage not done; else set the phase's built commit and re-render."""
         present = [n for n in REVIEW_FILES if n == "review.json" or os.path.isfile(os.path.join(self.pdir, n))]
         problems = list(itertools.chain.from_iterable(review_problems(os.path.join(self.pdir, n)) for n in present))
         states = {sid: stage_status(s) for sid, s in stages.items()}
@@ -242,7 +238,6 @@ class Gate:
         render_plan(self.plan_dir)
 
     def _curated(self, pj):
-        """Refuse a curator step not done; else set the phase's built commit and re-render."""
         done = pj["record"].get("curator")
         if done is None:
             where = f"{os.path.basename(self.pdir)}/phase.json"
@@ -286,7 +281,6 @@ class Gate:
         return any(ph["dir"] == name and is_curator_phase(ph, stages) for ph in phases)
 
     def _stage_schema(self, name):
-        """outline_schema for a format-3 plan's stage file holding only an outline, else the stage schema."""
         try:
             outline = is_outline(files.load_json(os.path.join(self.pdir, name))["brief"]) and \
                 files.load_json(os.path.join(self.plan_dir, "plan.json")).get("format") == LAYERED
@@ -299,7 +293,6 @@ class Gate:
         wrong, else 2) or ValueError otherwise."""
         pj, stages, problems = self._checked()
         if problems:
-            # a brief edited without a higher revision keeps exit 5; any other problem is exit 2
             raise Refused(problems, 5 if all(p["kind"] == "revision" for p in problems) else 2)
         if not pj["record"].get("start_commit"):
             raise ValueError(f"{self.phase_dir} has no start_commit: run start first")
@@ -355,7 +348,6 @@ class Gate:
         return rules.scope(changed, {"files": [{"path": p} for p in allowed]}, fix, fix_tests, plan_rel)
 
     def _gate_checks(self, a, commands, gated):
-        """(checks, the attempt's check fields): the builder's checks when reusable, else a run when gated."""
         clock = self.runner.clock
         reused = self._reused(a.reuse, a.stage, commands) if gated else []
         for c in reused if a.live else []:
@@ -371,8 +363,7 @@ class Gate:
         return rules.reused(files.load_json(path), sid, commands, self._fingerprint())
 
     def _run_check(self, cmd, live_stage):
-        """One check's entry: its command, exit, seconds and, when it failed, its last TAIL output lines; with
-        live_stage, its output streams to stderr as it runs."""
+        """With live_stage, the check's output streams to stderr as it runs."""
         begun = self.runner.clock.monotonic()
         _echo(live_stage, f"$ {cmd}")
         proc = self.runner.spawn(["sh", "-c", cmd], self.top, None, None)
@@ -429,14 +420,12 @@ class Gate:
         return named[0] if named else rules.carried_by(stages, commit)
 
     def _fingerprint(self):
-        """A hash over HEAD and each uncommitted path outside the plan folder with its content hash, or absent."""
         h = hashlib.sha256(self.git.head().encode())
         for p in sorted(self._outside(self.git.changed_paths(), ())[0]):
             h.update(f"\0{p}\0{_content_hash(os.path.join(self.top, p))}".encode())
         return h.hexdigest()
 
     def _measured(self, pj, brief):
-        """The measurer's result for the stage's uncommitted change against HEAD."""
         preexisting, existing = pj["record"]["preexisting"], self.measurer.plan_existing(self.plan_dir)
         return self.measurer.measure_stage(self.top, "HEAD", self.plan_dir, preexisting, brief, existing)
 
@@ -451,7 +440,7 @@ def _stage_of(stages, sid):
 
 
 def _buildable(stages, a):
-    """Stage a.stage, when a may record a build of it; ValueError (exit 2, nothing logged) otherwise."""
+    """ValueError (exit 2, nothing logged) when a may not record a build of its stage."""
     s = _stage_of(stages, a.stage)
     if a.model == "orchestrator" and not s["brief"].get("session_only"):
         raise ValueError(f"stage {a.stage} is not session_only: the orchestrator may not build it")
@@ -465,7 +454,7 @@ def _attempts(s):
 
 
 def _open_attempt(s, sid):
-    """Stage sid's last accepted, uncommitted attempt; Declined when it has none."""
+    """Declined when the stage has none."""
     found = next((x for x in reversed(_attempts(s)) if x["result"] == "accepted" and not x["commit"]), None)
     if found is None:
         raise Declined(f"no accepted, uncommitted attempt for {sid}")
@@ -473,7 +462,6 @@ def _open_attempt(s, sid):
 
 
 def _replaced(s, marked, **fields):
-    """The stage's attempts with fields set on the ones in marked."""
     return [{**y, **fields} if any(y is m for m in marked) else y for y in _attempts(s)]
 
 

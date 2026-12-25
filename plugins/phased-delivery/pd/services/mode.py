@@ -1,5 +1,3 @@
-"""The repository search of the planning-mode estimate: the files that mention a term and the reach of each part."""
-
 import os
 
 from pd.data.files import load_json, validate
@@ -16,7 +14,7 @@ DOC_DIRS = {"docs", "doc"}
 
 
 def schema_problems(data: dict, part: str) -> list[dict]:
-    """The problems of data against mode.schema.json's definition part (terms or form)."""
+    """part is a definition of mode.schema.json: terms or form."""
     rooted = {"$ref": f"#/definitions/{part}", "definitions": schema("mode")["definitions"]}
     return [_problem(w, "schema", m) for w, m in validate(data, rooted)]
 
@@ -24,8 +22,6 @@ def schema_problems(data: dict, part: str) -> list[dict]:
 def _problem(where, kind, msg, level="error"):
     return {"where": where, "kind": kind, "msg": msg, "level": level}
 
-
-# ---- searching (the agent never searches during the estimate; these do)
 
 def _walked(repo):
     files = []
@@ -36,7 +32,6 @@ def _walked(repo):
 
 
 def repo_files(repo: str) -> list[str]:
-    """The repository's tracked and unignored files; every file outside the skipped folders when git cannot list them."""
     try:
         listed = Git(repo, Runner()).listed()
     except OSError:
@@ -65,7 +60,7 @@ def texts(repo: str, skip: str | None = None) -> list[tuple[str, str]]:
     read = [(f, _read_text(os.path.join(repo, f))) for f in paths]
     out = [(f, t) for f, t in read if t is not None]
     marked = [f for f, t in out if t.startswith("# Phase ") and PHASE_MARK in t[:500]]
-    # new layout <plan>/NN-name/phase.md: drop all of <plan>/
+    # <plan>/NN-name/phase.md: drop all of <plan>/
     trees = {os.path.dirname(os.path.dirname(f)) + "/" for f in marked if os.path.basename(f) == "phase.md"}
     dirs = {os.path.dirname(f) for f in marked if os.path.basename(f) != "phase.md"}
     return [(f, t) for f, t in out if os.path.dirname(f) not in dirs and not f.startswith(tuple(trees))]
@@ -87,7 +82,6 @@ def _code_texts(repo, skip=None):
 
 
 def _users(corpus, part):
-    """The files that use the part's changed names, its own files left out."""
     own = {f["path"] for f in part["files"]}
     return set().union(*(mentions(corpus, n, False) for n in part["changes"])) - own
 
@@ -97,8 +91,6 @@ def _reached(part, users):
     return {**part, "reach": sorted(users), "reach_files": len(users), "docs_only": docs_only}
 
 
-# ---- the two calls
-
 def _located(corpus, term):
     named = {f for f, _ in corpus if term.lower() in f.lower()}
     found = sorted(set(mentions(corpus, term, True)) | named)
@@ -106,7 +98,6 @@ def _located(corpus, term):
 
 
 def locate(terms: dict, repo: str, skip: str | None = None) -> list:
-    """One {term, files, more} per term: the repository files that mention it."""
     corpus = texts(repo, skip)
     return [_located(corpus, t) for t in terms["terms"]]
 
@@ -172,7 +163,6 @@ def check_form(form: dict, repo: str, sketch: bool = False) -> list[dict]:
 
 
 def with_reach(form: dict, repo: str, skip: str | None = None) -> list[dict]:
-    """The form's parts, each with the users of its changed names outside its files."""
     reaching = [p["kind"] in REACHES and bool(p["changes"]) for p in form["parts"]]
     corpus = _code_texts(repo, skip) if any(reaching) else []
     return [_reached(p, _users(corpus, p) if r else set()) for p, r in zip(form["parts"], reaching)]
@@ -183,7 +173,6 @@ def _stages(pdir):
 
 
 def rescore(plan_dir: str, repo: str) -> dict:
-    """The summary of the score of a written plan: one part per stage."""
     plan = load_json(os.path.join(plan_dir, "plan.json"))
     dirs = [os.path.join(plan_dir, ph["dir"]) for ph in plan["phases"] if ph["kind"] != "docs"]
     phases = [_stages(d) for d in dirs]

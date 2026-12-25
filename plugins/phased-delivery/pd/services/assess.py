@@ -1,6 +1,3 @@
-"""The assessment fact sheet of one plan: its records read as they are, its planning sessions from the Claude
-transcripts and the Codex logs, and the work report over its commits."""
-
 from collections import Counter
 import functools
 import glob
@@ -69,9 +66,9 @@ def _shelved(pdir):
 
 def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, logs: tuple[str, str],
                    planning: dict | None) -> list[str]:
-    """The Planning sessions body: the transcripts and Codex logs, logs = (transcripts, codex_sessions), that name
-    plan_dir, before and during the build, each session from its first mention of the plan; the plan reviews from
-    planning, when not None, as run-plan.py's reviews are headless calls no transcript holds as a subagent."""
+    """logs is (transcripts, codex_sessions), the folders searched for sessions that name plan_dir; a session counts
+    from its first mention of the plan. planning is planning.json's content or None: its reviews are headless calls no
+    transcript holds as a subagent."""
     transcripts, codex_sessions = logs
     absolute = os.path.abspath(plan_dir)
     paths = sorted({absolute, os.path.relpath(absolute, os.path.abspath(repo))}, key=len, reverse=True)
@@ -99,7 +96,7 @@ def _build_span(phases):
 
 
 def _window(start, end, stamp):
-    """The window a transcript stamp falls in, None after the build."""
+    """None after the build."""
     t = seconds_of(stamp[:19] + "Z")
     if start is None or t < start:
         return "Planning"
@@ -117,7 +114,6 @@ def _read_transcript(path):
 
 
 def _skipped(read):
-    """How many lines of the files read are not JSON objects."""
     return sum(e is None for _, e in itertools.chain.from_iterable(read.values()))
 
 
@@ -128,7 +124,7 @@ def _session_of(path):
 
 
 def _session_files(session):
-    """{path: lines} of the session's transcript and its subagent files that exist, the session first."""
+    """The session's own transcript comes first."""
     subs = sorted(glob.glob(os.path.join(session[:-len(".jsonl")], "subagents", "*.jsonl")))
     return {p: _read_transcript(p) for p in [session, *subs] if os.path.isfile(p)}
 
@@ -152,8 +148,8 @@ def _codex_logs(directory):
 
 
 def _codex_reads(directory, names):
-    """One {path: lines} per user's Codex log under directory that names the plan, the log first, then the logs of
-    its subagents; the driver's own codex exec logs are not sessions."""
+    """One {path: lines} per session, the user's log first, then its subagents' logs; the driver's own codex exec logs
+    are not sessions."""
     logs = _codex_logs(directory)
     reads = []
     for path, (meta, text) in logs.items():
@@ -199,8 +195,6 @@ def _naming(lines, names):
 
 
 def _session_units(read, names, window):
-    """The units of one session from its first mention of the plan: its requests in each window, then each subagent
-    file started in a window."""
     mentions = list(itertools.chain.from_iterable(_naming(lines, names) for lines in read.values()))
     if not mentions:
         return []
@@ -240,7 +234,6 @@ def _tokens_of(e):
 
 
 def _window_lines(units, w):
-    """The ### section of window w: sessions, subagent files, time span and tokens by source, model and effort."""
     group = [u for u in units if u.window == w and (u.sub or u.kept)]
     head = ["", f"### {w}", ""]
     if not group:
@@ -260,7 +253,6 @@ def _window_lines(units, w):
 
 
 def _review_lines(units, names):
-    """The plan review rounds among the subagent files, in the order they started."""
     subs = [u for u in units if u.sub]
     reviews = sorted(((_first_stamp(u.lines), _plan_review(u.sub, u.lines, names)) for u in subs), key=lambda r: r[0])
     found = [r for _, r in reviews if r]
@@ -268,13 +260,12 @@ def _review_lines(units, names):
 
 
 def _planned_reviews(runs):
-    """One plan review round per architecture or outline-review call of planning.json, in call order."""
     found = [x for x in runs if x["layer"] in REVIEWS and x.get("step") != "check"]
     return ["", f"Plan reviews: {len(found)} rounds", *(f"{i}. {run_line(x)}" for i, x in enumerate(found, 1))]
 
 
 def _plan_review(path, lines, names):
-    """'path: description, model effort, tokens N, Verdict: ...' when path reviews this plan, else None."""
+    """None when path does not review this plan."""
     asked = next((raw for raw, e in lines if e and e.get("type") == "user"), "")
     if not (any(r in asked for r in REVIEWER) and any(names.search(raw) for raw, _ in lines)):
         return None
@@ -288,7 +279,6 @@ def _plan_review(path, lines, names):
 
 
 def _texts(e):
-    """The text blocks of an assistant entry."""
     message = e.get("message") if e and e.get("type") == "assistant" else None
     blocks = (message.get("content") or []) if isinstance(message, dict) else []
     return [b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text"]
@@ -312,7 +302,6 @@ def work_text(phases: list[RecordedPhase], repo: str) -> str | None:
 
 
 def _commits(phases):
-    """Every commit the plan's records name: attempts, built phases and committed stages."""
     found = []
     for ph in phases:
         stages = [s["record"] for s in ph.stages.values()]
@@ -332,7 +321,7 @@ def _latest(repo, commits):
 
 
 def fact_sheet(plan_dir: str, repo: str, transcripts: str, codex_sessions: str) -> str:
-    """The whole fact sheet of the plan in plan_dir; OSError or ValueError on an unreadable plan.json."""
+    """OSError or ValueError on an unreadable plan.json."""
     plan, phases = read_recorded(plan_dir)
     planning_path = os.path.join(plan_dir, "planning.json")
     planning = files.load_json(planning_path) if os.path.isfile(planning_path) else None

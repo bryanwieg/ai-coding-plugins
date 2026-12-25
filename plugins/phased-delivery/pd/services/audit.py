@@ -1,6 +1,3 @@
-"""The repository audit: every listed non-test file measured as new, its hotspots ranked and, with the
-offered models, reviewed by the structure pass."""
-
 import itertools
 import os
 import shutil
@@ -32,8 +29,8 @@ KIND = "structure"  # the one reviewer pass of an audit
 
 
 def audit(top: str, settings: dict, hotspots: int, offered: tuple[str, str] | None) -> dict:
-    """{findings, not_measured, hotspots, reviews, candidates}: reviews only with offered, the paths of the
-    available file and the models table, one list of lines per hotspot."""
+    """{findings, not_measured, hotspots, reviews, candidates}: reviews, one list of lines per hotspot, only with
+    offered, the paths of the available file and the models table."""
     listed = _listed(top)
     # a document or data file only a linters glob matches is measured too, so measure() lints it
     paths = [p for p in listed if not is_test(p) and (p.endswith((".py", ".go")) or linted_by(p, settings["linters"])
@@ -49,7 +46,6 @@ def audit(top: str, settings: dict, hotspots: int, offered: tuple[str, str] | No
 
 
 def _listed(top: str) -> list[str]:
-    """The repository's listed files: tracked, and untracked but not ignored."""
     names = git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
     return [p for p in names if os.path.isfile(os.path.join(top, p))]
 
@@ -60,7 +56,6 @@ def _spot(file: str, name: str, found: list[dict]) -> dict:
 
 
 def _ranked(findings: list[dict]) -> list[dict]:
-    """[{file, line, name, score, findings}] per (file, name), highest score first, then file, then name."""
     key = lambda f: (f["file"], f["name"])
     spots = [_spot(*site, list(found)) for site, found in itertools.groupby(sorted(findings, key=key), key)]
     return sorted(spots, key=lambda s: (-s["score"], s["file"], s["name"]))
@@ -104,8 +99,6 @@ def _context(tmp: str, copy: str, offered: tuple[str, str]) -> SimpleNamespace:
 
 
 def _reviewed(ctx, spot: dict) -> CallResult:
-    """The result of spot's structure pass, run again on the tool the choice gives after each refusal, each pass's
-    changes to the copy undone."""
     work = f"{spot['file']}:{spot['line']}"
     pair = {**route(ctx, "pass", {}, {"work": work}), "json_schema": call_schema(KIND)}
     while True:
@@ -119,20 +112,17 @@ def _reviewed(ctx, spot: dict) -> CallResult:
 
 
 def _copied(top: str, copy: str) -> None:
-    """Copies top's listed files into copy."""
     for p in _listed(top):
         os.makedirs(os.path.dirname(os.path.join(copy, p)), exist_ok=True)
         shutil.copy2(os.path.join(top, p), os.path.join(copy, p))
 
 
 def _pass_inputs(spot: dict) -> list[str]:
-    """The input lines of the reviewer pass on spot."""
     return [f"- Audit hotspot: `{spot['file']}:{spot['line']}` {spot['name']}", "- Round: 1",
             "- Measured findings:", *("  " + finding_line(x) for x in spot["findings"])]
 
 
 def _pass_lines(result) -> list[str]:
-    """The report lines of the pass's result, its findings from its structured output."""
     if result.exit:
         return [f"- {KIND}: not reviewed (exit {result.exit})"]
     problems = validate(result.structured, call_schema(KIND))
