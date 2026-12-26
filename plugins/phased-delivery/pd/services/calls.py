@@ -77,7 +77,8 @@ def call(ctx, ask: dict, pair: dict) -> dict:
 
     A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
     tool is not out, is undone and rerouted, starting a new session if one was requested.
-    Raises Halt stalled, no-tool, record-changed when the call changed a record, or build-error: final for a
+    Raises Halt stalled, no-tool, record-changed when the call changed a record (a stage-review call gives it in
+    protected instead), or build-error: final for a
     baseline that failed or an edit of unclear owner, else for a reviser that changed build.json or the repository."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
@@ -96,7 +97,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         raise
     finally:
         _remarked(marked)
-    if records:
+    if records and ask["kind"] != "stage-review":  # the stage review logs the call and asks again
         raise Halt("record-changed",
                    f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     if protected and ask["kind"] in REVISERS:
@@ -121,11 +122,11 @@ def _session(pair, result, folder):
 
 
 def fork_ask(ctx, sid: str, pair: dict) -> dict:
-    """A fork of the stage's last accepted build when pair's tool, model and effort are that build's and its session
-    file is found, else empty."""
-    builds = [x for x in read_stages(ctx)[sid]["record"].get("attempts", [])
-              if not x["fix"] and x["result"] == "accepted"]
-    last = (builds or [{}])[-1]
+    """A fork of the stage's accepted, uncommitted build, else of its last accepted one that is no fix, when pair's
+    tool, model and effort are that build's and its session file is found, else empty."""
+    accepted = [x for x in read_stages(ctx)[sid]["record"].get("attempts", []) if x["result"] == "accepted"]
+    current = [x for x in accepted if not x.get("commit")]  # the build under stage repair, a rebuild as a fix too
+    last = (current or [x for x in accepted if not x["fix"]] or [{}])[-1]
     session = last.get("session") or {}
     same = all(last.get(k) == pair[k] for k in ("tool", "model", "effort"))
     kept = session.get("id") and session_log(ctx.models.config, pair["tool"], session["id"])

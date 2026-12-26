@@ -113,7 +113,8 @@ class Gate:
             self._save_phase(add_run(pj, run))
             return {"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [], "measured": []}
         s = pin_revision(_buildable(stages, a))
-        uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
+        uncommitted = (_brief_files(x) for x in stages.values()  # a stage repair may change its own stage's files only
+                       if not x["record"].get("commit") and getattr(a, "origin", None) != "stage-repair")
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         changed = self.git.changed_paths()
         outside, tests_outside = self._outside(changed, allowed, a.fix, a.fix_tests)
