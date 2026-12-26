@@ -62,13 +62,19 @@ def open_rows(asked: dict[str, dict], answers: list[dict], passed: bool) -> list
     answers and passed False none is."""
     given = {a["id"]: a for a in answers}
     fixed = [a["id"] for a in answers if passed and a["verdict"] == "fixed"]
-    return [{"id": i, "finding": without_nulls(f), **_outcome(given.get(i), passed)}
+    return [{"id": i, "finding": _widened(without_nulls(f), given.get(i)), **_outcome(given.get(i), passed)}
             for i, f in asked.items() if i not in fixed]
 
 
 def without_nulls(finding: dict) -> dict:
     """A report's finding as a stage record or a review file takes it."""
     return {k: v for k, v in finding.items() if k not in OPTIONAL or v is not None}
+
+
+def _widened(finding, answer):
+    """finding with the files the builder says its fix needs among its fix_paths."""
+    named = answer["paths"] if answer and answer["verdict"] == "needs-files" else []
+    return {**finding, "fix_paths": finding["fix_paths"] + [p for p in named if p not in finding["fix_paths"]]}
 
 
 def _outcome(answer, passed):

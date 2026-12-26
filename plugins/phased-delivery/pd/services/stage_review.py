@@ -99,8 +99,8 @@ def _store(ctx, sid, rows, brief):
 
 
 def _revised(ctx, sid, saved):
-    """Whether the stage's one revision can be built; if not, what it changed of the plan outside the stage's brief is
-    put back. Either way the stage's code is left at HEAD."""
+    """Whether the stage's one revision can be built; if not, what it changed of the plan is put back. Either way
+    the stage's code is left at HEAD."""
     gated("reject", _reject, ctx, sid, "its stage review findings need a revision")
     restore(ctx)  # the plan check refuses a brief that creates a file already in the tree
     mark_left(ctx)
@@ -113,10 +113,11 @@ def _revised(ctx, sid, saved):
     outside = outside_brief(before, after, own)
     edited = after[own].get("brief") != before[own]["brief"]
     usable = report.get("result") == "revised" and edited and not outside and not plan_check(ctx)
+    if not usable:  # before the run is recorded: the gate records nothing in a plan that fails its checks
+        _put_back(ctx, saved[sid].baseline, [*outside, own])
     if res:
+        _log(ctx, "revise", res)
         keep_handoff(ctx, res, not usable)
-    if not usable:
-        _put_back(ctx, saved[sid].baseline, outside)
     if report.get("result") == "escalate" and report.get("open_choice"):
         raise Halt("question", f"{(report['reason'] or {}).get('why')}\n{listed}")
     tried = "; the brief's one revision did not settle it"
@@ -146,12 +147,12 @@ def _text(path):
 
 
 def _revise_call(ctx, sid, listed):
-    """call's answer; None when it halted for edits the reviser may not make."""
+    """call's answer, not yet recorded; None when it halted for edits the reviser may not make."""
     ask = {"label": "revise", "kind": "revise", "sid": sid, "extra": [f"- Problem: stage-review: stage {sid}\n{listed}"],
            "keep_briefs": False, "what": "revise", "flags": {}}
     pair = route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"})
     try:
-        return _logged_call(ctx, ask, pair)
+        return call(ctx, ask, pair)
     except Halt as h:
         if h.reason != "record-changed" and BARRED_EDITS not in h.detail:
             raise
@@ -216,7 +217,8 @@ def _call(ctx, sid, extra, pair):
     label = f"stage-review-{sid}"
     ask = {"label": label, "kind": "stage-review", "sid": sid, "extra": extra, "keep_briefs": False,
            "what": "stage-review", "flags": {}}
-    res = _logged_call(ctx, ask, pair)
+    res = call(ctx, ask, pair)
+    _log(ctx, ask["what"], res)
     if res["exit"] == 8:
         raise Halt("review-capped", f"the {label} call reached its cost cap")
     if not res["protected"]:
@@ -224,13 +226,11 @@ def _call(ctx, sid, extra, pair):
     return res
 
 
-def _logged_call(ctx, ask, pair):
-    """The recorded call, which exited 0 or, at its cost cap, 8."""
-    res = call(ctx, ask, pair)
-    record_charged(ctx, ask["what"], res["pair"], res, ask["flags"])
+def _log(ctx, what, res):
+    """Record the run; Halt build-error unless it exited 0 or, at its cost cap, 8."""
+    record_charged(ctx, what, res["pair"], res, {})
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
-    return res
 
 
 def _problems(res, items):
