@@ -71,7 +71,7 @@ def _without_nulls(finding):
 
 def _outcome(answer, passed):
     if answer is None:
-        return {"disposition": "unresolved", "tried": "no answer from the builder"}
+        return {"disposition": "unresolved", "tried": "no repair by the builder settled it"}
     failed = "" if passed else "; its repair did not pass"
     return {"disposition": "disputed" if answer["verdict"] == "disputed" else "unresolved",
             "tried": f"the builder answered {answer['verdict']}: {answer['reason']}{failed}"}
