@@ -1,9 +1,12 @@
 from pd.measure.similar import similar_functions
-from pd.render.inputs import nested, review_lines
+from pd.render.inputs import nested, prompt_inputs, review_lines
+from pd.rules.driver import stop_why
 from pd.rules.gate import scope
+from pd.rules.pushback import pick_name
 from pd.rules.stage_review import answer_problems, review_items
-from pd.services.calls import call, keep_handoff, record_charged, route
-from pd.services.run_context import Halt, changed, phase_number, plan_rel, read_stages, say
+from pd.services.calls import call, fork_ask, keep_handoff, record_charged, route, stage_pair
+from pd.services.inputs import call_inputs
+from pd.services.run_context import Halt, changed, gated, phase_number, plan_rel, read_stages, say
 
 
 def review_stage(ctx, action) -> dict:
@@ -63,3 +66,42 @@ def _problems(res, items):
     report = res["report"]
     return [*(f"`similar`: {p}" for p in answer_problems(report["similar"], similar)),
             *(f"`items`: {p}" for p in answer_problems(report["items"], others))]
+
+
+def _repair(ctx, sid: str, found: dict[str, dict]) -> tuple[list[dict], bool]:
+    """(the answers, none unless every finding of found, {id: finding}, has one; whether the repair passed). A repair
+    that did not pass leaves its changes in the tree."""
+    extra = review_lines([{**f, "id": i} for i, f in found.items()])
+    prepared = call_inputs(ctx, sid, "stage-repair", extra)
+    stage = read_stages(ctx)[sid]
+    pair = stage_pair(ctx, sid, stage, prompt_inputs(prepared, "stage-repair", sid)[0], _build_pin(stage),
+                      list(found.values()))
+    flags = {"fix": False, "role": "fixer", "origin": "stage-repair"}
+    ask = {"label": f"stage-repair-{sid}", "kind": "stage-repair", "sid": sid, "extra": extra, "keep_briefs": True,
+           "what": sid, "flags": flags, "prepared": prepared, **fork_ask(ctx, sid, pair)}
+    res = call(ctx, ask, pair)
+    result = record_charged(ctx, sid, res["pair"], res, flags)["result"]
+    if result == "error":
+        raise Halt("build-error", res["stderr"])
+    answers, why = _answered(res, list(found))
+    if why and result == "accepted":
+        gated("reject", ctx.gate.reject, sid, why)
+        say(f"stage {sid}: repair rejected after its checks passed: {why}")
+    passed = result == "accepted" and not why
+    keep_handoff(ctx, res, not passed)
+    return answers, passed
+
+
+def _build_pin(stage):
+    """The route steps that hold a call at the pick of the stage's accepted, uncommitted build."""
+    build = next(x for x in reversed(stage["record"]["attempts"]) if x["result"] == "accepted" and not x["commit"])
+    return {"up": 0, "pinned": pick_name(build), "pin_from": "session"}
+
+
+def _answered(res, ids):
+    """(the report's answers, none when an id lacks its one answer; why the repair does not stand, or '')."""
+    report = res["report"] or {}
+    answers = report.get("finding_answers", [])
+    problems = answer_problems(answers, ids)
+    edited = f"edited {', '.join(res['protected'])}" if res["edited"] else ""
+    return [] if problems else answers, stop_why(report) or edited or "; ".join(problems)

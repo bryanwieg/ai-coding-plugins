@@ -2,7 +2,8 @@
 
 You build one stage of a plan, or fix review findings of one, in this one
 run. The inputs below follow this file (for a fix, the inputs under "Fixing
-review findings" instead). The session follows these rules too for a
+review findings" instead, and for findings under IDs those under "Repairing
+stage review findings"). The session follows these rules too for a
 `session_only` stage.
 
 Inputs:
@@ -321,3 +322,27 @@ Everything above applies, with these changes:
   `reason.decision` null.
 - Report as above, with each finding's action as a `done_when` item in place
   of the "Done when" items.
+
+## Repairing stage review findings
+
+When the inputs hold `Findings of the stage review`, each finding under its
+ID, a reviewer read your build of the stage before its commit. The build is
+the uncommitted change in the working tree: repair it, do not start again.
+The other inputs are the project instructions, the conventions, the check
+command, the stage packet and the context pack.
+
+Everything above except "Fixing review findings" applies, with these changes:
+
+- The findings are your whole assignment. Change only what they need, only
+  inside the stage's files, and add no test case, not even on a `tests` stage.
+- Answer every ID exactly once in `finding_answers`, and no other ID:
+  - `fixed`: `reason` says what you changed;
+  - `disputed`: the finding is wrong, or its fix would go against the brief
+    or a decision; `reason` says why, and you change nothing for it;
+  - `needs-files`: the fix needs files outside the stage's files; `paths`
+    lists them, relative to the repository root, and `reason` says why. Do
+    not edit those files.
+  `paths` is `[]` for `fixed` and `disputed`.
+- A disputed finding or one that needs outside files is no reason to stop:
+  repair the others and report `result` `done`.
+- Report the other fields as for a build of the stage.
