@@ -1,5 +1,7 @@
 import collections
 
+from pd.rules.gate import scope
+
 
 def review_items(brief: dict, pairs: list[dict]) -> list[dict]:
     """{id, kind, evidence} per pair of similar_functions and per brief item; kind is similar, behaviour, contract or
@@ -32,9 +34,22 @@ def answer_problems(answers: list[dict], ids: list[str]) -> list[str]:
 def review_step(found: dict[str, dict], files: list[str], revised: bool) -> tuple[str, list[str]]:
     """(commit, repair, revise, restore or question, the ids of the findings it concerns); found is {id: finding}, and
     revised says the stage had its one revision, after which restore stands in for revise."""
-    return "commit", []
+    asked = [i for i, f in found.items() if f["action"] == "question"]
+    if asked:
+        return "question", asked
+    changes = {i: f for i, f in found.items() if f["action"] in ("fix", "remove", "plan-gap")}
+    brief = {"files": [{"path": path} for path in files]}
+    if any(f["action"] == "plan-gap" or scope(f["fix_paths"], brief, False, [], "")[0] for f in changes.values()):
+        return _revision(revised), list(changes)
+    return ("repair" if changes else "commit"), list(changes)
+
+
+def _revision(revised):
+    return "restore" if revised else "revise"
 
 
 def repair_step(answers: list[dict], passed: bool, revised: bool) -> str:
     """commit, revise or restore; passed is the gate's result, revised as in review_step."""
+    if not passed or any(a["verdict"] == "needs-files" for a in answers):
+        return _revision(revised)
     return "commit"
