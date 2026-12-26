@@ -28,7 +28,8 @@ def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
     - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
     - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
     - conformance and structure: after the instructions line, up to the pack: the pass's own lines;
-    - curator-check: the paths to answer for, listed as given.
+    - curator-check: the paths to answer for, listed as given;
+    - stage-review: after the instructions and conventions lines; stage-repair: under the findings heading.
     The structure pass gets no handoffs; the others every handoff item, which prompt_inputs caps."""
     # the driver's own work between two calls prints nothing else, so a slow read of the repository is seen as such
     say(f"{kind} {sid or 'phase'}: building the call's inputs")
@@ -79,11 +80,28 @@ def _fix(ctx, sid, extra):
                                         _conventions(ctx), ("findings", "phase review", extra)))
 
 
-def _stage_call(ctx, sid, items):
+def _stage_review(ctx, sid, extra):
+    packet, sections = _packet(ctx, sid)
+    return [*_items(("instructions", "project instructions", [ctx.instructions]), _conventions(ctx),
+                    ("review", "driver loop", extra)), *packet], sections
+
+
+def _stage_repair(ctx, sid, extra):
+    heading = ("- Findings of the stage review; answer each under its ID in `finding_answers`: `fixed`, `disputed` "
+               "or, with the outside `paths`, `needs-files`:")
+    return _stage_call(ctx, sid, _items(("instructions", "project instructions", [ctx.instructions]),
+                                        _conventions(ctx), ("findings", "stage review", [heading, *extra])))
+
+
+def _packet(ctx, sid):
     inline, sections = _split(ctx, sid)
-    return [*items, *_items(("check command", "driver", [render.check_command(PLUGIN, ctx.pdir, sid)]),
-                            ("stage packet", f"plan-check.py --packet {sid} and pack", ["- Stage packet:", "", inline]))
-            ], sections
+    return _items(("stage packet", f"plan-check.py --packet {sid} and pack", ["- Stage packet:", "", inline])), sections
+
+
+def _stage_call(ctx, sid, items):
+    packet, sections = _packet(ctx, sid)
+    command = ("check command", "driver", [render.check_command(PLUGIN, ctx.pdir, sid)])
+    return [*items, *_items(command), *packet], sections
 
 
 def _revise(ctx, sid, extra):
@@ -93,9 +111,8 @@ def _revise(ctx, sid, extra):
                   ("guides", "plugin", [guides]))
     if sid is None:
         return [*head, *_items(("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, None)]))], []
-    inline, sections = _split(ctx, sid)
-    return [*head, *_items(("stage packet", f"plan-check.py --packet {sid} and pack",
-                            ["- Stage packet:", "", inline]))], sections
+    packet, sections = _packet(ctx, sid)
+    return [*head, *packet], sections
 
 
 def _review(ctx, kind, extra):
@@ -320,4 +337,5 @@ def _saved(ctx, name, text):
 
 
 _KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
-          "test-reviewer": _test_reviewer, "curator": _curator, "curator-check": _curator_check}
+          "test-reviewer": _test_reviewer, "curator": _curator, "curator-check": _curator_check,
+          "stage-review": _stage_review, "stage-repair": _stage_repair}

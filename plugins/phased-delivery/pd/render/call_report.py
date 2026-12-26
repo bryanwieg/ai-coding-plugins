@@ -20,18 +20,25 @@ def _head(report):
 
 
 def _written(report):
-    """The lists of a test writer's, a curator's or a curator check's report."""
+    """The lists of a test writer's, a curator's, a curator check's, a stage review's or a stage repair's report."""
     rows = [("Tests", "tests", "`{test}`: {outcomes}"), ("Covered", "covered", "{outcome}: by {by}"),
             ("Skipped", "skipped", "{outcome}: {why}"), ("Failing", "failing", "`{test}`: {observed}"),
             ("Conventions", "conventions", "{id} {rule} (source: {source}; effect: {effect}; test: {test})"),
             ("Approvals", "approvals", "{kind} `{path}`: {why}"),
             ("Suggestions", "suggestions", "{kind} at {file}:{line}: {change} (saves {comment_lines} comment lines)"),
-            ("Checked", "checked", "`{path}`: {verdict} ({why})")]
+            ("Checked", "checked", "`{path}`: {verdict} ({why})"),
+            ("Similar functions", "similar", "{id}: {verdict} ({reason})"),
+            ("Items", "items", "{id}: {verdict} ({evidence})"),
+            ("Finding answers", "finding_answers", "{id}: {verdict} ({reason}; paths: {paths})")]
     sections = []
     for title, key, form in rows:
-        sections += _bullets(title, [form.format_map({**x, "outcomes": ", ".join(x.get("outcomes", []))})
-                                     for x in report.get(key) or []])
+        sections += _bullets(title, [form.format_map(_joined(x)) for x in report.get(key) or []])
     return sections
+
+
+def _joined(entry):
+    """The entry with its lists of strings as text."""
+    return {**entry, "outcomes": ", ".join(entry.get("outcomes", [])), "paths": ", ".join(entry.get("paths", [])) or "none"}
 
 
 def _verdicts(report):

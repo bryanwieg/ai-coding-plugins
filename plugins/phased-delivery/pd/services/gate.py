@@ -23,9 +23,9 @@ from pd.services.plan_check import LAYERED, render_plan
 from pd.services.review_report import review_problems
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved",
-        "curator", "curator-check")  # logged in phase.json for spend only
+        "curator", "curator-check", "stage-review")  # logged in phase.json for spend only
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
-                   "routed", "session", "split")
+                   "routed", "session", "split", "origin")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-r2.json", "review-structure-r2.json",
@@ -107,7 +107,7 @@ class Gate:
         pj, stages = self._started()
         base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort, "exit": a.exit_code,
                 "tokens": a.tokens, "cost": a.cost, "cap": a.cap, "tool_calls": a.tool_calls, "premium": a.premium,
-                "why": "", "commit": "", **{k: getattr(a, k) for k in OPTIONAL_FIELDS if getattr(a, k) is not None}}
+                "why": "", "commit": "", **{k: getattr(a, k, None) for k in OPTIONAL_FIELDS if getattr(a, k, None) is not None}}
         if a.stage in RUNS:
             run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
             self._save_phase(add_run(pj, run))

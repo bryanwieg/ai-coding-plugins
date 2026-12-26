@@ -36,9 +36,9 @@ COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
-                          "test-reviewer", "curator", "curator-check"})
+                          "test-reviewer", "curator", "curator-check", "stage-review", "stage-repair"})
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
-REVIEWS = ("conformance", "structure", "test-reviewer", "curator-check")  # their calls may leave nothing changed
+REVIEWS = ("conformance", "structure", "test-reviewer", "curator-check", "stage-review")  # may leave nothing changed
 
 
 def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
@@ -345,7 +345,7 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
         if what not in RUNS and "load" in pair else None, session=res.get("session"), split=pair.get("split"),
-        before=res.get("before"), role=flags.get("role"), **{k: res.get(k) for k in COUNTS})
+        before=res.get("before"), role=flags.get("role"), origin=flags.get("origin"), **{k: res.get(k) for k in COUNTS})
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
     logged = gated("record", ctx.gate.record, args, on_checks)
     if what not in RUNS:
