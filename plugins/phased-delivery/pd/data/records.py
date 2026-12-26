@@ -40,7 +40,11 @@ def set_findings(phase: dict, entries: list[dict]) -> dict:
 def settle_stage(stage: dict, rows: list[dict], brief: dict | None) -> dict:
     """The stage with rows as its open review findings and, when brief is given, that brief at a revision above every
     pinned one."""
-    return stage
+    settled = _with_record(stage, stage_review_findings=rows)
+    if brief is None:
+        return settled
+    revision = max([brief["revision"], *map(int, stage["record"].get("revisions", {}))]) + 1
+    return {**settled, "brief": {**brief, "revision": revision}}
 
 
 def brief_hash(brief: dict) -> str:

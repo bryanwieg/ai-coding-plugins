@@ -97,9 +97,9 @@ FAILED = ("failed", "rejected")
 
 def used_up_by(attempts: list[dict], model: str, effort: str, revision: int) -> dict | None:
     """The pair's last attempt at revision once TRIES failed or were rejected, or one was accepted or stopped, else
-    None; an error or blocked attempt counts for nothing."""
+    None; an error or blocked attempt counts for nothing, nor does a recheck, which calls no model."""
     tried = [x for x in attempts if (x["model"], x["effort"], x["revision"]) == (model, effort, revision)
-             and x["result"] not in ("error", "blocked")]
+             and x["result"] not in ("error", "blocked") and x.get("origin") != "recheck"]
     used = len(tried) >= TRIES or any(x["result"] not in FAILED for x in tried)
     return tried[-1] if used else None
 
