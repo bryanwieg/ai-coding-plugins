@@ -6,7 +6,7 @@ import re
 from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_plan, read_review
 from pd.data.records import set_findings
-from pd.render.inputs import failed_patch_line, nested, previous_lines, prompt_inputs
+from pd.render.inputs import failed_patch_line, finding_entry, nested, previous_lines, prompt_inputs
 from pd.rules.gate import TRIES
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line, stop_why
@@ -366,8 +366,7 @@ def _fix_pair(ctx, fix, up, inputs):
 
 
 def _fix_lines(fix):
-    listed = [f"  - `{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
-              f"    - Action: {f['action']}" for f in fix.found]
+    listed = [finding_entry(f, "  - ") for f in fix.found]
     return ["- Findings:", *listed, *previous_lines(fix.high, fix.tried),
             *([failed_patch_line(fix.patch)] if fix.patch else [])]
 

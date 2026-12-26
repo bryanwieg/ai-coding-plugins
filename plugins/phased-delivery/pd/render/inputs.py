@@ -140,5 +140,10 @@ def review_lines(asked: list[dict]) -> list[str]:
 def _asked_line(x):
     if "action" not in x:
         return f"- {x['id']} ({x['kind']}): {x['evidence']}"
-    return (f"- {x['id']}: `{x['type']}` at `{x['file']}:{x['line']}`\n    - Evidence: {x['evidence']}\n"
-            f"    - Action: {x['action']}")
+    return finding_entry(x, f"- {x['id']}: ")
+
+
+def finding_entry(f: dict, head: str) -> str:
+    """A finding's type and place after `head`, then its Evidence and Action."""
+    return (f"{head}`{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
+            f"    - Action: {f['action']}")
