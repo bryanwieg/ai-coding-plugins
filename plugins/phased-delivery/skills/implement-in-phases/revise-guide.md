@@ -229,8 +229,9 @@ Your final answer is structured output, with these fields:
   report counts as escalate.
 - `decision_confirmed`: true or false when the Problem holds `decision
   named: D<n>`, as "A practice problem" says; null otherwise.
-- `open_choice`: true only for `escalate` on a `stage-review:` problem with a
-  finding that turns on a choice the specification leaves open; null otherwise.
+- `open_choice`: true only for `escalate` on a `stage-review:` problem, or a
+  phase review's `practice:` problem, with a finding that turns on a choice
+  the specification leaves open; null otherwise.
 - `level`: for `escalate` only, `phase`, `spec` or `design`, where `phase`
   means the fix is above this phase; null otherwise.
 - `reason`: for `escalate` only, `needs` (what is needed), `paths` (the

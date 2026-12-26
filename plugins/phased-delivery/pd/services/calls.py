@@ -70,7 +70,7 @@ def call_folder(work: str, label: str) -> str:
 def call(ctx, ask: dict, pair: dict) -> dict:
     """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
     Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when
-    the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None for a
+    the caller built it to route the call) on pair: {exit, process_exit (exit, but kept when a bad report makes exit 1), tokens, cost, report (the checked report.json, None for a
     kind given no schema or a call cut short), feedback?, stderr, edited, protected (the paths it changed that its role
     may not leave, put back; for a REVIEWS kind but test-reviewer only the plan's and preexisting ones), folder,
     started, seconds, before (the tree with the changed files as they stood before the last try), session (the attempt
@@ -106,7 +106,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     pair = job["pair"]
-    return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
+    return {"exit": result.exit, "process_exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
             "edited": ask["keep_briefs"] and bool(protected), "protected": protected, "folder": folder,
             "session": _session(pair, result, folder), **timed, "denied": result.denied, "pair": pair,
             **_counts(result), **_reported(ask, result, folder)}

@@ -89,9 +89,10 @@ def outside_brief(before: dict, after: dict, stage_path: str) -> list[str]:
     """The paths added, removed or changed from before to after, {plan-relative path: parsed JSON or text}, but for the
     rendered Markdown, a document's record and the brief of stage_path."""
     paths = [p for p in sorted({*before, *after}) if p != "plan.md" and p.split("/")[-1] != "phase.md"]
-    return [p for p in paths if _kept(before.get(p), p == stage_path) != _kept(after.get(p), p == stage_path)]
+    return [p for p in paths if authored(before.get(p), p == stage_path) != authored(after.get(p), p == stage_path)]
 
 
-def _kept(doc, own):
+def authored(doc, own: bool = False):
+    """doc without its record, and without its brief too when own."""
     free = ("record", "brief") if own else ("record",)
     return {k: v for k, v in doc.items() if k not in free} if isinstance(doc, dict) else doc

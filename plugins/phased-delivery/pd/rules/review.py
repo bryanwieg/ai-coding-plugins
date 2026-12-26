@@ -99,15 +99,20 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
     contract names; plan_rel is the plan folder relative to the repository. Steps go stage by stage in
     the order of each stage's first finding, its no-longer-measured findings before its fix and moves; conflicting
     findings and those whose fix_paths neither their own stage nor one other stage owns come last, as one revise
-    step.
+    step. A finding carried from a stage gets steps of its own and joins no conflict; its plan-gap step needs no
+    stage.
     """
-    to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages}
+    to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages
+              or "carried_id" in f and f["action"] in ("remove", "fix", "plan-gap")}
     stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
     live = {k: f for k, f in to_fix.items() if k not in stale}
-    gap = [k for k, f in live.items() if any(_planned(name, planned) for name in f["removes"])]
-    clash = _conflicts({k: f for k, f in live.items() if k not in gap})
-    routes = {k: _route(f, stages, plan_rel) for k, f in live.items() if k not in gap and k not in clash}
-    revise = [k for k in live if k in clash or (k in routes and routes[k][1] == "revise")]
+    gap = [k for k, f in live.items() if f["action"] == "plan-gap" or any(_planned(n, planned) for n in f["removes"])]
+    rest = {k: f for k, f in live.items() if k not in gap and f["stage"] in stages}
+    clash = _conflicts({k: f for k, f in rest.items() if "carried_id" not in f})
+    routes = {k: _route(f, stages, plan_rel) for k, f in rest.items() if k not in clash}
+    revise = [k for k in rest if k in clash or routes[k][1] == "revise"]
+    alone = [k for k in revise if "carried_id" in found[k]]
+    together = [k for k in revise if k not in alone]
     reported = {k: f["stage"] for k, f in to_fix.items()}
     owner = {k: sid for k, (sid, _) in routes.items()}
     fixing = [k for k, r in routes.items() if r[1] == "fix"]
@@ -117,7 +122,16 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
     steps = sorted(_by_stage(reported, gap, "plan-gap") + _by_stage(reported, stale, "fixed")
                    + _by_stage(reported, fixing, "fix") + _by_stage(owner, moving, "move"),
                    key=lambda s: (s.action != "plan-gap", order.index(reported[s.keys[0]]), STEP_RANK.index(s.action)))
-    return steps + ([FixStep(reported[revise[0]], revise, "revise")] if revise else [])
+    revised = [FixStep(reported[together[0]], together, "revise")] if together else []
+    apart = itertools.chain.from_iterable(_apart(s, found) for s in steps)
+    return [*apart, *revised, *(FixStep(reported[k], [k], "revise") for k in alone)]
+
+
+def _apart(step, found):
+    """STEP with each carried finding in a step of its own."""
+    own = [k for k in step.keys if "carried_id" not in found[k]]
+    alone = [step._replace(keys=[k]) for k in step.keys if k not in own]
+    return ([step._replace(keys=own)] if own else []) + alone
 
 
 def _planned(name, planned):

@@ -5,13 +5,13 @@ import re
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_plan, read_review
-from pd.data.records import set_findings
 from pd.render.inputs import failed_patch_line, finding_entry, nested, previous_lines, prompt_inputs
 from pd.rules.gate import TRIES
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line, stop_why
 from pd.services.calls import (call, fork_ask, keep_handoff, keep_patch, prepare_needs, record_charged, route,
                                stage_pair)
+from pd.services.carried import NAMES, is_carried, mark, revise_carried, save_findings, settle_failed
 from pd.services.gate import Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, new_code_files, new_file_problems,
@@ -19,9 +19,6 @@ from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_no
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
                                      plan_check, plan_rel, read_stages, restore, review_suite, say, suite_after_fixes)
 
-NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
-         ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
-         ("tests", 1): "review-tests.json"}
 LABELS = {"structure": "code-reviewer"}  # a pass's call label, when not its review file's name
 STAGE_KINDS = ("skeleton", "interfaces", "internals", "tests", "integration", "docs")
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
@@ -63,7 +60,7 @@ def _review(ctx, rnd, passes):
     for p in (p for p in names if loaded[p] is not reviewed[p]):
         path = os.path.join(ctx.pdir, names[p])
         save_json(path, {**load_json(path), "findings": loaded[p]})
-    _save_findings(ctx, review.round_entries(found, old)[1])
+    save_findings(ctx, review.round_entries(found, old)[1])
     return {"found": found}
 
 
@@ -205,6 +202,7 @@ def _fix(ctx, args):
                                 planned_names(ctx.plan_dir), plan_rel(ctx))
         if steps and steps[0].action == "plan-gap":
             _plan_gap(ctx, steps, args["found"])
+            continue
         restart = _fix_step(ctx, steps[0], args) if steps else None
         if restart or not steps:
             return {"restart": restart}
@@ -216,7 +214,7 @@ def _fix_step(ctx, step, args, led=review.AS_PLANNED):
     sid, keys, found, rnd = step.stage, step.keys, args["found"], args["round"]
     named = ", ".join(f"{p} {i}" for p, _, i in keys)
     if step.action == "fixed":
-        _mark(ctx, keys, "fixed")
+        mark(ctx, keys, "fixed")
         say(f"fix {sid}: findings {named} no longer measured")
         return None
     try:
@@ -231,16 +229,24 @@ def _fix_step(ctx, step, args, led=review.AS_PLANNED):
                                           moved=step.action == "move"))
         if not then:
             _note_removed(ctx, sid, keys[0], base)
-            return _mark(ctx, keys, "fixed")
+            return mark(ctx, keys, "fixed")
     except Halt as h:
-        if not h.final:
-            restore(ctx)  # a rerun starts from a clean tree
-            mark_left(ctx)
-        if h.final or review.fix_halt(rnd, h.reason) == "halt":
-            raise h.at("fix", sid)
-        say(f"fix {sid}: failed in round 2, noted")
-        return _mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
+        return _step_halted(ctx, step, h)
     return next(filter(None, (_fix_step(ctx, s, args, a) for s, a in then)), None)
+
+
+def _step_halted(ctx, step, h):
+    """None for a step whose findings the failure settles or notes, else raises h."""
+    sid, keys, rnd = step.stage, step.keys, step.keys[0][1]
+    if not h.final:
+        restore(ctx)  # a rerun starts from a clean tree
+        mark_left(ctx)
+        if not settle_failed(ctx, keys, h.reason, False):
+            return None
+    if h.final or review.fix_halt(rnd, h.reason) == "halt":
+        raise h.at("fix", sid)
+    say(f"fix {sid}: failed in round 2, noted")
+    return mark(ctx, keys, "noted")  # round 2 is the last: its failed fix is only reported
 
 
 def _note_removed(ctx, sid, key, base):
@@ -255,14 +261,18 @@ def _note_removed(ctx, sid, key, base):
     had = doc["findings"]
     save_json(path, {**doc, "findings": had + notes})
     added = {(*key[:2], len(had) + i): f for i, f in enumerate(notes)}
-    _save_findings(ctx, review.round_entries(added, phase_record(ctx).get("findings", []))[1])
+    save_findings(ctx, review.round_entries(added, phase_record(ctx).get("findings", []))[1])
 
 
 def _plan_gap(ctx, steps, found):
-    """Halts plan-gap: only a plan change can settle a removed contract."""
-    keys = list(itertools.chain.from_iterable(s.keys for s in steps if s.action == "plan-gap"))
-    _mark(ctx, keys, "asked")
-    raise Halt("plan-gap", "\n".join(review.describe(found[k], "asked") for k in keys)).at("fix", steps[0].stage)
+    """Settles the carried findings of the plan-gap steps; halts plan-gap for the others, as only a plan change can
+    settle a removed contract."""
+    gaps = [s for s in steps if s.action == "plan-gap"]
+    keys = settle_failed(ctx, list(itertools.chain.from_iterable(s.keys for s in gaps)), "plan-gap", False)
+    if keys:
+        mark(ctx, keys, "asked")
+        sid = next(s.stage for s in gaps if set(s.keys) & set(keys))
+        raise Halt("plan-gap", "\n".join(review.describe(found[k], "asked") for k in keys)).at("fix", sid)
 
 
 def _ladder(ctx, fix):
@@ -327,6 +337,8 @@ def _fix_try(ctx, fix):
                      "prepared": prepared, **fork_ask(ctx, sid, pair)}, pair)
     pair = res["pair"]
     logged = record_charged(ctx, sid, pair, res, flags)
+    if any("carried_id" in f for f in found) and res["process_exit"] not in (0, 8):
+        raise Halt("build-error", res["stderr"])
     report = res["report"] or {}
     stopped = stop_why(report)
     reason = (report["reason"] or {}) if stopped else {}
@@ -378,15 +390,20 @@ def _unfixed(ctx, sid, keys, lines, named=None):
     without one: when the reviser confirms it, the findings are waived."""
     verdict, passes = review.after_unfixed(phase_record(ctx), keys)
     if verdict == "noted":
-        say(f"fix {sid}: failed, the review was restarted once already: noted")
-        return _mark(ctx, keys, "noted")
+        say(f"fix {sid}: failed, the review was restarted once already")
+        return mark(ctx, settle_failed(ctx, keys, "practice-unresolved", False), "noted")
     listed = "\n".join(lines)
     say(f"stage {sid}: revising for its measured findings")
-    word, confirmed = _revise(ctx, sid, listed)
+    ask, pair = _revision(ctx, sid, listed)
+    if is_carried(ctx, keys[0]):
+        revise_carried(ctx, ask, pair)
+        word, confirmed = "revised", None
+    else:
+        word, confirmed = _revise(ctx, (ask, pair), listed)
     if word == "unchanged" and named and confirmed is True:
         say(f"fix {sid}: the reviser confirmed {named['decision']}: noted")
         waive([(os.path.join(ctx.pdir, NAMES[k[:2]]), k[2]) for k in keys], named)
-        return _mark(ctx, keys, "noted")
+        return mark(ctx, keys, "noted")
     if word == "unchanged":
         raise Halt("practice-unresolved", f"stage {sid}: the reviser changed nothing for:\n{listed}")
     shelve(ctx, passes)
@@ -396,11 +413,18 @@ def _unfixed(ctx, sid, keys, lines, named=None):
     return sid
 
 
-def _revise(ctx, sid, listed):
-    """(the reviser's word, its decision_confirmed); halts when it escalates or the plan check fails."""
+def _revision(ctx, sid, listed):
+    """(ask, pair) of the reviser call for stage sid's listed findings."""
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
     ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
-    report = _reviser(ctx, ask, route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"}))
+    return ask, route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"})
+
+
+def _revise(ctx, revision, listed):
+    """(the reviser's word, its decision_confirmed); halts when it escalates or the plan check fails."""
+    ask, pair = revision
+    sid = ask["sid"]
+    report = _reviser(ctx, ask, pair)
     word, line = review.reviser_answer(report)
     if not word:  # an escalate line, or none
         raise Halt("practice-unresolved", f"stage {sid}: the reviser escalated: {line or NO_RESULT}\n{listed}")
@@ -434,18 +458,18 @@ def shelve(ctx, passes) -> None:
     n = 1 + max((int(m.group(1)) for m in map(REVIEW_FILE.fullmatch, os.listdir(ctx.pdir)) if m), default=0)
     for name in present:
         os.rename(os.path.join(ctx.pdir, name), os.path.join(ctx.pdir, f"{name[:-5]}-{n}.json"))
-    _save_findings(ctx, [x for x in phase_record(ctx).get("findings", []) if review.entry_key(x)[0] not in passes])
+    save_findings(ctx, [x for x in phase_record(ctx).get("findings", []) if review.entry_key(x)[0] not in passes])
 
 
 def _settle(ctx, args):
     """{asked, gap}. What a pass of args' again left open is noted, not asked, as no round 3 follows."""
     marks = [x for x in phase_record(ctx).get("findings", []) if x["status"] == "open"]
     again = args.get("again", [])
-    _mark(ctx, [review.entry_key(x) for x in marks if review.entry_key(x)[0] in again], "noted")
+    mark(ctx, [review.entry_key(x) for x in marks if review.entry_key(x)[0] in again], "noted")
     ask = [review.entry_key(x) for x in marks if review.entry_key(x)[0] not in again]
     if not ask:
         return {"asked": [], "gap": False}
-    _mark(ctx, ask, "asked")
+    mark(ctx, ask, "asked")
     say(f"review: asked {len(ask)} findings")
     found = [load_json(os.path.join(ctx.pdir, NAMES[(p, rnd)]))["findings"][i] for p, rnd, i in ask]
     return {"asked": [review.describe(f, "asked") for f in found], "gap": any(f["action"] == "plan-gap" for f in found)}
@@ -459,14 +483,3 @@ def _finish(ctx, _args):
 def _ask(label, kind, sid, extra, what):
     return {"label": label, "kind": kind, "sid": sid, "extra": extra, "keep_briefs": False, "what": what,
             "flags": {}}
-
-
-def _mark(ctx, keys, status):
-    """Returns None, for the fix steps that end here."""
-    entries = phase_record(ctx).get("findings", [])
-    _save_findings(ctx, [{**x, "status": status} if review.entry_key(x) in keys else x for x in entries])
-
-
-def _save_findings(ctx, entries):
-    path = os.path.join(ctx.pdir, "phase.json")
-    save_json(path, set_findings(load_json(path), entries))
