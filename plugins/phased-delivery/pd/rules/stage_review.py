@@ -2,6 +2,8 @@ import collections
 
 from pd.rules.gate import scope
 
+OPTIONAL = ("size", "kind", "level")  # null in a report's finding, absent in a stored one
+
 
 def review_items(brief: dict, pairs: list[dict]) -> list[dict]:
     """{id, kind, evidence} per pair of similar_functions and per brief item; kind is similar, behaviour, contract or
@@ -60,13 +62,13 @@ def open_rows(asked: dict[str, dict], answers: list[dict], passed: bool) -> list
     answers and passed False none is."""
     given = {a["id"]: a for a in answers}
     fixed = [a["id"] for a in answers if passed and a["verdict"] == "fixed"]
-    return [{"id": i, "finding": _without_nulls(f), **_outcome(given.get(i), passed)}
+    return [{"id": i, "finding": without_nulls(f), **_outcome(given.get(i), passed)}
             for i, f in asked.items() if i not in fixed]
 
 
-def _without_nulls(finding):
-    """As the stage record takes a report's finding."""
-    return {k: v for k, v in finding.items() if v is not None}
+def without_nulls(finding: dict) -> dict:
+    """A report's finding as a stage record or a review file takes it."""
+    return {k: v for k, v in finding.items() if k not in OPTIONAL or v is not None}
 
 
 def _outcome(answer, passed):

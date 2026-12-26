@@ -9,8 +9,8 @@ from pd.data.settings import load_settings
 from pd.effects.system import Git
 from pd.rules.gate import scope
 from pd.rules.load import is_code
+from pd.rules.stage_review import without_nulls
 
-OPTIONAL = ("size", "kind", "level")  # null in a report, absent in a review file
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint", "comment"},
                   "leftover": {"orphan", "unreferenced", "residue"}, "reuse": {"duplicate", "forbidden", "existing"}}
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
@@ -18,8 +18,7 @@ STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  
 
 def write_review(path: str, report: dict) -> None:
     """Leaves out `by`, which only the driver writes, and null optional fields."""
-    findings = [{k: v for k, v in f.items() if k != "by" and not (k in OPTIONAL and v is None)}
-                for f in report["findings"]]
+    findings = [{k: v for k, v in without_nulls(f).items() if k != "by"} for f in report["findings"]]
     answers = {k: report[k] for k in ("new_files",) if k in report}
     save_json(path, {"findings": findings, "verdict": report["verdict"], **answers})
 
