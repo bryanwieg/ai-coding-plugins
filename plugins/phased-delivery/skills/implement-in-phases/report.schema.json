@@ -91,6 +91,8 @@
                             "decision_confirmed"],
                "properties": {"result": {"enum": ["revised", "unchanged", "escalate"]},
                               "decision_confirmed": {"type": ["boolean", "null"]},
+                              "open_choice": {"type": ["boolean", "null"],
+                                "description": "True only with result escalate, when the finding turns on a choice the spec leaves open"},
                               "level": {"enum": ["phase", "spec", "design", null]},
                               "reason": {"$ref": "#/definitions/reason"}, "files": {"$ref": "#/definitions/files"},
                               "verified": {"$ref": "#/definitions/verified"},

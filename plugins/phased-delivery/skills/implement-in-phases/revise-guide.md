@@ -168,6 +168,25 @@ problem, set it null. A report of `unchanged` with `decision_confirmed`
 true does not stop the run with `practice-unresolved`: the driver notes the
 findings and keeps the decision and the fixer's why in the review file.
 
+## A stage-review problem
+
+A problem `stage-review: stage NN.n` lists the findings of the review made
+before that stage's commit, each with its ID, its `fix_paths` and what was
+tried. The stage gets this one revision and is then rebuilt. For this
+problem, these limits replace "What you may change" and win over the rest of
+this guide:
+
+- Change only the `brief` of stage NN.n, so that a rebuild settles the
+  findings. Raise its `revision` by one and run the plan check, as steps 1
+  and 3 of "Raise revisions and check" say.
+- Leave the phase's `notes` and `assumptions`, every other stage and all code
+  as they are, and neither split the stage nor add a stage file. The driver
+  undoes a revision that changes more and commits the stage's last version
+  that passed its gate.
+- When this brief alone cannot settle the findings, change nothing and report
+  `escalate`. Set `open_choice` true when a finding turns on a choice the
+  specification leaves open: the run then stops for the user to make it.
+
 ## Raise revisions and check
 
 1. Raise `revision` by one in the brief of every stage whose brief you
@@ -210,6 +229,8 @@ Your final answer is structured output, with these fields:
   report counts as escalate.
 - `decision_confirmed`: true or false when the Problem holds `decision
   named: D<n>`, as "A practice problem" says; null otherwise.
+- `open_choice`: true only for `escalate` on a `stage-review:` problem with a
+  finding that turns on a choice the specification leaves open; null otherwise.
 - `level`: for `escalate` only, `phase`, `spec` or `design`, where `phase`
   means the fix is above this phase; null otherwise.
 - `reason`: for `escalate` only, `needs` (what is needed), `paths` (the

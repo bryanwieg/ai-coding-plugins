@@ -53,3 +53,37 @@ def repair_step(answers: list[dict], passed: bool, revised: bool) -> str:
     if not passed or any(a["verdict"] == "needs-files" for a in answers):
         return _revision(revised)
     return "commit"
+
+
+def open_rows(asked: dict[str, dict], answers: list[dict], passed: bool) -> list[dict]:
+    """The stage-record row of each finding of asked, {id: finding}, but those fixed by a repair that passed; without
+    answers and passed False none is."""
+    given = {a["id"]: a for a in answers}
+    fixed = [a["id"] for a in answers if passed and a["verdict"] == "fixed"]
+    return [{"id": i, "finding": _without_nulls(f), **_outcome(given.get(i), passed)}
+            for i, f in asked.items() if i not in fixed]
+
+
+def _without_nulls(finding):
+    """As the stage record takes a report's finding."""
+    return {k: v for k, v in finding.items() if v is not None}
+
+
+def _outcome(answer, passed):
+    if answer is None:
+        return {"disposition": "unresolved", "tried": "no answer from the builder"}
+    failed = "" if passed else "; its repair did not pass"
+    return {"disposition": "disputed" if answer["verdict"] == "disputed" else "unresolved",
+            "tried": f"the builder answered {answer['verdict']}: {answer['reason']}{failed}"}
+
+
+def outside_brief(before: dict, after: dict, stage_path: str) -> list[str]:
+    """The paths added, removed or changed from before to after, {plan-relative path: parsed JSON or text}, but for the
+    rendered Markdown, a document's record and the brief of stage_path."""
+    paths = [p for p in sorted({*before, *after}) if p != "plan.md" and p.split("/")[-1] != "phase.md"]
+    return [p for p in paths if _kept(before.get(p), p == stage_path) != _kept(after.get(p), p == stage_path)]
+
+
+def _kept(doc, own):
+    free = ("record", "brief") if own else ("record",)
+    return {k: v for k, v in doc.items() if k not in free} if isinstance(doc, dict) else doc
