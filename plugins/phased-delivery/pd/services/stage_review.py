@@ -270,7 +270,7 @@ def _repair(ctx, sid: str, found: dict[str, dict]) -> tuple[list[dict], bool]:
 
 def _build_pin(stage):
     """The route steps that hold a call at the pick of the stage's accepted, uncommitted build."""
-    return {"up": 0, "pinned": pick_name(_accepted(stage)[-1]), "pin_from": "session"}
+    return {"up": 0, "pinned": _accepted(stage)[-1]["routed"]["name"], "pin_from": "session"}
 
 
 def _accepted(stage):
