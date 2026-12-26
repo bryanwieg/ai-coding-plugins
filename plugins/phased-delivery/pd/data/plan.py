@@ -19,7 +19,7 @@ ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answer
 # the optional parts only a revise after a review (draft) or a reviewer check (review) fills
 OPTIONAL = {"draft": "finding_answers", "review": "verdicts"}
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer",
-                "curator", "curator-check")
+                "curator", "curator-check", "stage-review", "stage-repair")
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
@@ -117,7 +117,13 @@ def read_review(path: str) -> dict:
 
 @functools.cache
 def schema(name: str) -> dict:
-    return files.load_json(os.path.join(SKILLS, SCHEMAS[name]))
+    loaded = files.load_json(os.path.join(SKILLS, SCHEMAS[name]))
+    # a stage's open findings refer to the review's finding, and a $ref resolves only within its own root
+    return {**loaded, "definitions": {"finding": _review_finding()}} if name == "stage" else loaded
+
+
+def _review_finding():
+    return schema("review")["properties"]["findings"]["items"]
 
 
 def outline_schema() -> dict:
@@ -166,7 +172,7 @@ def call_schema(kind: str) -> dict:
 def _report_finding():
     """review.schema.json's finding without `by` and `waived`, which only the driver writes; its optional fields
     required and null when absent, as the --json-schema objects give every field."""
-    finding = schema("review")["properties"]["findings"]["items"]
+    finding = _review_finding()
     fields = {k: v for k, v in finding["properties"].items() if k not in ("by", "waived")}
     nullable = {k: {"enum": [*fields[k]["enum"], None]} for k in fields if k not in finding["required"]}
     return {**finding, "required": list(fields), "properties": fields | nullable}

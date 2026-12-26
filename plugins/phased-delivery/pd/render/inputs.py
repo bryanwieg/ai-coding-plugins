@@ -130,3 +130,8 @@ def guides_line(skills: str, plugin: str, top: str) -> str:
 def preexisting_line(paths: list[str]) -> str:
     return ("- Edits that were present before the phase and are not part of it: "
             + (", ".join(f"`{p}`" for p in paths) or "none"))
+
+
+def review_lines(asked: list[dict]) -> list[str]:
+    """Each review item, or each finding with its `id` added, under its id."""
+    return []

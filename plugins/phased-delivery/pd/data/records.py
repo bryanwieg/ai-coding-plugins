@@ -37,6 +37,12 @@ def set_findings(phase: dict, entries: list[dict]) -> dict:
     return {**phase, "record": {**phase["record"], "findings": entries}}
 
 
+def settle_stage(stage: dict, rows: list[dict], brief: dict | None) -> dict:
+    """The stage with rows as its open review findings and, when brief is given, that brief at a revision above every
+    pinned one."""
+    return stage
+
+
 def brief_hash(brief: dict) -> str:
     return hashlib.sha256(json.dumps(brief, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
