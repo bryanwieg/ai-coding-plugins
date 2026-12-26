@@ -45,7 +45,7 @@ skipped, with its reason; tell the user each one), the curator's lists
 `Time:` line,
 a `Reads:` line and, for a built phase, `stage-stats.sh`'s table. The
 `Time:` line sums the phase's records by step: builds, fixes, checks,
-prepare, revise and review, each in minutes and seconds, leaving out steps
+prepare, revise, stage-review and review, each in minutes and seconds, leaving out steps
 with no record and adding `(N unknown)` for entries recorded without times,
 and ends with the model's own time (`model Xm Ys at N output tokens/s`,
 from the calls' API time and output tokens) when any call recorded them.
@@ -106,8 +106,9 @@ measurer's findings.
 
   | Call | May leave changed | When it changed anything else |
   | --- | --- | --- |
-  | builder, fixer, test writer | the repository, but no `preexisting` path and nothing in the plan | the attempt, or the writer's call, is rejected |
+  | builder, stage repair, fixer, test writer | the repository, but no `preexisting` path and nothing in the plan | the attempt, or the writer's call, is rejected |
   | test reviewer | nothing | its verdicts are discarded and every test is kept |
+  | stage review | nothing | it is asked for once more; a second such call halts `review-invalid` |
   | conformance, structure review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
   | prepare, revise | the plan, but no `record` | halts `build-error` naming the paths |
   | curator | the repository, but no `preexisting` path and nothing in the plan | halts `curate-failed` |
@@ -346,7 +347,55 @@ parallel. For each:
    - the builder's report has `result` `stopped`: the attempt is rejected
      and the stage revised, with `reason.why` as the problem. A builder that edited the plan or a
      `preexisting` path is rejected and the stage routed again.
-6. **Commit.** Only the stage's changed files, with the subject `NN.n
+6. **Stage review.** Every build or rebuild the gate accepts, with a `done`
+   report and no plan edit, is reviewed before its commit. The
+   `stage-review` call ([stage-reviewer.md](stage-reviewer.md), routed by
+   `route --role pass`) gets an ID for each new function that resembles an
+   existing one and for each behaviour, contract and `Done when` item of the
+   brief, the changed code paths not compared, the uncommitted patch and the
+   stage packet. It may change nothing. A report that does not answer each
+   ID exactly once, or a call that changed something, is asked for once
+   more, told the problems; then the run halts `review-invalid`. A call at
+   its cost cap halts `review-capped`. Its findings decide the next step:
+   - a `question`: halt `question`;
+   - a `plan-gap`, or a `fix` or `remove` that needs a file outside the
+     stage: the revision below;
+   - any other `fix` or `remove`: one `stage-repair` call
+     ([stage-builder.md](stage-builder.md)) with those findings, at the
+     build's pick and in a fork of its session when that is found. It may
+     change what a builder may, is gated like a build and is recorded as an
+     attempt with `origin` `stage-repair`. It answers each finding `fixed`,
+     `disputed` or `needs-files`. A repair that passes with no `needs-files`
+     is committed; one that fails, stops, leaves a finding unanswered or
+     needs files goes to the revision. A repair call that ends in a service or
+     sign-in failure halts `build-error`;
+   - otherwise: commit.
+
+   **Revision.** The stage gets one. The accepted attempt is rejected, the
+   build's code is put back to `HEAD`, and the reviser is given the open
+   findings as a `stage-review: stage NN.n` problem. It may change only that
+   stage's `brief`. A `revised` brief that passes `plan-check.py` with nothing
+   else changed is built and reviewed again. An `escalate` for a choice the
+   specification leaves open halts `question`. Any other result restores,
+   after what the reviser changed outside that brief is put back.
+
+   **Restore.** Once the stage has had its revision, the driver does not
+   revise it again or halt for its findings: a second revision that the
+   review or the rebuild calls for (ladder used up, budget stops, measured
+   findings, a blocked check, a stopped builder) goes back instead to the
+   last version that passed the gate. The code and the stage's brief of that
+   version are restored (the brief at a new, higher revision), the records
+   written since are kept, and the gate runs again with no model call,
+   recorded as an attempt with `origin` `recheck`. That version is then
+   committed; if it fails the gate, the run halts `build-error`. A rebuild
+   that ends in a service or sign-in failure halts, and a failed try with
+   ladder steps left is tried again, as for any stage.
+
+   A finding the commit leaves open (disputed, or not settled) is kept in the
+   stage record's `stage_review_findings`. A halt during the review, the
+   repair, the revision or the restore is reported at step `build` and
+   rejects the accepted build, so a rerun builds and reviews the stage again.
+7. **Commit.** Only the stage's changed files, with the subject `NN.n
    <title>` and the trailers `stage-stats.sh` reads (Stage, Plan, Needs
    (the needs the attempt was routed with, recorded by `build-check.py
    record --routed`), Tool, Model, Effort, Attempt, Tokens, Cost, Tool-Calls, Seconds,
@@ -418,7 +467,7 @@ What each role picks:
 | Role | Used for | Pick |
 | --- | --- | --- |
 | `build`, `fix` | stage builds and review fixes | The cheapest standard row whose ratings meet all three needs; when none does, the top standard row. |
-| `pass` | the structure pass and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
+| `pass` | the structure pass, the stage review and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
 | `review` | the phase review | The cheapest standard row rated comprehension 2, context 2 and thinking 5 (step 2 high). |
 | `top` | the premium reviser, and the phase review when a stage has comprehension or context need 2 with thinking 3 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the tool's top standard row. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one `--down` step lower, never below step 1 high; `--up` steps from there. |

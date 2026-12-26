@@ -55,7 +55,7 @@ SHEETS = (
     ],
     [
         "- 01 Demo: built at <short>",
-        "- 01 Demo: elapsed <span>, model 0m 12s, checks <span>, suite none, halt wait <span>",
+        "- 01 Demo: elapsed <span>, model 0m 16s, checks <span>, suite none, halt wait <span>",
         "- 01 build 01.1: build-error, wait <span>",
         "- 01 prepare (gpt-9-sol high): unchanged",
         "- 01.1 revision 1 attempt 0 (gpt-9-sol high): error: build exit 3",
@@ -65,7 +65,7 @@ SHEETS = (
         ("- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
          "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
-        "- Calls: claude-code 6, codex 0",
+        "- Calls: claude-code 8, codex 0",
         "- Description: Demo",
         "- Fable weekly percent, phase 01: 0.00 of its share 4.08",
         "- Fable weekly percent, plan: 0.00 of its share 4.08",
@@ -81,11 +81,12 @@ SHEETS = (
         "Range `<commit>..<commit>`: 2 accepted stages, 0 later fixes.",
         "| **All** | | | 2 | 2/2 | 2/2 | 0 | 0 | 2250 | 0.0 | 0 | 0 | 0 | | 2 |",
         "| build | 3 | 3375 | $0.03 | 0 | 0 |",
-        "| gpt-9-sol | high | 6 | 6750 | $0.06 | 0 | 0 |",
+        "| gpt-9-sol | high | 8 | 9000 | $0.08 | 0 | 0 |",
         "| gpt-9-sol | high | claude-code | 2 | 2/2 | 2/2 | 0 | 0 | 2250 | 0.0 | 0 | 0 | 0 | 1125 | 2 |",
         "| prepare | 1 | 1125 | $0.01 | 0 | 0 |",
         "| review | 2 | 2250 | $0.02 | 0 | 0 |",
         "| session | m-a | high | 100 |",
+        "| stage-review | 2 | 2250 | $0.02 | 0 | 0 |",
     ],
 )
 

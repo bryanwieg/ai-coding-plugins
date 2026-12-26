@@ -92,8 +92,15 @@ def practice():
     return [review_report("ready")]
 
 
-REVIEW, PRACTICE = review_step(), practice()
-HAPPY = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+def stage_review(*ids):
+    """The review of an accepted build that finds nothing and answers the items ids."""
+    items = [{"id": i, "verdict": "holds", "evidence": "the check passed"} for i in ids]
+    return {"structured": {"verdict": "ready", "findings": [], "similar": [], "items": items, "handoff": [],
+                           "process": None}}
+
+
+REVIEW, PRACTICE, STAGE_REVIEW = review_step(), practice(), stage_review("d1")
+HAPPY = [REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, BUILD_TWO, STAGE_REVIEW, REVIEW, *PRACTICE]
 
 
 def git(repo, *args):
@@ -195,10 +202,11 @@ def test_removes_contract_plan_gap(tmp_path):
     repo = make_repo(tmp_path, {**STAGES, "01.1": providing})
     finding = {**CONFORMANCE, "type": "unneeded-code", "action": "remove", "fix_paths": ["src/one.txt"],
                "removes": ["one"]}
-    result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE])
+    reviewed = stage_review("c1", "d1")  # the contract 01.1 provides, then its done_when item
+    result = drive(repo, [*HAPPY[:2], reviewed, *HAPPY[3:5], review_step(findings=[finding]), *PRACTICE])
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("plan-gap", "01.1") and read(repo, "phase.json")["record"]["halt"]["step"] == "fix"
-    assert calls(repo) == 5
+    assert calls(repo) == 7
     assert {"index": 0, "status": "asked", "pass": "conformance", "round": 1} in read(repo, "phase.json")["record"][
         "findings"]
 
@@ -213,7 +221,7 @@ def refused_build_is_undone(tmp_path, refused, why):
     repo = make_repo(tmp_path, {"01.1": {**one, "brief": {**one["brief"], "files": [*one["brief"]["files"], tested]}}})
     (repo / "src/base.txt").write_text("the user's edit\n")
     adds = {"files": {"src/one.txt": "refused\n", **refused}, "structured": build_report("src/one.txt", *refused)}
-    built(drive(repo, [REVISED_NOTHING, adds, BUILD_ONE, REVIEW, *PRACTICE]))
+    built(drive(repo, [REVISED_NOTHING, adds, BUILD_ONE, STAGE_REVIEW, REVIEW, *PRACTICE]))
     first, second = read(repo, "01.1.json")["record"]["attempts"]
     assert first["result"] == "failed" and first["why"].startswith(why), first
     assert second["result"] == "accepted", second
@@ -243,7 +251,7 @@ def test_attempt_adding_a_test_fails(tmp_path):
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
     adds = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
             "structured": build_report("src/one.txt", "tests/test_one.py")}
-    drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, adds])
+    drive(repo, [*HAPPY[:5], review_step(findings=[finding]), *PRACTICE, adds])
     assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
         ("failed", "adds 1 test cases, fixer may add 0: tests/test_one.py::test_a (1)")], fix_attempts(repo)
     rows = "import pytest\n\n\n@pytest.mark.parametrize('n', range(4))\ndef test_a(n):\n    pass\n"
@@ -333,7 +341,7 @@ def test_a_finished_phase_with_a_revised_stage_is_rebuilt_across_a_halt(tmp_path
     (repo / PHASE / "01.1.json").write_text(json.dumps(one))
     broken.write_text("")
     again = {"files": {"src/one.txt": "one, again\n"}, "structured": build_report("src/one.txt")}
-    halted = drive(repo, [again, REVIEW, *PRACTICE])
+    halted = drive(repo, [again, STAGE_REVIEW, REVIEW, *PRACTICE])
     assert halted.returncode == 10, halted.stdout + halted.stderr
     assert halt(repo)[0] == "suite-failed"
     assert "built" not in read(repo, "phase.json")["record"]

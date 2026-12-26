@@ -6,7 +6,7 @@ from pd.data.records import stage_status
 from pd.rules.gate import FAILED, TRIES
 
 KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "curate",
-         "finish", "halt")
+         "finish", "halt", "stage-review")
 
 
 class State(NamedTuple):
@@ -112,8 +112,8 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
                    "outside the stage's files.")
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-_STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "commit": "build",
-         "tests": "tests", "review": "review", "fix": "fix", "curate": "curate", "finish": "finish"}
+_STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "stage-review": "build",
+         "commit": "build", "tests": "tests", "review": "review", "fix": "fix", "curate": "curate", "finish": "finish"}
 
 
 def next_action(state: State) -> Action:
@@ -359,6 +359,8 @@ def _practice_now(brief, tried, high):
 def _failed(sid, run, unchanged, why, high):
     """A stage that cannot be built on its revision: revise the phase for it on a clean tree. An unchanged answer
     halts with the reason unchanged, or with None goes on down the ladder; high findings take the practice route."""
+    if sid in run.get("saved", {}):  # its one revision is spent: back to the version that passed, never a halt
+        return Action("stage-review", sid, {"op": "restore", "run": run})
     if high:
         practiced = run.get("practiced", {}).get(sid, 0)
         listed = "\n".join(map(practice_line, high))
@@ -401,7 +403,7 @@ def _after_gate(state, last, run):
         then = _failed(sid, run, "builder-stopped", why, _high(last["attempt"])) if stopped else None
         return Action("gate", sid, {"op": "reject", "why": why, "then": then, "run": run}) if accepted else then
     if accepted:
-        return Action("commit", sid, {"run": run})
+        return Action("stage-review", sid, {"op": "review", "run": run})
     if last["code"] == 6:  # an earlier stage broke a check: the reviser reopens it, sparing this stage's ladder
         return _failed(sid, run, "revise-capped", state.stages[sid]["record"]["attempts"][-1]["why"], [])
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
@@ -424,6 +426,10 @@ def stop_why(report: dict) -> str | None:
 
 def _with_run(action, run):
     return Action(action.kind, action.stage, {**action.args, "run": run}) if "run" in action.args else action
+
+
+def _after_stage_review(state, last, run):
+    return Action("commit", last["stage"], {"run": run}) if last["verdict"] == "commit" else _stages(state, run)
 
 
 def _after_commit(state, last, run):
@@ -478,4 +484,5 @@ def _after_finish(_state, last, run):
 
 _AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
-          "tests": _after_tests, "curate": _after_curate, "finish": _after_finish}
+          "tests": _after_tests, "curate": _after_curate, "finish": _after_finish,
+          "stage-review": _after_stage_review}
