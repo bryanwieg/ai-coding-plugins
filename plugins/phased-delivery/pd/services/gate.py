@@ -9,6 +9,7 @@ from pd.data import files
 from pd.data.plan import STAGE_FILE, is_outline, is_test, load_checked, outline_schema, schema
 from pd.data.records import add_attempt, add_run, pin_revision, pinned_start, stage_status
 from pd.effects.snapshots import working_tree
+from pd.measure.similar import similar_functions
 from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.case_limit import case_refusal, phase_limit
@@ -141,7 +142,9 @@ class Gate:
         brief = _stage_of(stages, sid)["brief"]
         checks = [self._run_check(c, sid) for c in brief["checks"]]
         found = self._measured(pj, brief)
-        for line in render.measure_lines(sid, found):
+        changed = self._outside(self.git.changed_paths(), pj["record"]["preexisting"])[0]
+        alike = similar_functions(self.top, "HEAD", changed)
+        for line in render.measure_lines(sid, found) + render.similar_lines(sid, *alike):
             print(line, file=sys.stderr, flush=True)
         if commands_dir := os.environ.get("CLAUDE_BUILD_COMMANDS"):
             files.save_json(os.path.join(os.path.dirname(os.path.normpath(commands_dir)), "checks.json"),

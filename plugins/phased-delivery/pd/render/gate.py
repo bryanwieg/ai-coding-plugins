@@ -19,6 +19,13 @@ def measure_lines(stage: str, found: dict) -> list[str]:
             + [f"{label} not measured: {path}" for path in found["not_measured"]])
 
 
+def similar_lines(stage: str, pairs: list[dict], not_compared: list[str]) -> list[str]:
+    label = feed_label(f"similar-{stage}")
+    return ([f"{label} {p['file']}:{p['line']} {p['name']} resembles {p['match_file']}:{p['match_line']} "
+             f"{p['match_name']}, score {p['score']}" for p in pairs]
+            + [f"{label} not compared: {path}" for path in not_compared])
+
+
 def usage_trailers(x: dict) -> list[str]:
     return [f"Tokens: {_count(x['tokens'])}", f"Cost: {_amount(x['cost'])}", f"Tool-Calls: {_count(x['tool_calls'])}",
             f"Seconds: {_count(x.get('seconds'))}", f"Beyond-Pack: {_count(x.get('beyond_pack'))}",

@@ -65,7 +65,10 @@ record    logs an attempt and gates a build: no uncommitted path outside the
           made the change, by default fixer with --fix and builder otherwise.
 checks    runs the stage's checks like record --live, printing each command,
           its output and exit, then pd.measure's findings and unmeasured
-          paths ("[measure-<stage>-script] ..."); exit 0 when all pass and no
+          paths ("[measure-<stage>-script] ..."), then each new Python function
+          that resembles an existing one, with both places and the score, and
+          each changed code file not compared ("[similar-<stage>-script] ...",
+          which never changes the exit); exit 0 when all pass and no
           finding is high, 1 otherwise. When
           CLAUDE_BUILD_COMMANDS is set it writes checks.json beside that
           folder: the stage, the checks, the started time and the tree's
