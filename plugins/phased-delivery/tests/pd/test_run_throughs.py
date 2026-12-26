@@ -1,10 +1,12 @@
 import contextlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import time
 from unittest import mock
 
@@ -407,3 +409,59 @@ def test_a_curator_edit_that_changes_code_is_undone_and_halts_the_phase(tmp_path
     assert halt(repo) == ("curate-failed", None)
     assert (repo / "src/calc.py").read_text() == CALC
     assert commits == []
+
+
+def stage_calls(work, sid):
+    return [label for label in call_labels(work) if label.endswith(f"-{sid}")]
+
+
+def test_a_stage_review_finding_is_repaired_before_the_stage_commit(tmp_path):
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "action": "fix", "fix_paths": ["src/one.txt"], "size": None, "kind": None,
+               "level": None, "removes": []}
+    found = {"structured": {**STAGE_REVIEW["structured"], "verdict": "not-ready", "findings": [finding]}}
+    answer = {"id": "01.1:r1:0", "verdict": "fixed", "reason": "rewrote the line", "paths": []}
+    repair = {"files": {"src/one.txt": "one, fixed\n"},
+              "structured": {**build_report("src/one.txt"), "finding_answers": [answer]}}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, found, repair, BUILD_TWO, STAGE_REVIEW, REVIEW, *PRACTICE])
+    assert stage_calls(repo.parent / "work", "01.1") == ["build-01.1", "stage-review-01.1", "stage-repair-01.1"]
+    commit = read(repo, "01.1.json")["record"]["attempts"][-1]["commit"]
+    assert git(repo, "show", f"{commit}:src/one.txt") == "one, fixed\n"
+    built(result)
+
+
+def block(text, title):
+    """The indented lines under `- title:`."""
+    lines = text.splitlines()
+    rest = lines[lines.index(f"- {title}:") + 1:]
+    return list(itertools.takewhile(lambda line: line.startswith("  "), rest))
+
+
+def test_a_review_that_skips_a_renamed_look_alike_is_asked_again(tmp_path):
+    body = "(rows):\n    return sum(int(r.amount) for r in rows if r.kind == 'paid')\n"
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/calc.py").write_text("def total" + body)
+    one = STAGES["01.1"]
+    files = [{"path": p, "action": "create", "role": "the file", "lines": "under 30"}
+             for p in ("src/new.py", "src/tool.js")]
+    repo = make_repo(tmp_path, {"01.1": {**one, "brief": {**one["brief"], "files": files,
+                                                         "checks": ["test -f src/new.py"]}}})
+    output = tmp_path / "checks.txt"
+    check = f"{sys.executable} {PLUGIN}/scripts/build-check.py checks {PHASE} 01.1 --repo . 2> {output}; true"
+    build = {"files": {"src/new.py": "def paid_sum" + body, "src/tool.js": "export const one = 1;\n"},
+             "run": [check], "structured": build_report("src/new.py", "src/tool.js")}
+    answered = {"structured": {**STAGE_REVIEW["structured"],
+                               "similar": [{"id": "s1", "verdict": "different", "reason": "read"}]}}
+    new = [{"file": f["path"], "verdict": "needed", "requirement": "r", "closest_file": "src/calc.py", "finding": None}
+           for f in files]
+    reviewed = {"structured": {**REVIEW["structured"], "new_files": new}}
+    result = drive(repo, [REVISED_NOTHING, build, STAGE_REVIEW, answered, reviewed, *PRACTICE])
+    told = [line.split("] ", 1)[1] for line in output.read_text().splitlines() if line.startswith("[similar-")]
+    assert told == ["src/new.py:1 paid_sum resembles src/calc.py:1 total, score 1.0", "not compared: src/tool.js"]
+    first, *again = call_inputs(repo.parent / "work", "stage-review-01.1")
+    assert [line for line in first.splitlines() if line.startswith("- s1 ")] == [
+        "- s1 (similar): paid_sum (src/new.py:1) resembles total (src/calc.py:1), score 1.0"]
+    assert block(first, "Changed code paths not compared with existing functions") == ["  - `src/tool.js`"]
+    assert [block(sent, "The last report's problems") for sent in again] == [
+        ["  - `similar`: s1 is not answered; answer it once"]]
+    built(result)
