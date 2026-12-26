@@ -177,13 +177,15 @@ class Gate:
         paths = [p for p in _brief_files(s) + x.get("tests_outside", []) if p in now]
         if not paths and not (s["brief"].get("session_only") or stage_status(s) == "reopened"):
             raise Declined(f"no changed files for {sid}")
-        earlier = [y for y in _attempts(s) if y["fix"] == x["fix"]
-                   and y["result"] in ("failed", "stopped", "rejected") and not y["commit"]]
+        earlier = [y for y in _attempts(s) if y is not x and y["fix"] == x["fix"]
+                   and y["result"] in ("accepted", "failed", "stopped", "rejected") and not y["commit"]]
+        # only an accepted attempt has no why: the commit takes its repair instead
+        told = [{**y, "why": y["why"] or "repaired after its stage review"} for y in earlier]
         needs = self._needs(x, s, pj["record"]["start_commit"])
         lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",
                  f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
                  f"Attempt: {len(earlier) + 1}", *render.usage_trailers(x),
-                 *map(render.earlier_line, earlier), *trailers]
+                 *map(render.earlier_line, told), *trailers]
         subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
         sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines))
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
