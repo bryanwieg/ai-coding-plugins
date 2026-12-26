@@ -108,7 +108,7 @@ measurer's findings.
   | --- | --- | --- |
   | builder, stage repair, fixer, test writer | the repository, but no `preexisting` path and nothing in the plan | the attempt, or the writer's call, is rejected |
   | test reviewer | nothing | its verdicts are discarded and every test is kept |
-  | stage review | nothing | it is asked for once more; a second such call halts `review-invalid` |
+  | stage review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then it is asked for once more, and a second such call halts `review-invalid` |
   | conformance, structure review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
   | prepare, revise | the plan, but no `record` | halts `build-error` naming the paths |
   | curator | the repository, but no `preexisting` path and nothing in the plan | halts `curate-failed` |
@@ -354,9 +354,10 @@ parallel. For each:
    existing one and for each behaviour, contract and `Done when` item of the
    brief, the changed code paths not compared, the uncommitted patch and the
    stage packet. It may change nothing. A report that does not answer each
-   ID exactly once, or a call that changed something, is asked for once
-   more, told the problems; then the run halts `review-invalid`. A call at
-   its cost cap halts `review-capped`. Its findings decide the next step:
+   ID exactly once, or a call that changed a `preexisting` path or a plan
+   file, is asked for once more, told the problems; then the run halts
+   `review-invalid`. A call at its cost cap halts `review-capped`. Its
+   findings decide the next step:
    - a `question`: halt `question`;
    - a `plan-gap`, or a `fix` or `remove` that needs a file outside the
      stage: the revision below;
