@@ -57,12 +57,16 @@ def first_state(key: tuple, f: dict) -> str:
 
 def carried_findings(stages: dict) -> dict[str, dict]:
     """The rows of every stage's record.stage_review_findings by ID, in stage order."""
-    return {}
+    rows = itertools.chain.from_iterable(s.get("record", {}).get("stage_review_findings", []) for s in stages.values())
+    return {row["id"]: row for row in rows}
 
 
 def review_states(doc: dict) -> dict[int, str]:
     """Each finding's first status by its index in the review DOC, by the ruling that links it, else first_state's."""
-    return {}
+    ruled = {a["id"]: a["verdict"] for a in doc.get("stage_answers", [])}
+    by_ruling = {"unresolved": "unresolved", "fix": "open", "question": "open"}
+    return {i: by_ruling.get(ruled.get(f.get("carried_id"))) or first_state(("conformance", 1, i), f)
+            for i, f in enumerate(doc["findings"])}
 
 
 def round_entries(found: dict, old: list) -> tuple[dict, list]:

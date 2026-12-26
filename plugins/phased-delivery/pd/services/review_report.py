@@ -13,13 +13,14 @@ from pd.rules.stage_review import without_nulls
 
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint", "comment"},
                   "leftover": {"orphan", "unreferenced", "residue"}, "reuse": {"duplicate", "forbidden", "existing"}}
+DEFAULT_KINDS = {"structure": "pattern", "leftover": "residue", "reuse": "existing"}
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 
 
 def write_review(path: str, report: dict) -> None:
     """Leaves out `by`, which only the driver writes, and null optional fields."""
     findings = [{k: v for k, v in without_nulls(f).items() if k != "by"} for f in report["findings"]]
-    answers = {k: report[k] for k in ("new_files",) if k in report}
+    answers = {k: report[k] for k in ("new_files", "stage_answers") if k in report}
     save_json(path, {"findings": findings, "verdict": report["verdict"], **answers})
 
 
@@ -80,14 +81,52 @@ def new_file_problems(path: str, repo: str, files: list[str], saved: bool = Fals
 
 
 def stage_answer_problems(doc: dict, carried: dict[str, dict]) -> str:
-    """As report_problems gives them, of doc's rulings on the carried findings."""
-    return ""
+    """As report_problems gives them, of doc's rulings on the carried findings. The findings must be valid."""
+    if "stage_answers" not in doc:
+        return "/stage_answers: missing, it takes one ruling per carried finding, [] for none"
+    answers = doc["stage_answers"]
+    malformed = validate(answers, schema("review")["properties"]["stage_answers"])
+    if malformed:
+        return "; ".join(f"/stage_answers{where}: {msg}" for where, msg in malformed)
+    named = [a["id"] for a in answers]
+    linked = [a["finding"] for a in answers]
+    miscounted = [f"/stage_answers: {c} needs one ruling, has {named.count(c)}" for c in carried if named.count(c) != 1]
+    unknown = [f"/stage_answers/{i}: {c} is not a carried finding" for i, c in enumerate(named) if c not in carried]
+    shared = [f"/stage_answers/{i}: {named[i]}: finding {n} already has a carried ID"
+              for i, n in enumerate(linked) if n is not None and linked.index(n) != i]
+    checked = [(i, _link_problem(a, doc["findings"])) for i, a in enumerate(answers)]
+    return "; ".join([*miscounted, *unknown, *shared,
+                      *(f"/stage_answers/{i}: {named[i]}: {msg}" for i, msg in checked if msg)])
 
 
 def link_carried(doc: dict, carried: dict[str, dict]) -> dict:
     """doc with the carried ID on each finding a ruling links; an `unresolved` ruling with no link gets the stage's
-    finding."""
-    return {"verdict": "ready", "findings": [], "stage_answers": []}
+    finding. The rulings must have passed stage_answer_problems."""
+    findings = list(doc["findings"])
+    for ruling in doc["stage_answers"]:
+        carried_id, index = ruling["id"], ruling["finding"]
+        if index is not None:
+            asked = {"action": "question"} if ruling["verdict"] == "question" else {}
+            findings[index] = {**findings[index], "carried_id": carried_id, **asked}
+        elif ruling["verdict"] == "unresolved":
+            found = carried[carried_id]["finding"]
+            # a stage review may leave out what _practice_problems requires of these types
+            needed = {"level": "low", "kind": DEFAULT_KINDS[found["type"]]} if found["type"] in DEFAULT_KINDS else {}
+            findings.append({**needed, **found, "carried_id": carried_id})
+    return {**doc, "findings": findings}
+
+
+def _link_problem(ruling, findings):
+    verdict, index = ruling["verdict"], ruling["finding"]
+    if verdict in ("resolved", "dismissed"):
+        return "" if index is None else f"{verdict} takes a null finding"
+    if index is None:
+        return "" if verdict == "unresolved" else f"{verdict} needs the index of a finding"
+    if index >= len(findings):
+        return f"finding {index} is not in the review"
+    action, stage = findings[index]["action"], findings[index]["stage"]
+    fixable = action == "plan-gap" or action in ("fix", "remove") and stage != "phase"
+    return "" if verdict != "fix" or fixable else "fix needs a finding with action plan-gap, or fix or remove on a stage"
 
 
 def _answers(doc):
