@@ -10,7 +10,7 @@ import pytest
 
 from pd.cli import build_check
 from pd.data import files
-from pd.data.plan import SCHEMAS, SKILLS
+from pd.data.plan import schema
 
 PLUGIN = Path(__file__).resolve().parents[2]
 SCRIPTS = PLUGIN / "scripts"
@@ -97,12 +97,11 @@ def edit_brief(repo, sid, **fields):
 
 
 def strict_problems(repo):
-    phase_schema, stage_schema = (files.load_json(os.path.join(SKILLS, SCHEMAS[n])) for n in ("phase", "stage"))
     problems = []
     for pj in (repo / PLAN_DIR).glob("*/phase.json"):
         stages = sorted(p for p in pj.parent.iterdir() if STAGE_FILE.fullmatch(p.name))
-        for path, schema in [(pj, phase_schema), *[(p, stage_schema) for p in stages]]:
-            problems += [(str(path), *p) for p in files.validate(json.loads(path.read_text()), schema)]
+        for path, name in [(pj, "phase"), *[(p, "stage") for p in stages]]:
+            problems += [(str(path), *p) for p in files.validate(json.loads(path.read_text()), schema(name))]
     return problems
 
 
