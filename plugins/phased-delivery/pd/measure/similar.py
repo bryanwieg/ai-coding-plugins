@@ -70,8 +70,8 @@ def _functions(text):
 def _tokens(function):
     found = set()
     for n in ast.walk(function):
-        if isinstance(n, ast.Call) and isinstance(n.func, (ast.Name, ast.Attribute)):
-            found.add("()" + (n.func.id if isinstance(n.func, ast.Name) else n.func.attr))
+        if isinstance(n, ast.Call):
+            found.add("()" + getattr(n.func, "attr", getattr(n.func, "id", "?")))
         elif isinstance(n, ast.Attribute):
             found.add("." + n.attr)
         elif isinstance(n, ast.Constant) and isinstance(n.value, (str, int)) and n.value not in TRIVIAL:
