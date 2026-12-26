@@ -33,7 +33,8 @@ from pd.services.run_context import (Halt, claim, gated, guarded, last_line, mar
                                      plan_doc, plan_docs, plan_rel, read_stages, record_changed, say, utc)
 
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
-PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "plan": "plan_pair", "outline": "outline_pair"}
+PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "phase-review": "review_pair",
+            "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
                           "test-reviewer", "curator", "curator-check", "stage-review", "stage-repair"})

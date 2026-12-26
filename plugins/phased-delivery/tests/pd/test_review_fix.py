@@ -92,9 +92,7 @@ def make_ctx(tmp_path, monkeypatch, script):
         "items": [{"name": "line", "source": "fake", "text": t} for t in extra], "handoffs": [], "reference": []})
     monkeypatch.setattr(review_fix, "stage_pair", lambda _c, sid, brief, inputs, steps, found: {
         "tool": "claude-code", "model": f"m{min(steps['up'], 3)}", "effort": "high", "premium": False})
-    monkeypatch.setattr(review_fix, "dimensions", lambda *a: {})
-    monkeypatch.setattr(review_fix, "needs", lambda dims: dims)
-    monkeypatch.setattr(review_fix, "is_top", lambda needs: False)
+    monkeypatch.setattr(review_fix, "prepare_needs", lambda _c: {})
     return ctx, top, phase, log
 
 

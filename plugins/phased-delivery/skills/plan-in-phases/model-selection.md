@@ -189,10 +189,14 @@ the matching need; no need is capped.
   once when any finding is not `local`.
 - **`pass`**: the targeted passes and the audit, routed as a build with
   comprehension and context needs 1 and thinking 3 (step 1 high).
-- **`review`**: the phase review: the cheapest standard row rated
-  comprehension 2, context 2 and thinking 5 (step 2 high).
-- **`top`**: the premium reviser, and the review of a phase holding a stage
-  with comprehension or context 2 and thinking 3 or more:
+- **`review`**: the planning reviews of the architecture and the spec: the
+  cheapest standard row rated comprehension 2, context 2 and thinking 5
+  (step 2 high).
+- **`phase-review`**: the phase review: the cheapest standard row meeting
+  the highest of each need across the phase's stages, never below the
+  `pass` needs, else the top standard row when none does. It never takes a
+  premium row.
+- **`top`**: the premium reviser:
   the highest-rated premium row when the weekly premium budget has room,
   else the tool's top standard row. The selector reads no plan's budget, so
   the `top` row of `models.md` shows the premium row and names the top
@@ -442,7 +446,7 @@ place.
 
 ## Fixed choices
 
-- **Reviews** route by role, `review` or `top`. A review exists to catch
+- **Reviews** route by role, `review` or `phase-review`. A review exists to catch
   what the author missed, including bad assumptions; it is never routed
   below its role.
 - Never dispatch a pair below the one `route` prints without a written

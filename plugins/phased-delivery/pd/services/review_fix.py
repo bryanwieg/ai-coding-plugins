@@ -10,12 +10,10 @@ from pd.render.inputs import failed_patch_line, finding_entry, nested, previous_
 from pd.rules.gate import TRIES
 from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line, stop_why
-from pd.rules.load import needs
-from pd.rules.routing import is_top
-from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_charged, route, stage_pair
+from pd.services.calls import (call, fork_ask, keep_handoff, keep_patch, prepare_needs, record_charged, route,
+                               stage_pair)
 from pd.services.gate import Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
-from pd.services.load import by_driver, dimensions
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, new_code_files, new_file_problems,
                                        report_problems, structure_measured, unanswered, waive, write_review)
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
@@ -69,18 +67,15 @@ def _review(ctx, rnd, passes):
     return {"found": found}
 
 
-def _pass(ctx, stages, kind, rnd, standard=None):
-    """A premium call stopped at its cap reruns once on the standard review pick; standard is then the tool it ran
-    on."""
+def _pass(ctx, stages, kind, rnd):
     name = NAMES[(kind, rnd)]
     path = os.path.join(ctx.pdir, name)
     if kind == "tests" or (kind != "conformance" and rnd == 2):
         save_json(path, {"findings": [], "verdict": "ready"})
         return None
     steps = {"work": f"{phase_number(ctx)}:{kind}:{rnd}"}
-    lines, routed = (_conformance(ctx, stages, steps) if kind == "conformance"
-                     else (_practice(ctx, stages, rnd), route(ctx, "pass", {}, steps)))
-    pair = route(ctx, "review", {}, steps, held=standard) if standard else routed
+    lines, pair = (_conformance(ctx, stages, steps) if kind == "conformance"
+                   else (_practice(ctx, stages, rnd), route(ctx, "pass", {}, steps)))
     ask = {**_ask(LABELS.get(kind, name[:-5]), kind, None, lines, "review"), "file": name}
     res = _review_call(ctx, ask, pair)
     invalid = _invalid(ctx, ask, res)
@@ -94,9 +89,6 @@ def _pass(ctx, stages, kind, rnd, standard=None):
         again = _invalid(ctx, ask, res)
         if again:
             raise Halt("review-invalid", again)
-    if res["exit"] == 8 and res["pair"]["premium"] and not standard:
-        say(f"{name[:-5]}: the premium call reached its cost cap; again on the standard review pick")
-        return _pass(ctx, stages, kind, rnd, res["pair"]["tool"])
     if res["exit"] == 8:
         raise Halt("review-capped", f"the {name[:-5]} call reached its cost cap")
 
@@ -137,7 +129,6 @@ def _conformance(ctx, stages, steps):
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     named = set("+".join(s["brief"].get("kind") or "" for s in stages.values()).split("+"))
     base = phase_record(ctx)["start_commit"]
-    loads = [needs(dimensions(s["brief"], ctx.git, base, by_driver(s))) for s in stages.values()]
     tested = os.path.join(ctx.pdir, NAMES[("tests", 1)])
     failing = read_review(tested)["findings"] if os.path.isfile(tested) else []
     told = [("- Failing new tests, already findings of the tests pass; do not report them: "
@@ -146,9 +137,8 @@ def _conformance(ctx, stages, steps):
              "- Stage kinds in this phase: " + (", ".join(k for k in STAGE_KINDS if k in named) or "none"),
              f"- {suite}", *told, *changed_tests_lines(ctx, base), *nested("New code files", _new_files(ctx), str)]
     pinned = ctx.settings.get("review_pair")
-    if pinned:
-        return lines, route(ctx, "review", {}, {**steps, "pinned": pinned})
-    return lines, route(ctx, "top" if is_top(loads) else "review", {}, steps)
+    pin = {"pinned": pinned} if pinned else {}
+    return lines, route(ctx, "phase-review", prepare_needs(ctx), {**steps, **pin})
 
 
 def _practice(ctx, stages, rnd):
