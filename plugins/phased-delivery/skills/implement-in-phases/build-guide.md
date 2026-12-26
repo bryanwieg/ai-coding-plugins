@@ -376,7 +376,9 @@ parallel. For each:
    build's code is put back to `HEAD`, and the reviser is given the open
    findings as a `stage-review: stage NN.n` problem. It may change only that
    stage's `brief`. A `revised` brief that passes `plan-check.py` with nothing
-   else changed is built and reviewed again. An `escalate` for a choice the
+   else changed is built and reviewed again, before any other stage; when the
+   brief is now `session_only`, or builds on or is ordered against an
+   uncommitted stage, it restores instead. An `escalate` for a choice the
    specification leaves open halts `question`. Any other result restores,
    after what the reviser changed outside that brief is put back.
 

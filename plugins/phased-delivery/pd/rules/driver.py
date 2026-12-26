@@ -273,8 +273,11 @@ def _count(run, key, sid):
 
 def _stages(state, run, **extra):
     order = build_order(state.stages)
-    sid = next((x for x in order if stage_status(state.stages[x]) != "done"), None)
+    held = next(iter(run.get("saved", {})), None)  # under review: another stage's commit would move HEAD off its save
+    sid = held or next((x for x in order if stage_status(state.stages[x]) != "done"), None)
     chosen = _build(state, sid, run) if sid else _tests_then_review(state, run)
+    if held and chosen.kind == "halt":  # its revision left a stage the driver cannot build now
+        return Action("stage-review", held, {"op": "restore", "run": run})
     return Action(chosen.kind, chosen.stage, {**chosen.args, **extra})
 
 

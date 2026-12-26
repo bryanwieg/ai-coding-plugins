@@ -432,11 +432,15 @@ def _build(ctx, action):
 def _gate(ctx, action):
     """A try the gate fails or rejects keeps its diff for the retry."""
     sid, args = action.stage, action.args
-    res = args["call"] if args["op"] == "record" else args["run"]["try"]
     if args["op"] == "reject":
-        gated("reject", ctx.gate.reject, sid, args["why"])
+        # a repaired build and its repair are both accepted: one left behind would use up its pair on a rerun
+        for x in read_stages(ctx)[sid]["record"]["attempts"]:
+            if x["result"] == "accepted" and not x["commit"]:
+                gated("reject", ctx.gate.reject, sid, args["why"])
         say(f"stage {sid}: rejected after its checks passed: {args['why']}")
-        return {"run": _with_patch(ctx, args["run"], sid, res)}
+        res = args["run"].get("try")  # none after a restore, which calls no model
+        return {"run": _with_patch(ctx, args["run"], sid, res) if res else args["run"]}
+    res = args["call"]
     logged = record_charged(ctx, sid, res["pair"], res, res["flags"])
     code = CODES[logged["result"]]
     committable = code == 0 and not res["edited"] and (res["report"] or {}).get("result") == "done"
