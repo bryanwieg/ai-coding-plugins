@@ -68,9 +68,12 @@
         "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["index", "status"],
           "properties": {"index": {"type": "integer", "minimum": 0},
-            "status": {"enum": ["open", "fixed", "asked", "answered", "noted", "mismeasured"]},
+            "status": {"enum": ["open", "fixed", "asked", "answered", "noted", "mismeasured", "unresolved"]},
             "pass": {"enum": ["conformance", "structure", "reuse", "tests"]}, "round": {"enum": [1, 2]}}}},
         "review_restarts": {"type": "integer", "minimum": 0},
+        "review_rebuild": {"type": "object", "additionalProperties": false, "required": ["ids", "briefs"],
+          "properties": {"ids": {"type": "array", "items": {"type": "string", "pattern": "^\\d\\d\\.\\d+:r\\d+:\\d+$"}},
+            "briefs": {"type": "object", "additionalProperties": {"type": "object"}}}},
         "halt": {"type": ["object", "null"], "additionalProperties": false,
           "required": ["step", "stage", "reason", "detail", "next"],
           "properties": {

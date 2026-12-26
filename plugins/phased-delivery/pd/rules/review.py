@@ -55,6 +55,16 @@ def first_state(key: tuple, f: dict) -> str:
     return "noted" if f["action"] == "note" or late else "open"
 
 
+def carried_findings(stages: dict) -> dict[str, dict]:
+    """The rows of every stage's record.stage_review_findings by ID, in stage order."""
+    return {}
+
+
+def review_states(doc: dict) -> dict[int, str]:
+    """Each finding's first status by its index in the review DOC, by the ruling that links it, else first_state's."""
+    return {}
+
+
 def round_entries(found: dict, old: list) -> tuple[dict, list]:
     """The statuses of a round's FOUND findings, {key: status}, and the findings record with them, sorted by round,
     pass and index; OLD, the record before, keeps its statuses."""

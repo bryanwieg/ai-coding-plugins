@@ -29,7 +29,14 @@
                                              "requirement": {"type": ["string", "null"],
                                                              "description": "Free text: the requirement that needs the file, for the user to read"},
                                              "closest_file": {"type": ["string", "null"], "description": "Free text: the closest existing file's path"},
-                                             "finding": {"type": ["integer", "null"], "minimum": 0}}}}
+                                             "finding": {"type": ["integer", "null"], "minimum": 0}}}},
+    "stage_answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "verdict", "reason", "finding"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^\\d\\d\\.\\d+:r\\d+:\\d+$"},
+        "verdict": {"enum": ["resolved", "dismissed", "fix", "unresolved", "question"]},
+        "reason": {"type": "string", "description": "Free text: why the ruling holds, for the fixer, the reviser and the user to read"},
+        "finding": {"type": ["integer", "null"], "minimum": 0}}}}
   },
   "kinds": {
     "build": {"type": "object", "additionalProperties": false,
@@ -103,6 +110,7 @@
                     "properties": {"verdict": {"enum": ["ready", "not-ready"]},
                                    "findings": {"$ref": "#/definitions/findings"},
                                    "new_files": {"$ref": "#/definitions/new_files"},
+                                   "stage_answers": {"$ref": "#/definitions/stage_answers"},
                                    "handoff": {"$ref": "#/definitions/handoff"},
                                    "process": {"$ref": "#/definitions/process"}}},
     "structure": {"type": "object", "additionalProperties": false,

@@ -79,6 +79,17 @@ def new_file_problems(path: str, repo: str, files: list[str], saved: bool = Fals
     return "; ".join([*miscounted, *unlisted, *(f"/new_files/{i}: {named[i]}: {msg}" for i, msg in checked if msg)])
 
 
+def stage_answer_problems(doc: dict, carried: dict[str, dict]) -> str:
+    """As report_problems gives them, of doc's rulings on the carried findings."""
+    return ""
+
+
+def link_carried(doc: dict, carried: dict[str, dict]) -> dict:
+    """doc with the carried ID on each finding a ruling links; an `unresolved` ruling with no link gets the stage's
+    finding."""
+    return {"verdict": "ready", "findings": [], "stage_answers": []}
+
+
 def _answers(doc):
     given = doc.get("new_files")
     return given if isinstance(given, list) else []
