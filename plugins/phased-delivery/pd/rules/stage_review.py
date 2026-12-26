@@ -1,12 +1,32 @@
+import collections
+
+
 def review_items(brief: dict, pairs: list[dict]) -> list[dict]:
     """{id, kind, evidence} per pair of similar_functions and per brief item; kind is similar, behaviour, contract or
     done_when. An id is letters then a number (`^[a-z]+[0-9]+$`), the same on every call for one brief and pair list."""
-    return []
+    behaviours = [f"given {b['given']}; when {b['when']}; then {b['then']}" for b in brief["behaviour"]]
+    provided = [f"the stage provides {c['name']}: {c['shape']}" for c in brief["provides"]]
+    used = [f"the stage uses {name}" for name in brief["uses"]]
+    return [*_rows("s", "similar", [_pair(p) for p in pairs]), *_rows("b", "behaviour", behaviours),
+            *_rows("c", "contract", provided + used), *_rows("d", "done_when", brief["done_when"])]
+
+
+def _rows(letter, kind, texts):
+    return [{"id": f"{letter}{n}", "kind": kind, "evidence": evidence} for n, evidence in enumerate(texts, 1)]
+
+
+def _pair(p):
+    return (f"{p['name']} ({p['file']}:{p['line']}) resembles {p['match_name']} "
+            f"({p['match_file']}:{p['match_line']}), score {p['score']}")
 
 
 def answer_problems(answers: list[dict], ids: list[str]) -> list[str]:
     """One line per id missing from answers, repeated in them or not in ids; empty when every id has one answer."""
-    return []
+    counts = collections.Counter(a["id"] for a in answers)
+    unanswered = [f"{i} is not answered; answer it once" for i in ids if not counts[i]]
+    repeated = [f"{i} is answered more than once; answer it once" for i, n in counts.items() if n > 1 and i in ids]
+    unlisted = [f"{i} is not listed; remove its answer" for i in counts if i not in ids]
+    return unanswered + repeated + unlisted
 
 
 def review_step(found: dict[str, dict], files: list[str], revised: bool) -> tuple[str, list[str]]:
