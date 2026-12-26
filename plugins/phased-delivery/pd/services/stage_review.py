@@ -99,9 +99,11 @@ def _store(ctx, sid, rows, brief):
 
 
 def _revised(ctx, sid, saved):
-    """Whether the stage's one revision can be built, its code then back at HEAD; if not, what it changed of the plan
-    outside the stage's brief is put back."""
+    """Whether the stage's one revision can be built; if not, what it changed of the plan outside the stage's brief is
+    put back. Either way the stage's code is left at HEAD."""
     gated("reject", _reject, ctx, sid, "its stage review findings need a revision")
+    restore(ctx)  # the plan check refuses a brief that creates a file already in the tree
+    mark_left(ctx)
     own = f"{os.path.basename(ctx.pdir)}/{sid}.json"
     listed = "\n".join(map(_row_line, saved[sid].rows))
     before = gated("plan files", _plan_files, ctx)
@@ -113,9 +115,7 @@ def _revised(ctx, sid, saved):
     usable = report.get("result") == "revised" and edited and not outside and not plan_check(ctx)
     if res:
         keep_handoff(ctx, res, not usable)
-    if usable:
-        restore(ctx)
-    else:
+    if not usable:
         _put_back(ctx, saved[sid].baseline, outside)
     if report.get("result") == "escalate" and report.get("open_choice"):
         raise Halt("question", f"{(report['reason'] or {}).get('why')}\n{listed}")
