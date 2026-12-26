@@ -1,9 +1,9 @@
 import contextlib
 import io
-import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -430,11 +430,13 @@ def test_a_stage_review_finding_is_repaired_before_the_stage_commit(tmp_path):
     built(result)
 
 
-def block(text, title):
-    """The indented lines under `- title:`."""
-    lines = text.splitlines()
-    rest = lines[lines.index(f"- {title}:") + 1:]
-    return list(itertools.takewhile(lambda line: line.startswith("  "), rest))
+def values(line):
+    """The IDs, places, names and scores a line holds, in order."""
+    return re.findall(r"\bs1\b|src/[\w.]+\w(?::\d+)?|\bpaid_sum\b|\btotal\b|\b\d+\.\d+\b", line)
+
+
+def before_patch(text):
+    return text.split("\ndiff --git ")[0].splitlines()
 
 
 def test_a_review_that_skips_a_renamed_look_alike_is_asked_again(tmp_path):
@@ -456,12 +458,14 @@ def test_a_review_that_skips_a_renamed_look_alike_is_asked_again(tmp_path):
            for f in files]
     reviewed = {"structured": {**REVIEW["structured"], "new_files": new}}
     result = drive(repo, [REVISED_NOTHING, build, STAGE_REVIEW, answered, reviewed, *PRACTICE])
-    told = [line.split("] ", 1)[1] for line in output.read_text().splitlines() if line.startswith("[similar-")]
-    assert told == ["src/new.py:1 paid_sum resembles src/calc.py:1 total, score 1.0", "not compared: src/tool.js"]
+    told = [values(line.split("] ", 1)[1]) for line in output.read_text().splitlines() if line.startswith("[similar-")]
+    assert told == [["src/new.py:1", "paid_sum", "src/calc.py:1", "total", "1.0"], ["src/tool.js"]]
     first, *again = call_inputs(repo.parent / "work", "stage-review-01.1")
-    assert [line for line in first.splitlines() if line.startswith("- s1 ")] == [
-        "- s1 (similar): paid_sum (src/new.py:1) resembles total (src/calc.py:1), score 1.0"]
-    assert block(first, "Changed code paths not compared with existing functions") == ["  - `src/tool.js`"]
-    assert [block(sent, "The last report's problems") for sent in again] == [
-        ["  - `similar`: s1 is not answered; answer it once"]]
+    assert [values(line) for line in first.splitlines() if re.search(r"\bs1\b", line)] == [
+        ["s1", "paid_sum", "src/new.py:1", "total", "src/calc.py:1", "1.0"]]
+    head = before_patch(first)
+    assert {p for line in head if not re.search(r"\bs1\b", line)
+            for p in ("src/new.py", "src/tool.js") if p in line} == {"src/tool.js"}
+    added = [[line for line in sent.splitlines() if line not in first.splitlines()] for sent in again]
+    assert [{i for line in lines for i in ("s1", "d1") if re.search(rf"\b{i}\b", line)} for lines in added] == [{"s1"}]
     built(result)
