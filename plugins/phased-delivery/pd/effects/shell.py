@@ -200,6 +200,7 @@ class _Parser:
         self.folder = folder
         self.list_folder = folder
         self.stack = []
+        self.brace_list_folders = []
         self.before = ''
         # `before` still reports a pipe into a group on the group's first command.
         self.piped = False
@@ -283,7 +284,14 @@ class _Parser:
             self.before = ';'
             if self.stack:
                 self.folder, self.list_folder = self.stack.pop()
-        elif op not in ('{', '}'):
+        elif op == '{':
+            self.brace_list_folders.append(self.list_folder)
+            self.list_folder = self.folder
+        elif op == '}':
+            if self.brace_list_folders:
+                self.before = ';'
+                self.list_folder = self.brace_list_folders.pop()
+        else:
             self.before = {'|&': '|', '\n': ';'}.get(op, op)
             if op == '&':
                 self.folder = self.list_folder
