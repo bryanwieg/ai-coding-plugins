@@ -19,7 +19,7 @@ from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.rules.load import needs
 from pd.rules.split import choice_line, moved_line, run_tool
-from pd.rules.tiers import highest
+from pd.rules.tiers import fits_phase_review, highest, pinned_row
 from pd.data.plan import call_schema
 from pd.render.call_report import report_text
 from pd.render.feed import feed_label
@@ -430,19 +430,30 @@ def premium_pair(ctx) -> dict | None:
 def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> dict:
     """Choose the call's tool and route it, keeping the original request for rerouting; steps["work"] is required."""
     routed_role = rules.ROUTED_AS.get(role, role)
-    pin = steps.get("pinned")
-    configured = pin if steps.get("pin_from", "build.json") == "build.json" else None
+    taken = _phase_steps(ctx, needs, steps) if routed_role == "phase-review" else steps
+    pin = taken.get("pinned")
+    configured = pin if taken.get("pin_from", "build.json") == "build.json" else None
     preference = _preference(ctx, routed_role, configured)
     try:
-        tool, split = choose_tool(ctx, routed_role, configured, held, steps["work"])
+        tool, split = choose_tool(ctx, routed_role, configured, held, taken["work"])
     finally:
         claim(ctx)  # the user may have edited during a wait, and a restore to HEAD may come before the next call
     pin_on = preference[1] if configured else held
-    routed_steps = steps
+    routed_steps = taken
     if pin and tool != pin_on:
-        routed_steps = {k: v for k, v in steps.items() if k not in ("pinned", "pin_from")}
+        routed_steps = {k: v for k, v in taken.items() if k not in ("pinned", "pin_from")}
     pair = gated("route", ctx.routing.route, routed_role, needs, routed_steps, tool)
     return {**pair, "asked": {"role": role, "needs": needs, "steps": steps}, "split": split, "preference": preference}
+
+
+def _phase_steps(ctx, needs, steps):
+    """steps without a pin the phase review would not take, so it cannot steer the tool choice. A pin no tool offers
+    stays, to be refused."""
+    pin, rows = steps.get("pinned"), tool_rows(ctx)
+    tool = pin_tool(rows, pin)
+    if tool is None or fits_phase_review(pinned_row(rows[tool], pin, "review_pair"), needs):
+        return steps
+    return {k: v for k, v in steps.items() if k != "pinned"}
 
 
 def _preference(ctx, role, pin):

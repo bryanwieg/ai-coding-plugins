@@ -139,11 +139,15 @@ def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
     return pinned_row(rows, request["pinned"], "review_pair"), f"review: {_pin_why(request, 'review_pair')}"
 
 
+def fits_phase_review(row: dict, needs: dict) -> bool:
+    return not row["premium"] and meets(row, highest([needs, PASS_NEEDS]))
+
+
 def phase_review(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
     del fast
     if "pinned" in request:
         pin = pinned_row(rows, request["pinned"], "review_pair")
-        if not pin["premium"] and meets(pin, needs):
+        if fits_phase_review(pin, needs):
             return pin, f"phase-review: {_pin_why(request, 'review_pair')}"
     pick = _cheapest(rows, needs)
     return pick, f"phase-review: standard row for the phase's needs, {pick_name(pick)}"
