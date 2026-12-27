@@ -10,11 +10,10 @@ from typing import NamedTuple
 
 from pd.data.files import json_object
 from pd.effects.commands import blocks
-from pd.effects.shell import Command, Word, parse_commands
+from pd.effects.shell import Command, Word, parse_commands, shell_script_index
 from pd.effects.system import Git, Runner
 
 RUNS = (["go", "test"], ["npm", "test"], ["yarn", "test"], ["pnpm", "test"], ["cargo", "test"])
-SHELLS = ("sh", "bash", "dash", "ksh", "zsh")
 SEARCHES = ("rg", "grep", "git grep")
 ENDS = ("0123456789n:c:qv", "lines= bytes= quiet silent verbose")
 MATCHES = ("ignore-case line-number word-regexp line-regexp invert-match fixed-strings with-filename no-filename "
@@ -164,13 +163,12 @@ def _bash_spans(top, command, result):
 
 
 def unwrapped(command: str) -> str:
-    """command without the `<shell> -lc` or `<shell> -c` wrapper it runs in."""
     try:
         words = shlex.split(command)
     except ValueError:
         return command
-    wrapped = len(words) == 3 and words[1] in ("-lc", "-c") and os.path.basename(words[0]) in SHELLS
-    return words[2] if wrapped else command
+    script = shell_script_index(words)
+    return words[script] if script is not None and script == len(words) - 1 else command
 
 
 def _unquoted(part: re.Match) -> str:
