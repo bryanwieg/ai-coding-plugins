@@ -18,6 +18,7 @@ from pd.rules.small_brief import driver_brief, is_small
 from pd.rules.split import run_tool
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, reroute,
                                route, stage_pair)
+from pd.services.carried import clear_rebuild, recover_rebuild
 from pd.services.curate import curate_step
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs, conventions_line
@@ -92,6 +93,8 @@ def _carry(ctx, action):
         restore(ctx)
         mark_left(ctx)
     try:
+        if action.kind == "review":
+            clear_rebuild(ctx)
         found = STEPS.get(action.kind, carry)(ctx, action)
         mark_left(ctx)
     except Halt as h:
@@ -489,4 +492,4 @@ def _save_halt(ctx, halt, render=True):
 
 
 STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,
-         "tests": test_step, "curate": curate_step, "stage-review": _stage_review}
+         "tests": test_step, "curate": curate_step, "stage-review": _stage_review, "recover-rebuild": recover_rebuild}

@@ -3,11 +3,13 @@ import os
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import STAGE_FILE
-from pd.data.records import set_findings
+from pd.data.records import in_review_rebuild, set_findings, settle_stage, stage_status
 from pd.rules import review
+from pd.rules.driver import build_order
 from pd.rules.stage_review import authored
 from pd.services.calls import call, keep_handoff, record_charged
-from pd.services.run_context import Halt, gated, phase_record, plan_check, plan_doc, plan_docs, say
+from pd.services.run_context import (Halt, claim, gated, phase_record, plan_check, plan_doc, plan_docs, read_stages,
+                                     restore, say)
 
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
@@ -16,9 +18,9 @@ NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.
 UNSETTLED = ("fix-failed", "plan-gap", "practice-unresolved", "revise-failed")
 
 
-def is_carried(ctx, key: tuple) -> bool:
-    """Whether the finding at key, (pass, round, index), was carried over from a stage."""
-    return "carried_id" in load_json(os.path.join(ctx.pdir, NAMES[key[:2]]))["findings"][key[2]]
+def carried_id(ctx, key: tuple) -> str | None:
+    """The stage finding's ID, if any, for the phase finding at (pass, round, index)."""
+    return load_json(os.path.join(ctx.pdir, NAMES[key[:2]]))["findings"][key[2]].get("carried_id")
 
 
 def mark(ctx, keys: list[tuple], status: str) -> None:
@@ -35,14 +37,14 @@ def save_findings(ctx, entries: list[dict]) -> None:
 def settle_failed(ctx, keys: list[tuple], reason: str, open_choice: bool) -> list[tuple]:
     """Records `unresolved` for the carried findings of keys, each (pass, round, index); returns the keys left to the
     usual path: other findings, open choices and outside failures."""
-    settled = [] if open_choice or reason not in UNSETTLED else [k for k in keys if is_carried(ctx, k)]
+    settled = [] if open_choice or reason not in UNSETTLED else [k for k in keys if carried_id(ctx, k) is not None]
     if settled:
         mark(ctx, settled, "unresolved")
         say(f"review: {', '.join(f'{p} {i}' for p, _, i in settled)} unresolved: {reason}")
     return [k for k in keys if k not in settled]
 
 
-def revise_carried(ctx, ask: dict, pair: dict) -> None:
+def revise_carried(ctx, ask: dict, pair: dict, keys: list[tuple]) -> None:
     """Halt revise-failed unless the revision stands; question on an open choice, build-error on a failed process. A
     rejected revision is undone before the call is recorded, as nothing is recorded in a plan that fails its checks."""
     before = gated("plan files", plan_docs, ctx.plan_dir)
@@ -60,6 +62,21 @@ def revise_carried(ctx, ask: dict, pair: dict) -> None:
         raise Halt("question", f"{(report['reason'] or {}).get('why')}\n{ask['extra'][0]}")
     if not stands:
         raise Halt("revise-failed", "the revision of a carried finding does not stand")
+    _remember_rebuild(ctx, before, keys)
+
+
+def _remember_rebuild(ctx, before, keys):
+    stages = read_stages(ctx)
+    old = {sid: before.get(os.path.join(ctx.pdir, f"{sid}.json")) for sid in stages}
+    briefs = {sid: s["brief"] for sid, s in old.items() if s and s["record"].get("commit")
+              and s["brief"]["revision"] < stages[sid]["brief"]["revision"]}
+    added = [sid for sid, s in old.items() if s is None]
+    if not briefs and not added:
+        return
+    rebuild = {"ids": [carried_id(ctx, k) for k in keys], "briefs": briefs, "added": added}
+    path = os.path.join(ctx.pdir, "phase.json")
+    doc = load_json(path)
+    save_json(path, {**doc, "record": {**doc["record"], "review_rebuild": rebuild}})
 
 
 def _authored(docs):
@@ -92,4 +109,59 @@ def _with_record_of(old, now):
 def restore_committed(ctx, sid: str, brief: dict) -> None:
     """Commits stage sid's committed code with brief at a new revision, gated with no model call; Halt if the gate
     fails."""
-    raise NotImplementedError
+    gated("restore committed code", restore, ctx)
+    path = os.path.join(ctx.pdir, f"{sid}.json")
+    stage = load_json(path)
+    rec = stage["record"]
+    build = next(x for x in reversed(rec["attempts"]) if x["commit"] == rec["commit"])
+    kept = {**brief, "revision": max(brief["revision"], stage["brief"]["revision"])}
+    save_json(path, settle_stage(stage, rec.get("stage_review_findings", []), kept))
+    pair = {**{k: build[k] for k in ("tool", "model", "effort")}, "premium": False, "cap_usd": None}
+    say(f"stage {sid}: back to its committed version")
+    logged = record_charged(ctx, sid, pair, {"exit": 0, "tokens": 0, "cost": 0, "seconds": None, "started": None},
+                            {"fix": True, "role": "builder", "origin": "recheck"})
+    if logged["result"] != "accepted":
+        raise Halt("build-error", f"the committed version of stage {sid} failed its gate again: {logged['why']}")
+    gated("restore committed code", restore, ctx)
+    sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
+    say(f"stage {sid}: committed {sha}")
+
+
+def recover_rebuild(ctx, action) -> dict:
+    claim(ctx)
+    record = phase_record(ctx)
+    rebuild = record["review_rebuild"]
+    if why := action.args["why"]:
+        _note_rebuild_failure(ctx, rebuild["ids"], why)
+    stages = read_stages(ctx)
+    for sid in build_order(stages):
+        stage = stages[sid]
+        if not in_review_rebuild(record, sid) or stage_status(stage) == "done":
+            continue
+        try:
+            if sid in rebuild["briefs"]:
+                restore_committed(ctx, sid, rebuild["briefs"][sid])
+            elif not stage["record"].get("commit"):
+                gated("drop the added stage", os.remove, os.path.join(ctx.pdir, f"{sid}.json"))
+        except Halt as h:
+            raise h.at("build", sid)
+    gated("restore committed code", restore, ctx)
+    clear_rebuild(ctx)
+    return {}
+
+
+def _note_rebuild_failure(ctx, ids, why):
+    note = f"\nPhase review rebuild failed: {why}"
+    for sid, stage in read_stages(ctx).items():
+        rows = stage["record"].get("stage_review_findings", [])
+        updated = [{**r, "tried": r["tried"] + note} if r["id"] in ids and not r["tried"].endswith(note) else r
+                   for r in rows]
+        if rows != updated:
+            save_json(os.path.join(ctx.pdir, f"{sid}.json"), settle_stage(stage, updated, None))
+
+
+def clear_rebuild(ctx) -> None:
+    path = os.path.join(ctx.pdir, "phase.json")
+    doc = load_json(path)
+    if "review_rebuild" in doc["record"]:
+        save_json(path, {**doc, "record": {k: v for k, v in doc["record"].items() if k != "review_rebuild"}})

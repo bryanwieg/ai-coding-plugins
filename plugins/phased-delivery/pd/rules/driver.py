@@ -2,11 +2,11 @@ import re
 from typing import NamedTuple
 
 from pd.data.plan import is_outline
-from pd.data.records import stage_status
+from pd.data.records import in_review_rebuild, rebuild_failure, stage_status
 from pd.rules.gate import FAILED, TRIES
 
 KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "curate",
-         "finish", "halt", "stage-review")
+         "finish", "halt", "stage-review", "recover-rebuild")
 
 
 class State(NamedTuple):
@@ -112,8 +112,8 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
                    "outside the stage's files.")
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-_STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "stage-review": "build",
-         "commit": "build", "tests": "tests", "review": "review", "fix": "fix", "curate": "curate", "finish": "finish"}
+_STEP = {**dict.fromkeys(("build", "gate", "commit", "stage-review", "recover-rebuild"), "build"), "brief": "prepare",
+         **{k: k for k in ("prepare", "tests", "review", "fix", "curate", "finish")}}
 
 
 def next_action(state: State) -> Action:
@@ -126,7 +126,12 @@ def next_action(state: State) -> Action:
     if last is None:  # a rerun means the session has handled the halt; resuming reads the records only
         return Action("prepare", None, {"step": "start", "clear_halt": bool(state.phase["record"].get("halt")),
                                         "run": {}})
-    return _AFTER[last["kind"]](state, last, last.get("run", {}))
+    action = _AFTER[last["kind"]](state, last, last.get("run", {}))
+    failed = action.kind == "revise" or action.args.get("reason") in ("practice-unresolved", "revise-capped")
+    if failed and in_review_rebuild(state.phase["record"], action.stage):
+        why = action.args.get("listed") or action.args.get("why") or action.args["detail"]
+        return Action("recover-rebuild", action.stage, {"why": why, "run": action.args.get("run", {})})
+    return action
 
 
 def call_verdict(exit: int, stalls: int, background: bool, refused: dict | None) -> str:
@@ -334,6 +339,9 @@ def _high(attempt):
 
 def _build(state, sid, run):
     stage = state.stages[sid]
+    why = None if sid in run.get("saved", {}) else rebuild_failure(state.phase["record"], sid, stage)
+    if why == "" or (why is not None and not stage["brief"].get("session_only")):
+        return Action("recover-rebuild", sid, {"why": why, "run": run})
     dep = _uncommitted(state.stages, sid)
     if dep:
         return _halt("dependency", f"stage {sid} builds on {dep}, which is not committed", "build", sid)
@@ -488,4 +496,4 @@ def _after_finish(_state, last, run):
 _AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
           "tests": _after_tests, "curate": _after_curate, "finish": _after_finish,
-          "stage-review": _after_stage_review}
+          "stage-review": _after_stage_review, "recover-rebuild": _after_commit}

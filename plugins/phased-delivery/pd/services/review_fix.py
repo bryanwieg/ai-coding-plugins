@@ -11,7 +11,7 @@ from pd.rules import review
 from pd.rules.driver import NO_RESULT, PRACTICE_CAUSES, finding_line, stop_why
 from pd.services.calls import (call, fork_ask, keep_handoff, keep_patch, prepare_needs, record_charged, route,
                                stage_pair)
-from pd.services.carried import NAMES, is_carried, mark, revise_carried, save_findings, settle_failed
+from pd.services.carried import NAMES, carried_id, mark, revise_carried, save_findings, settle_failed
 from pd.services.gate import Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, new_code_files, new_file_problems,
@@ -395,8 +395,8 @@ def _unfixed(ctx, sid, keys, lines, named=None):
     listed = "\n".join(lines)
     say(f"stage {sid}: revising for its measured findings")
     ask, pair = _revision(ctx, sid, listed)
-    if is_carried(ctx, keys[0]):
-        revise_carried(ctx, ask, pair)
+    if carried_id(ctx, keys[0]) is not None:
+        revise_carried(ctx, ask, pair, keys)
         word, confirmed = "revised", None
     else:
         word, confirmed = _revise(ctx, (ask, pair), listed)

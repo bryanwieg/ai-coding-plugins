@@ -67,5 +67,26 @@ def stage_status(stage: dict) -> str:
     return "reopened" if stage["brief"]["revision"] > built else "done"
 
 
+def in_review_rebuild(record: dict, sid: str | None) -> bool:
+    rebuild = record.get("review_rebuild", {})
+    return sid in rebuild.get("briefs", {}) or sid in rebuild.get("added", [])
+
+
+def rebuild_failure(record: dict, sid: str, stage: dict) -> str | None:
+    """None to keep building, empty to resume recovery, or the failure to record before recovery."""
+    attempts = stage["record"].get("attempts", [])
+    if not attempts or not in_review_rebuild(record, sid):
+        return None
+    brief, last = stage["brief"], attempts[-1]
+    if last["revision"] != brief["revision"]:
+        return None
+    kept = record["review_rebuild"]["briefs"].get(sid)
+    if last.get("origin") == "recheck" and kept and brief == {**kept, "revision": brief["revision"]}:
+        return ""
+    if last["result"] in ("stopped", "blocked"):
+        return last["why"] or last["result"]
+    return None
+
+
 def _with_record(doc, **fields):
     return {**doc, "record": {**doc["record"], **fields}}

@@ -73,7 +73,8 @@
         "review_restarts": {"type": "integer", "minimum": 0},
         "review_rebuild": {"type": "object", "additionalProperties": false, "required": ["ids", "briefs"],
           "properties": {"ids": {"type": "array", "items": {"type": "string", "pattern": "^\\d\\d\\.\\d+:r\\d+:\\d+$"}},
-            "briefs": {"type": "object", "additionalProperties": {"type": "object"}}}},
+            "briefs": {"type": "object", "additionalProperties": {"type": "object"}},
+            "added": {"type": "array", "items": {"type": "string", "pattern": "^\\d\\d\\.\\d+$"}}}},
         "halt": {"type": ["object", "null"], "additionalProperties": false,
           "required": ["step", "stage", "reason", "detail", "next"],
           "properties": {
