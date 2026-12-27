@@ -449,7 +449,10 @@ def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> 
 def _phase_steps(ctx, needs, steps):
     """steps without a pin the phase review would not take, so it cannot steer the tool choice. A pin no tool offers
     stays, to be refused."""
-    pin, rows = steps.get("pinned"), tool_rows(ctx)
+    pin = steps.get("pinned")
+    if pin is None:
+        return steps
+    rows = tool_rows(ctx)
     tool = pin_tool(rows, pin)
     if tool is None or fits_phase_review(pinned_row(rows[tool], pin, "review_pair"), needs):
         return steps
