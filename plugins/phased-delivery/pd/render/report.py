@@ -14,7 +14,7 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
     # commit also marks the same fix's earlier failed attempts, whose edits were undone
     fixed = itertools.chain.from_iterable(_tests_outside(sid, x) for sid, x in _attempts(stages)
                                           if x["result"] == "accepted" and x.get("commit"))
-    called = [*(x for _, x in _attempts(stages)), *rec.get("runs", [])]
+    called = [*_model_attempts(stages), *rec.get("runs", [])]
     prep = ((prepared(rec.get("runs", [])) and "run") or (halt and halt["step"] == "prepare" and "not run (halted)")
             or "skipped (nothing unresolved)")
     return ["Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
@@ -25,7 +25,7 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
 
 
 def builds_line(stages: dict) -> str:
-    return _tool_counts("Builds", [x for _, x in _attempts(stages)])
+    return _tool_counts("Builds", _model_attempts(stages))
 
 
 def calls_line(entries: list[dict]) -> str:
@@ -35,6 +35,11 @@ def calls_line(entries: list[dict]) -> str:
 def _tool_counts(title, entries):
     tools = collections.Counter(map(run_tool, entries))
     return f"{title}: claude-code {tools['claude-code']}, codex {tools['codex']}"
+
+
+def is_call(attempt: dict) -> bool:
+    """A recheck gates a restored version with no model call."""
+    return attempt.get("origin") != "recheck"
 
 
 def outcome_lines(rec: dict) -> list[str]:
@@ -81,13 +86,14 @@ def halted_line(halt: dict) -> str:
 def time_line(rec: dict, stages: dict) -> str:
     """'Time: builds 3m 2s, ...' summed from the records; an entry recorded without times counts as unknown."""
     attempts = [x for _, x in _attempts(stages)]
+    modelled = _model_attempts(stages)
     runs = rec.get("runs", [])
     # (step, entries, seconds key); an attempt timed by its call without check_seconds ran no checks
-    steps = [("builds", [x for x in attempts if not x["fix"]], "seconds"),
-             ("fixes", [x for x in attempts if x["fix"]], "seconds"),
+    steps = [("builds", [x for x in modelled if not x["fix"]], "seconds"),
+             ("fixes", [x for x in modelled if x["fix"]], "seconds"),
              ("checks", [x for x in attempts if "check_seconds" in x or "seconds" not in x], "check_seconds"),
              ("suite", rec.get("suite", []), "seconds"),
-             *((w, [x for x in runs if x["stage"] == w], "seconds") for w in ("prepare", "revise", "review"))]
+             *((w, [x for x in runs if x["stage"] == w], "seconds") for w in ("prepare", "revise", "stage-review", "review"))]
     parts = [_step_time(name, entries, key) for name, entries, key in steps if entries]
     timed = [x for x in attempts + runs if "model_seconds" in x and "output_tokens" in x]
     if timed:  # the model's own time, out of the calls' wall time above
@@ -98,7 +104,7 @@ def time_line(rec: dict, stages: dict) -> str:
 
 def reads_line(rec: dict, stages: dict) -> str:
     """'Reads: N lines beyond the pack, M test runs in K calls' summed from the attempts and runs recorded with them."""
-    entries = [x for _, x in _attempts(stages)] + rec.get("runs", [])
+    entries = _model_attempts(stages) + rec.get("runs", [])
     if not entries:
         return "Reads: none"
     known = [x for x in entries if "beyond_pack" in x and "test_runs" in x]
@@ -116,6 +122,10 @@ def _step_time(name, entries, key):
 
 def _tests_outside(sid, attempt):
     return [f"{sid}: {p}" for p in attempt.get("tests_outside", [])]
+
+
+def _model_attempts(stages):
+    return [x for _, x in _attempts(stages) if is_call(x)]
 
 
 def _attempts(stages):

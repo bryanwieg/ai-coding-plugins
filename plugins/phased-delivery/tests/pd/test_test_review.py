@@ -4,8 +4,8 @@ from conftest import refused_for_usage
 from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
 from pd.render.assess import record_sections
-from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, TABLE, built, build_report, call_inputs, call_labels, drive, make_repo,
-                               read, stage)
+from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, STAGE_REVIEW, TABLE, built, build_report, call_inputs,
+                               call_labels, drive, make_repo, read, stage)
 
 NEW = "tests/test_new.py"
 BODY = "def test_a():\n    assert 1 == 1\n    assert 4 == 4\n\n\ndef test_b():\n    assert 2 == 2\n"
@@ -35,7 +35,7 @@ def test_reviewer_removes_and_cuts_reach_the_commit(tmp_path):
     tests = [written("test_a", "assert 1 == 1", "assert 4 == 4"), written("test_b", "assert 2 == 2")]
     reviewed = {"structured": {"tests": [verdict("test_b", "remove"),
                                          verdict("test_a", "cut", ["assert 4 == 4"])], "process": None}}
-    steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, {**writer_step(BODY, *tests[:1]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}, *HAPPY[3:]]
+    steps = [*HAPPY[:5], writer_step(BODY, *tests), reviewed, {**writer_step(BODY, *tests[:1]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}, *HAPPY[5:]]
     built(drive(repo, steps))
     assert (repo / NEW).read_text() == CUT
     assert read(repo, "phase.json")["record"]["tests"]["reviewer"]["verdicts"] == {"keep": 0, "cut": 1, "remove": 1}
@@ -52,7 +52,7 @@ def test_removed_tests_stay_removed_when_the_writers_resumed_call_moves(tmp_path
     reviewed = {"structured": {"tests": [verdict("test_b", "remove"),
                                          verdict("test_a", "cut", ["assert 4 == 4"])], "process": None}}
     cut = {**writer_step(BODY, *tests[:1]), "files": {}, "run": ["sed -i '/assert 4 == 4/d' tests/test_new.py"]}
-    steps = [*HAPPY[:3], writer_step(BODY, *tests), reviewed, refused_for_usage(), cut, *HAPPY[3:]]
+    steps = [*HAPPY[:5], writer_step(BODY, *tests), reviewed, refused_for_usage(), cut, *HAPPY[5:]]
     built(drive(repo, steps, table=table))
     assert (repo / NEW).read_text() == CUT
 
@@ -64,7 +64,7 @@ def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path)
     repo = make_repo(tmp_path, plan=plan, more={"build.json": {**BUILD, "linters": linters}})
     writer = writer_step("def test_a():\n    assert 1 == 1\n", written("test_a", "assert 1 == 1"))
     reviewed = {"structured": {"tests": [verdict("test_a", "keep")], "process": None}}
-    drive(repo, [*HAPPY[:3], writer, reviewed, {**writer, "files": {}}, *HAPPY[3:]])
+    drive(repo, [*HAPPY[:5], writer, reviewed, {**writer, "files": {}}, *HAPPY[5:]])
     sent = call_inputs(tmp_path / "work", "test-writer")[1].splitlines()
     assert [x for x in sent if x.startswith("- tests/")] == ["- tests/test_new.py:2: E1 bad"]
     found = read(repo, "review-tests.json")["findings"]
@@ -73,7 +73,7 @@ def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path)
 
 # the review of required_repo's phase, which adds the code file src/one.py
 NEEDED = {"file": "src/one.py", "verdict": "needed", "requirement": "O1", "closest_file": "src/base.txt", "finding": None}
-ANSWERED = [{"structured": {**HAPPY[3]["structured"], "new_files": [NEEDED]}}, *HAPPY[4:]]
+ANSWERED = {"structured": {**HAPPY[5]["structured"], "new_files": [NEEDED]}}
 REQUIRED = "import src.one\n\n\ndef test_req():\n    assert src.one.X == 1\n"
 
 
@@ -93,7 +93,7 @@ def required_repo(tmp_path):
     one = {"files": {"src/one.py": "X = 1\n"}, "structured": build_report("src/one.py")}
     req = {"files": {"tests/test_req.py": REQUIRED},
            "structured": build_report("tests/test_req.py")}
-    return repo, [HAPPY[0], one, req]
+    return repo, [HAPPY[0], one, STAGE_REVIEW, req, STAGE_REVIEW]
 
 
 def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_path):
@@ -102,7 +102,7 @@ def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_pa
     test["outcomes"] = ["O2"]
     writer = writer_step("def test_a():\n    assert 1 == 1\n", test)
     reviewed = {"structured": {"tests": [verdict("test_a", "keep")], "process": None}}
-    built(drive(repo, [*steps, writer, reviewed, *ANSWERED]))
+    built(drive(repo, [*steps, writer, reviewed, ANSWERED]))
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer"]
     for label in ("test-writer", "test-reviewer"):
@@ -143,7 +143,7 @@ def test_writer_changing_a_tests_stage_file_is_undone(tmp_path):
     test["outcomes"] = ["O2"]
     writer = writer_step("def test_a():\n    assert 1 == 1\n", test)
     writer["files"]["tests/test_req.py"] = REQUIRED + "\n\ndef test_more():\n    assert src.one.X\n"
-    built(drive(repo, [*steps, writer, *ANSWERED]))
+    built(drive(repo, [*steps, writer, ANSWERED]))
     assert read(repo, "phase.json")["record"]["tests"]["writer"]["rejected"] == (
         "it changed a tests stage's test file: tests/test_req.py")
     assert (repo / "tests/test_req.py").read_text() == REQUIRED
@@ -158,7 +158,7 @@ def test_review_that_changes_the_plan_is_rejected(tmp_path):
     tests = [written("test_a", "assert 1 == 1", "assert 4 == 4"), written("test_b", "assert 2 == 2")]
     reviewed = {"files": {"docs/plan/spec.md": "overwritten\n"},
                 "structured": {"tests": [verdict("test_b", "remove")], "process": None}}
-    result = drive(repo, [*HAPPY[:3], writer_step(BODY, *tests), reviewed, *HAPPY[3:]])
+    result = drive(repo, [*HAPPY[:5], writer_step(BODY, *tests), reviewed, *HAPPY[5:]])
     built(result)
     assert spec.read_bytes() == before
     assert "docs/plan/spec.md" in result.stdout + result.stderr

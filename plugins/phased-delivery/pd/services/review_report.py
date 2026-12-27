@@ -9,18 +9,18 @@ from pd.data.settings import load_settings
 from pd.effects.system import Git
 from pd.rules.gate import scope
 from pd.rules.load import is_code
+from pd.rules.stage_review import without_nulls
 
-OPTIONAL = ("size", "kind", "level")  # null in a report, absent in a review file
 PRACTICE_KINDS = {"structure": {"limit", "growth", "split", "dense", "boundary", "pattern", "lint", "comment"},
                   "leftover": {"orphan", "unreferenced", "residue"}, "reuse": {"duplicate", "forbidden", "existing"}}
+DEFAULT_KINDS = {"structure": "pattern", "leftover": "residue", "reuse": "existing"}
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 
 
 def write_review(path: str, report: dict) -> None:
     """Leaves out `by`, which only the driver writes, and null optional fields."""
-    findings = [{k: v for k, v in f.items() if k != "by" and not (k in OPTIONAL and v is None)}
-                for f in report["findings"]]
-    answers = {k: report[k] for k in ("new_files",) if k in report}
+    findings = [{k: v for k, v in without_nulls(f).items() if k != "by"} for f in report["findings"]]
+    answers = {k: report[k] for k in ("new_files", "stage_answers") if k in report}
     save_json(path, {"findings": findings, "verdict": report["verdict"], **answers})
 
 
@@ -80,6 +80,54 @@ def new_file_problems(path: str, repo: str, files: list[str], saved: bool = Fals
     return "; ".join([*miscounted, *unlisted, *(f"/new_files/{i}: {named[i]}: {msg}" for i, msg in checked if msg)])
 
 
+def stage_answer_problems(doc: dict, carried: dict[str, dict]) -> str:
+    """Validate findings first because rulings can index into them."""
+    if "stage_answers" not in doc:
+        return "/stage_answers: missing, it takes one ruling per carried finding, [] for none"
+    answers = doc["stage_answers"]
+    malformed = validate(answers, schema("review")["properties"]["stage_answers"])
+    if malformed:
+        return "; ".join(f"/stage_answers{where}: {msg}" for where, msg in malformed)
+    named = [a["id"] for a in answers]
+    linked = [a["finding"] for a in answers]
+    miscounted = [f"/stage_answers: {c} needs one ruling, has {named.count(c)}" for c in carried if named.count(c) != 1]
+    unknown = [f"/stage_answers/{i}: {c} is not a carried finding" for i, c in enumerate(named) if c not in carried]
+    shared = [f"/stage_answers/{i}: {named[i]}: finding {n} already has a carried ID"
+              for i, n in enumerate(linked) if n is not None and linked.index(n) != i]
+    checked = [(i, _link_problem(a, doc["findings"])) for i, a in enumerate(answers)]
+    return "; ".join([*miscounted, *unknown, *shared,
+                      *(f"/stage_answers/{i}: {named[i]}: {msg}" for i, msg in checked if msg)])
+
+
+def link_carried(doc: dict, carried: dict[str, dict]) -> dict:
+    """Call once on a validated report. Reapplying an unlinked unresolved ruling appends a duplicate."""
+    findings = list(doc["findings"])
+    for ruling in doc["stage_answers"]:
+        carried_id, index = ruling["id"], ruling["finding"]
+        if index is not None:
+            asked = {"action": "question"} if ruling["verdict"] == "question" else {}
+            findings[index] = {**findings[index], "carried_id": carried_id, **asked}
+        elif ruling["verdict"] == "unresolved":
+            found = carried[carried_id]["finding"]
+            # a stage review may leave out what _practice_problems requires of these types
+            needed = {"level": "low", "kind": DEFAULT_KINDS[found["type"]]} if found["type"] in DEFAULT_KINDS else {}
+            findings.append({**needed, **found, "carried_id": carried_id})
+    return {**doc, "findings": findings}
+
+
+def _link_problem(ruling, findings):
+    verdict, index = ruling["verdict"], ruling["finding"]
+    if verdict in ("resolved", "dismissed"):
+        return "" if index is None else f"{verdict} takes a null finding"
+    if index is None:
+        return "" if verdict == "unresolved" else f"{verdict} needs the index of a finding"
+    if index >= len(findings):
+        return f"finding {index} is not in the review"
+    action, stage = findings[index]["action"], findings[index]["stage"]
+    fixable = action == "plan-gap" or action in ("fix", "remove") and stage != "phase"
+    return "" if verdict != "fix" or fixable else "fix needs a finding with action plan-gap, or fix or remove on a stage"
+
+
 def _answers(doc):
     given = doc.get("new_files")
     return given if isinstance(given, list) else []
@@ -115,8 +163,7 @@ def _other_file(repo, file, closest):
 
 
 def structure_measured(ctx, stages: dict, rec: dict, plan_rel: str) -> tuple[list[dict], list[str]]:
-    """(findings of the structure pass's kinds, paths not measured). rec is the phase's record; its preexisting files
-    and those under plan_rel are left out."""
+    """Return structural findings and unmeasured paths, excluding preexisting edits and the plan directory."""
     inside = plan_rel + "/"
     briefs = [s["brief"] for s in stages.values()]
     files = itertools.chain.from_iterable(b["files"] for b in briefs)

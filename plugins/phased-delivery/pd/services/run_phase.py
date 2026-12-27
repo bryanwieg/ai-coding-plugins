@@ -18,6 +18,7 @@ from pd.rules.small_brief import driver_brief, is_small
 from pd.rules.split import run_tool
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, reroute,
                                route, stage_pair)
+from pd.services.carried import clear_rebuild, recover_rebuild
 from pd.services.curate import curate_step
 from pd.services.gate import Refused
 from pd.services.inputs import call_inputs, conventions_line
@@ -27,6 +28,7 @@ from pd.services.plan_check import draft_items, listed_items
 from pd.services.review_fix import NAMES, carry, revise, shelve
 from pd.services.run_context import (Halt, changed, claim, gated, last_line, mark_left, phase_number, phase_record,
                                      plan_check, read_stages, restore, say, utc)
+from pd.services.stage_review import review_stage
 from pd.services.stats import work_report
 
 # a module import: planner_call imports this module's load_json, so a name import here would be circular
@@ -70,8 +72,16 @@ def _loop(ctx):
         phase = {} if halted else load_json(os.path.join(ctx.pdir, "phase.json"))
         action = next_action(State(phase, {} if halted else read_stages(ctx), last, ctx.settings, utc(ctx.clock.now())))
         if action.kind == "halt" or action.args.get("step") == "report":
+            _close_saved(last)
             return _end(ctx, action)
         last = {"kind": action.kind, "stage": action.stage, **action.args, **_carry(ctx, action)}
+
+
+def _close_saved(last):
+    """A stage review that raised already closed its own saved baseline."""
+    if last and not (last.get("halt") and last["kind"] == "stage-review"):
+        for version in last.get("run", {}).get("saved", {}).values():
+            version.baseline.close()
 
 
 def _carry(ctx, action):
@@ -83,6 +93,8 @@ def _carry(ctx, action):
         restore(ctx)
         mark_left(ctx)
     try:
+        if action.kind == "review":
+            clear_rebuild(ctx)
         found = STEPS.get(action.kind, carry)(ctx, action)
         mark_left(ctx)
     except Halt as h:
@@ -423,11 +435,15 @@ def _build(ctx, action):
 def _gate(ctx, action):
     """A try the gate fails or rejects keeps its diff for the retry."""
     sid, args = action.stage, action.args
-    res = args["call"] if args["op"] == "record" else args["run"]["try"]
     if args["op"] == "reject":
-        gated("reject", ctx.gate.reject, sid, args["why"])
+        # a repaired build and its repair are both accepted: one left behind would use up its pair on a rerun
+        for x in read_stages(ctx)[sid]["record"]["attempts"]:
+            if x["result"] == "accepted" and not x["commit"]:
+                gated("reject", ctx.gate.reject, sid, args["why"])
         say(f"stage {sid}: rejected after its checks passed: {args['why']}")
-        return {"run": _with_patch(ctx, args["run"], sid, res)}
+        res = args["run"].get("try")  # none after a restore, which calls no model
+        return {"run": _with_patch(ctx, args["run"], sid, res) if res else args["run"]}
+    res = args["call"]
     logged = record_charged(ctx, sid, res["pair"], res, res["flags"])
     code = CODES[logged["result"]]
     committable = code == 0 and not res["edited"] and (res["report"] or {}).get("result") == "done"
@@ -439,17 +455,26 @@ def _gate(ctx, action):
 
 def _commit(ctx, action):
     """{} or {refused: why not}; a changed brief halts."""
-    sid, tried = action.stage, action.args["run"]["try"]
+    sid, tried = action.stage, action.args["run"].get("try")
     try:
         sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
     except Halt as h:
         if h.reason == "brief-changed":
             raise
-        keep_handoff(ctx, tried, True)
+        if tried:
+            keep_handoff(ctx, tried, True)
         return {"refused": last_line(str(h.__cause__))}
-    keep_handoff(ctx, tried)
+    if tried:
+        keep_handoff(ctx, tried)
     say(f"stage {sid}: committed {sha}")
     return {}
+
+
+def _stage_review(ctx, action):
+    found = review_stage(ctx, action)
+    if action.args["op"] == "restore":  # run["try"] is the rebuild's, not of the code to commit
+        found["run"].pop("try", None)
+    return found
 
 
 def _with_patch(ctx, run, sid, res):
@@ -467,4 +492,4 @@ def _save_halt(ctx, halt, render=True):
 
 
 STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,
-         "tests": test_step, "curate": curate_step}
+         "tests": test_step, "curate": curate_step, "stage-review": _stage_review, "recover-rebuild": recover_rebuild}

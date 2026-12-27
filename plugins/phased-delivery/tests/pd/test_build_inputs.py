@@ -81,14 +81,16 @@ def test_one_build_try_reads_the_repository_once(tmp_path):
 ])
 def test_structure_review_lists_the_decisions_of_its_phase(tmp_path, monkeypatch, phases, expected):
     pdir = tmp_path / "01-demo"
+    pdir.mkdir()
+    (pdir / "phase.md").write_text("")
     (tmp_path / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-demo"}]}))
     decisions = [{"id": "D1", "text": "first", "reason": "why one", "phases": phases[0]},
                  {"id": "D2", "text": "second", "reason": "why two", "phases": phases[1]}]
     monkeypatch.setattr(inputs, "read_plan", lambda _dir: SimpleNamespace(plan={"decisions": decisions}))
-    monkeypatch.setattr(inputs, "phase_record", lambda _ctx: {"start_commit": "HEAD"})
+    monkeypatch.setattr(inputs, "phase_record", lambda _ctx: {"start_commit": "HEAD", "preexisting": []})
     monkeypatch.setattr(inputs, "_conventions", lambda _ctx: ("conventions", "x", []))
     monkeypatch.setattr(inputs, "_phase_pack", lambda _ctx, _skip: "")
     ctx = SimpleNamespace(pdir=str(pdir), plan_dir=str(tmp_path), instructions="- Project: none")
-    items, _ = inputs._review(ctx, "structure", [])
+    items, _ = inputs._review(ctx, None, [])
     lines = [i["text"].strip() for i in items if i["name"] == "decisions"]
     assert lines[1:] == expected

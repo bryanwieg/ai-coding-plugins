@@ -19,9 +19,9 @@ each offered tool's picks. How both are written is in
 The choice is made among the tools that are not out (next section), in this
 order:
 
-1. The preferred tool: the tool of the row a build.json pin names
-   (`stage_pairs`, `review_pair`, `plan_pair` or `outline_pair`), else, for
-   builds and fixes, `build_tool`.
+1. The tool of an eligible `build.json` pin
+   (`stage_pairs`, `review_pair`, `plan_pair` or `outline_pair`), or
+   `build_tool` for unpinned builds and fixes.
 2. The tool the exchange already uses. An exchange is the calls that
    continue one session, such as a stage's builds and fixes.
 3. The tool with the lower figure: the higher of percent used minus percent

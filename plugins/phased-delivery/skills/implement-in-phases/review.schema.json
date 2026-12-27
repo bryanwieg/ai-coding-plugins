@@ -25,6 +25,7 @@
                             "residue", "duplicate", "forbidden", "existing", "lint", "comment"]},
           "level": {"enum": ["low", "medium", "high"]},
           "by": {"enum": ["driver"]},
+          "carried_id": {"type": "string", "pattern": "^\\d\\d\\.\\d+:r\\d+:\\d+$"},
           "waived": {"type": "object", "additionalProperties": false, "required": ["decision", "why"],
                      "properties": {"decision": {"type": "string", "pattern": "^D\\d+$"},
                                     "why": {"type": "string", "description": "Free text: the stopped fixer's why"}}}
@@ -43,6 +44,13 @@
                   "closest_file": {"type": ["string", "null"], "description": "Free text: the closest existing file's path"},
                   "finding": {"type": ["integer", "null"], "minimum": 0}}}
     },
+    "stage_answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+      "required": ["id", "verdict", "reason", "finding"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^\\d\\d\\.\\d+:r\\d+:\\d+$"},
+        "verdict": {"enum": ["resolved", "dismissed", "fix", "unresolved", "question"]},
+        "reason": {"type": "string", "description": "Free text: why the ruling holds, for the fixer, the reviser and the user to read"},
+        "finding": {"type": ["integer", "null"], "minimum": 0}}}},
     "verdict": {"enum": ["ready", "not-ready"]}
   }
 }

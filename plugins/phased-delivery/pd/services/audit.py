@@ -62,9 +62,7 @@ def _ranked(findings: list[dict]) -> list[dict]:
 
 
 def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[str]]:
-    """Per hotspot, the lines of its structure pass, run in one temporary copy of top's listed files, a git repository;
-    once no tool is left and none has a time it returns at, or the copy cannot be captured or put back after a pass, the
-    lines of the hotspots left say so."""
+    """Review hotspots in a temporary copy. If a halt prevents further review, report the remaining hotspots as skipped."""
     with tempfile.TemporaryDirectory(prefix="audit-") as tmp:
         copy = os.path.join(tmp, "repo")
         git(tmp, "init", "-q", copy)  # codex exec refuses a folder outside a git repository
@@ -104,7 +102,7 @@ def _reviewed(ctx, spot: dict) -> CallResult:
     while True:
         folder = call_folder(ctx.work, KIND)
         os.makedirs(folder)
-        result, _ = undone(ctx, partial(ctx.models.call, KIND, _pass_inputs(spot), None, pair, folder, call_limits()))
+        result, _ = undone(ctx, partial(ctx.models.call, KIND, _audit_inputs(spot), None, pair, folder, call_limits()))
         refusal = tool_refusal(pair["tool"], result.exit, folder)
         if refusal is None:
             return result
@@ -117,8 +115,8 @@ def _copied(top: str, copy: str) -> None:
         shutil.copy2(os.path.join(top, p), os.path.join(copy, p))
 
 
-def _pass_inputs(spot: dict) -> list[str]:
-    return [f"- Audit hotspot: `{spot['file']}:{spot['line']}` {spot['name']}", "- Round: 1",
+def _audit_inputs(spot: dict) -> list[str]:
+    return [f"- Audit hotspot: `{spot['file']}:{spot['line']}` {spot['name']}",
             "- Measured findings:", *("  " + finding_line(x) for x in spot["findings"])]
 
 

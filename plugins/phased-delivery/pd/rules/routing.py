@@ -1,17 +1,18 @@
 import math
 
-from pd.rules.tiers import week_left
+from pd.rules.tiers import PASS_NEEDS, highest, week_left
 
-ROLES = ("build", "fix", "review", "top", "pass", "prepare", "brief", "revise", "plan", "outline", "test-writer",
-         "test-reviewer", "curator", "curator-check")
+ROLES = ("build", "fix", "review", "phase-review", "top", "pass", "prepare", "brief", "revise", "plan", "outline",
+         "test-writer", "test-reviewer", "curator", "curator-check")
 ROUTED_AS = {"fix": "build"}
-NEEDS_ROLES = ("build", "prepare", "brief", "revise", "plan", "outline")
+NEEDS_ROLES = ("build", "phase-review", "prepare", "brief", "revise", "plan", "outline")
 NO_NEEDS = {"comprehension": 0, "context": 0, "thinking": 0}
-CAP_TOKENS = {"pass": 400000, "review": 1000000, "top": 1000000, "plan": 1000000, "outline": 1000000,
-              "test-writer": 1000000, "test-reviewer": 1000000, "curator": 1000000, "curator-check": 1000000}
+CAP_TOKENS = {"pass": 400000, "review": 1000000, "phase-review": 1000000, "top": 1000000, "plan": 1000000,
+              "outline": 1000000, "test-writer": 1000000, "test-reviewer": 1000000, "curator": 1000000, "curator-check": 1000000}
 BUILD_CAP = (150000, 1500000)
 TOKENS_PER_PROMPT = 15  # 95th percentile of build tokens per prompt token and change size was 12.9
 MIN_CAP_USD = 0.25
+TOP_UP_USD = 0.30
 STEP_KEYS = ("up", "down", "prompt_tokens", "change_lines")
 
 WEEK_PERCENT = 50.0  # the plugin's own Fable calls may take at most half the week, as its record estimates them
@@ -24,18 +25,12 @@ START_RATES = {"percent_per_usd": 0.10, "fable_weight": 1.4}
 
 
 def request(role: str, needs: dict, steps: dict, premium_cap: float) -> dict:
-    """The route request for role (one of ROLES): the needs of its load (None for review, top and pass), steps up
-    or down the ladder with the prompt tokens and change lines, the row steps pin ("model effort", build.json's review_pair), and the premium dollar cap from the
-    weekly Fable record."""
     routed = ROUTED_AS.get(role, role)
+    if routed == "phase-review":
+        needs = highest([needs, PASS_NEEDS])
     return {"role": routed, "needs": needs if routed in NEEDS_ROLES else None,
             **{k: steps.get(k, 0) for k in STEP_KEYS}, **{k: steps[k] for k in ("pinned", "pin_from") if k in steps},
             "premium_cap_usd": premium_cap}
-
-
-def is_top(needs):
-    """Whether a phase whose stages have these needs takes the top review instead of the standard one."""
-    return any(max(n["comprehension"], n["context"]) == 2 and n["thinking"] >= 3 for n in needs)
 
 
 def build_cap(request):

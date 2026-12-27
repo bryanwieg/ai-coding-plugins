@@ -37,6 +37,15 @@ def set_findings(phase: dict, entries: list[dict]) -> dict:
     return {**phase, "record": {**phase["record"], "findings": entries}}
 
 
+def settle_stage(stage: dict, rows: list[dict], brief: dict | None) -> dict:
+    """A restored brief gets a revision above every pin so it can pass the gate again."""
+    settled = _with_record(stage, stage_review_findings=rows)
+    if brief is None:
+        return settled
+    revision = max([brief["revision"], *map(int, stage["record"].get("revisions", {}))]) + 1
+    return {**settled, "brief": {**brief, "revision": revision}}
+
+
 def brief_hash(brief: dict) -> str:
     return hashlib.sha256(json.dumps(brief, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -55,6 +64,27 @@ def stage_status(stage: dict) -> str:
         return "in progress" if attempts else "planned"
     built = max((a["revision"] for a in attempts if a["commit"] == rec["commit"]), default=stage["brief"]["revision"])
     return "reopened" if stage["brief"]["revision"] > built else "done"
+
+
+def in_review_rebuild(record: dict, sid: str | None) -> bool:
+    rebuild = record.get("review_rebuild", {})
+    return sid in rebuild.get("briefs", {}) or sid in rebuild.get("added", [])
+
+
+def rebuild_failure(record: dict, sid: str, stage: dict) -> str | None:
+    """None to keep building, empty to resume recovery, or the failure to record before recovery."""
+    attempts = stage["record"].get("attempts", [])
+    if not attempts or not in_review_rebuild(record, sid):
+        return None
+    brief, last = stage["brief"], attempts[-1]
+    if last["revision"] != brief["revision"]:
+        return None
+    kept = record["review_rebuild"]["briefs"].get(sid)
+    if last.get("origin") == "recheck" and kept and brief == {**kept, "revision": brief["revision"]}:
+        return ""
+    if last["result"] in ("stopped", "blocked"):
+        return last["why"] or last["result"]
+    return None
 
 
 def _with_record(doc, **fields):

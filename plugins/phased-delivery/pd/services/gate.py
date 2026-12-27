@@ -9,11 +9,13 @@ from pd.data import files
 from pd.data.plan import STAGE_FILE, is_outline, is_test, load_checked, outline_schema, schema
 from pd.data.records import add_attempt, add_run, pin_revision, pinned_start, stage_status
 from pd.effects.snapshots import working_tree
+from pd.measure.similar import similar_functions
 from pd.render import gate as render
 from pd.rules import gate as rules
 from pd.rules.case_limit import case_refusal, phase_limit
 from pd.rules.load import needs, needs_arg
 from pd.rules.plan import is_curator_phase
+from pd.rules.review import carried_findings, unruled
 from pd.rules.stage_checks import problem, revision_problems
 from pd.services.branch_cases import open_charges
 from pd.services.case_count import count_cases
@@ -22,9 +24,9 @@ from pd.services.plan_check import LAYERED, render_plan
 from pd.services.review_report import review_problems
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved",
-        "curator", "curator-check")  # logged in phase.json for spend only
+        "curator", "curator-check", "stage-review")
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
-                   "routed", "session", "split")
+                   "routed", "session", "split", "origin")
 TAIL = 20  # output lines kept of a failing check, for the next try
 TICK = 60.0  # seconds a check's output may be silent before its reader looks again
 REVIEW_FILES = ("review.json", "review-structure.json", "review-r2.json", "review-structure-r2.json",
@@ -106,13 +108,14 @@ class Gate:
         pj, stages = self._started()
         base = {"n": 0, "fix": a.fix, "tool": a.tool, "model": a.model, "effort": a.effort, "exit": a.exit_code,
                 "tokens": a.tokens, "cost": a.cost, "cap": a.cap, "tool_calls": a.tool_calls, "premium": a.premium,
-                "why": "", "commit": "", **{k: getattr(a, k) for k in OPTIONAL_FIELDS if getattr(a, k) is not None}}
+                "why": "", "commit": "", **{k: getattr(a, k, None) for k in OPTIONAL_FIELDS if getattr(a, k, None) is not None}}
         if a.stage in RUNS:
             run = {"stage": a.stage, **base, "result": a.stage, "why": a.why or ""}
             self._save_phase(add_run(pj, run))
             return {"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [], "measured": []}
         s = pin_revision(_buildable(stages, a))
-        uncommitted = (_brief_files(x) for x in stages.values() if not x["record"].get("commit"))
+        uncommitted = (_brief_files(x) for x in stages.values()  # Stage repairs cannot borrow paths from later stages.
+                       if not x["record"].get("commit") and getattr(a, "origin", None) != "stage-repair")
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         changed = self.git.changed_paths()
         outside, tests_outside = self._outside(changed, allowed, a.fix, a.fix_tests)
@@ -141,7 +144,9 @@ class Gate:
         brief = _stage_of(stages, sid)["brief"]
         checks = [self._run_check(c, sid) for c in brief["checks"]]
         found = self._measured(pj, brief)
-        for line in render.measure_lines(sid, found):
+        changed = self._outside(self.git.changed_paths(), pj["record"]["preexisting"])[0]
+        alike = similar_functions(self.top, "HEAD", changed)
+        for line in render.measure_lines(sid, found) + render.similar_lines(sid, *alike):
             print(line, file=sys.stderr, flush=True)
         if commands_dir := os.environ.get("CLAUDE_BUILD_COMMANDS"):
             files.save_json(os.path.join(os.path.dirname(os.path.normpath(commands_dir)), "checks.json"),
@@ -174,13 +179,14 @@ class Gate:
         paths = [p for p in _brief_files(s) + x.get("tests_outside", []) if p in now]
         if not paths and not (s["brief"].get("session_only") or stage_status(s) == "reopened"):
             raise Declined(f"no changed files for {sid}")
-        earlier = [y for y in _attempts(s) if y["fix"] == x["fix"]
-                   and y["result"] in ("failed", "stopped", "rejected") and not y["commit"]]
+        earlier = [y for y in _attempts(s) if y is not x and y["fix"] == x["fix"]
+                   and y["result"] in ("accepted", "failed", "stopped", "rejected") and not y["commit"]]
+        told = [{**y, "why": y["why"] or "repaired after its stage review"} for y in earlier]
         needs = self._needs(x, s, pj["record"]["start_commit"])
         lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",
                  f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
                  f"Attempt: {len(earlier) + 1}", *render.usage_trailers(x),
-                 *map(render.earlier_line, earlier), *trailers]
+                 *map(render.earlier_line, told), *trailers]
         subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
         sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines))
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
@@ -223,6 +229,9 @@ class Gate:
     def _built(self, pj, stages):
         present = [n for n in REVIEW_FILES if n == "review.json" or os.path.isfile(os.path.join(self.pdir, n))]
         problems = list(itertools.chain.from_iterable(review_problems(os.path.join(self.pdir, n)) for n in present))
+        if not problems:
+            missing = unruled(files.load_json(os.path.join(self.pdir, "review.json")), carried_findings(stages))
+            problems = [{"file": "review.json", "where": i, "msg": "the carried finding has no ruling"} for i in missing]
         states = {sid: stage_status(s) for sid, s in stages.items()}
         unbuilt = [{"file": f"{sid}.json", "where": sid,
                     "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}

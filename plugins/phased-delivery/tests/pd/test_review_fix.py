@@ -78,12 +78,12 @@ def make_ctx(tmp_path, monkeypatch, script):
         out = edit(top, phase)
         log.calls.append((ask, pair["model"], folder))
         if ask["what"] == "review":
-            return {"exit": 0, "report": out, "edited": False, "protected": [], "stderr": "", "folder": str(folder), "result": result, "pair": pair,
+            return {"exit": 0, "process_exit": 0, "report": out, "edited": False, "protected": [], "stderr": "", "folder": str(folder), "result": result, "pair": pair,
                     **(more[0] if more else {})}
         report = {"result": result if label == "revise" else "done", "level": None, "reason": None, "handoff": [label],
                   **(more[0] if more else {})}
         (folder / "report.json").write_text(json.dumps(report))
-        return {"exit": 0, "report": report, "edited": False, "protected": [], "stderr": "", "folder": str(folder), "result": result, "pair": pair}
+        return {"exit": 0, "process_exit": 0, "report": report, "edited": False, "protected": [], "stderr": "", "folder": str(folder), "result": result, "pair": pair}
 
     monkeypatch.setattr(review_fix, "call", call)
     monkeypatch.setattr(review_fix, "record_charged",
@@ -92,14 +92,13 @@ def make_ctx(tmp_path, monkeypatch, script):
         "items": [{"name": "line", "source": "fake", "text": t} for t in extra], "handoffs": [], "reference": []})
     monkeypatch.setattr(review_fix, "stage_pair", lambda _c, sid, brief, inputs, steps, found: {
         "tool": "claude-code", "model": f"m{min(steps['up'], 3)}", "effort": "high", "premium": False})
-    monkeypatch.setattr(review_fix, "dimensions", lambda *a: {})
-    monkeypatch.setattr(review_fix, "needs", lambda dims: dims)
-    monkeypatch.setattr(review_fix, "is_top", lambda needs: False)
+    monkeypatch.setattr(review_fix, "prepare_needs", lambda _c: {})
     return ctx, top, phase, log
 
 
 def reports(*found):
-    return lambda _top, _phase: {"findings": list(found), "verdict": "not-ready", "handoff": [], "process": None}
+    return lambda _top, _phase: {"findings": list(found), "verdict": "not-ready", "stage_answers": [], "handoff": [],
+                                 "process": None}
 
 
 def nothing(_top, _phase):
@@ -112,24 +111,21 @@ def test_driver_test_note_kept_across_review_and_shelve(tmp_path, monkeypatch):
             "level": "medium", "by": "driver", "fix_paths": [], "evidence": "the fix removed the test test_b"}
     other = finding("01.2", "b.py", 5)
 
-    def review(name, *found):
-        (phase / name).write_text(json.dumps({"findings": list(found), "verdict": "not-ready"}))
-        return review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": [name[7:-5] or "conformance"]}))
+    def review(*found):
+        (phase / "review.json").write_text(json.dumps({"findings": list(found), "verdict": "not-ready"}))
+        return review_fix.carry(ctx, Action("review", None, {}))
 
     def conformance():
         return json.loads((phase / "review.json").read_text())["findings"]
 
-    # the driver's note passes the by check of a conformance file; any other `by` entry still halts
-    review("review.json", other, note)
     with pytest.raises(review_fix.Halt) as halted:
-        review("review-structure.json", finding("01.2", "b.py", 5, type="structure", kind="pattern", level="low",
-                                                by="driver"))
+        review(finding("01.2", "b.py", 5, type="structure", kind="pattern", level="low", by="driver"))
     assert halted.value.reason == "review-invalid"
-    (phase / "review-structure.json").unlink()
+    review(other, note)
     # a rebuild shelves every pass; a second one must not double the note
     for found, index in (([other], 1), ([], 0)):
-        review_fix.shelve(ctx, ["conformance", "structure"])
-        review("review.json", *found)
+        review_fix.shelve(ctx, ["conformance", "tests"])
+        review(*found)
         assert conformance() == [*found, note]
         entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
         assert {"index": index, "status": "noted", "pass": "conformance", "round": 1} in entries
@@ -149,18 +145,17 @@ def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
     needs = {"needs": "b.py, c.py", "paths": ["b.py", "c.py"], "why": "they hold it"}
     split = [finding("01.1", f"{n}.py", 1, fix_paths=[]) for n in "bc"]
     script = [("review", "done", reports(*split)),
-              ("code-reviewer", "done", reports()),
               ("fix-01.1", "failed", nothing, {"reason": needs}),
               ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs}),
               ("fix-01.2", "accepted", nothing),
               ("fix-01.3", "accepted", nothing)]
     ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
-    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+    found = review_fix.carry(ctx, Action("review", None, {}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"found": found}))
     # a done try's reason paths do not move it: it is tried again; a stopped one's move each finding to its owner
-    assert [(a["label"], model) for a, model, _ in log.calls[2:]] == [
+    assert [(a["label"], model) for a, model, _ in log.calls[1:]] == [
         ("fix-01.1", "m0"), ("fix-01.1", "m0"), ("fix-01.2", "m0"), ("fix-01.3", "m0")]
-    told = ["".join(a["extra"]) for a, _m, _f in log.calls[4:]]
+    told = ["".join(a["extra"]) for a, _m, _f in log.calls[3:]]
     assert [("b.py:1" in text, "c.py:1" in text) for text in told] == [(True, False), (False, True)]
     entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
     assert [x["status"] for x in entries] == ["fixed", "fixed"]
@@ -168,24 +163,23 @@ def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
 
 
 def test_fix_takes_three_tries_on_its_pick_before_one_step_up(tmp_path, monkeypatch):
-    script = [("review", "done", reports(finding("01.1", "a.py", 1))), ("code-reviewer", "done", reports()),
+    script = [("review", "done", reports(finding("01.1", "a.py", 1))),
               *[("fix-01.1", "failed", nothing)] * 3, ("fix-01.1", "accepted", nothing)]
     ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
-    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
-    assert [model for _a, model, _ in log.calls[2:]] == ["m0", "m0", "m0", "m1"]
+    found = review_fix.carry(ctx, Action("review", None, {}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"found": found}))
+    assert [model for _a, model, _ in log.calls[1:]] == ["m0", "m0", "m0", "m1"]
 
 
 def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
     needs_c = {"needs": "c.py", "paths": ["c.py"], "why": "c.py holds it"}
     script = [("review", "done", reports(finding("01.1", "a.py", 1, fix_paths=["b.py"]))),
-              ("code-reviewer", "done", reports()),
               ("fix-01.2", "accepted", nothing, {"result": "stopped", "reason": needs_c}),
               ("revise", "revised", nothing)]
     ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
-    review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
-    assert [a["label"] for a, _model, _folder in log.calls[2:]] == ["fix-01.2", "revise"]
+    found = review_fix.carry(ctx, Action("review", None, {}))["found"]
+    review_fix.carry(ctx, Action("fix", None, {"found": found}))
+    assert [a["label"] for a, _model, _folder in log.calls[1:]] == ["fix-01.2", "revise"]
 
 
 def built(phase, sid, model, folder, tool="claude-code"):
@@ -235,19 +229,18 @@ def test_stopped_fix_naming_a_phase_decision_is_noted_only_when_the_reviser_conf
     stopped = {"result": "stopped", "reason": {"needs": "n", "paths": [], "why": "D3 excludes the split",
                                                "decision": named}}
     script = [("review", "done", reports(finding("01.1", "a.py", 1))),
-              ("code-reviewer", "done", reports()),
               ("fix-01.1", "accepted", nothing, stopped),
               ("revise", "unchanged", nothing, {"decision_confirmed": confirmed})]
     ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, script)
     decisions = [{"id": "D3", "text": "t", "phases": ["01"]}, {"id": "D4", "text": "t", "phases": ["02"]}]
     monkeypatch.setattr(review_fix, "read_plan", lambda _dir: SimpleNamespace(plan={"decisions": decisions}))
-    found = review_fix.carry(ctx, Action("review", None, {"round": 1, "passes": ["conformance", "structure"]}))["found"]
+    found = review_fix.carry(ctx, Action("review", None, {}))["found"]
     if halts:
         with pytest.raises(review_fix.Halt) as halted:
-            review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+            review_fix.carry(ctx, Action("fix", None, {"found": found}))
         assert halted.value.reason == "practice-unresolved"
     else:
-        review_fix.carry(ctx, Action("fix", None, {"round": 1, "found": found}))
+        review_fix.carry(ctx, Action("fix", None, {"found": found}))
         entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
         assert [e["status"] for e in entries] == ["noted"]
     waived = [f.get("waived") for f in json.loads((phase / "review.json").read_text())["findings"]]

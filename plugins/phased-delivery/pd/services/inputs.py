@@ -6,9 +6,9 @@ from pd.data.files import load_json
 from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
 from pd.rules.case_limit import phase_limit
-from pd.rules.driver import PASSES
 from pd.rules.gate import outside_folder, scope
 from pd.rules.phase_tests import stage_tests
+from pd.rules.review import carried_findings
 from pd.services.branch_cases import phase_charges
 from pd.services.load import by_driver, concerns
 from pd.services.run_context import gated, phase_number, phase_record, plan_rel, read_stages, say
@@ -19,21 +19,10 @@ PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)
 
 
 def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
-    """The inputs record {items, handoffs, reference}, as inputs.json holds it without call and sizes, of a call of
-    kind for stage sid (None for a phase-wide call), with the extra lines the loop adds, such as a failed try's patch.
-
-    ctx gives plan_dir, pdir, top (the repository), work (the run's work folder), instructions (the project
-    instructions line) and planning (run_context.planning()). Where extra goes, by kind:
-    - build: after the reasons of the retry, which the stage's record gives (failed_patch_line among them);
-    - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
-    - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
-    - conformance and structure: after the instructions line, up to the pack: the pass's own lines;
-    - curator-check: the paths to answer for, listed as given.
-    The structure pass gets no handoffs; the others every handoff item, which prompt_inputs caps."""
     # the driver's own work between two calls prints nothing else, so a slow read of the repository is seen as such
     say(f"{kind} {sid or 'phase'}: building the call's inputs")
-    items, sections = _review(ctx, kind, extra) if kind in PASSES else _KINDS[kind](ctx, sid, extra)
-    found = [] if kind in PASSES and kind != "conformance" else handoffs(ctx)
+    items, sections = _KINDS[kind](ctx, sid, extra)
+    found = handoffs(ctx)
     shown = "\n\n".join(map(render.handoff_text, found)) or "none"
     reference = [*sections, _section("Handoffs", "handoff.json of earlier calls", shown)] if sections else []
     return {"items": items, "handoffs": found, "reference": reference}
@@ -79,11 +68,28 @@ def _fix(ctx, sid, extra):
                                         _conventions(ctx), ("findings", "phase review", extra)))
 
 
-def _stage_call(ctx, sid, items):
+def _stage_review(ctx, sid, extra):
+    packet, sections = _packet(ctx, sid)
+    return [*_items(("instructions", "project instructions", [ctx.instructions]), _conventions(ctx),
+                    ("review", "driver loop", extra)), *packet], sections
+
+
+def _stage_repair(ctx, sid, extra):
+    heading = ("- Findings of the stage review; answer each under its ID in `finding_answers`: `fixed`, `disputed` "
+               "or, with the outside `paths`, `needs-files`:")
+    return _stage_call(ctx, sid, _items(("instructions", "project instructions", [ctx.instructions]),
+                                        _conventions(ctx), ("findings", "stage review", [heading, *extra])))
+
+
+def _packet(ctx, sid):
     inline, sections = _split(ctx, sid)
-    return [*items, *_items(("check command", "driver", [render.check_command(PLUGIN, ctx.pdir, sid)]),
-                            ("stage packet", f"plan-check.py --packet {sid} and pack", ["- Stage packet:", "", inline]))
-            ], sections
+    return _items(("stage packet", f"plan-check.py --packet {sid} and pack", ["- Stage packet:", "", inline])), sections
+
+
+def _stage_call(ctx, sid, items):
+    packet, sections = _packet(ctx, sid)
+    command = ("check command", "driver", [render.check_command(PLUGIN, ctx.pdir, sid)])
+    return [*items, *_items(command), *packet], sections
 
 
 def _revise(ctx, sid, extra):
@@ -93,26 +99,32 @@ def _revise(ctx, sid, extra):
                   ("guides", "plugin", [guides]))
     if sid is None:
         return [*head, *_items(("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, None)]))], []
-    inline, sections = _split(ctx, sid)
-    return [*head, *_items(("stage packet", f"plan-check.py --packet {sid} and pack",
-                            ["- Stage packet:", "", inline]))], sections
+    packet, sections = _packet(ctx, sid)
+    return [*head, *packet], sections
 
 
-def _review(ctx, kind, extra):
+def _review(ctx, sid, extra):
+    del sid
     rec = phase_record(ctx)
-    head = _items(("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), _diff(rec))
-    instructions = ("instructions", "project instructions", [ctx.instructions])
-    if kind != "conformance":
-        return [*head, *_items(instructions, _conventions(ctx), (kind, "driver", extra),
-                               ("decisions", "plan.json decisions", _phase_decisions(ctx)),
-                               ("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, ())]))], []
     with open(os.path.join(ctx.pdir, "phase.md")) as f:
         phase_md = f.read()
-    return [*head, *_items(("preexisting", "phase.json preexisting", [render.preexisting_line(rec["preexisting"])]),
-                           instructions, _conventions(ctx), (kind, "driver", extra),
-                           ("phase.md", "phase.md", ["- The phase's phase.md:", "", phase_md]),
-                           ("phase pack", "pack of the phase's stages", [_phase_pack(ctx, ("helpers", "headroom"))]))
-            ], []
+    return _items(
+        ("phase folder", "driver", [f"- Phase folder: `{ctx.pdir}`"]), _diff(rec),
+        ("preexisting", "phase.json preexisting", [render.preexisting_line(rec["preexisting"])]),
+        ("instructions", "project instructions", [ctx.instructions]), _conventions(ctx),
+        ("evidence", "driver", extra),
+        ("carried findings", "stage files' record stage_review_findings",
+         render.nested("Carried findings", carried_findings(read_stages(ctx)).values(), _carried_entry)),
+        ("decisions", "plan.json decisions", _phase_decisions(ctx)),
+        ("phase.md", "phase.md", ["- The phase's phase.md:", "", phase_md]),
+        ("phase pack", "pack of the phase's stages", ["", _phase_pack(ctx, ())])), []
+
+
+def _carried_entry(row):
+    paths = ", ".join(f"`{p}`" for p in row["finding"]["fix_paths"]) or "none"
+    tried = row["tried"].replace("\n", "\n      ")
+    return "\n".join([render.finding_entry(row["finding"], f"{row['id']}: "), f"    - Fix paths: {paths}",
+                      f"    - Disposition: {row['disposition']}", f"    - Tried: {tried}"])
 
 
 def _phase_decisions(ctx):
@@ -320,4 +332,5 @@ def _saved(ctx, name, text):
 
 
 _KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
-          "test-reviewer": _test_reviewer, "curator": _curator, "curator-check": _curator_check}
+          "test-reviewer": _test_reviewer, "curator": _curator, "curator-check": _curator_check,
+          "conformance": _review, "stage-review": _stage_review, "stage-repair": _stage_repair}

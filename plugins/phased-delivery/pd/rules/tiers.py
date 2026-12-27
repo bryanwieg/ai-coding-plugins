@@ -139,6 +139,20 @@ def review(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> t
     return pinned_row(rows, request["pinned"], "review_pair"), f"review: {_pin_why(request, 'review_pair')}"
 
 
+def fits_phase_review(row: dict, needs: dict) -> bool:
+    return not row["premium"] and meets(row, highest([needs, PASS_NEEDS]))
+
+
+def phase_review(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dict, str]:
+    del fast
+    if "pinned" in request:
+        pin = pinned_row(rows, request["pinned"], "review_pair")
+        if fits_phase_review(pin, needs):
+            return pin, f"phase-review: {_pin_why(request, 'review_pair')}"
+    pick = _cheapest(rows, needs)
+    return pick, f"phase-review: standard row for the phase's needs, {pick_name(pick)}"
+
+
 def top(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
     del needs, fast
     premium = max((r for r in rows if r["premium"]), key=rated, default=None)
@@ -201,7 +215,7 @@ def curator(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> 
     return _cheapest(rows, CURATOR_NEEDS), "curator: standard row for judging text and its diff"
 
 
-ROLE_RULES = {"build": build, "pass": passed, "review": review, "top": top, "prepare": prepare, "brief": brief,
+ROLE_RULES = {"build": build, "pass": passed, "review": review, "phase-review": phase_review, "top": top, "prepare": prepare, "brief": brief,
               "revise": revise, "plan": plan, "outline": outline, "test-writer": test_writer,
               "test-reviewer": test_reviewer, "curator": curator, "curator-check": curator}
 

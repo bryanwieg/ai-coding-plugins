@@ -3,8 +3,10 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
+import sys
 import time
 from unittest import mock
 
@@ -81,19 +83,22 @@ BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/
 
 def review_report(verdict, *findings):
     nulls = {"size": None, "kind": None, "level": None, "fix_paths": [], "removes": []}
-    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
+    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "stage_answers": [],
+                           "handoff": [], "process": None}}
 
 
 def review_step(findings=()):
     return review_report("ready", *findings)
 
 
-def practice():
-    return [review_report("ready")]
+def stage_review(*ids):
+    items = [{"id": i, "verdict": "holds", "evidence": "the check passed"} for i in ids]
+    return {"structured": {"verdict": "ready", "findings": [], "similar": [], "items": items, "handoff": [],
+                           "process": None}}
 
 
-REVIEW, PRACTICE = review_step(), practice()
-HAPPY = [REVISED_NOTHING, BUILD_ONE, BUILD_TWO, REVIEW, *PRACTICE]
+REVIEW, STAGE_REVIEW = review_step(), stage_review("d1")
+HAPPY = [REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, BUILD_TWO, STAGE_REVIEW, REVIEW]
 
 
 def git(repo, *args):
@@ -195,10 +200,11 @@ def test_removes_contract_plan_gap(tmp_path):
     repo = make_repo(tmp_path, {**STAGES, "01.1": providing})
     finding = {**CONFORMANCE, "type": "unneeded-code", "action": "remove", "fix_paths": ["src/one.txt"],
                "removes": ["one"]}
-    result = drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE])
+    reviewed = stage_review("c1", "d1")  # the contract 01.1 provides, then its done_when item
+    result = drive(repo, [*HAPPY[:2], reviewed, *HAPPY[3:5], review_step(findings=[finding])])
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("plan-gap", "01.1") and read(repo, "phase.json")["record"]["halt"]["step"] == "fix"
-    assert calls(repo) == 5
+    assert calls(repo) == 6
     assert {"index": 0, "status": "asked", "pass": "conformance", "round": 1} in read(repo, "phase.json")["record"][
         "findings"]
 
@@ -213,7 +219,7 @@ def refused_build_is_undone(tmp_path, refused, why):
     repo = make_repo(tmp_path, {"01.1": {**one, "brief": {**one["brief"], "files": [*one["brief"]["files"], tested]}}})
     (repo / "src/base.txt").write_text("the user's edit\n")
     adds = {"files": {"src/one.txt": "refused\n", **refused}, "structured": build_report("src/one.txt", *refused)}
-    built(drive(repo, [REVISED_NOTHING, adds, BUILD_ONE, REVIEW, *PRACTICE]))
+    built(drive(repo, [REVISED_NOTHING, adds, BUILD_ONE, STAGE_REVIEW, REVIEW]))
     first, second = read(repo, "01.1.json")["record"]["attempts"]
     assert first["result"] == "failed" and first["why"].startswith(why), first
     assert second["result"] == "accepted", second
@@ -243,7 +249,7 @@ def test_attempt_adding_a_test_fails(tmp_path):
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
     adds = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
             "structured": build_report("src/one.txt", "tests/test_one.py")}
-    drive(repo, [*HAPPY[:3], review_step(findings=[finding]), *PRACTICE, adds])
+    drive(repo, [*HAPPY[:5], review_step(findings=[finding]), adds])
     assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
         ("failed", "adds 1 test cases, fixer may add 0: tests/test_one.py::test_a (1)")], fix_attempts(repo)
     rows = "import pytest\n\n\n@pytest.mark.parametrize('n', range(4))\ndef test_a(n):\n    pass\n"
@@ -333,12 +339,12 @@ def test_a_finished_phase_with_a_revised_stage_is_rebuilt_across_a_halt(tmp_path
     (repo / PHASE / "01.1.json").write_text(json.dumps(one))
     broken.write_text("")
     again = {"files": {"src/one.txt": "one, again\n"}, "structured": build_report("src/one.txt")}
-    halted = drive(repo, [again, REVIEW, *PRACTICE])
+    halted = drive(repo, [again, STAGE_REVIEW, REVIEW])
     assert halted.returncode == 10, halted.stdout + halted.stderr
     assert halt(repo)[0] == "suite-failed"
     assert "built" not in read(repo, "phase.json")["record"]
     broken.unlink()
-    built(drive(repo, [REVIEW, *PRACTICE]))
+    built(drive(repo, [REVIEW]))
     fixes = git(repo, "log", "--format=%h %(trailers:key=Fixes-Stage,valueonly,separator=)", "--abbrev=7",
                 f"{first}..HEAD").splitlines()
     fixed = [x.split() for x in fixes if len(x.split()) == 2]  # the commits with a Fixes-Stage trailer
@@ -399,3 +405,89 @@ def test_a_curator_edit_that_changes_code_is_undone_and_halts_the_phase(tmp_path
     assert halt(repo) == ("curate-failed", None)
     assert (repo / "src/calc.py").read_text() == CALC
     assert commits == []
+
+
+def stage_calls(work, sid):
+    return [label for label in call_labels(work) if label.endswith(f"-{sid}")]
+
+
+def test_a_stage_review_finding_is_repaired_before_the_stage_commit(tmp_path):
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "action": "fix", "fix_paths": ["src/one.txt"], "size": None, "kind": None,
+               "level": None, "removes": []}
+    found = {"structured": {**STAGE_REVIEW["structured"], "verdict": "not-ready", "findings": [finding]}}
+    unchecked = {"structured": {**STAGE_REVIEW["structured"],
+                                "items": [{"id": "d1", "verdict": "not-checked", "evidence": "no budget left"}]}}
+    answer = {"id": "01.1:r1:0", "verdict": "fixed", "reason": "rewrote the line", "paths": []}
+    repair = {"files": {"src/one.txt": "one, fixed\n"},
+              "structured": {**build_report("src/one.txt"), "finding_answers": [answer]}}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, unchecked, found, repair, BUILD_TWO, STAGE_REVIEW, REVIEW])
+    assert stage_calls(repo.parent / "work", "01.1") == [
+        "build-01.1", "stage-review-01.1", "stage-review-01.1", "stage-repair-01.1"]
+    commit = read(repo, "01.1.json")["record"]["attempts"][-1]["commit"]
+    assert git(repo, "show", f"{commit}:src/one.txt") == "one, fixed\n"
+    built(result)
+
+
+def values(line):
+    return re.findall(r"\bs1\b|src/[\w.]+\w(?::\d+)?|\bpaid_sum\b|\btotal\b|\b\d+\.\d+\b", line)
+
+
+def before_patch(text):
+    return text.split("\ndiff --git ")[0].splitlines()
+
+
+def test_a_review_that_skips_a_renamed_look_alike_is_asked_again(tmp_path):
+    body = "(rows):\n    return sum(int(r.amount) for r in rows if r.kind == 'paid')\n"
+    (tmp_path / "repo/src").mkdir(parents=True)
+    (tmp_path / "repo/src/calc.py").write_text("def total" + body)
+    one = STAGES["01.1"]
+    files = [{"path": p, "action": "create", "role": "the file", "lines": "under 30"}
+             for p in ("src/new.py", "src/tool.js")]
+    repo = make_repo(tmp_path, {"01.1": {**one, "brief": {**one["brief"], "files": files,
+                                                         "checks": ["test -f src/new.py"]}}})
+    output = tmp_path / "checks.txt"
+    check = f"{sys.executable} {PLUGIN}/scripts/build-check.py checks {PHASE} 01.1 --repo . 2> {output}; true"
+    build = {"files": {"src/new.py": "def paid_sum" + body, "src/tool.js": "export const one = 1;\n"},
+             "run": [check], "structured": build_report("src/new.py", "src/tool.js")}
+    answered = {"structured": {**STAGE_REVIEW["structured"],
+                               "similar": [{"id": "s1", "verdict": "different", "reason": "read"}]}}
+    new = [{"file": f["path"], "verdict": "needed", "requirement": "r", "closest_file": "src/calc.py", "finding": None}
+           for f in files]
+    reviewed = {"structured": {**REVIEW["structured"], "new_files": new}}
+    result = drive(repo, [REVISED_NOTHING, build, STAGE_REVIEW, answered, reviewed])
+    told = [values(line.split("] ", 1)[1]) for line in output.read_text().splitlines() if line.startswith("[similar-")]
+    assert told == [["src/new.py:1", "paid_sum", "src/calc.py:1", "total", "1.0"], ["src/tool.js"]]
+    first, *again = call_inputs(repo.parent / "work", "stage-review-01.1")
+    assert [values(line) for line in first.splitlines() if re.search(r"\bs1\b", line)] == [
+        ["s1", "paid_sum", "src/new.py:1", "total", "src/calc.py:1", "1.0"]]
+    head = before_patch(first)
+    assert {p for line in head if not re.search(r"\bs1\b", line)
+            for p in ("src/new.py", "src/tool.js") if p in line} == {"src/tool.js"}
+    added = [[line for line in sent.splitlines() if line not in first.splitlines()] for sent in again]
+    assert [{i for line in lines for i in ("s1", "d1") if re.search(rf"\b{i}\b", line)} for lines in added] == [{"s1"}]
+    built(result)
+
+
+def test_a_phase_finding_is_fixed_by_the_stage_that_lists_its_file(tmp_path):
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "stage": "phase", "fix_paths": ["src/one.txt"]}
+    fix = {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}
+    result = drive(repo, [*HAPPY[:5], review_step(findings=[finding]), fix])
+    assert [f["stage"] for f in read(repo, "review.json")["findings"]] == ["01.1"]
+    assert [x for x in call_labels(repo.parent / "work") if x.startswith(("fix-", "revise"))] == ["fix-01.1"]
+    assert [x["status"] for x in read(repo, "phase.json")["record"]["findings"]] == ["fixed"]
+    built(result)
+
+
+def test_a_capped_stage_review_is_resumed_once_and_a_second_cap_halts(tmp_path):
+    repo = make_repo(tmp_path)
+    capped = {"exit": 8, "cost": 0.8}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, capped, STAGE_REVIEW, BUILD_TWO, capped, capped])
+    logged = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    first, top_up = logged[2:4]
+    assert [top_up[top_up.index(flag) + 1] for flag in ("--resume", "--max-budget-usd")] == [
+        first[first.index("--session-id") + 1], "1.1"]
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert halt(repo) == ("review-capped", "01.2")
+    assert git(repo, "ls-tree", "-r", "--name-only", "HEAD", "src").split() == ["src/base.txt", "src/one.txt"]

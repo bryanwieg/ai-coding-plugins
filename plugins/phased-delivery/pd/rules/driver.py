@@ -2,11 +2,11 @@ import re
 from typing import NamedTuple
 
 from pd.data.plan import is_outline
-from pd.data.records import stage_status
+from pd.data.records import in_review_rebuild, rebuild_failure, stage_status
 from pd.rules.gate import FAILED, TRIES
 
-KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "round", "fix", "revise", "tests", "curate",
-         "finish", "halt")
+KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "fix", "revise", "tests", "curate",
+         "finish", "halt", "stage-review", "recover-rebuild")
 
 
 class State(NamedTuple):
@@ -67,8 +67,8 @@ stalled: A model call was stopped as stalled and its edits were undone: read the
 review-capped: The review call stopped at its cost cap, so there is no usable review file for that pass: tell
   the user, and rerun when they agree; the review runs again.
 
-review-invalid: A review file does not match review.schema.json or the practice finding rules: delete it, then
-  rerun so its pass reviews the phase again.
+review-invalid: Delete any saved review file named as invalid in the detail, then rerun. The driver discards
+  rejected phase review replies from the active review path and keeps them in their call folders.
 
 plan-gap: A review finding is a gap in the plan: revise the stage files by revising.md to cover it, then rerun.
 
@@ -101,8 +101,7 @@ curate-failed: The curator's edits were undone: settle the cause in the detail, 
 """
 NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))}
 
-PASSES = ("conformance", "structure")
-PRACTICE_PASSES = ("structure",)
+PASSES = ("conformance", "tests")  # Phase review records still use the conformance key.
 TEST_STEPS = ("write", "review", "run")  # the steps of a `tests` action in the order taken
 BRIEF_TRIES = 3  # tries of one brief in a run
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
@@ -112,8 +111,8 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
                    "outside the stage's files.")
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-_STEP = {"prepare": "prepare", "brief": "prepare", "build": "build", "gate": "build", "commit": "build",
-         "tests": "tests", "review": "review", "fix": "fix", "curate": "curate", "finish": "finish"}
+_STEP = {**dict.fromkeys(("build", "gate", "commit", "stage-review", "recover-rebuild"), "build"), "brief": "prepare",
+         **{k: k for k in ("prepare", "tests", "review", "fix", "curate", "finish")}}
 
 
 def next_action(state: State) -> Action:
@@ -126,7 +125,12 @@ def next_action(state: State) -> Action:
     if last is None:  # a rerun means the session has handled the halt; resuming reads the records only
         return Action("prepare", None, {"step": "start", "clear_halt": bool(state.phase["record"].get("halt")),
                                         "run": {}})
-    return _AFTER[last["kind"]](state, last, last.get("run", {}))
+    action = _AFTER[last["kind"]](state, last, last.get("run", {}))
+    failed = action.kind == "revise" or action.args.get("reason") in ("practice-unresolved", "revise-capped")
+    if failed and in_review_rebuild(state.phase["record"], action.stage):
+        why = action.args.get("listed") or action.args.get("why") or action.args["detail"]
+        return Action("recover-rebuild", action.stage, {"why": why, "run": action.args.get("run", {})})
+    return action
 
 
 def call_verdict(exit: int, stalls: int, background: bool, refused: dict | None) -> str:
@@ -273,8 +277,11 @@ def _count(run, key, sid):
 
 def _stages(state, run, **extra):
     order = build_order(state.stages)
-    sid = next((x for x in order if stage_status(state.stages[x]) != "done"), None)
+    held = next(iter(run.get("saved", {})), None)  # under review: another stage's commit would move HEAD off its save
+    sid = held or next((x for x in order if stage_status(state.stages[x]) != "done"), None)
     chosen = _build(state, sid, run) if sid else _tests_then_review(state, run)
+    if held and chosen.kind == "halt":
+        return Action("stage-review", held, {"op": "restore", "run": run})
     return Action(chosen.kind, chosen.stage, {**chosen.args, **extra})
 
 
@@ -285,7 +292,7 @@ def _tests_then_review(state, run):
     step = next((x for x in TEST_STEPS if x not in done and x not in skipped), None)
     if step:
         return Action("tests", None, {"step": step, "run": run})
-    return Action("review", None, {"round": 1, "passes": [*PASSES, "tests"], "run": run})
+    return Action("review", None, {"run": run})
 
 
 def build_order(stages):
@@ -331,6 +338,9 @@ def _high(attempt):
 
 def _build(state, sid, run):
     stage = state.stages[sid]
+    why = None if sid in run.get("saved", {}) else rebuild_failure(state.phase["record"], sid, stage)
+    if why == "" or (why is not None and not stage["brief"].get("session_only")):
+        return Action("recover-rebuild", sid, {"why": why, "run": run})
     dep = _uncommitted(state.stages, sid)
     if dep:
         return _halt("dependency", f"stage {sid} builds on {dep}, which is not committed", "build", sid)
@@ -341,7 +351,6 @@ def _build(state, sid, run):
         return _failed(sid, run, "revise-capped", "its builds both failed and reached their budget", high)
     if _practice_now(stage["brief"], tried, high):
         return _failed(sid, run, None, "measured", high)
-    # reopened: rebuilt against the new brief as a fix; a restart's rebuild keeps the review files
     return Action("build", sid, {"fix": bool(stage["record"].get("commit")), "up": up, "down": down,
                                  "shelve": not run.get("restarted"), "run": run})
 
@@ -359,6 +368,8 @@ def _practice_now(brief, tried, high):
 def _failed(sid, run, unchanged, why, high):
     """A stage that cannot be built on its revision: revise the phase for it on a clean tree. An unchanged answer
     halts with the reason unchanged, or with None goes on down the ladder; high findings take the practice route."""
+    if sid in run.get("saved", {}):
+        return Action("stage-review", sid, {"op": "restore", "run": run})
     if high:
         practiced = run.get("practiced", {}).get(sid, 0)
         listed = "\n".join(map(practice_line, high))
@@ -401,7 +412,7 @@ def _after_gate(state, last, run):
         then = _failed(sid, run, "builder-stopped", why, _high(last["attempt"])) if stopped else None
         return Action("gate", sid, {"op": "reject", "why": why, "then": then, "run": run}) if accepted else then
     if accepted:
-        return Action("commit", sid, {"run": run})
+        return Action("stage-review", sid, {"op": "review", "run": run})
     if last["code"] == 6:  # an earlier stage broke a check: the reviser reopens it, sparing this stage's ladder
         return _failed(sid, run, "revise-capped", state.stages[sid]["record"]["attempts"][-1]["why"], [])
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
@@ -426,6 +437,10 @@ def _with_run(action, run):
     return Action(action.kind, action.stage, {**action.args, "run": run}) if "run" in action.args else action
 
 
+def _after_stage_review(state, last, run):
+    return Action("commit", last["stage"], {"run": run}) if last["verdict"] == "commit" else _stages(state, run)
+
+
 def _after_commit(state, last, run):
     if not last.get("refused"):
         return _stages(state, run)
@@ -446,31 +461,20 @@ def _after_curate(state, _last, run):
 
 
 def _after_review(_state, last, run):
-    return Action("fix", None, {"round": last["round"], "found": last["found"], "run": run})
+    return Action("fix", None, {"found": last["found"], "run": run})
 
 
 def _after_fix(state, last, run):
     if last.get("restart"):  # a finding's revision reopened the stage: rebuild it, then review again
         return _stages(state, {"restarted": last["restart"], "practiced": {last["restart"]: 1}})
-    if last["round"] == 2:
-        return _settle(state, run)
-    again = [p for p in PRACTICE_PASSES if any(k[0] == p for k in last["found"])]
-    if again:
-        return Action("review", None, {"round": 2, "passes": again, "run": {**run, "again": again}})
-    return _settle(state, {**run, "again": []})
-
-
-def _settle(state, run):
-    if state.settings["suite"]:
-        return Action("finish", None, {"step": "suite", "run": run})
-    return Action("finish", None, {"step": "settle", "again": run.get("again", []), "run": run})
+    return Action("finish", None, {"step": "suite" if state.settings["suite"] else "settle", "run": run})
 
 
 def _after_finish(_state, last, run):
     if last["step"] == "suite" and last.get("failed"):  # a failing suite no fix repaired must not let the phase finish
         return _halt("suite-failed", last["failed"], "review")
     if last["step"] == "suite":
-        return Action("finish", None, {"step": "settle", "again": run.get("again", []), "run": run})
+        return Action("finish", None, {"step": "settle", "run": run})
     if last["step"] == "settle" and last.get("asked"):
         return _halt("plan-gap" if last.get("gap") else "question", "\n".join(last["asked"]), "review")
     return Action("finish", None, {"step": "finish" if last["step"] == "settle" else "report", "run": run})
@@ -478,4 +482,5 @@ def _after_finish(_state, last, run):
 
 _AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
-          "tests": _after_tests, "curate": _after_curate, "finish": _after_finish}
+          "tests": _after_tests, "curate": _after_curate, "finish": _after_finish,
+          "stage-review": _after_stage_review, "recover-rebuild": _after_commit}

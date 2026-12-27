@@ -125,9 +125,10 @@ measured finding fail the stage gate as a high one does; the default is
 fnmatch glob, `*` crossing `/`) when no check command contains `tests`;
 build.json's and the registry's lists are joined. `review_pair: "<model>
 <effort>"`, a row of the plan's `models.md`, pins the phase review, the
-architecture review and the spec review to that row instead of the `review`
-or `top` pick, for a trial of a cheaper reviewer; the driver halts when no
-offered row has that name. `linters`, a list of `{files: glob, command: [argv], level}`, runs each
+architecture review and the spec review to that row, for a trial of a cheaper
+reviewer; the phase review takes it only when it is a standard row that meets
+the phase's needs, else its own pick. The driver halts when no offered row has
+that name. `linters`, a list of `{files: glob, command: [argv], level}`, runs each
 entry's `command` from the repository root, with each changed non-test file
 matching `files` (an fnmatch glob) appended, and gives each
 report line on an added or changed line as a `lint` finding of `level`

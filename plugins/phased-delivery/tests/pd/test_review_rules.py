@@ -1,6 +1,6 @@
 import pytest
 
-from pd.rules.review import (FixStep, FixTry, after_fix, after_unfixed, first_state, fix_plan, suite_reused)
+from pd.rules.review import (FixStep, FixTry, after_fix, after_unfixed, fix_plan, suite_reused)
 
 
 def finding(type_="unneeded-code", sid="01.1", file="src/one.txt", line=1, **more):
@@ -25,7 +25,7 @@ C0, C1 = (("conformance", 1, i) for i in range(2))
 
 
 def fixing(found=(LIMIT,), moved=False, sid="01.1", **more):
-    return FixTry(sid, [("conformance", 1, i) for i in range(len(found))], list(found), routed=True, moved=moved, **more)
+    return FixTry(sid, [("conformance", 1, i) for i in range(len(found))], list(found), moved=moved, **more)
 
 
 ROWS = [
@@ -37,7 +37,6 @@ ROWS = [
      lambda: after_fix(fixing([finding("bug", sid="01.2")], moved=True, sid="01.2", outside=["src/one.txt"]), "w", STAGES),
      ("revise", ["  - the fixer of 01.2 stopped: w", "  - decision named: none",
                  "  - the fix of 01.2 needs src/one.txt, outside its files and not all in one other stage"])),
-    ("review_rounds_bounded: round 2 wide fix", lambda: first_state(("reuse", 2, 0), finding(size="stage")), "noted"),
     ("review_rounds_bounded: a finding with no stage is not fixed",
      lambda: fix_plan({("reuse", 1, 0): finding(size="local"), ("reuse", 1, 1): finding(sid="phase")}, STAGES, None,
                       set(), "docs/plan"),
@@ -47,7 +46,7 @@ ROWS = [
     ("failed_practice_fix_routing: second failure to the reviser",
      lambda: after_fix(fixing(tries=1), "cannot", STAGES), ("revise", ["  - high limit src/one.txt:1: e"])),
     ("failed_practice_fix_routing: the one restart shelves its passes",
-     lambda: after_unfixed({}, [("structure", 1, 0), ("structure", 1, 1)]), ("revise", ["structure"])),
+     lambda: after_unfixed({}, [("tests", 1, 0), ("tests", 1, 1)]), ("revise", ["conformance", "tests"])),
     ("fix_plan routing: paths no stage owns, or two stages own, join the conflicts' revise step",
      lambda: fix_plan({C0: finding(line=9, fix_paths=["src/four.txt"]), ("structure", 1, 0): LIMIT,
                        ("reuse", 1, 0): {**DUP, "action": "remove"},

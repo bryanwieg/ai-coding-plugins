@@ -19,7 +19,7 @@ from pd.rules.driver import call_verdict
 from pd.rules.gate import scope
 from pd.rules.load import needs
 from pd.rules.split import choice_line, moved_line, run_tool
-from pd.rules.tiers import highest
+from pd.rules.tiers import fits_phase_review, highest, pinned_row
 from pd.data.plan import call_schema
 from pd.render.call_report import report_text
 from pd.render.feed import feed_label
@@ -33,12 +33,13 @@ from pd.services.run_context import (Halt, claim, gated, guarded, last_line, mar
                                      plan_doc, plan_docs, plan_rel, read_stages, record_changed, say, utc)
 
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
-PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "plan": "plan_pair", "outline": "outline_pair"}
+PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "phase-review": "review_pair",
+            "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
-SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
-                          "test-reviewer", "curator", "curator-check"})
+SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "test-writer", "test-reviewer",
+                          "curator", "curator-check", "stage-review", "stage-repair"})
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
-REVIEWS = ("conformance", "structure", "test-reviewer", "curator-check")  # their calls may leave nothing changed
+REVIEWS = ("conformance", "test-reviewer", "curator-check", "stage-review")
 
 
 def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
@@ -67,18 +68,10 @@ def call_folder(work: str, label: str) -> str:
 
 
 def call(ctx, ask: dict, pair: dict) -> dict:
-    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
-    Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when
-    the caller built it to route the call) on pair: {exit, tokens, cost, report (the checked report.json, None for a
-    kind given no schema or a call cut short), feedback?, stderr, edited, protected (the paths it changed that its role
-    may not leave, put back; for a REVIEWS kind but test-reviewer only the plan's and preexisting ones), folder,
-    started, seconds, before (the tree with the changed files as they stood before the last try), session (the attempt
-    session, None with no session), denied (the denied paths it reached), pair (the pair that ran), ...counts}.
-
-    A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
-    tool is not out, is undone and rerouted, starting a new session if one was requested.
-    Raises Halt stalled, no-tool, record-changed when the call changed a record, or build-error: final for a
-    baseline that failed or an edit of unclear owner, else for a reviser that changed build.json or the repository."""
+    """A bad report can change exit to 1 while process_exit keeps the tool's exit.
+    protected lists restored edits. A record edit raises record-changed except in stage review, which
+    receives the paths in protected. A reviser's protected edit raises build-error.
+    Stalls and tool refusals can trigger a retry after restoring the call's edits."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
@@ -96,7 +89,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         raise
     finally:
         _remarked(marked)
-    if records:
+    if records and ask["kind"] != "stage-review":
         raise Halt("record-changed",
                    f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     if protected and ask["kind"] in REVISERS:
@@ -104,7 +97,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
     with open(os.path.join(folder, "stderr.txt")) as f:
         stderr = last_line(f.read())
     pair = job["pair"]
-    return {"exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
+    return {"exit": result.exit, "process_exit": result.exit, "tokens": result.tokens, "cost": result.cost, "stderr": stderr,
             "edited": ask["keep_briefs"] and bool(protected), "protected": protected, "folder": folder,
             "session": _session(pair, result, folder), **timed, "denied": result.denied, "pair": pair,
             **_counts(result), **_reported(ask, result, folder)}
@@ -121,11 +114,11 @@ def _session(pair, result, folder):
 
 
 def fork_ask(ctx, sid: str, pair: dict) -> dict:
-    """A fork of the stage's last accepted build when pair's tool, model and effort are that build's and its session
-    file is found, else empty."""
-    builds = [x for x in read_stages(ctx)[sid]["record"].get("attempts", [])
-              if not x["fix"] and x["result"] == "accepted"]
-    last = (builds or [{}])[-1]
+    """A fork of the stage's accepted, uncommitted build, else of its last accepted one that is no fix, when pair's
+    tool, model and effort are that build's and its session file is found, else empty."""
+    accepted = [x for x in read_stages(ctx)[sid]["record"].get("attempts", []) if x["result"] == "accepted"]
+    current = [x for x in accepted if not x.get("commit")]
+    last = (current or [x for x in accepted if not x["fix"]] or [{}])[-1]
     session = last.get("session") or {}
     same = all(last.get(k) == pair[k] for k in ("tool", "model", "effort"))
     kept = session.get("id") and session_log(ctx.models.config, pair["tool"], session["id"])
@@ -134,14 +127,14 @@ def fork_ask(ctx, sid: str, pair: dict) -> dict:
 
 def _reported(ask, result, folder):
     """Writes report.json and report.md for an output that passes its schema; a call cut short has no report. Faults in
-    new_files are the review's to answer: it calls again, told them."""
+    new_files and stage_answers are the review's to answer: it calls again, told them."""
     if ask["kind"] not in SCHEMA_KINDS or result.exit != 0:
         return {"report": None}
     output = result.structured
     if output is None:
         return {"exit": 1, "report": None,
                 "stderr": f"the {ask['label']} call exited 0 without its structured report (report.json)"}
-    problems = [p for p in validate(output, call_schema(ask["kind"])) if not p[0].startswith("/new_files")]
+    problems = [p for p in validate(output, call_schema(ask["kind"])) if not p[0].startswith(("/new_files", "/stage_answers"))]
     if problems:
         field, problem = problems[0]
         return {"exit": 1, "report": None,
@@ -345,7 +338,7 @@ def record_charged(ctx, what: str, pair: dict, res: dict, flags: dict) -> dict:
         reuse=os.path.join(res["folder"], "checks.json") if "folder" in res else None,
         routed={"name": pair["name"], "needs": pair["load"]["needs"], "dims": pair["load"]["dims"]}
         if what not in RUNS and "load" in pair else None, session=res.get("session"), split=pair.get("split"),
-        before=res.get("before"), role=flags.get("role"), **{k: res.get(k) for k in COUNTS})
+        before=res.get("before"), role=flags.get("role"), origin=flags.get("origin"), **{k: res.get(k) for k in COUNTS})
     on_checks = None if what in RUNS else lambda: say(f"stage {what}: checks")
     logged = gated("record", ctx.gate.record, args, on_checks)
     if what not in RUNS:
@@ -428,19 +421,33 @@ def premium_pair(ctx) -> dict | None:
 def route(ctx, role: str, needs: dict, steps: dict, held: str | None = None) -> dict:
     """Choose the call's tool and route it, keeping the original request for rerouting; steps["work"] is required."""
     routed_role = rules.ROUTED_AS.get(role, role)
-    pin = steps.get("pinned")
-    configured = pin if steps.get("pin_from", "build.json") == "build.json" else None
+    taken = _phase_steps(ctx, needs, steps) if routed_role == "phase-review" else steps
+    pin = taken.get("pinned")
+    configured = pin if taken.get("pin_from", "build.json") == "build.json" else None
     preference = _preference(ctx, routed_role, configured)
     try:
-        tool, split = choose_tool(ctx, routed_role, configured, held, steps["work"])
+        tool, split = choose_tool(ctx, routed_role, configured, held, taken["work"])
     finally:
         claim(ctx)  # the user may have edited during a wait, and a restore to HEAD may come before the next call
     pin_on = preference[1] if configured else held
-    routed_steps = steps
+    routed_steps = taken
     if pin and tool != pin_on:
-        routed_steps = {k: v for k, v in steps.items() if k not in ("pinned", "pin_from")}
+        routed_steps = {k: v for k, v in taken.items() if k not in ("pinned", "pin_from")}
     pair = gated("route", ctx.routing.route, routed_role, needs, routed_steps, tool)
     return {**pair, "asked": {"role": role, "needs": needs, "steps": steps}, "split": split, "preference": preference}
+
+
+def _phase_steps(ctx, needs, steps):
+    """steps without a pin the phase review would not take, so it cannot steer the tool choice. A pin no tool offers
+    stays, to be refused."""
+    pin = steps.get("pinned")
+    if pin is None:
+        return steps
+    rows = tool_rows(ctx)
+    tool = pin_tool(rows, pin)
+    if tool is None or fits_phase_review(pinned_row(rows[tool], pin, "review_pair"), needs):
+        return steps
+    return {k: v for k, v in steps.items() if k != "pinned"}
 
 
 def _preference(ctx, role, pin):

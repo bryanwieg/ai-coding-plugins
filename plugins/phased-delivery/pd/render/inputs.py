@@ -6,7 +6,7 @@ from pd.rules.driver import finding_line
 from pd.rules.plan_entries import plan_slice
 
 HANDOFF_CAP, INLINE_HANDOFFS_CAP, HANDOFFS_CAP = 50, 150, 300
-STAGE_KINDS = ("build", "fix", "revise")
+STAGE_KINDS = ("build", "fix", "revise", "stage-review", "stage-repair")
 
 
 def bullets(items, fmt) -> list[str]:
@@ -130,3 +130,18 @@ def guides_line(skills: str, plugin: str, top: str) -> str:
 def preexisting_line(paths: list[str]) -> str:
     return ("- Edits that were present before the phase and are not part of it: "
             + (", ".join(f"`{p}`" for p in paths) or "none"))
+
+
+def review_lines(asked: list[dict]) -> list[str]:
+    return [_asked_line(x) for x in asked]
+
+
+def _asked_line(x):
+    if "action" not in x:
+        return f"- {x['id']} ({x['kind']}): {x['evidence']}"
+    return finding_entry(x, f"- {x['id']}: ")
+
+
+def finding_entry(f: dict, head: str) -> str:
+    return (f"{head}`{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
+            f"    - Action: {f['action']}")

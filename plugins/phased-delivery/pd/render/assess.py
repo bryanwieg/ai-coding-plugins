@@ -3,7 +3,7 @@ import itertools
 
 from pd.data.plan import RecordedPhase
 from pd.render.planning import driver_briefs_line, item_verdicts_line, planned_line, revise_lines, run_line
-from pd.render.report import calls_line
+from pd.render.report import calls_line, is_call
 from pd.render.stats import TITLE
 from pd.rules.split import run_tool
 from pd.rules.stamps import seconds_of
@@ -90,14 +90,15 @@ def _writer_line(built, runs, driven, picks):
 
 
 def _role(attempt):
+    if attempt.get("origin") == "stage-repair":
+        return "stage-repair"
     if not attempt["fix"]:
         return "build"
     return "fix fork" if (attempt.get("session") or {}).get("mode") == "fork" else "fix"
 
 
 def calls(phases: list[RecordedPhase]) -> list[tuple[str, str, dict]]:
-    """(role, where, entry) of every call: build and fix attempts, review, prepare and revise runs."""
-    tried = [(_role(a), sid, a) for sid, a in _tries(phases)]
+    tried = [(_role(a), sid, a) for sid, a in _tries(phases) if is_call(a)]
     return tried + [(r["stage"], pid, r) for pid, r in _recorded(phases, "runs")]
 
 
@@ -159,6 +160,7 @@ def _phase_time(ph):
     """One phase's Time line, None when nothing of it was timed."""
     tries = [a for _, a in _tries([ph])]
     timed = tries + ph.rec.get("runs", [])
+    modelled = [*filter(is_call, tries), *ph.rec.get("runs", [])]
     suite = ph.rec.get("suite", [])
     started = [x for x in timed + suite if "started" in x]
     if not started:
@@ -170,7 +172,7 @@ def _phase_time(ph):
     elapsed = _span(max(ends) - min(seconds_of(x["started"]) for x in started)) if ends else "unknown"
     # an attempt timed by its call without check_seconds ran no checks
     checked = [x for x in tries if "check_seconds" in x or "seconds" not in x]
-    return (f"- {ph.id} {ph.name}: elapsed {elapsed}, model {_known_sum(timed, 'model_seconds')}, "
+    return (f"- {ph.id} {ph.name}: elapsed {elapsed}, model {_known_sum(modelled, 'model_seconds')}, "
             f"checks {_known_sum(checked, 'check_seconds')}, suite {_known_sum(suite, 'seconds')}, "
             f"halt wait {_halt_wait(ph.rec.get('halts', []))}")
 
