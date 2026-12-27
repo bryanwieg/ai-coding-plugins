@@ -15,10 +15,8 @@ def stage_tests(stages: dict) -> tuple[list[str], list[str]]:
 
 def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, list[str]], refused: list[str],
                     covered: tuple[str, ...] | list[str] = ()) -> list[str]:
-    """The refusals of the cases the writer added, then one line per reported test that is no new test, per assertion
-    of a test (assertions: {selector: [line]}) no part lists, and per outcome in none of the tests, covered and
-    skipped lists of the writer's report nor in covered, the outcomes the phase's tests stages cover. Invalid skip
-    reasons follow."""
+    """refused holds the refusals of the cases the writer added, assertions is {selector: [line]}, and covered holds the
+    outcomes the phase's tests stages cover."""
     listed = {t["test"]: _asserted(t) for t in report.get("tests", [])}
     # a wrong id makes every assertion of the real test look unlisted, so name the ids the driver expects
     unlisted = [f"no new test is named {t}; name each test as one of: {', '.join(assertions) or 'none'}"

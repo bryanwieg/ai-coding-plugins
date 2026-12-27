@@ -121,13 +121,11 @@ def _may_name(text, names):
 
 
 def _decoded(text):
-    """text with its \\uXXXX escapes decoded."""
     return UNICODE_ESCAPES.sub(
         lambda m: bytes.fromhex(re.sub(r"\\+u", "", m[0])).decode("utf-16-be", "replace"), text)
 
 
 def _strings(value):
-    """The keys and strings in a log entry, the FOLDER_FIELDS left out."""
     if isinstance(value, str):
         return [value]
     if isinstance(value, dict):
