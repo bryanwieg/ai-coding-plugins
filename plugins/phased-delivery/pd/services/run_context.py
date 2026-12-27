@@ -160,7 +160,7 @@ def _keep_records(docs, after):
 def _is_split(path, docs):
     """Whether the call replaced the stage file at path as revise-guide.md's split tells it to."""
     brief, record = docs[path]["brief"], docs[path]["record"]
-    if os.path.exists(path) or brief.get("kind") != "internals" or record.get("commit"):
+    if os.path.lexists(path) or brief.get("kind") != "internals" or record.get("commit"):
         return False
     folder = os.path.dirname(path)
     created = [p for p in (os.path.join(folder, n) for n in stage_names(folder)) if p not in docs]
