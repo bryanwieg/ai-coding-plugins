@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from conftest import refused_for_usage
@@ -71,6 +73,9 @@ def test_review_removes_a_writer_created_file_after_its_last_test(tmp_path):
     removals = [verdict("test_a", "remove"), {**verdict("test_b", "remove"), "test": other["test"]}]
     reviewed = {"structured": {"tests": removals, "process": None}}
     built(drive(repo, [*HAPPY[:5], writer, reviewed, *HAPPY[5:]]))
+    assert not (repo / NEW).exists()
+    listing = subprocess.check_output(["git", "ls-tree", "--name-only", "HEAD", "--", NEW], cwd=repo, text=True)
+    assert listing.splitlines() == []
     assert before.is_file()
 
 
