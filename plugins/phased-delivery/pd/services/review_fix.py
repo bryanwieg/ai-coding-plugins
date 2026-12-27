@@ -204,9 +204,8 @@ def _fix(ctx, found):
             return {"restart": restart}
 
 
-def _fix_step(ctx, step, found, led=review.AS_PLANNED):
-    """led is the (lines, named) the fix before this step gave. Returns the stage the first revision reopened,
-    or None."""
+def _fix_step(ctx, step, found, led: review.Led = review.AS_PLANNED):
+    """Returns the stage the first revision reopened, or None."""
     sid, keys = step.stage, step.keys
     named = ", ".join(f"{p} {i}" for p, _, i in keys)
     if step.action == "fixed":
@@ -215,8 +214,9 @@ def _fix_step(ctx, step, found, led=review.AS_PLANNED):
         return None
     try:
         if step.action == "revise":
-            return _unfixed(ctx, sid, keys, led[0] or [f"{review.describe(found[k], 'open')}; fix_paths: "
-                                                       f"{', '.join(found[k]['fix_paths'])}" for k in keys], led[1])
+            lines = led.lines or [f"{review.describe(found[k], 'open')}; fix_paths: "
+                                  f"{', '.join(found[k]['fix_paths'])}" for k in keys]
+            return _unfixed(ctx, sid, keys, lines, led.named)
         say(f"fix {sid}: findings {named}")
         base = ctx.git.head()
         then = _ladder(ctx, review.FixTry(sid, keys, [{**found[k], "stage": sid} for k in keys],

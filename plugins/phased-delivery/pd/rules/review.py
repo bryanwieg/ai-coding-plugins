@@ -9,7 +9,14 @@ PRACTICE_TYPES = ("structure", "leftover", "reuse")  # the finding types of buil
 MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "unreferenced", "residue", "duplicate",
                   "forbidden", "lint"}
 STEP_RANK = ("plan-gap", "fixed", "fix", "move")
-AS_PLANNED = (None, None)  # the (lines, named) of a step no fix try led to
+
+
+class Led(NamedTuple):
+    lines: list | None = None
+    named: dict | None = None
+
+
+AS_PLANNED = Led()
 
 
 class FixStep(NamedTuple):
@@ -256,15 +263,14 @@ def _target(fix, needed, stages):
     return None if fix.moved and owner != sid else owner
 
 
-def follow_ups(sid: str, what: tuple, named: dict | None) -> list[tuple[FixStep, tuple]]:
-    """The (step, (lines, named)) that follow a fix of stage SID: the steps of WHAT, a 'move' result, then one for its
-    rest, (lines, keys) or None; NAMED is the decision the fixer named."""
+def follow_ups(sid: str, what: tuple, named: dict | None) -> list[tuple[FixStep, Led]]:
+    """Steps from a 'move' result, followed by a revision for any findings left over."""
     steps, rest = what
     then = [(s, AS_PLANNED) for s in steps]
     if not rest:
         return then
     lines, keys = rest
-    return [*then, (FixStep(sid, keys, "revise"), (lines, named))]
+    return [*then, (FixStep(sid, keys, "revise"), Led(lines, named))]
 
 
 def _failed(first, found):

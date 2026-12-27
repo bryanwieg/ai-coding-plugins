@@ -466,13 +466,3 @@ def test_a_review_that_skips_a_renamed_look_alike_is_asked_again(tmp_path):
     added = [[line for line in sent.splitlines() if line not in first.splitlines()] for sent in again]
     assert [{i for line in lines for i in ("s1", "d1") if re.search(rf"\b{i}\b", line)} for lines in added] == [{"s1"}]
     built(result)
-
-
-def failed_stage_repair():
-    finding = review_step([CONFORMANCE])["structured"]["findings"][0]
-    found = {"structured": {**STAGE_REVIEW["structured"], "verdict": "not-ready", "findings": [finding]}}
-    answer = {"id": "01.1:r1:0", "verdict": "disputed", "reason": "the output must be kept", "paths": []}
-    repair = {"files": {"src/one.txt": "broken\n"},
-              "structured": {**build_report("src/one.txt"), "finding_answers": [answer]}}
-    declined = {"structured": {**revise_report("unchanged"), "decision_confirmed": None}}
-    return [REVISED_NOTHING, BUILD_ONE, found, repair, declined]
