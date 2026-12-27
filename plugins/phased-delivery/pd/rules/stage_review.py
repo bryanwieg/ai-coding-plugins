@@ -6,8 +6,6 @@ OPTIONAL = ("size", "kind", "level")  # null in a report's finding, absent in a 
 
 
 def review_items(brief: dict, pairs: list[dict]) -> list[dict]:
-    """{id, kind, evidence} per pair of similar_functions and per brief item; kind is similar, behaviour, contract or
-    done_when. An id is letters then a number (`^[a-z]+[0-9]+$`), the same on every call for one brief and pair list."""
     behaviours = [f"given {b['given']}; when {b['when']}; then {b['then']}" for b in brief["behaviour"]]
     provided = [f"the stage provides {c['name']}: {c['shape']}" for c in brief["provides"]]
     used = [f"the stage uses {name}" for name in brief["uses"]]
@@ -25,7 +23,6 @@ def _pair(p):
 
 
 def answer_problems(answers: list[dict], ids: list[str]) -> list[str]:
-    """One line per id missing from answers, repeated in them or not in ids; empty when every id has one answer."""
     counts = collections.Counter(a["id"] for a in answers)
     unanswered = [f"{i} is not answered; answer it once" for i in ids if not counts[i]]
     repeated = [f"{i} is answered more than once; answer it once" for i, n in counts.items() if n > 1 and i in ids]
@@ -34,8 +31,7 @@ def answer_problems(answers: list[dict], ids: list[str]) -> list[str]:
 
 
 def review_step(found: dict[str, dict], files: list[str], revised: bool) -> tuple[str, list[str]]:
-    """(commit, repair, revise, restore or question, the ids of the findings it concerns); found is {id: finding}, and
-    revised says the stage had its one revision, after which restore stands in for revise."""
+    """After the single revision, a finding that needs another revision triggers a restore."""
     asked = [i for i, f in found.items() if f["action"] == "question"]
     if asked:
         return "question", asked
@@ -51,15 +47,12 @@ def _revision(revised):
 
 
 def repair_step(answers: list[dict], passed: bool, revised: bool) -> str:
-    """commit, revise or restore; passed is the gate's result, revised as in review_step."""
     if not passed or any(a["verdict"] == "needs-files" for a in answers):
         return _revision(revised)
     return "commit"
 
 
 def open_rows(asked: dict[str, dict], answers: list[dict], passed: bool) -> list[dict]:
-    """The stage-record row of each finding of asked, {id: finding}, but those fixed by a repair that passed; without
-    answers and passed False none is."""
     given = {a["id"]: a for a in answers}
     fixed = [a["id"] for a in answers if passed and a["verdict"] == "fixed"]
     return [{"id": i, "finding": _widened(without_nulls(f), given.get(i)), **_outcome(given.get(i), passed)}
@@ -67,12 +60,11 @@ def open_rows(asked: dict[str, dict], answers: list[dict], passed: bool) -> list
 
 
 def without_nulls(finding: dict) -> dict:
-    """A report's finding as a stage record or a review file takes it."""
+    """Stored findings omit optional fields that reports express as null."""
     return {k: v for k, v in finding.items() if k not in OPTIONAL or v is not None}
 
 
 def _widened(finding, answer):
-    """finding with the files the builder says its fix needs among its fix_paths."""
     named = answer["paths"] if answer and answer["verdict"] == "needs-files" else []
     return {**finding, "fix_paths": finding["fix_paths"] + [p for p in named if p not in finding["fix_paths"]]}
 
@@ -86,13 +78,11 @@ def _outcome(answer, passed):
 
 
 def outside_brief(before: dict, after: dict, stage_path: str) -> list[str]:
-    """The paths added, removed or changed from before to after, {plan-relative path: parsed JSON or text}, but for the
-    rendered Markdown, a document's record and the brief of stage_path."""
+    """Ignore rendered Markdown and driver-owned records when checking the reviser's edits."""
     paths = [p for p in sorted({*before, *after}) if p != "plan.md" and p.split("/")[-1] != "phase.md"]
     return [p for p in paths if authored(before.get(p), p == stage_path) != authored(after.get(p), p == stage_path)]
 
 
 def authored(doc, own: bool = False):
-    """doc without its record, and without its brief too when own."""
     free = ("record", "brief") if own else ("record",)
     return {k: v for k, v in doc.items() if k not in free} if isinstance(doc, dict) else doc

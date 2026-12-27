@@ -13,12 +13,10 @@ from pd.services.run_context import (Halt, claim, gated, phase_record, plan_chec
 NAMES = {("conformance", 1): "review.json", ("structure", 1): "review-structure.json",
          ("conformance", 2): "review-r2.json", ("structure", 2): "review-structure-r2.json",
          ("tests", 1): "review-tests.json"}
-# the halt reasons that say a finding could not be settled; any other is a cause outside the review
 UNSETTLED = ("fix-failed", "plan-gap", "practice-unresolved", "revise-failed")
 
 
 def carried_id(ctx, key: tuple) -> str | None:
-    """The stage finding's ID, if any, for the phase finding at (pass, round, index)."""
     return load_json(os.path.join(ctx.pdir, NAMES[key[:2]]))["findings"][key[2]].get("carried_id")
 
 
@@ -33,8 +31,7 @@ def save_findings(ctx, entries: list[dict]) -> None:
 
 
 def settle_failed(ctx, keys: list[tuple], reason: str, open_choice: bool) -> list[tuple]:
-    """Records `unresolved` for the carried findings of keys, each (pass, round, index); returns the keys left to the
-    usual path: other findings, open choices and outside failures."""
+    """Only failures attributable to the finding can settle it as unresolved."""
     settled = [] if open_choice or reason not in UNSETTLED else [k for k in keys if carried_id(ctx, k) is not None]
     if settled:
         mark(ctx, settled, "unresolved")
@@ -43,8 +40,7 @@ def settle_failed(ctx, keys: list[tuple], reason: str, open_choice: bool) -> lis
 
 
 def revise_carried(ctx, ask: dict, pair: dict, keys: list[tuple]) -> None:
-    """Halt revise-failed unless the revision stands; question on an open choice, build-error on a failed process. A
-    rejected revision is undone before the call is recorded, as nothing is recorded in a plan that fails its checks."""
+    """Undo rejected edits before logging the call because the gate cannot record runs against an invalid plan."""
     before = gated("plan files", plan_docs, ctx.plan_dir)
     try:
         res = call(ctx, ask, pair)
@@ -87,8 +83,7 @@ def _authored(docs):
 
 
 def undo_revision(ctx, before: dict[str, dict]) -> None:
-    """Restores the plan files' authored content from before, plan_docs' answer taken before the revision; removes the
-    stage files the revision added and keeps the records."""
+    """Preserve records written since the snapshot."""
     for folder in dict.fromkeys(map(os.path.dirname, before)):
         for name in stage_names(folder):
             if os.path.join(folder, name) not in before:
@@ -101,7 +96,7 @@ def undo_revision(ctx, before: dict[str, dict]) -> None:
 
 
 def _with_record_of(old, now):
-    """old with the record of now, and old's brief_by marker, which a reviser's call takes off."""
+    """Restore brief_by because a reviser call clears the marker."""
     if "record" not in old:
         return old
     marked = {k: v for k, v in old["record"].items() if k == "brief_by"}
@@ -115,8 +110,7 @@ def recheck(ctx, sid: str, build: dict, fix: bool) -> dict:
 
 
 def restore_committed(ctx, sid: str, brief: dict) -> None:
-    """Commits stage sid's committed code with brief at a new revision, gated with no model call; Halt if the gate
-    fails."""
+    """Recommit the old code and brief at a higher revision so the driver can treat the stage as done."""
     gated("restore committed code", restore, ctx)
     path = os.path.join(ctx.pdir, f"{sid}.json")
     stage = load_json(path)

@@ -93,7 +93,7 @@ def structured(pair, report):
     if "similar" in pair["json_schema"]["properties"]:  # stage review: each brief here has one `done_when` item
         items = [{"id": "d1", "verdict": "holds", "evidence": "read"}]
         return {"verdict": "ready", "findings": [], "similar": [], "items": items, "handoff": [], "process": None}
-    if "verdict" in pair["json_schema"]["properties"]:  # conformance and structure
+    if "verdict" in pair["json_schema"]["properties"]:
         return {"verdict": report.removeprefix("Verdict: "), "findings": [], "handoff": [], "process": None}
     word, _, why = report.splitlines()[-1].removeprefix("Result: ").partition(": ")
     base = {"files": [], "verified": {"ran": [], "read": [], "unverified": []}, "deviations": [], "handoff": [],
@@ -133,7 +133,7 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
     script = [writes("src/one.txt", "bad\n"), brief_edit, refused,
               writes("src/one.txt", "one\n", "Result: stopped: the brief is unclear"),
               lambda top, folder: "Result: revised", writes("src/one.txt", "one\n"),
-              lambda top, folder: "Verdict: ready"]  # the stage review
+              lambda top, folder: "Verdict: ready"]
     ctx, top, phase, extras = make_ctx(tmp_path, monkeypatch, [], stage("Two", "after 01.1", "src/two.txt", "true",
                                                                        session_only=True), script)
     monkeypatch.setattr("pd.services.split.tool_rows", lambda _ctx: {

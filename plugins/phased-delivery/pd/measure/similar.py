@@ -16,9 +16,8 @@ TRIVIAL = ("", 0, 1)  # True and False are equal to 1 and 0
 
 
 def similar_functions(top: str, base: str, paths: list[str]) -> tuple[list[dict], list[str]]:
-    """({file, line, name, match_file, match_line, match_name, score} of each function that the code in PATHS adds since
-    commit BASE of the repository at TOP and that resembles one BASE already had, with its best match only; the changed
-    code paths not compared)."""
+    """Compare new functions against surviving base definitions and return only the best match for each.
+    The second list contains changed code paths the caller must compare by hand."""
     code = [p for p in paths if is_code(p) and os.path.isfile(os.path.join(top, p))]
     read = {p: _functions(text_of(os.path.join(top, p))) for p in code if p.endswith(".py")}
     not_compared = [p for p in code if read.get(p) is None]
@@ -42,14 +41,12 @@ def similar_functions(top: str, base: str, paths: list[str]) -> tuple[list[dict]
 
 
 def _base_functions(top, base):
-    """({(path, qualname): tokens} of every function of BASE's non-test Python files, {(path, qualname): line now} of
-    those still there)."""
+    """Use base tokens and current line numbers so the caller can cite matches in the working tree."""
     listed = git(top, "ls-tree", "-r", "-z", "--name-only", base).split("\0")
     edited = set(git(top, "diff", "--name-only", "--no-renames", "-z", base).split("\0"))
     tokens, lines = {}, {}
     for path in (p for p in listed if p.endswith(".py") and is_code(p)):
         now = _functions(text_of(os.path.join(top, path))) or {}
-        # an unedited file reads the same at BASE, without a git process for it
         was = _functions(git(top, "show", f"{base}:{path}", errors="replace")) or {} if path in edited else now
         tokens.update({(path, name): found for name, (_, found) in was.items()})
         lines.update({(path, name): now[name][0] for name in was if name in now})
@@ -57,7 +54,7 @@ def _base_functions(top, base):
 
 
 def _functions(text):
-    """{qualname: (line, tokens)} of the module and class functions; None for a text that is no Python."""
+    """Return None for missing or unparseable text so callers can flag unmeasured paths."""
     if text is None:
         return None
     try:
@@ -80,7 +77,6 @@ def _tokens(function):
 
 
 def _rarity(bodies):
-    """The weight of a token: the fewer of the bodies hold it, the higher."""
     held = collections.Counter(itertools.chain.from_iterable(bodies))
     return lambda token: math.log((len(bodies) + 1) / (held[token] + 1)) + 0.1
 

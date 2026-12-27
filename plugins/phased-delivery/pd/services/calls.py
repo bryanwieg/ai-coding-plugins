@@ -68,19 +68,10 @@ def call_folder(work: str, label: str) -> str:
 
 
 def call(ctx, ask: dict, pair: dict) -> dict:
-    """One model call for ask (label, kind, sid, extra, keep_briefs, what, flags, session?: the pair's session key for
-    Models.call, moved_extra: extra lines for a new session after a move, and prepared: call_inputs' result when
-    the caller built it to route the call) on pair: {exit, process_exit (exit, but kept when a bad report makes exit 1), tokens, cost, report (the checked report.json, None for a
-    kind given no schema or a call cut short), feedback?, stderr, edited, protected (the paths it changed that its role
-    may not leave, put back; for a REVIEWS kind but test-reviewer only the plan's and preexisting ones), folder,
-    started, seconds, before (the tree with the changed files as they stood before the last try), session (the attempt
-    session, None with no session), denied (the denied paths it reached), pair (the pair that ran), ...counts}.
-
-    A first stall is undone, recorded as what with flags, and rerun. A refusal, and a second stall while the other
-    tool is not out, is undone and rerouted, starting a new session if one was requested.
-    Raises Halt stalled, no-tool, record-changed when the call changed a record (a stage-review call gives it in
-    protected instead), or build-error: final for a
-    baseline that failed or an edit of unclear owner, else for a reviser that changed build.json or the repository."""
+    """A bad report can change exit to 1 while process_exit keeps the tool's exit.
+    protected lists restored edits. A record edit raises record-changed except in stage review, which
+    receives the paths in protected. A reviser's protected edit raises build-error.
+    Stalls and tool refusals can trigger a retry after restoring the call's edits."""
     record = ask.get("prepared") or call_inputs(ctx, ask["sid"], ask["kind"], ask["extra"])
     inputs, reference, handoffs = prompt_inputs(record, ask["kind"], ask["sid"])
     folder = call_folder(ctx.work, ask["label"])
@@ -98,7 +89,7 @@ def call(ctx, ask: dict, pair: dict) -> dict:
         raise
     finally:
         _remarked(marked)
-    if records and ask["kind"] != "stage-review":  # the stage review logs the call and asks again
+    if records and ask["kind"] != "stage-review":
         raise Halt("record-changed",
                    f"the {ask['label']} call changed a record; its directions: {AGENTS[ask['kind']][0]}")
     if protected and ask["kind"] in REVISERS:
@@ -126,7 +117,7 @@ def fork_ask(ctx, sid: str, pair: dict) -> dict:
     """A fork of the stage's accepted, uncommitted build, else of its last accepted one that is no fix, when pair's
     tool, model and effort are that build's and its session file is found, else empty."""
     accepted = [x for x in read_stages(ctx)[sid]["record"].get("attempts", []) if x["result"] == "accepted"]
-    current = [x for x in accepted if not x.get("commit")]  # the build under stage repair, a rebuild as a fix too
+    current = [x for x in accepted if not x.get("commit")]
     last = (current or [x for x in accepted if not x["fix"]] or [{}])[-1]
     session = last.get("session") or {}
     same = all(last.get(k) == pair[k] for k in ("tool", "model", "effort"))

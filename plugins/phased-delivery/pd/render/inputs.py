@@ -133,7 +133,6 @@ def preexisting_line(paths: list[str]) -> str:
 
 
 def review_lines(asked: list[dict]) -> list[str]:
-    """Each review item, or each finding with its `id` added, under its id."""
     return [_asked_line(x) for x in asked]
 
 
@@ -144,6 +143,5 @@ def _asked_line(x):
 
 
 def finding_entry(f: dict, head: str) -> str:
-    """A finding's type and place after `head`, then its Evidence and Action."""
     return (f"{head}`{f['type']}` at `{f['file']}:{f['line']}`\n    - Evidence: {f['evidence']}\n"
             f"    - Action: {f['action']}")

@@ -81,7 +81,7 @@ def new_file_problems(path: str, repo: str, files: list[str], saved: bool = Fals
 
 
 def stage_answer_problems(doc: dict, carried: dict[str, dict]) -> str:
-    """As report_problems gives them, of doc's rulings on the carried findings. The findings must be valid."""
+    """Validate findings first because rulings can index into them."""
     if "stage_answers" not in doc:
         return "/stage_answers: missing, it takes one ruling per carried finding, [] for none"
     answers = doc["stage_answers"]
@@ -100,8 +100,7 @@ def stage_answer_problems(doc: dict, carried: dict[str, dict]) -> str:
 
 
 def link_carried(doc: dict, carried: dict[str, dict]) -> dict:
-    """doc with the carried ID on each finding a ruling links; an `unresolved` ruling with no link gets the stage's
-    finding. The rulings must have passed stage_answer_problems."""
+    """Call once on a validated report. Reapplying an unlinked unresolved ruling appends a duplicate."""
     findings = list(doc["findings"])
     for ruling in doc["stage_answers"]:
         carried_id, index = ruling["id"], ruling["finding"]
@@ -164,8 +163,7 @@ def _other_file(repo, file, closest):
 
 
 def structure_measured(ctx, stages: dict, rec: dict, plan_rel: str) -> tuple[list[dict], list[str]]:
-    """(findings of the structure pass's kinds, paths not measured). rec is the phase's record; its preexisting files
-    and those under plan_rel are left out."""
+    """Return structural findings and unmeasured paths, excluding preexisting edits and the plan directory."""
     inside = plan_rel + "/"
     briefs = [s["brief"] for s in stages.values()]
     files = itertools.chain.from_iterable(b["files"] for b in briefs)

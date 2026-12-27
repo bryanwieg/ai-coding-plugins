@@ -170,8 +170,7 @@ def call_schema(kind: str) -> dict:
 
 
 def _report_finding():
-    """review.schema.json's finding without the fields only the driver writes; its optional fields
-    required and null when absent, as the --json-schema objects give every field."""
+    """Structured output requires every field, using null for optional finding fields."""
     finding = _review_finding()
     fields = {k: v for k, v in finding["properties"].items() if k not in ("by", "waived", "carried_id")}
     nullable = {k: {"enum": [*fields[k]["enum"], None]} for k in fields if k not in finding["required"]}

@@ -365,9 +365,9 @@ parallel. For each:
      stage: the revision below;
    - any other `fix` or `remove`: one `stage-repair` call
      ([stage-builder.md](stage-builder.md)) with those findings, at the
-     build's pick and in a fork of its session when that is found. It may
-     change what a builder may, is gated like a build and is recorded as an
-     attempt with `origin` `stage-repair`. It answers each finding `fixed`,
+     build's pick, forking its session when available. The gate checks the
+     repair within the stage's files and records it with `origin`
+     `stage-repair`. It answers each finding `fixed`,
      `disputed` or `needs-files`. A repair that passes with no `needs-files`
      is committed; one that fails, stops, leaves a finding unanswered or
      needs files goes to the revision. A repair call that ends in a service or
@@ -381,8 +381,8 @@ parallel. For each:
    else changed is built and reviewed again, before any other stage; when the
    brief is now `session_only`, or builds on or is ordered against an
    uncommitted stage, it restores instead. An `escalate` for a choice the
-   specification leaves open halts `question`. Any other result restores,
-   after what the reviser changed outside that brief is put back.
+   specification leaves open halts `question`. An unusable revision is
+   undone. A failed reviser process halts `build-error`.
 
    **Restore.** Once the stage has had its revision, the driver does not
    revise it again or halt for its findings: a second revision that the
@@ -710,8 +710,8 @@ second round. The review stands through its fixes, and a rerun after a halt
 reuses it.
 
 Each finding's status is kept in `record.findings` of `phase.json`, keyed
-by its pass, round (always 1) and index. Every finding carries `fix_paths`, the paths
-its fix edits, and `removes`, the names it deletes; the driver's own
+by pass, round and index. New findings use round 1. A finding carries
+`fix_paths` for edited paths and `removes` for deleted names. The driver's own
 findings give their `file` and, for an `unreferenced` remove, its name.
 For a `phase` finding in `review.json` with action `fix` or `remove`, the
 driver uses the owner of the first `fix_paths` entry with an owner, or the
@@ -756,8 +756,9 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   stage's ladder, three tries a step, then goes to the reviser.
   When the reviser revises, the review restarts: once per phase, the review
   is set aside, the stage is rebuilt and the whole phase is reviewed again.
-  After that one restart a failed fix is noted. A committed fix keeps the
-  review, also when it adds a file. A fixer's `result` `stopped` on any try
+  After that restart a fix that still needs a revision is noted, or marked
+  `unresolved` when carried. A committed fix keeps the review, including
+  when it adds a file. A fixer's `result` `stopped` on any try
   ends the fix, with no call one step up: a stop whose `reason.decision` names
   a decision of `plan.json` listing the phase or `all` sends the findings to
   the reviser, whatever its paths; otherwise a stop with `reason.paths` routes

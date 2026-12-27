@@ -62,9 +62,7 @@ def _ranked(findings: list[dict]) -> list[dict]:
 
 
 def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[str]]:
-    """Per hotspot, the lines of its structure pass, run in one temporary copy of top's listed files, a git repository;
-    once no tool is left and none has a time it returns at, or the copy cannot be captured or put back after a pass, the
-    lines of the hotspots left say so."""
+    """Review hotspots in a temporary copy. If a halt prevents further review, report the remaining hotspots as skipped."""
     with tempfile.TemporaryDirectory(prefix="audit-") as tmp:
         copy = os.path.join(tmp, "repo")
         git(tmp, "init", "-q", copy)  # codex exec refuses a folder outside a git repository

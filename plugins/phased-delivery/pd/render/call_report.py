@@ -20,7 +20,6 @@ def _head(report):
 
 
 def _written(report):
-    """The lists of a test writer's, a curator's, a curator check's, a stage review's or a stage repair's report."""
     rows = [("Tests", "tests", "`{test}`: {outcomes}"), ("Covered", "covered", "{outcome}: by {by}"),
             ("Skipped", "skipped", "{outcome}: {why}"), ("Failing", "failing", "`{test}`: {observed}"),
             ("Conventions", "conventions", "{id} {rule} (source: {source}; effect: {effect}; test: {test})"),
@@ -37,7 +36,6 @@ def _written(report):
 
 
 def _joined(entry):
-    """The entry with its lists of strings as text."""
     return {**entry, "outcomes": ", ".join(entry.get("outcomes", [])), "paths": ", ".join(entry.get("paths", [])) or "none"}
 
 

@@ -162,8 +162,8 @@ driver writes:
     One whose change only needs files outside its stage's files keeps `fix`
     or `remove`, with those paths in `fix_paths`: the driver moves it to the
     stage that owns them all, or sends it to the reviser.
-    An open `structure` or `reuse` finding that no fix takes is noted in
-    the final report unless it is carried. Other findings left open halt the phase.
+    Open `structure`, `leftover` and `reuse` findings are noted unless
+    carried from a stage. Other findings left open halt the phase.
   - `kind` and `level`, for `structure` and `reuse`.
   - `size`, for `remove` and `fix`: `local` when the change is in one
     place and leaves nothing to decide (delete the cited code, a one-line

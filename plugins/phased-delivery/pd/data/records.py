@@ -38,8 +38,7 @@ def set_findings(phase: dict, entries: list[dict]) -> dict:
 
 
 def settle_stage(stage: dict, rows: list[dict], brief: dict | None) -> dict:
-    """The stage with rows as its open review findings and, when brief is given, that brief at a revision above every
-    pinned one."""
+    """A restored brief gets a revision above every pin so it can pass the gate again."""
     settled = _with_record(stage, stage_review_findings=rows)
     if brief is None:
         return settled

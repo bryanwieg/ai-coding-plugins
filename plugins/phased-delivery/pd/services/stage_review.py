@@ -18,23 +18,22 @@ from pd.services.inputs import call_inputs
 from pd.services.run_context import (Halt, changed, gated, guarded, mark_left, phase_number, phase_record, plan_check,
                                      plan_doc, plan_rel, read_stages, restore, say)
 
-# in the detail of call's halt for a reviser's edits, by then put back: its reason is that of a failed call too
+# The call reports barred edits and tool failures with the same halt reason.
 BARRED_EDITS = "changed files it may not"
 REPORT_NOW = ("- Report now: the review reached its spending limit. Give the report now, with every listed ID answered, "
               "and run nothing more.")
 
 
 class Version(NamedTuple):
-    """A stage as its gate last passed it."""
+    """The last stage version to pass the gate, including its still-uncommitted changes."""
     baseline: Baseline
     brief: dict
-    build: dict  # the accepted attempt
-    rows: list[dict]  # its open findings, as the stage record keeps them
+    build: dict
+    rows: list[dict]
 
 
 def review_stage(ctx, action) -> dict:
-    """{verdict: commit or build, run}. While run["saved"] holds the action's stage, which lasts from its revision to its
-    commit, the caller sends op restore instead of a second revise."""
+    """The caller requests restore instead of a second revision while the stage has a saved version."""
     sid, run = action.stage, action.args["run"]
     saved = dict(run.get("saved", {}))
     try:
@@ -48,7 +47,6 @@ def review_stage(ctx, action) -> dict:
 
 
 def _abandon(ctx, sid, saved):
-    """A failed reject is only said, so that the halt that ended the review is the one raised."""
     if sid in saved:
         saved[sid].baseline.close()
     try:
@@ -63,7 +61,6 @@ def _reject(ctx, sid, why):
 
 
 def _settle(ctx, sid, saved):
-    """The verdict on the accepted build, which replaces the stage's version in saved."""
     revised = sid in saved
     disputed = [r for r in saved[sid].rows if r["disposition"] == "disputed"] if revised else []
     _save_version(ctx, sid, saved)
@@ -103,8 +100,6 @@ def _store(ctx, sid, rows, brief):
 
 
 def _revised(ctx, sid, saved):
-    """Whether the stage's one revision can be built; if not, what it changed of the plan is put back. Either way
-    the stage's code is left at HEAD."""
     gated("reject", _reject, ctx, sid, "its stage review findings need a revision")
     restore(ctx)  # the plan check refuses a brief that creates a file already in the tree
     mark_left(ctx)
@@ -136,7 +131,7 @@ def _row_line(row):
 
 
 def _plan_files(ctx):
-    """{plan-relative path: parsed JSON or text}, the call folders left out."""
+    """Exclude call folders so a call's own output cannot count as a plan edit."""
     skipped = (os.path.join(ctx.plan_dir, "runs"), ctx.work)
     paths = []
     for root, folders, names in os.walk(ctx.plan_dir):
@@ -151,7 +146,7 @@ def _text(path):
 
 
 def _revise_call(ctx, sid, listed):
-    """call's answer, not yet recorded; None when it halted for edits the reviser may not make."""
+    """Return None for barred edits because the call has already restored them."""
     ask = {"label": "revise", "kind": "revise", "sid": sid, "extra": [f"- Problem: stage-review: stage {sid}\n{listed}"],
            "keep_briefs": False, "what": "revise", "flags": {}}
     pair = route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"})
@@ -165,7 +160,7 @@ def _revise_call(ctx, sid, listed):
 
 
 def _put_back(ctx, baseline, paths):
-    """Plan-relative paths as baseline has them, but for the records written since."""
+    """Keep records written since the baseline was captured."""
     full = [os.path.join(ctx.plan_dir, p) for p in paths]
     docs = {p: plan_doc(p) or {} for p in full}
     guarded(baseline.restore, [os.path.relpath(p, ctx.top) for p in full])
@@ -175,7 +170,6 @@ def _put_back(ctx, baseline, paths):
 
 
 def _fall_back(ctx, sid, version):
-    """commit, once the gate accepts the restored version; with no model call."""
     users = {"files": [{"path": p} for p in phase_record(ctx)["preexisting"]]}
     guarded(version.baseline.restore, scope(guarded(version.baseline.changed), users, False, [], plan_rel(ctx))[0])
     _store(ctx, sid, version.rows, version.brief)
@@ -189,7 +183,6 @@ def _fall_back(ctx, sid, version):
 
 
 def _review(ctx, sid):
-    """The call whose report stands."""
     items, extra = _inputs(ctx, sid)
     res = _call(ctx, sid, extra, route(ctx, "pass", {}, {"work": f"{phase_number(ctx)}:{sid}:review"}))
     problems = _problems(res, items)
@@ -227,7 +220,6 @@ def _call(ctx, sid, extra, pair):
 
 
 def _top_up(ctx, ask, capped):
-    """The returned `protected` paths cover both calls."""
     say(f"{ask['label']}: reached its cost cap; resumed once for its report")
     request = {"items": [{"text": REPORT_NOW}], "handoffs": [], "reference": []}
     again = {**ask, "extra": [], "prepared": request, "moved_extra": ask["extra"],
@@ -240,14 +232,12 @@ def _top_up(ctx, ask, capped):
 
 
 def _log(ctx, what, res):
-    """Record the run; Halt build-error unless it exited 0 or, at its cost cap, 8."""
     record_charged(ctx, what, res["pair"], res, {})
     if res["exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
 
 
 def _problems(res, items):
-    """Why an exit-0 call's review does not stand; empty when it does."""
     if res["protected"]:
         return [f"the call changed {', '.join(res['protected'])}: a review may change nothing"]
     similar = [i["id"] for i in items if i["kind"] == "similar"]
@@ -258,8 +248,7 @@ def _problems(res, items):
 
 
 def _repair(ctx, sid: str, found: dict[str, dict]) -> tuple[list[dict], bool]:
-    """(the answers, none unless every finding of found, {id: finding}, has one; whether the repair passed). A repair
-    that did not pass leaves its changes in the tree."""
+    """A failed repair leaves its changes in the working tree for the caller to restore."""
     extra = review_lines([{**f, "id": i} for i, f in found.items()])
     prepared = call_inputs(ctx, sid, "stage-repair", extra)
     stage = read_stages(ctx)[sid]
@@ -282,17 +271,14 @@ def _repair(ctx, sid: str, found: dict[str, dict]) -> tuple[list[dict], bool]:
 
 
 def _build_pin(stage):
-    """The route steps that hold a call at the pick of the stage's accepted, uncommitted build."""
     return {"up": 0, "pinned": _accepted(stage)[-1]["routed"]["name"], "pin_from": "session"}
 
 
 def _accepted(stage):
-    """The accepted, uncommitted attempts."""
     return [x for x in stage["record"]["attempts"] if x["result"] == "accepted" and not x["commit"]]
 
 
 def _answered(res, ids):
-    """(the report's answers, none when an id lacks its one answer; why the repair does not stand, or '')."""
     report = res["report"] or {}
     answers = report.get("finding_answers", [])
     problems = answer_problems(answers, ids)

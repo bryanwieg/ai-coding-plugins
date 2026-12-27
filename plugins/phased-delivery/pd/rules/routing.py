@@ -25,9 +25,6 @@ START_RATES = {"percent_per_usd": 0.10, "fable_weight": 1.4}
 
 
 def request(role: str, needs: dict, steps: dict, premium_cap: float) -> dict:
-    """The route request for role (one of ROLES): the needs of its load (None for review, top and pass), steps up
-    or down the ladder with the prompt tokens and change lines, the row steps pin ("model effort", build.json's review_pair), and the premium dollar cap from the
-    weekly Fable record."""
     routed = ROUTED_AS.get(role, role)
     if routed == "phase-review":
         needs = highest([needs, PASS_NEEDS])

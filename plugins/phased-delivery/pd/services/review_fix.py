@@ -34,7 +34,6 @@ def carry(ctx, action) -> dict:
 
 
 def _review(ctx):
-    """{found: {(pass, round, index): finding}}; a pass whose review file is written is not run again."""
     old = phase_record(ctx).get("findings", [])
     recorded = {review.entry_key(x)[0] for x in old}
     if "conformance" not in recorded and unanswered(_path(ctx, "conformance"), _new_files(ctx)):
@@ -44,7 +43,7 @@ def _review(ctx):
     if not os.path.isfile(_path(ctx, "tests")):
         save_json(_path(ctx, "tests"), {"findings": [], "verdict": "ready"})
     fresh = [p for p in PASSES if p not in recorded]
-    # every file is checked and completed before the driver writes into any, so a halt leaves none unrecorded
+    # Finish validating all reviews before updating any of them.
     saved = {p: _checked(ctx, p, p in fresh) for p in PASSES}
     docs = {**saved, **{p: _completed(ctx, p, saved[p]) for p in fresh}}
     for p in fresh:
@@ -63,7 +62,6 @@ def _path(ctx, kind):
 
 
 def _phase_review(ctx):
-    """Writes the review file; an invalid report is asked for once more."""
     say("review: start")
     lines = _evidence(ctx)
     pinned = ctx.settings.get("review_pair")
@@ -108,7 +106,7 @@ def _new_files(ctx):
 
 
 def _review_call(ctx, ask, pair):
-    """Writes the review file, but not of a call that changed a protected path; a call that failed to run halts."""
+    """A call can finish successfully and still report protected edits."""
     res = call(ctx, ask, pair)
     if not res["exit"] and not res["protected"]:
         keep_handoff(ctx, res)
@@ -120,7 +118,6 @@ def _review_call(ctx, ask, pair):
 
 
 def _evidence(ctx):
-    """The reviewer's lines; the suite runs first, unless a passing run is reused."""
     suite = review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     stages, record = read_stages(ctx), phase_record(ctx)
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
@@ -137,8 +134,7 @@ def _evidence(ctx):
 
 
 def _checked(ctx, kind, fresh):
-    """The review file's content; halts on an invalid file. Only the driver writes `by`, so a file whose findings are
-    not recorded has none. A fix may delete a file, so answers are checked only until then."""
+    """Only check file answers before fixes run, since a fix can delete a file the reviewer answered for."""
     path = _path(ctx, kind)
     invalid = report_problems(path) or (fresh and kind == "conformance" and _answer_problems(ctx, path, saved=True))
     if invalid:
@@ -212,7 +208,7 @@ def _fix(ctx, found):
 
 
 def _fix_step(ctx, step, found, led: review.Led = review.AS_PLANNED):
-    """Returns the stage the first revision reopened, or None."""
+    """Return the reopened stage so the caller can restart the review."""
     sid, keys = step.stage, step.keys
     named = ", ".join(f"{p} {i}" for p, _, i in keys)
     if step.action == "fixed":
@@ -237,7 +233,6 @@ def _fix_step(ctx, step, found, led: review.Led = review.AS_PLANNED):
 
 
 def _step_halted(ctx, step, h):
-    """None for a step whose findings the failure settles, else raises h."""
     if not h.final:
         restore(ctx)  # a rerun starts from a clean tree
         mark_left(ctx)
@@ -261,8 +256,6 @@ def _note_removed(ctx, sid, key, base):
 
 
 def _plan_gap(ctx, steps, found):
-    """Settles the carried findings of the plan-gap steps; halts plan-gap for the others, as only a plan change can
-    settle a removed contract."""
     gaps = [s for s in steps if s.action == "plan-gap"]
     keys = settle_failed(ctx, list(itertools.chain.from_iterable(s.keys for s in gaps)), "plan-gap", False)
     if keys:
@@ -410,14 +403,12 @@ def _unfixed(ctx, sid, keys, lines, named=None):
 
 
 def _revision(ctx, sid, listed):
-    """(ask, pair) of the reviser call for stage sid's listed findings."""
     problem = f"practice: stage {sid}\n{listed}\n{PRACTICE_CAUSES}"
     ask = _ask("revise", "revise", sid, [f"- Problem: {problem}"], "revise")
     return ask, route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"})
 
 
 def _revise(ctx, revision, listed):
-    """(the reviser's word, its decision_confirmed); halts when it escalates or the plan check fails."""
     ask, pair = revision
     sid = ask["sid"]
     report = _reviser(ctx, ask, pair)
@@ -459,7 +450,6 @@ def shelve(ctx, passes) -> None:
 
 
 def _settle(ctx, _args):
-    """{asked, gap}."""
     left = [review.entry_key(x) for x in phase_record(ctx).get("findings", []) if x["status"] == "open"]
     found = {k: load_json(os.path.join(ctx.pdir, NAMES[k[:2]]))["findings"][k[2]] for k in left}
     ask = [k for k in left if review.left_open(k, found[k]) == "asked"]

@@ -92,7 +92,6 @@ def review_step(findings=()):
 
 
 def stage_review(*ids):
-    """The review of an accepted build that finds nothing and answers the items ids."""
     items = [{"id": i, "verdict": "holds", "evidence": "the check passed"} for i in ids]
     return {"structured": {"verdict": "ready", "findings": [], "similar": [], "items": items, "handoff": [],
                            "process": None}}
@@ -428,7 +427,6 @@ def test_a_stage_review_finding_is_repaired_before_the_stage_commit(tmp_path):
 
 
 def values(line):
-    """The IDs, places, names and scores a line holds, in order."""
     return re.findall(r"\bs1\b|src/[\w.]+\w(?::\d+)?|\bpaid_sum\b|\btotal\b|\b\d+\.\d+\b", line)
 
 

@@ -118,7 +118,6 @@ def test_driver_test_note_kept_across_review_and_shelve(tmp_path, monkeypatch):
     def conformance():
         return json.loads((phase / "review.json").read_text())["findings"]
 
-    # the driver's note passes the by check of a new review; any other `by` entry halts
     with pytest.raises(review_fix.Halt) as halted:
         review(finding("01.2", "b.py", 5, type="structure", kind="pattern", level="low", by="driver"))
     assert halted.value.reason == "review-invalid"

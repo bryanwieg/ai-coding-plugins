@@ -78,7 +78,7 @@ def _loop(ctx):
 
 
 def _close_saved(last):
-    """Drops the saved version of a stage whose rebuild halted; a stage review that raised has closed its own."""
+    """A stage review that raised already closed its own saved baseline."""
     if last and not (last.get("halt") and last["kind"] == "stage-review"):
         for version in last.get("run", {}).get("saved", {}).values():
             version.baseline.close()

@@ -24,7 +24,7 @@ from pd.services.plan_check import LAYERED, render_plan
 from pd.services.review_report import review_problems
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved",
-        "curator", "curator-check", "stage-review")  # logged in phase.json for spend only
+        "curator", "curator-check", "stage-review")
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
                    "routed", "session", "split", "origin")
 TAIL = 20  # output lines kept of a failing check, for the next try
@@ -114,7 +114,7 @@ class Gate:
             self._save_phase(add_run(pj, run))
             return {"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [], "measured": []}
         s = pin_revision(_buildable(stages, a))
-        uncommitted = (_brief_files(x) for x in stages.values()  # a stage repair may change its own stage's files only
+        uncommitted = (_brief_files(x) for x in stages.values()  # Stage repairs cannot borrow paths from later stages.
                        if not x["record"].get("commit") and getattr(a, "origin", None) != "stage-repair")
         allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
         changed = self.git.changed_paths()
@@ -181,7 +181,6 @@ class Gate:
             raise Declined(f"no changed files for {sid}")
         earlier = [y for y in _attempts(s) if y is not x and y["fix"] == x["fix"]
                    and y["result"] in ("accepted", "failed", "stopped", "rejected") and not y["commit"]]
-        # only an accepted attempt has no why: the commit takes its repair instead
         told = [{**y, "why": y["why"] or "repaired after its stage review"} for y in earlier]
         needs = self._needs(x, s, pj["record"]["start_commit"])
         lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",

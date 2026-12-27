@@ -19,18 +19,6 @@ PLUGIN = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)
 
 
 def call_inputs(ctx, sid: str | None, kind: str, extra: list[str]) -> dict:
-    """The inputs record {items, handoffs, reference}, as inputs.json holds it without call and sizes, of a call of
-    kind for stage sid (None for a phase-wide call), with the extra lines the loop adds, such as a failed try's patch.
-
-    ctx gives plan_dir, pdir, top (the repository), work (the run's work folder), instructions (the project
-    instructions line) and planning (run_context.planning()). Where extra goes, by kind:
-    - build: after the reasons of the retry, which the stage's record gives (failed_patch_line among them);
-    - fix: after the instructions line: the findings, the last try's measured lines and its failed_patch_line;
-    - prepare and revise: after the phase folder line: the Problem line; revise is scoped to sid;
-    - conformance: after the instructions and conventions lines: the driver's evidence;
-    - curator-check: the paths to answer for, listed as given;
-    - stage-review: after the instructions and conventions lines; stage-repair: under the findings heading.
-    Each gets every handoff item, which prompt_inputs caps."""
     # the driver's own work between two calls prints nothing else, so a slow read of the repository is seen as such
     say(f"{kind} {sid or 'phase'}: building the call's inputs")
     items, sections = _KINDS[kind](ctx, sid, extra)

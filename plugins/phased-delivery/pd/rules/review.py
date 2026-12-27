@@ -52,25 +52,22 @@ def entry_key(x: dict) -> tuple:
 
 
 def first_state(f: dict) -> str:
-    """A new finding's status: a mismeasured entry is never asked, and a note is only reported."""
     return {"mismeasured": "mismeasured", "note": "noted"}.get(f["action"], "open")
 
 
 def left_open(key: tuple, f: dict) -> str:
-    """The status of a finding no fix step took: a phase review's structure finding is noted, as it never halts the run;
-    any other, a carried one too, is asked."""
+    """Only independent phase review practice findings can be left open without halting."""
     quality = key[0] == "conformance" and f["type"] in PRACTICE_TYPES and "carried_id" not in f
     return "noted" if quality else "asked"
 
 
 def carried_findings(stages: dict) -> dict[str, dict]:
-    """The rows of every stage's record.stage_review_findings by ID, in stage order."""
     rows = itertools.chain.from_iterable(s.get("record", {}).get("stage_review_findings", []) for s in stages.values())
     return {row["id"]: row for row in rows}
 
 
 def review_states(doc: dict) -> dict[int, str]:
-    """Each finding's first status by its index in the review DOC, by the ruling that links it, else first_state's."""
+    """A carried ruling takes precedence over the linked finding's action."""
     ruled = {a["id"]: a["verdict"] for a in doc.get("stage_answers", [])}
     by_ruling = {"unresolved": "unresolved", "fix": "open", "question": "open"}
     return {i: by_ruling.get(ruled.get(f.get("carried_id"))) or first_state(f)
@@ -78,14 +75,12 @@ def review_states(doc: dict) -> dict[int, str]:
 
 
 def unruled(doc: dict, carried: dict[str, dict]) -> list[str]:
-    """The IDs of the carried findings the review DOC does not rule on."""
     ruled = {a["id"] for a in doc.get("stage_answers", [])}
     return [i for i in carried if i not in ruled]
 
 
 def round_entries(first: dict, old: list) -> list:
-    """The findings record with the findings at FIRST's keys, {key: first status}, sorted by round, pass and index; OLD,
-    the record before, keeps its statuses."""
+    """Keep recorded statuses so a rerun does not reopen settled findings."""
     known = {entry_key(x): x["status"] for x in old}
     # asked on an earlier run: the session has handled them since
     states = {k: known.get(k, s).replace("asked", "answered") for k, s in first.items()}
@@ -106,16 +101,8 @@ def still_measured(found: dict, shown: set) -> set:
 
 
 def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[str], plan_rel: str) -> list[FixStep]:
-    """The fix steps of a round's open findings, plan-gap steps first.
-
-    found maps (pass, round, index) to a finding; stages maps stage id to stage file; measured_now holds the
-    keys of the measured findings still measured, None when none was measured again; planned holds the plan's
-    contract names; plan_rel is the plan folder relative to the repository. Steps go stage by stage in
-    the order of each stage's first finding, its no-longer-measured findings before its fix and moves; conflicting
-    findings and those whose fix_paths neither their own stage nor one other stage owns come last, as one revise
-    step. A finding carried from a stage gets steps of its own and joins no conflict; one that names no stage of
-    stages gets a plan-gap step.
-    """
+    """Plan gaps take priority. Carried findings get their own steps so a failure can settle them independently.
+    measured_now is None when no remeasurement ran."""
     to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages
               or "carried_id" in f and f["action"] in ("remove", "fix", "plan-gap")}
     stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
@@ -143,7 +130,6 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
 
 
 def _apart(step, found):
-    """STEP with each carried finding in a step of its own."""
     own = [k for k in step.keys if "carried_id" not in found[k]]
     alone = [step._replace(keys=[k]) for k in step.keys if k not in own]
     return ([step._replace(keys=own)] if own else []) + alone
@@ -264,7 +250,6 @@ def _target(fix, needed, stages):
 
 
 def follow_ups(sid: str, what: tuple, named: dict | None) -> list[tuple[FixStep, Led]]:
-    """Steps from a 'move' result, followed by a revision for any findings left over."""
     steps, rest = what
     then = [(s, AS_PLANNED) for s in steps]
     if not rest:
@@ -284,8 +269,7 @@ def _practiced_line(f):
 
 
 def after_unfixed(record: dict, keys: list) -> tuple[str, list]:
-    """What follows a fix that goes to the reviser, from phase.json's RECORD: ('revise', the passes to
-    shelve, the reviewer's always) the first time in a phase, the review then restarting; after that ('noted', [])."""
+    """Fix-driven revisions can restart the phase review once per phase."""
     if record.get("review_restarts", 0):
         return "noted", []
     return "revise", sorted({"conformance", *(k[0] for k in keys)})

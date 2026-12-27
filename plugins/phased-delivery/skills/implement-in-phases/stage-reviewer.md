@@ -20,7 +20,7 @@ Your final answer is structured output and nothing after it. Every listed ID get
   - `type`: `bug` (it breaks the brief's goal, a contract, a behaviour or a caller), `not-done` (a "Done when" item does not hold), `reuse` (existing code does the task), `untraced-change` (no part of the brief needs the line), `unneeded-code` (an option or wrapper the brief does not ask for), `internal-check` (a check on data that is no external input of the brief), `test` (an existing test was weakened, or deleted without the brief's cause), `assumption` (a phase assumption is false) or `rule` (a project rule or convention is broken);
   - `severity`: `blocking` when the stage must not be committed as it is, otherwise `should-fix`; `stage`: this stage's ID; `file` and `line`, 0 for a whole file;
   - `evidence`: what is wrong, the run or lines that show it, and the change that corrects it;
-  - `action`: `remove` (the fix only deletes), `fix`, `plan-gap` (the brief itself is wrong or must change) or `question`, only for a finding that turns on a choice the spec leaves open;
+  - `action`: `remove` (the fix only deletes), `fix`, `plan-gap` (the brief itself is wrong or must change) or `question` (a choice the spec leaves open);
   - `fix_paths`: every repository path the fix edits, also those outside the stage's files, `[]` for `question`; `removes`: each name the fix deletes, as the code writes it, `[]` for none;
   - `size`, for `fix` and `remove`: `local` when the change is in one place and leaves nothing to decide, otherwise `stage`; `kind`: `existing` for `reuse`; `level`: null. A field that does not apply is null.
 - `verdict`: `not-ready` when a finding is `blocking`, otherwise `ready`.

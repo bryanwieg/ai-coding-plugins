@@ -98,7 +98,6 @@ def _role(attempt):
 
 
 def calls(phases: list[RecordedPhase]) -> list[tuple[str, str, dict]]:
-    """(role, where, entry) of every call: build and fix attempts, review, prepare and revise runs."""
     tried = [(_role(a), sid, a) for sid, a in _tries(phases) if is_call(a)]
     return tried + [(r["stage"], pid, r) for pid, r in _recorded(phases, "runs")]
 

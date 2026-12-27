@@ -101,7 +101,7 @@ curate-failed: The curator's edits were undone: settle the cause in the detail, 
 """
 NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))}
 
-PASSES = ("conformance", "tests")  # the phase reviewer's, and the test step's, which no reviewer runs
+PASSES = ("conformance", "tests")  # Phase review records still use the conformance key.
 TEST_STEPS = ("write", "review", "run")  # the steps of a `tests` action in the order taken
 BRIEF_TRIES = 3  # tries of one brief in a run
 MAX_REVISIONS = 2  # failure-driven revisions of one stage in a run before the user is asked
@@ -280,7 +280,7 @@ def _stages(state, run, **extra):
     held = next(iter(run.get("saved", {})), None)  # under review: another stage's commit would move HEAD off its save
     sid = held or next((x for x in order if stage_status(state.stages[x]) != "done"), None)
     chosen = _build(state, sid, run) if sid else _tests_then_review(state, run)
-    if held and chosen.kind == "halt":  # its revision left a stage the driver cannot build now
+    if held and chosen.kind == "halt":
         return Action("stage-review", held, {"op": "restore", "run": run})
     return Action(chosen.kind, chosen.stage, {**chosen.args, **extra})
 
@@ -351,7 +351,6 @@ def _build(state, sid, run):
         return _failed(sid, run, "revise-capped", "its builds both failed and reached their budget", high)
     if _practice_now(stage["brief"], tried, high):
         return _failed(sid, run, None, "measured", high)
-    # reopened: rebuilt against the new brief as a fix; a restart has put the review aside already
     return Action("build", sid, {"fix": bool(stage["record"].get("commit")), "up": up, "down": down,
                                  "shelve": not run.get("restarted"), "run": run})
 
@@ -369,7 +368,7 @@ def _practice_now(brief, tried, high):
 def _failed(sid, run, unchanged, why, high):
     """A stage that cannot be built on its revision: revise the phase for it on a clean tree. An unchanged answer
     halts with the reason unchanged, or with None goes on down the ladder; high findings take the practice route."""
-    if sid in run.get("saved", {}):  # its one revision is spent: back to the version that passed, never a halt
+    if sid in run.get("saved", {}):
         return Action("stage-review", sid, {"op": "restore", "run": run})
     if high:
         practiced = run.get("practiced", {}).get(sid, 0)
