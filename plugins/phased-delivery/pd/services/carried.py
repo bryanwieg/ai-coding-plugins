@@ -110,6 +110,12 @@ def _with_record_of(old, now):
     return {**old, "record": {**now.get("record", old["record"]), **marked}}
 
 
+def recheck(ctx, sid: str, build: dict, fix: bool) -> dict:
+    pair = {**{k: build[k] for k in ("tool", "model", "effort")}, "premium": False, "cap_usd": None}
+    return record_charged(ctx, sid, pair, {"exit": 0, "tokens": 0, "cost": 0, "seconds": None, "started": None},
+                          {"fix": fix, "role": "builder", "origin": "recheck"})
+
+
 def restore_committed(ctx, sid: str, brief: dict) -> None:
     """Commits stage sid's committed code with brief at a new revision, gated with no model call; Halt if the gate
     fails."""
@@ -120,10 +126,8 @@ def restore_committed(ctx, sid: str, brief: dict) -> None:
     build = next(x for x in reversed(rec["attempts"]) if x["commit"] == rec["commit"])
     kept = {**brief, "revision": max(brief["revision"], stage["brief"]["revision"])}
     save_json(path, settle_stage(stage, rec.get("stage_review_findings", []), kept))
-    pair = {**{k: build[k] for k in ("tool", "model", "effort")}, "premium": False, "cap_usd": None}
     say(f"stage {sid}: back to its committed version")
-    logged = record_charged(ctx, sid, pair, {"exit": 0, "tokens": 0, "cost": 0, "seconds": None, "started": None},
-                            {"fix": True, "role": "builder", "origin": "recheck"})
+    logged = recheck(ctx, sid, build, fix=True)
     if logged["result"] != "accepted":
         raise Halt("build-error", f"the committed version of stage {sid} failed its gate again: {logged['why']}")
     gated("restore committed code", restore, ctx)

@@ -12,6 +12,7 @@ from pd.rules.pushback import pick_name
 from pd.rules.review import describe
 from pd.rules.stage_review import answer_problems, open_rows, outside_brief, repair_step, review_items, review_step
 from pd.services.calls import call, fork_ask, keep_handoff, record_charged, route, stage_pair
+from pd.services.carried import recheck
 from pd.services.inputs import call_inputs
 from pd.services.run_context import (Halt, changed, gated, guarded, mark_left, phase_number, phase_record, plan_check,
                                      plan_doc, plan_rel, read_stages, restore, say)
@@ -176,10 +177,8 @@ def _fall_back(ctx, sid, version):
     guarded(version.baseline.restore, scope(guarded(version.baseline.changed), users, False, [], plan_rel(ctx))[0])
     _store(ctx, sid, version.rows, version.brief)
     build = version.build
-    pair = {**{k: build[k] for k in ("tool", "model", "effort")}, "premium": False, "cap_usd": None}
     say(f"stage {sid}: back to the version that last passed its gate")
-    logged = record_charged(ctx, sid, pair, {"exit": 0, "tokens": 0, "cost": 0, "seconds": None, "started": None},
-                            {"fix": build["fix"], "role": "builder", "origin": "recheck"})
+    logged = recheck(ctx, sid, build, fix=build["fix"])
     if logged["result"] != "accepted":
         raise Halt("build-error", f"the saved version of stage {sid}, built at revision {build['revision']} by "
                                   f"{pick_name(build)}, failed its gate again: {logged['why']}")
