@@ -2,7 +2,7 @@
 
 A structure finding names a better alternative to the code under review: a change that lowers at least one measured value, raises none past its limit, keeps the behaviour every brief and test names, and keeps these rules on new code:
 
-- a new private function with one caller takes at most 3 parameters (`private_params`) and no `**kwargs` (`private_kwargs`), hands back at most 2 values (`private_returns`), and its name ends in no digit (`numbered_name`);
+- a new private function with one caller takes at most 3 parameters (`private_params`), accepts no arbitrary keyword arguments (`private_kwargs`), hands back at most 2 values (`private_returns`), and its name ends in no digit (`numbered_name`);
 - one comprehension holds one `for` (`comprehension_fors`, `flatten_fors`), and no conditional expression sits inside another (`nested_conditional`).
 
 Its `type` is `structure` and its `kind` one of these:

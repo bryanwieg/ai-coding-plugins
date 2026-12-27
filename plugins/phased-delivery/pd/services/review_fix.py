@@ -36,15 +36,14 @@ def carry(ctx, action) -> dict:
 def _review(ctx):
     """{found: {(pass, round, index): finding}}; a pass whose review file is written is not run again."""
     old = phase_record(ctx).get("findings", [])
-    # Both passes record findings together, so a tests entry also means the phase review was accepted.
-    accepted = any(review.entry_key(x)[0] in PASSES for x in old)
-    if not accepted and unanswered(_path(ctx, "conformance"), _new_files(ctx)):
+    recorded = {review.entry_key(x)[0] for x in old}
+    if "conformance" not in recorded and unanswered(_path(ctx, "conformance"), _new_files(ctx)):
         shelve(ctx, ["conformance"])
     if not os.path.isfile(_path(ctx, "conformance")):
         _phase_review(ctx)
     if not os.path.isfile(_path(ctx, "tests")):
         save_json(_path(ctx, "tests"), {"findings": [], "verdict": "ready"})
-    fresh = () if accepted else PASSES
+    fresh = [p for p in PASSES if p not in recorded]
     # every file is checked and completed before the driver writes into any, so a halt leaves none unrecorded
     saved = {p: _checked(ctx, p, p in fresh) for p in PASSES}
     docs = {**saved, **{p: _completed(ctx, p, saved[p]) for p in fresh}}
@@ -71,29 +70,29 @@ def _phase_review(ctx):
     steps = {"work": f"{phase_number(ctx)}:conformance:1", **({"pinned": pinned} if pinned else {})}
     ask = _ask("review", "conformance", None, lines, "review")
     res = _review_call(ctx, ask, route(ctx, "phase-review", prepare_needs(ctx), steps))
-    invalid = _invalid(ctx, res)
+    invalid = _discard_invalid(ctx, res)
     if invalid:
         say("review: invalid report; again, told its problems")
-        if os.path.exists(_path(ctx, "conformance")):  # not written for a call that changed a protected path
-            os.remove(_path(ctx, "conformance"))
         ran = res["pair"]
         res = _review_call(ctx, {**ask, "extra": [*lines, f"- The last report's problems: {invalid}"]},
                            route(ctx, **ran["asked"], held=ran["tool"]))
-        again = _invalid(ctx, res)
+        again = _discard_invalid(ctx, res)
         if again:
             raise Halt("review-invalid", again)
     if res["exit"] == 8:
         raise Halt("review-capped", "the review call reached its cost cap")
 
 
-def _invalid(ctx, res):
-    """Why an exit-0 call's review does not stand; empty when it does, and for any other exit."""
+def _discard_invalid(ctx, res):
     if res["exit"]:
         return ""
     if res["protected"]:
         return f"the call changed {', '.join(res['protected'])}: a review may change nothing"
     path = _path(ctx, "conformance")
-    return "; ".join(filter(None, (report_problems(path), _answer_problems(ctx, path))))
+    problems = "; ".join(filter(None, (report_problems(path), _answer_problems(ctx, path))))
+    if problems:
+        os.remove(path)
+    return problems
 
 
 def _answer_problems(ctx, path, saved=False):
@@ -143,7 +142,7 @@ def _checked(ctx, kind, fresh):
     path = _path(ctx, kind)
     invalid = report_problems(path) or (fresh and kind == "conformance" and _answer_problems(ctx, path, saved=True))
     if invalid:
-        raise Halt("review-invalid", invalid)
+        raise Halt("review-invalid", f"{path}: {invalid}")
     doc = read_review(path)
     if (kind == "tests" or fresh) and not all(is_test_note(f) for f in doc["findings"] if "by" in f):
         raise Halt("review-invalid", f"{NAMES[(kind, 1)]} has `by` entries: only the driver writes `by`")
@@ -235,9 +234,8 @@ def _step_halted(ctx, step, h):
     if not h.final:
         restore(ctx)  # a rerun starts from a clean tree
         mark_left(ctx)
-        if not settle_failed(ctx, step.keys, h.reason, False):
-            return None
-    raise h.at("fix", step.stage)
+    if h.final or settle_failed(ctx, step.keys, h.reason, False):
+        raise h.at("fix", step.stage)
 
 
 def _note_removed(ctx, sid, key, base):
@@ -442,15 +440,15 @@ def _reviser(ctx, ask, pair):
 
 def shelve(ctx, passes) -> None:
     """Put the review files of passes aside and drop their findings entries, so they review the phase again."""
-    present = [n for (p, _), n in NAMES.items() if p in passes and os.path.isfile(os.path.join(ctx.pdir, n))]
+    present = {key: name for key, name in NAMES.items()
+               if key[0] in passes and os.path.isfile(os.path.join(ctx.pdir, name))}
     if not present:
         return
     # the highest number so far, so a shelving that lacked some file never overwrites an older one
     n = 1 + max((int(m.group(1)) for m in map(REVIEW_FILE.fullmatch, os.listdir(ctx.pdir)) if m), default=0)
-    for name in present:
+    for name in present.values():
         os.rename(os.path.join(ctx.pdir, name), os.path.join(ctx.pdir, f"{name[:-5]}-{n}.json"))
-    dropped = {*passes, "tests"} if "conformance" in passes else passes
-    save_findings(ctx, [x for x in phase_record(ctx).get("findings", []) if review.entry_key(x)[0] not in dropped])
+    save_findings(ctx, [x for x in phase_record(ctx).get("findings", []) if review.entry_key(x)[:2] not in present])
 
 
 def _settle(ctx, _args):

@@ -699,7 +699,8 @@ The driver writes `review.json` from the report, leaving out a finding's null
 that breaks a practice finding rule, or lacks a valid answer for a new code
 file or a ruling for a carried finding, is called once more, with the problems
 in its inputs under `- The last report's problems:`. An invalid second one
-halts `review-invalid`. A review stopped at its cap halts `review-capped`.
+halts `review-invalid`. Rejected replies stay in their call folders, so a
+rerun calls the reviewer again. A review stopped at its cap halts `review-capped`.
 
 To a valid review the driver adds, after the reviewer's findings, the measured
 ones (`by: driver`), ruled by the reviewer guide's decision table. There is no

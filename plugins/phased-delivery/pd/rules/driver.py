@@ -67,8 +67,8 @@ stalled: A model call was stopped as stalled and its edits were undone: read the
 review-capped: The review call stopped at its cost cap, so there is no usable review file for that pass: tell
   the user, and rerun when they agree; the review runs again.
 
-review-invalid: A review file does not match review.schema.json or the practice finding rules: delete it, then
-  rerun so its pass reviews the phase again.
+review-invalid: Delete any saved review file named as invalid in the detail, then rerun. The driver discards
+  rejected phase review replies from the active review path and keeps them in their call folders.
 
 plan-gap: A review finding is a gap in the plan: revise the stage files by revising.md to cover it, then rerun.
 
