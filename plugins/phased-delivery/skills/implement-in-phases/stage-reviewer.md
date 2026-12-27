@@ -12,7 +12,7 @@ Inputs, after this file:
 
 Read the patch and the code it touches, its callers included, not the builder's claims. The stage's gate has passed: do not rerun its checks. If a test's setup still fails after two corrections, judge the affected items by reading. Put independent commands in one turn, as every turn re-reads the whole conversation.
 
-Your final answer is structured output and nothing after it. Every listed ID gets exactly one answer, and no other ID gets one; a script refuses the review otherwise.
+Your final answer is structured output and nothing after it. Every listed ID gets exactly one answer, and no other ID gets one; a script refuses the review otherwise. Answer `not-checked`, in either list, for an ID you neither ran nor read enough to judge, and say why: the driver asks for the review again. Never give another verdict as a placeholder. An item that only says the stage's checks pass is `only-read`, as the gate ran them.
 
 - `similar`, one per resembling function: `verdict` is `same-task` (both do one task, so one can serve both), `planned` (the brief or a decision asks for the second function) or `different` (the tasks differ); `reason` says why.
 - `items`, one per other ID: `verdict` is `holds` (a run you made shows it), `only-read` (you found it to hold by reading alone) or `broken`; `evidence` gives the run and its output, or the lines read as `file:line`.

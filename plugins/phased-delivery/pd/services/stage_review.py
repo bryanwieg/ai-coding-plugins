@@ -21,7 +21,7 @@ from pd.services.run_context import (Halt, changed, gated, guarded, mark_left, p
 # The call reports barred edits and tool failures with the same halt reason.
 BARRED_EDITS = "changed files it may not"
 REPORT_NOW = ("- Report now: the review reached its spending limit. Give the report now, with every listed ID answered, "
-              "and run nothing more.")
+              "`not-checked` for each you did not check, and run nothing more.")
 
 
 class Version(NamedTuple):

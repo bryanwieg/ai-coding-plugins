@@ -354,9 +354,9 @@ parallel. For each:
    existing one and for each behaviour, contract and `Done when` item of the
    brief, the changed code paths not compared, the uncommitted patch, the
    stage packet and `scratch-NN.n`, its test folder under the run's work folder.
-   A report that omits or repeats an ID, or adds an unlisted ID, is asked
-   for once more with the problems. If that attempt still fails validation,
-   the run halts `review-invalid`. A capped attempt resumes once with a
+   A report that omits or repeats an ID, adds an unlisted ID or answers one
+   `not-checked` is asked for once more with the problems. If that attempt
+   still fails validation, the run halts `review-invalid`. A capped attempt resumes once with a
    $0.30 top-up to submit its report. If the top-up moves to the other tool,
    it starts a new session at the routed cap. If the top-up reaches its cap,
    the run halts `review-capped`. The report's findings decide the next step:

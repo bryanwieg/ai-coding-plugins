@@ -27,7 +27,8 @@ def answer_problems(answers: list[dict], ids: list[str]) -> list[str]:
     unanswered = [f"{i} is not answered; answer it once" for i in ids if not counts[i]]
     repeated = [f"{i} is answered more than once; answer it once" for i, n in counts.items() if n > 1 and i in ids]
     unlisted = [f"{i} is not listed; remove its answer" for i in counts if i not in ids]
-    return unanswered + repeated + unlisted
+    unchecked = [f"{a['id']} is not checked; check it" for a in answers if a["verdict"] == "not-checked"]
+    return unanswered + repeated + unlisted + unchecked
 
 
 def review_step(found: dict[str, dict], files: list[str], revised: bool) -> tuple[str, list[str]]:

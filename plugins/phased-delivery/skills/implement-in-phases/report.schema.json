@@ -61,14 +61,14 @@
                          "required": ["id", "verdict", "reason"],
                          "properties": {
                            "id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},
-                           "verdict": {"enum": ["same-task", "planned", "different"]},
+                           "verdict": {"enum": ["same-task", "planned", "different", "not-checked"]},
                            "reason": {"type": "string", "description": "Free text: why the verdict holds, for the builder and people to read"}}}},
                        "items": {"type": "array", "items": {"type": "object", "additionalProperties": false,
                          "required": ["id", "verdict", "evidence"],
                          "properties": {
                            "id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},
-                           "verdict": {"enum": ["holds", "broken", "only-read"]},
-                           "evidence": {"type": "string", "description": "Free text: the run or the cited lines that show the verdict, for people to read"}}}},
+                           "verdict": {"enum": ["holds", "broken", "only-read", "not-checked"]},
+                           "evidence": {"type": "string", "description": "Free text: the run or the cited lines that show the verdict, or why the item was not checked, for people to read"}}}},
                        "handoff": {"$ref": "#/definitions/handoff"}, "process": {"$ref": "#/definitions/process"}}},
     "stage-repair": {"type": "object", "additionalProperties": false,
                      "required": ["result", "reason", "files", "done_when", "verified", "deviations", "handoff", "process",

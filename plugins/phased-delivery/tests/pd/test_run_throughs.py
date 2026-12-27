@@ -416,11 +416,14 @@ def test_a_stage_review_finding_is_repaired_before_the_stage_commit(tmp_path):
     finding = {**CONFORMANCE, "action": "fix", "fix_paths": ["src/one.txt"], "size": None, "kind": None,
                "level": None, "removes": []}
     found = {"structured": {**STAGE_REVIEW["structured"], "verdict": "not-ready", "findings": [finding]}}
+    unchecked = {"structured": {**STAGE_REVIEW["structured"],
+                                "items": [{"id": "d1", "verdict": "not-checked", "evidence": "no budget left"}]}}
     answer = {"id": "01.1:r1:0", "verdict": "fixed", "reason": "rewrote the line", "paths": []}
     repair = {"files": {"src/one.txt": "one, fixed\n"},
               "structured": {**build_report("src/one.txt"), "finding_answers": [answer]}}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, found, repair, BUILD_TWO, STAGE_REVIEW, REVIEW])
-    assert stage_calls(repo.parent / "work", "01.1") == ["build-01.1", "stage-review-01.1", "stage-repair-01.1"]
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, unchecked, found, repair, BUILD_TWO, STAGE_REVIEW, REVIEW])
+    assert stage_calls(repo.parent / "work", "01.1") == [
+        "build-01.1", "stage-review-01.1", "stage-review-01.1", "stage-repair-01.1"]
     commit = read(repo, "01.1.json")["record"]["attempts"][-1]["commit"]
     assert git(repo, "show", f"{commit}:src/one.txt") == "one, fixed\n"
     built(result)
