@@ -150,6 +150,7 @@ def recover_rebuild(ctx, action) -> dict:
         except Halt as h:
             raise h.at("build", sid)
     gated("restore committed code", restore, ctx)
+    gated("render recovered plan", ctx.planning.render_plan, ctx.plan_dir)
     clear_rebuild(ctx)
     return {}
 
