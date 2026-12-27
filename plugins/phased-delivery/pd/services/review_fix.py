@@ -326,7 +326,7 @@ def _fix_try(ctx, fix):
                      "prepared": prepared, **fork_ask(ctx, sid, pair)}, pair)
     pair = res["pair"]
     logged = record_charged(ctx, sid, pair, res, flags)
-    if any("carried_id" in f for f in found) and res["process_exit"] not in (0, 8):
+    if res["process_exit"] not in (0, 8):
         raise Halt("build-error", res["stderr"])
     report = res["report"] or {}
     stopped = stop_why(report)
