@@ -36,10 +36,10 @@ COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "phase-review": "review_pair",
             "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
-SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "structure", "test-writer",
-                          "test-reviewer", "curator", "curator-check", "stage-review", "stage-repair"})
+SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "test-writer", "test-reviewer",
+                          "curator", "curator-check", "stage-review", "stage-repair"})
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
-REVIEWS = ("conformance", "structure", "test-reviewer", "curator-check", "stage-review")  # may leave nothing changed
+REVIEWS = ("conformance", "test-reviewer", "curator-check", "stage-review")  # may leave nothing changed
 
 
 def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:
@@ -136,14 +136,14 @@ def fork_ask(ctx, sid: str, pair: dict) -> dict:
 
 def _reported(ask, result, folder):
     """Writes report.json and report.md for an output that passes its schema; a call cut short has no report. Faults in
-    new_files are the review's to answer: it calls again, told them."""
+    new_files and stage_answers are the review's to answer: it calls again, told them."""
     if ask["kind"] not in SCHEMA_KINDS or result.exit != 0:
         return {"report": None}
     output = result.structured
     if output is None:
         return {"exit": 1, "report": None,
                 "stderr": f"the {ask['label']} call exited 0 without its structured report (report.json)"}
-    problems = [p for p in validate(output, call_schema(ask["kind"])) if not p[0].startswith("/new_files")]
+    problems = [p for p in validate(output, call_schema(ask["kind"])) if not p[0].startswith(("/new_files", "/stage_answers"))]
     if problems:
         field, problem = problems[0]
         return {"exit": 1, "report": None,

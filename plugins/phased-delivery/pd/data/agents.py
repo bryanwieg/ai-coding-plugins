@@ -12,6 +12,7 @@ _SHARED = os.path.join(os.path.dirname(_SKILLS), "shared-guidance")
 _PLAN_FORMAT = os.path.join(_SHARED, "plan-format.md")
 _OUTLINE_FORMAT = os.path.join(_SHARED, "outline-format.md")
 _READING = os.path.join(_SHARED, "reading.md")
+_REVIEW_PRACTICE = os.path.join(_SHARED, "review-practice.md")
 _REVISE_ANSWERS = os.path.join(_SHARED, "revise-answers.md")
 _TEXT_RULES = os.path.join(_SHARED, "text-rules.md")
 _STAGE_BUILDER = os.path.join(_BUILDING, "stage-builder.md")
@@ -31,8 +32,8 @@ AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "stage-repair": (_STAGE_BUILDER, (_TEXT_RULES, _READING)),
     "prepare": (_REVISE_GUIDE, (_READING,)),
     "revise": (_REVISE_GUIDE, (_READING,)),
-    "conformance": (os.path.join(_BUILDING, "phase-reviewer.md"), (_READING,)),
-    "structure": (os.path.join(_BUILDING, "code-reviewer.md"), (_READING,)),
+    "conformance": (os.path.join(_BUILDING, "phase-reviewer.md"), (_REVIEW_PRACTICE, _READING)),
+    "structure": (os.path.join(_BUILDING, "code-reviewer.md"), (_REVIEW_PRACTICE, _READING)),
     "test-writer": (os.path.join(_BUILDING, "test-writer.md"), (_READING,)),
     "test-reviewer": (os.path.join(_BUILDING, "test-reviewer.md"), (_READING,)),
     "curator": (os.path.join(_CURATING, "curator.md"), (_TEXT_RULES, _READING)),

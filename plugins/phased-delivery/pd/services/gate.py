@@ -15,6 +15,7 @@ from pd.rules import gate as rules
 from pd.rules.case_limit import case_refusal, phase_limit
 from pd.rules.load import needs, needs_arg
 from pd.rules.plan import is_curator_phase
+from pd.rules.review import carried_findings, unruled
 from pd.rules.stage_checks import problem, revision_problems
 from pd.services.branch_cases import open_charges
 from pd.services.case_count import count_cases
@@ -229,6 +230,9 @@ class Gate:
     def _built(self, pj, stages):
         present = [n for n in REVIEW_FILES if n == "review.json" or os.path.isfile(os.path.join(self.pdir, n))]
         problems = list(itertools.chain.from_iterable(review_problems(os.path.join(self.pdir, n)) for n in present))
+        if not problems:
+            missing = unruled(files.load_json(os.path.join(self.pdir, "review.json")), carried_findings(stages))
+            problems = [{"file": "review.json", "where": i, "msg": "the carried finding has no ruling"} for i in missing]
         states = {sid: stage_status(s) for sid, s in stages.items()}
         unbuilt = [{"file": f"{sid}.json", "where": sid,
                     "msg": "stage is reopened" if state == "reopened" else "stage has no commit"}

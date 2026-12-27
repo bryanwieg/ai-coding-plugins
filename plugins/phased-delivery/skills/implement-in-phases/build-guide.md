@@ -109,7 +109,7 @@ measurer's findings.
   | builder, stage repair, fixer, test writer | the repository, but no `preexisting` path and nothing in the plan | the attempt, or the writer's call, is rejected |
   | test reviewer | nothing | its verdicts are discarded and every test is kept |
   | stage review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then it is asked for once more, and a second such call halts `review-invalid` |
-  | conformance, structure review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
+  | phase review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
   | prepare, revise | the plan, but no `record` | halts `build-error` naming the paths |
   | curator | the repository, but no `preexisting` path and nothing in the plan | halts `curate-failed` |
   | curator check | nothing | its verdicts stand |
@@ -126,7 +126,7 @@ measurer's findings.
   or the suite runs: the driver cannot tell such an edit from theirs.
 - That halt, a baseline that cannot be taken, compared or put back, and a
   call that moved `HEAD` are final `build-error` halts: the run ends in any
-  step and review round, and the driver restores, commits and records nothing
+  step, and the driver restores, commits and records nothing
   after it but the halt. After a failed restore the detail names the folder
   `pd-base-*` under the git directory that keeps the copies.
 
@@ -425,15 +425,15 @@ uncommitted path but the plan's and the preexisting ones, so a rerun starts with
 change left by the halted build. Any build puts
 every review file present aside as `<name>-N.json` and clears the
 findings, so the phase is reviewed again; the restart (below) puts aside
-only the files of the passes whose fix failed.
+`review.json`, and `review-tests.json` when a finding of it led to the restart.
 
 ## Route each stage
 
 The driver, `scripts/run-phase.py`, is the one that routes: before every
-stage build, fix, revision, structure pass and review it runs
+stage build, fix, revision and review it runs
 
 ```
-python3 scripts/select-models.py route <plan>/models-available.json --tool claude-code|codex --role build|fix|pass|review|top|prepare|revise|test-writer|test-reviewer [--needs comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
+python3 scripts/select-models.py route <plan>/models-available.json --tool claude-code|codex --role build|fix|pass|review|phase-review|top|prepare|revise|test-writer|test-reviewer [--needs comprehension:N,context:N,thinking:N] [--down N | --up N] [--premium-cap-usd USD] [--prompt-tokens N] [--change-lines N] [--table PATH]
 ```
 
 `--needs` is the stage's three needs (see "Needs" in
@@ -470,9 +470,10 @@ What each role picks:
 | Role | Used for | Pick |
 | --- | --- | --- |
 | `build`, `fix` | stage builds and review fixes | The cheapest standard row whose ratings meet all three needs; when none does, the top standard row. |
-| `pass` | the structure pass, the stage review and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
-| `review` | the phase review | The cheapest standard row rated comprehension 2, context 2 and thinking 5 (step 2 high). |
-| `top` | the premium reviser, and the phase review when a stage has comprehension or context need 2 with thinking 3 or more | The highest-rated premium row when `--premium-cap-usd` is above 0, else the tool's top standard row. |
+| `pass` | the stage review and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
+| `phase-review` | the phase review | The cheapest standard row that meets the highest of each need across the phase's stages, never below the `pass` needs; when none does, the top standard row. Never a premium row. |
+| `review` | the planning reviews of the architecture and the spec | The cheapest standard row rated comprehension 2, context 2 and thinking 5 (step 2 high). |
+| `top` | the premium reviser | The highest-rated premium row when `--premium-cap-usd` is above 0, else the tool's top standard row. |
 | `prepare` | the phase's prepare | The `build` pick for the highest of each need across the phase's stages, one `--down` step lower, never below step 1 high; `--up` steps from there. |
 | `brief` | a stage's brief call | The stage's `build` pick when it is at step 0, else step 1 high (the highest offered row below it, else the lowest offered row, when step 1 high is not offered), whatever its retry's `up`. |
 | `test-writer` | the phase's test step | The cheapest standard row rated comprehension 1, context 1 and thinking 2 (step 1 medium); no needs. Its record is `record.tests.writer` of `phase.json`. |
@@ -495,7 +496,7 @@ of `pd/rules/routing.py`.
 - **Caps:** a `build` call's `cap_tokens` is 15 times the prompt tokens
   times one plus its change lines over 50, held between 150000 and
   1500000, so it grows with the change and the starting context; `pass`
-  gets 400000, `review`, `top`, `prepare` and `revise` 1000000. `cap_usd` is that many tokens
+  gets 400000, `phase-review`, `review`, `top`, `prepare` and `revise` 1000000. `cap_usd` is that many tokens
   at the pick's input price, rounded to cents, and never below $0.25
   (`MIN_CAP_USD`); for a premium pick, never above `--premium-cap-usd`.
   `claude` stops the call there (`--max-budget-usd`). There is no time limit per
@@ -526,10 +527,9 @@ of `pd/rules/routing.py`.
   <reason>`.
   After that the premium model is off for the rest of the week unless the user runs
   `run-phase.py --allow-fable`, which lifts the checks for that run.
-- **Reviews** use `route --tool <tool> --role review`, or `--role top` for a phase whose
-  stage needs meet the `top` rule above, never a step down. A premium
-  review stopped at its cap is charged, then run once more on the `review`
-  pick; a second stop at the cap, or a standard review's, halts
+- **The phase review** uses `route --tool <tool> --role phase-review` with the
+  phase's needs, never a step down. `review_pair` is its pick when that is a
+  standard row that meets those needs. Stopped at its cap, it halts
   `review-capped`.
 - **Codex runs** charge nothing to the premium week: Codex runs on its own
   quota, which the driver reads from Codex's app server at each choice.
@@ -601,7 +601,7 @@ one line per event.
 
 ## Test step
 
-After the last stage commit and before review round 1, the driver makes one
+After the last stage commit and before the phase review, the driver makes one
 capped `test-writer` call ([test-writer.md](test-writer.md)) that writes tests
 from the phase's outcomes and diff. Its `Test limit` input is the number of
 cases, each parametrized row one, that its tests may hold in all: `test_limit`
@@ -650,7 +650,7 @@ runs once through `sh -c` from the repository root, with each new test's
 `file::name` id appended and shell-quoted, so shell syntax in it works; unset,
 no new test runs. Each failing test becomes a `test` / `fix` finding, and each
 line a linter still reports a `structure` finding of kind `lint`, in
-`review-tests.json`, the `tests` pass of round 1, which the driver writes
+`review-tests.json`, the `tests` pass, which the driver writes
 without a model call and the fix ladder takes. The writer is null
 and no call is made when no outcome names the phase or no place is left. The steps done are kept in
 `record.tests.done` of `phase.json`.
@@ -668,52 +668,46 @@ when it fails. After the fixes, the suite runs again when a fix was
 committed since its last run or that run failed; still failing, it halts
 `suite-failed` with its exit and the end of its output.
 
-Then the driver runs round 1 of the review: two headless reviewers, each
-a new call, on the phase's diff from `start_commit` (every stage and fix
-commit, `git diff --function-context`, so each change shows its whole
-function):
+Then the driver makes one review call, `review`, on the `phase-review` pick,
+with [phase-reviewer.md](phase-reviewer.md) and the phase's diff from
+`start_commit` (every stage and fix commit, `git diff --function-context`, so
+each change shows its whole function). Its inputs also hold the preexisting
+edits, the stages that have no check commands, the suite's result, the tests
+the phase changed or removed, its new code files, the measured findings of the
+phase's files and the files not measured, the carried findings (each stage's
+`stage_review_findings`, with what was tried), the phase's decisions, its
+`phase.md`, the whole context pack of its stages and the earlier calls'
+handoffs. The reviewer covers the phase's outcome, mismatches between stages,
+structure and reuse, answers for each new code file, and gives each carried
+finding one ruling in `stage_answers`:
 
-- conformance: [phase-reviewer.md](phase-reviewer.md) at the review pair
-  (build.json's `review_pair` when set),
-  with the preexisting edits, the stages that have no check commands, a
-  line naming the stage kinds present in the phase (each level of a joined
-  kind once, in level order), the phase's `phase.md` and, last, the context
-  pack of every stage of the phase without Helpers and Headroom, its diff
-  also made with `--function-context`, and the earlier calls' handoffs; a
-  test a `tests` stage lists that is missing or weakened is a finding (only a
-  `tests` stage's commit may add test functions); it
-  gives its report as structured output, from which the driver writes
-  `review.json`;
-- structure, the code-reviewer: [code-reviewer.md](code-reviewer.md), with the
-  whole context pack and no handoffs, reporting the same way for
-  `review-structure.json`.
+| Ruling | What the driver does |
+| --- | --- |
+| `resolved`, `dismissed` | Nothing more. |
+| `fix` | Fixes the finding the ruling links. A failed fix, a plan gap, a fix that would remove a planned contract and a revision that does not stand mark it `unresolved`. |
+| `unresolved` | Marks it `unresolved`; with no linked finding, it adds the stage's own to `review.json`. |
+| `question` | Halts `question` once the fixes are done. |
 
-The code-reviewer runs on the `pass` pick (`route --tool <tool> --role pass`)
-and gets the `Measured input`: the phase's files measured
-from `start_commit`, as a bullet per finding of the pass's kinds, or
-`none`, and the files not measured. The reviewer adds the findings the
-measurer cannot see, marks a measured one `mismeasured` with the line that
-shows the count, and looks for a better alternative: one that lowers a
-measured value, raises none past its limit and keeps behaviour. The driver
-rules on the measured findings by the reviewer guides' decision table and
-adds its own (`by: driver`). The driver checks each report's `verdict`,
-`findings`, `handoff` and `process` against the report schema and writes the
-file from it, leaving out a finding's null `size`, `kind` or `level`; the
-file must match `review.schema.json`. A report that breaks a practice
-finding rule is called once more, with the problems in its inputs under
-`- The last report's problems:`; a valid second report goes on to the fixes,
-an invalid second one halts `review-invalid`. A review stopped at its cap
-halts `review-capped`.
+An `unresolved` finding is not fixed, asked or halted on: the final report
+lists it with that status. A cause outside the review, such as a service
+failure, halts as for any fix. When the rebuild for a carried finding fails,
+the stage goes back to its committed version before the phase is reviewed
+again.
 
-Round 2 runs again only the practice passes whose round-1 file has an
-entry, into `review-structure-r2.json`, and
-makes no call: the driver measures again and rules on what is left, keeping
-round 1's `mismeasured` and `plan-gap` entries. Conformance runs once. In
-round 2 only a `local` fix or remove is built: every other finding there is
-noted, and so is a round-2 fix that fails, but not one that ends in a final halt.
+The driver writes `review.json` from the report, leaving out a finding's null
+`size`, `kind` or `level`; the file must match `review.schema.json`. A report
+that breaks a practice finding rule, or lacks a valid answer for a new code
+file or a ruling for a carried finding, is called once more, with the problems
+in its inputs under `- The last report's problems:`. An invalid second one
+halts `review-invalid`. A review stopped at its cap halts `review-capped`.
+
+To a valid review the driver adds, after the reviewer's findings, the measured
+ones (`by: driver`), ruled by the reviewer guide's decision table. There is no
+second round. The review stands through its fixes, and a rerun after a halt
+reuses it.
 
 Each finding's status is kept in `record.findings` of `phase.json`, keyed
-by its pass, round and index. Every finding carries `fix_paths`, the paths
+by its pass, round (always 1) and index. Every finding carries `fix_paths`, the paths
 its fix edits, and `removes`, the names it deletes; the driver's own
 findings give their `file` and, for an `unreferenced` remove, its name.
 Before any fixer call, each `remove` and `fix` finding on a stage of the
@@ -743,23 +737,23 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   action `note`, marked `noted`, naming the fix's stage, the file and the
   removed test, to the review file of the fix's first finding. It is never
   a measured finding, is listed in the report's `Review findings:`, and
-  is carried into the pass's new review file when the review restarts.
+  is carried into the new review file when the review restarts.
   Each fix routes as a build with `--role build` and the stage's needs, its
   change lines from its findings (15 per `local` finding, plus the stage's
   change lines when any is not `local`). A fix gets three tries on that pick,
   each told why the last one failed, then three one ladder step up (`--up 1`);
   on the top standard row the first three count as all six.
   A size kind, in its findings or measured high, ends this at the second
-  failure: in round 1 it goes to the reviser. In round 1 a fix that fails all
+  failure: it goes to the reviser. A fix that fails all
   six tries with any other practice finding or high measured finding climbs the
   stage's ladder, three tries a step, then goes to the reviser.
-  When the reviser revises, the review restarts: once per phase, only the
-  files of the passes whose fix failed are set aside, the stage is rebuilt
-  and the phase reviewed again. After that one restart a failed fix is
-  noted. A fixer's `result` `stopped` on any try ends the fix, with no call
-  one step up: in round 1 a stop whose `reason.decision` names a decision
-  of `plan.json` listing the phase or `all` sends the findings to the
-  reviser, whatever its paths; otherwise a stop with `reason.paths` routes
+  When the reviser revises, the review restarts: once per phase, the review
+  is set aside, the stage is rebuilt and the whole phase is reviewed again.
+  After that one restart a failed fix is noted. A committed fix keeps the
+  review, also when it adds a file. A fixer's `result` `stopped` on any try
+  ends the fix, with no call one step up: a stop whose `reason.decision` names
+  a decision of `plan.json` listing the phase or `all` sends the findings to
+  the reviser, whatever its paths; otherwise a stop with `reason.paths` routes
   each finding by what it needs: its `file`, its `fix_paths` and each path
   of `reason.paths` that no other finding of the fix has in `file` or
   `fix_paths`, leaving out the test files the finding itself names. A stage
@@ -768,10 +762,9 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   that does, unless it was moved before. Each such stage gets one fix of its
   own findings, in the order of each stage's first finding. When all the
   findings of the stopped fix would stay, they count as covered by no stage.
-  The findings no stage covers come after those fixes: to the reviser in
-  round 1, noted in round 2. Once a revision restarts the review, the
-  remaining fixes are not run. Any other stop
-  sends the findings to the reviser in round 1; in round 2 they are noted.
+  The findings no stage covers come after those fixes, to the reviser. Once
+  a revision restarts the review, the remaining fixes are not run. Any other
+  stop sends the findings to the reviser.
   The reviser's Problem holds the fixer's why and `decision named: D<n>`
   or `none`. When the reviser answers `unchanged` with
   `decision_confirmed` true on a named decision, the findings are noted
@@ -783,9 +776,10 @@ reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
   nothing is changed.
 - `mismeasured`: kept, never asked. A `mismeasured` or `plan-gap` entry
   drops the measured finding with the same file, line and kind.
-- what a practice pass leaves open after round 2 is noted; every other
-  conformance finding is marked `asked` and halts `plan-gap` (when one of
-  them is a plan gap) or `question`; on the rerun they count as answered.
+- a `structure`, `leftover` or `reuse` finding of `review.json` that no fix
+  took is noted, unless it is carried from a stage; every other open finding is
+  marked `asked` and halts `plan-gap` (when one of them is a plan gap) or
+  `question`; on the rerun they count as answered.
   A stage the session reopened to answer one is rebuilt first, and the
   phase reviewed again.
 
@@ -830,9 +824,8 @@ undone too unless it is final.
 A builder's or reviser's
 ([stage-builder.md](stage-builder.md), [revise-guide.md](revise-guide.md))
 `handoff` field, at most 50 lines for later sessions, goes to the later calls
-of its phase. A review pass's report has the same `handoff` field, at most 50
-lines. The phase reviewer's
-([phase-reviewer.md](phase-reviewer.md)) is the phase's pruned summary, which
+of its phase. The phase reviewer's
+([phase-reviewer.md](phase-reviewer.md)), at most 50 lines too, is the phase's pruned summary, which
 dependent phases get. A call without a checked report, or with an empty
 `handoff`, keeps none.
 
@@ -852,8 +845,8 @@ the phase's own, and the inputs say how many were dropped.
 
 ## Finish
 
-`build-check.py finish` checks `review.json` and that every stage has a
-commit and none is reopened, records the built commit, re-renders
+`build-check.py finish` checks `review.json`, that it rules on every carried
+finding, and that every stage has a commit and none is reopened, records the built commit, re-renders
 `phase.md` and `plan.md` and commits the plan directory with a `Phase:`
 trailer and `build.json`'s trailers; a plan directory git ignores (a plan
 kept out of the repository) is left uncommitted. Its refusal halts

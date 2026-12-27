@@ -9,7 +9,7 @@ from pd.rules import routing as rules
 from pd.services import models
 from pd.services.tools import RunTools
 from test_routing_service import AVAILABLE, TABLE, plan
-from test_run_throughs import (BUILD, BUILD_ONE, HAPPY, PHASE, PLAN_DIR, PLUGIN, PRACTICE, REVIEW, REVISED_NOTHING,
+from test_run_throughs import (BUILD, BUILD_ONE, HAPPY, PHASE, PLAN_DIR, PLUGIN, REVIEW, REVISED_NOTHING,
                                STAGE_REVIEW, STAGES, build_report, drive, git, make_repo, read, revise_report, stage,
                                subjects)
 
@@ -47,7 +47,7 @@ def test_a_stage_failing_the_measure_twice_goes_to_the_reviser(tmp_path):
     needed = {"file": "src/two.py", "verdict": "needed", "requirement": "O1", "closest_file": "src/base.txt",
               "finding": None}
     review = {"structured": {**REVIEW["structured"], "new_files": [needed]}}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, big, big, revised, small, STAGE_REVIEW, review, *PRACTICE],
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, big, big, revised, small, STAGE_REVIEW, review],
                    table=PLUGIN / "models.json")
     record = read(repo, "phase.json")["record"]
     assert (result.returncode, record.get("halt")) == (0, None), result.stdout + result.stderr

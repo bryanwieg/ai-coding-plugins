@@ -9,7 +9,7 @@ PRACTICE_TYPES = ("structure", "leftover", "reuse")  # the finding types of buil
 MEASURED_KINDS = {"limit", "growth", "split", "dense", "boundary", "orphan", "unreferenced", "residue", "duplicate",
                   "forbidden", "lint"}
 STEP_RANK = ("plan-gap", "fixed", "fix", "move")
-AS_PLANNED = ("revise", None, None)  # the (verdict, what, named) of a step no fix try led to
+AS_PLANNED = (None, None)  # the (lines, named) of a step no fix try led to
 
 
 class FixStep(NamedTuple):
@@ -27,7 +27,6 @@ class FixTry(NamedTuple):
     stage: str
     keys: list  # the (pass, round, index) of found, in its order
     found: list
-    routed: bool  # in round 1
     moved: bool  # moved to its stage once
     tries: int = 0  # the failed ones before the last
     up: int = 0  # steps up the ladder
@@ -45,14 +44,16 @@ def entry_key(x: dict) -> tuple:
     return x.get("pass", "conformance"), x.get("round", 1), x["index"]
 
 
-def first_state(key: tuple, f: dict) -> str:
-    """A new finding's status: a mismeasured entry is never asked; a note is only reported, and so is anything in a
-    practice pass's round 2 but a local fix or remove, as no round 3 follows; a driver finding counts as local."""
-    if f["action"] == "mismeasured":
-        return "mismeasured"
-    local = f.get("size") == "local" or f.get("by") == "driver"
-    late = key[0] != "conformance" and key[1] == 2 and not (local and f["action"] in ("remove", "fix"))
-    return "noted" if f["action"] == "note" or late else "open"
+def first_state(f: dict) -> str:
+    """A new finding's status: a mismeasured entry is never asked, and a note is only reported."""
+    return {"mismeasured": "mismeasured", "note": "noted"}.get(f["action"], "open")
+
+
+def left_open(key: tuple, f: dict) -> str:
+    """The status of a finding no fix step took: a phase review's structure finding is noted, as it never halts the run;
+    any other, a carried one too, is asked."""
+    quality = key[0] == "conformance" and f["type"] in PRACTICE_TYPES and "carried_id" not in f
+    return "noted" if quality else "asked"
 
 
 def carried_findings(stages: dict) -> dict[str, dict]:
@@ -65,19 +66,25 @@ def review_states(doc: dict) -> dict[int, str]:
     """Each finding's first status by its index in the review DOC, by the ruling that links it, else first_state's."""
     ruled = {a["id"]: a["verdict"] for a in doc.get("stage_answers", [])}
     by_ruling = {"unresolved": "unresolved", "fix": "open", "question": "open"}
-    return {i: by_ruling.get(ruled.get(f.get("carried_id"))) or first_state(("conformance", 1, i), f)
+    return {i: by_ruling.get(ruled.get(f.get("carried_id"))) or first_state(f)
             for i, f in enumerate(doc["findings"])}
 
 
-def round_entries(found: dict, old: list) -> tuple[dict, list]:
-    """The statuses of a round's FOUND findings, {key: status}, and the findings record with them, sorted by round,
-    pass and index; OLD, the record before, keeps its statuses."""
+def unruled(doc: dict, carried: dict[str, dict]) -> list[str]:
+    """The IDs of the carried findings the review DOC does not rule on."""
+    ruled = {a["id"] for a in doc.get("stage_answers", [])}
+    return [i for i in carried if i not in ruled]
+
+
+def round_entries(first: dict, old: list) -> list:
+    """The findings record with the findings at FIRST's keys, {key: first status}, sorted by round, pass and index; OLD,
+    the record before, keeps its statuses."""
     known = {entry_key(x): x["status"] for x in old}
     # asked on an earlier run: the session has handled them since
-    states = {k: known.get(k, first_state(k, f)).replace("asked", "answered") for k, f in found.items()}
+    states = {k: known.get(k, s).replace("asked", "answered") for k, s in first.items()}
     entries = [x for x in old if entry_key(x) not in states] + [
         {"index": k[2], "status": s, "pass": k[0], "round": k[1]} for k, s in states.items()]
-    return states, sorted(entries, key=lambda x: (entry_key(x)[1], entry_key(x)[0], x["index"]))
+    return sorted(entries, key=lambda x: (entry_key(x)[1], entry_key(x)[0], x["index"]))
 
 
 def measured(found: dict) -> dict:
@@ -185,8 +192,8 @@ def describe(f: dict, status: str) -> str:
 def after_fix(fix: FixTry, why: str, stages: dict) -> tuple[str, object]:
     """What follows the try FIX; WHY is its failure, '' when it was committed.
 
-    Returns ('fixed', None); ('move', (one FixStep per stage that covers findings of the stopped fix, (verdict,
-    what, keys) of the findings none covers or None)), verdict and what as 'revise' or 'halt' give them;
+    Returns ('fixed', None); ('move', (one FixStep per stage that covers findings of the stopped fix, (problem
+    lines, keys) of the findings none covers or None));
     ('again', None), once more on the same pick, up to TRIES tries; ('up', None), one step up; ('climb', problem
     lines), further up the ladder and, when it is used up, the lines to the reviser; ('revise', problem lines); or
     ('halt', the fix-failed detail).
@@ -194,12 +201,10 @@ def after_fix(fix: FixTry, why: str, stages: dict) -> tuple[str, object]:
     if not why:
         return "fixed", None
     # no model can fix files the stage does not own: no step up; a named decision is the reviser's to confirm first
-    if fix.outside and not (fix.routed and fix.named):
+    if fix.outside and not fix.named:
         return _elsewhere(fix, stages, _stopped(fix, why))
     if fix.stopped:  # the fixer judged the findings: no model further up can change the brief or its files
-        if fix.routed:
-            return "revise", [*_stopped(fix, why), *map(_practiced_line, fix.found)]
-        return "halt", _failed(_stopped(fix, why)[0], fix.found)
+        return "revise", [*_stopped(fix, why), *map(_practiced_line, fix.found)]
     failed = fix.tries + 1
     practiced = [f for f in fix.found if f["type"] in PRACTICE_TYPES]
     lines = [*map(practice_line, fix.high), *map(_practiced_line, practiced)]
@@ -210,7 +215,7 @@ def after_fix(fix: FixTry, why: str, stages: dict) -> tuple[str, object]:
         return "again", None
     if failed == TRIES and not sized:
         return "up", None
-    if not climbing and not (fix.routed and kinds):
+    if not climbing and not kinds:
         return "halt", _failed(f"{fix.stage}: {why}", fix.found)
     return ("revise" if sized else "climb"), lines
 
@@ -231,9 +236,8 @@ def _elsewhere(fix, stages, stopped):
     if not left:
         return "move", (steps, None)
     line = f"  - the fix of {sid} needs {', '.join(fix.outside)}, outside its files and not all in one other stage"
-    uncovered = [f for k, f in zip(keys, found) if not stage_of[k]]
-    verdict, what = ("revise", [*stopped, line]) if fix.routed else ("halt", _failed(line, uncovered))
-    return ("move", (steps, (verdict, what, left))) if steps else (verdict, what)
+    lines = [*stopped, line]
+    return ("move", (steps, (lines, left))) if steps else ("revise", lines)
 
 
 def _needed(i, found, named):
@@ -252,14 +256,14 @@ def _target(fix, needed, stages):
 
 
 def follow_ups(sid: str, what: tuple, named: dict | None) -> list[tuple[FixStep, tuple]]:
-    """The (step, (verdict, what, named)) that follow a fix of stage SID: the steps of WHAT, a 'move' result, then one
-    for its rest, (verdict, what, keys) or None; NAMED is the decision the fixer named."""
+    """The (step, (lines, named)) that follow a fix of stage SID: the steps of WHAT, a 'move' result, then one for its
+    rest, (lines, keys) or None; NAMED is the decision the fixer named."""
     steps, rest = what
     then = [(s, AS_PLANNED) for s in steps]
     if not rest:
         return then
-    verdict, lines, keys = rest
-    return [*then, (FixStep(sid, keys, "revise"), (verdict, lines, named))]
+    lines, keys = rest
+    return [*then, (FixStep(sid, keys, "revise"), (lines, named))]
 
 
 def _failed(first, found):
@@ -273,11 +277,11 @@ def _practiced_line(f):
 
 
 def after_unfixed(record: dict, keys: list) -> tuple[str, list]:
-    """What follows a fix that goes to the reviser, from phase.json's RECORD: ('revise', the passes of KEYS to
-    shelve) the first time in a phase, the review then restarting; after that ('noted', [])."""
+    """What follows a fix that goes to the reviser, from phase.json's RECORD: ('revise', the passes to
+    shelve, the reviewer's always) the first time in a phase, the review then restarting; after that ('noted', [])."""
     if record.get("review_restarts", 0):
         return "noted", []
-    return "revise", sorted({k[0] for k in keys})
+    return "revise", sorted({"conformance", *(k[0] for k in keys)})
 
 
 def phase_decision(named: str, decisions: list, sid: str) -> str | None:
@@ -293,12 +297,6 @@ def reviser_answer(report: dict) -> tuple[str | None, str]:
     if report["result"] == "escalate":
         return None, f"escalate: {report['level']}: {(report['reason'] or {}).get('why')}"
     return report["result"], report["result"] or ""
-
-
-def fix_halt(rnd: int, reason: str) -> str:
-    """Whether a fix's halt in round RND stops the run ('halt') or, a failed fix in round 2, the last, is only
-    reported ('noted')."""
-    return "halt" if rnd == 1 or reason != "fix-failed" else "noted"
 
 
 def suite_reused(ran: list, head: str) -> dict | None:

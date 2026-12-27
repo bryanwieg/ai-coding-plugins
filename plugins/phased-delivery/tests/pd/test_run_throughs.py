@@ -83,15 +83,12 @@ BUILD_TWO = {"files": {"src/two.txt": "two\n"}, "structured": build_report("src/
 
 def review_report(verdict, *findings):
     nulls = {"size": None, "kind": None, "level": None, "fix_paths": [], "removes": []}
-    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "handoff": [], "process": None}}
+    return {"structured": {"verdict": verdict, "findings": [{**nulls, **f} for f in findings], "stage_answers": [],
+                           "handoff": [], "process": None}}
 
 
 def review_step(findings=()):
     return review_report("ready", *findings)
-
-
-def practice():
-    return [review_report("ready")]
 
 
 def stage_review(*ids):
@@ -101,8 +98,8 @@ def stage_review(*ids):
                            "process": None}}
 
 
-REVIEW, PRACTICE, STAGE_REVIEW = review_step(), practice(), stage_review("d1")
-HAPPY = [REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, BUILD_TWO, STAGE_REVIEW, REVIEW, *PRACTICE]
+REVIEW, STAGE_REVIEW = review_step(), stage_review("d1")
+HAPPY = [REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, BUILD_TWO, STAGE_REVIEW, REVIEW]
 
 
 def git(repo, *args):
@@ -205,10 +202,10 @@ def test_removes_contract_plan_gap(tmp_path):
     finding = {**CONFORMANCE, "type": "unneeded-code", "action": "remove", "fix_paths": ["src/one.txt"],
                "removes": ["one"]}
     reviewed = stage_review("c1", "d1")  # the contract 01.1 provides, then its done_when item
-    result = drive(repo, [*HAPPY[:2], reviewed, *HAPPY[3:5], review_step(findings=[finding]), *PRACTICE])
+    result = drive(repo, [*HAPPY[:2], reviewed, *HAPPY[3:5], review_step(findings=[finding])])
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("plan-gap", "01.1") and read(repo, "phase.json")["record"]["halt"]["step"] == "fix"
-    assert calls(repo) == 7
+    assert calls(repo) == 6
     assert {"index": 0, "status": "asked", "pass": "conformance", "round": 1} in read(repo, "phase.json")["record"][
         "findings"]
 
@@ -223,7 +220,7 @@ def refused_build_is_undone(tmp_path, refused, why):
     repo = make_repo(tmp_path, {"01.1": {**one, "brief": {**one["brief"], "files": [*one["brief"]["files"], tested]}}})
     (repo / "src/base.txt").write_text("the user's edit\n")
     adds = {"files": {"src/one.txt": "refused\n", **refused}, "structured": build_report("src/one.txt", *refused)}
-    built(drive(repo, [REVISED_NOTHING, adds, BUILD_ONE, STAGE_REVIEW, REVIEW, *PRACTICE]))
+    built(drive(repo, [REVISED_NOTHING, adds, BUILD_ONE, STAGE_REVIEW, REVIEW]))
     first, second = read(repo, "01.1.json")["record"]["attempts"]
     assert first["result"] == "failed" and first["why"].startswith(why), first
     assert second["result"] == "accepted", second
@@ -253,7 +250,7 @@ def test_attempt_adding_a_test_fails(tmp_path):
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}
     adds = {"files": {"src/one.txt": "one, fixed\n", "tests/test_one.py": "def test_a():\n    pass\n"},
             "structured": build_report("src/one.txt", "tests/test_one.py")}
-    drive(repo, [*HAPPY[:5], review_step(findings=[finding]), *PRACTICE, adds])
+    drive(repo, [*HAPPY[:5], review_step(findings=[finding]), adds])
     assert [(x["result"], x["why"]) for x in fix_attempts(repo)][:1] == [
         ("failed", "adds 1 test cases, fixer may add 0: tests/test_one.py::test_a (1)")], fix_attempts(repo)
     rows = "import pytest\n\n\n@pytest.mark.parametrize('n', range(4))\ndef test_a(n):\n    pass\n"
@@ -343,12 +340,12 @@ def test_a_finished_phase_with_a_revised_stage_is_rebuilt_across_a_halt(tmp_path
     (repo / PHASE / "01.1.json").write_text(json.dumps(one))
     broken.write_text("")
     again = {"files": {"src/one.txt": "one, again\n"}, "structured": build_report("src/one.txt")}
-    halted = drive(repo, [again, STAGE_REVIEW, REVIEW, *PRACTICE])
+    halted = drive(repo, [again, STAGE_REVIEW, REVIEW])
     assert halted.returncode == 10, halted.stdout + halted.stderr
     assert halt(repo)[0] == "suite-failed"
     assert "built" not in read(repo, "phase.json")["record"]
     broken.unlink()
-    built(drive(repo, [REVIEW, *PRACTICE]))
+    built(drive(repo, [REVIEW]))
     fixes = git(repo, "log", "--format=%h %(trailers:key=Fixes-Stage,valueonly,separator=)", "--abbrev=7",
                 f"{first}..HEAD").splitlines()
     fixed = [x.split() for x in fixes if len(x.split()) == 2]  # the commits with a Fixes-Stage trailer
@@ -423,7 +420,7 @@ def test_a_stage_review_finding_is_repaired_before_the_stage_commit(tmp_path):
     answer = {"id": "01.1:r1:0", "verdict": "fixed", "reason": "rewrote the line", "paths": []}
     repair = {"files": {"src/one.txt": "one, fixed\n"},
               "structured": {**build_report("src/one.txt"), "finding_answers": [answer]}}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, found, repair, BUILD_TWO, STAGE_REVIEW, REVIEW, *PRACTICE])
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, found, repair, BUILD_TWO, STAGE_REVIEW, REVIEW])
     assert stage_calls(repo.parent / "work", "01.1") == ["build-01.1", "stage-review-01.1", "stage-repair-01.1"]
     commit = read(repo, "01.1.json")["record"]["attempts"][-1]["commit"]
     assert git(repo, "show", f"{commit}:src/one.txt") == "one, fixed\n"
@@ -457,7 +454,7 @@ def test_a_review_that_skips_a_renamed_look_alike_is_asked_again(tmp_path):
     new = [{"file": f["path"], "verdict": "needed", "requirement": "r", "closest_file": "src/calc.py", "finding": None}
            for f in files]
     reviewed = {"structured": {**REVIEW["structured"], "new_files": new}}
-    result = drive(repo, [REVISED_NOTHING, build, STAGE_REVIEW, answered, reviewed, *PRACTICE])
+    result = drive(repo, [REVISED_NOTHING, build, STAGE_REVIEW, answered, reviewed])
     told = [values(line.split("] ", 1)[1]) for line in output.read_text().splitlines() if line.startswith("[similar-")]
     assert told == [["src/new.py:1", "paid_sum", "src/calc.py:1", "total", "1.0"], ["src/tool.js"]]
     first, *again = call_inputs(repo.parent / "work", "stage-review-01.1")
