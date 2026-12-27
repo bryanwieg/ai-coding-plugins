@@ -150,14 +150,12 @@ def _checked(ctx, kind, fresh):
 
 
 def _completed(ctx, kind, doc):
-    """doc with what the driver adds: links to the carried findings, its measured findings, a stage for each phase
-    finding to fix and the shelved copies' removed-test notes. Added findings come last, as the reviewer's answers give
-    findings by index."""
+    """Keep the original finding indices because the reviewer's answers refer to them."""
     linked, found = doc, doc["findings"]
     if kind == "conformance":
         stages = read_stages(ctx)
         linked = link_carried({"stage_answers": [], **doc}, review.carried_findings(stages))
-        # both: linking changes the action of a finding ruled a question, and adds the stage's own findings
+        # A ruling can replace the action that suppresses a measured finding.
         measured = _driver_findings(ctx, [*doc["findings"], *linked["findings"]])
         owner, last = file_owners(stages), build_order(stages)[-1]
         found = [_on_stage(f, owner, last) for f in [*linked["findings"], *measured]]

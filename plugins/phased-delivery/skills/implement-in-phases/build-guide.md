@@ -108,7 +108,7 @@ measurer's findings.
   | --- | --- | --- |
   | builder, stage repair, fixer, test writer | the repository, but no `preexisting` path and nothing in the plan | the attempt, or the writer's call, is rejected |
   | test reviewer | nothing | its verdicts are discarded and every test is kept |
-  | stage review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then it is asked for once more, and a second such call halts `review-invalid` |
+  | stage review | test files in its `Test folder` | its report stands, unless it changed a `preexisting` path or a plan file: then it is asked for once more, and a second such call halts `review-invalid` |
   | phase review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
   | prepare, revise | the plan, but no `record` | halts `build-error` naming the paths |
   | curator | the repository, but no `preexisting` path and nothing in the plan | halts `curate-failed` |
@@ -353,16 +353,13 @@ parallel. For each:
    `route --role pass`) gets an ID for each new function that resembles an
    existing one and for each behaviour, contract and `Done when` item of the
    brief, the changed code paths not compared, the uncommitted patch, the
-   stage packet and a test folder, `scratch-NN.n` in the run's work folder.
-   The reviewer makes that folder when it needs it; the driver neither
-   creates nor deletes it. The call may change nothing else. A report that
-   does not answer each ID exactly once, or a call that changed a
-   `preexisting` path or a plan file, is asked for once more, told the
-   problems; then the run halts `review-invalid`. Each of the two calls that
-   ends at its cost cap is resumed once in its session, with $0.30 more
-   (`TOP_UP_USD`), to give its report and run nothing more; a resumed call
-   that ends at its cap halts `review-capped`. The report's findings decide
-   the next step:
+   stage packet and `scratch-NN.n`, its test folder under the run's work folder.
+   A report that omits or repeats an ID, or adds an unlisted ID, is asked
+   for once more with the problems. If that attempt still fails validation,
+   the run halts `review-invalid`. A capped attempt resumes once with a
+   $0.30 top-up to submit its report. If the top-up moves to the other tool,
+   it starts a new session at the routed cap. If the top-up reaches its cap,
+   the run halts `review-capped`. The report's findings decide the next step:
    - a `question`: halt `question`;
    - a `plan-gap`, or a `fix` or `remove` that needs a file outside the
      stage: the revision below;
@@ -716,10 +713,10 @@ Each finding's status is kept in `record.findings` of `phase.json`, keyed
 by its pass, round (always 1) and index. Every finding carries `fix_paths`, the paths
 its fix edits, and `removes`, the names it deletes; the driver's own
 findings give their `file` and, for an `unreferenced` remove, its name.
-A `remove` or `fix` finding of `review.json` filed under `phase`, unless it is
-carried from a stage, is given a stage when the driver completes the file: the
-one that lists the first of its `fix_paths` any stage lists (the last of them
-in build order when several do), else the last stage in build order.
+For a `phase` finding in `review.json` with action `fix` or `remove`, the
+driver uses the owner of the first `fix_paths` entry with an owner, or the
+last stage in build order. A path's owner is the last stage in build order
+that lists it. Carried findings keep their stage at this step.
 Before any fixer call, each `remove` and `fix` finding on a stage of the
 phase is routed by them: one whose `removes` names a planned contract (a
 name in plan.json's phase `provides` or `existing`, or a stage file's

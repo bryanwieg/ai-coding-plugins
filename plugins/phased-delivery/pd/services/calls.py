@@ -39,7 +39,7 @@ PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "phase-review": "re
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "test-writer", "test-reviewer",
                           "curator", "curator-check", "stage-review", "stage-repair"})
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
-REVIEWS = ("conformance", "test-reviewer", "curator-check", "stage-review")  # may leave nothing changed
+REVIEWS = ("conformance", "test-reviewer", "curator-check", "stage-review")
 
 
 def reroute(ctx, label: str, pair: dict, refusal: dict) -> dict:

@@ -12,7 +12,7 @@ CAP_TOKENS = {"pass": 400000, "review": 1000000, "phase-review": 1000000, "top":
 BUILD_CAP = (150000, 1500000)
 TOKENS_PER_PROMPT = 15  # 95th percentile of build tokens per prompt token and change size was 12.9
 MIN_CAP_USD = 0.25
-TOP_UP_USD = 0.30  # for the one resume of a stage review that reached its cap
+TOP_UP_USD = 0.30
 STEP_KEYS = ("up", "down", "prompt_tokens", "change_lines")
 
 WEEK_PERCENT = 50.0  # the plugin's own Fable calls may take at most half the week, as its record estimates them

@@ -206,7 +206,6 @@ def _review(ctx, sid):
 
 
 def _inputs(ctx, sid):
-    """(the items to answer, the call's extra)."""
     paths = scope(changed(ctx), {"files": []}, False, [], plan_rel(ctx))[0]
     pairs, not_compared = similar_functions(ctx.top, "HEAD", paths)
     items = review_items(read_stages(ctx)[sid]["brief"], pairs)
@@ -228,7 +227,7 @@ def _call(ctx, sid, extra, pair):
 
 
 def _top_up(ctx, ask, capped):
-    """The answer of the capped call's session, resumed once; protected holds the paths of both calls."""
+    """The returned `protected` paths cover both calls."""
     say(f"{ask['label']}: reached its cost cap; resumed once for its report")
     request = {"items": [{"text": REPORT_NOW}], "handoffs": [], "reference": []}
     again = {**ask, "extra": [], "prepared": request, "moved_extra": ask["extra"],
