@@ -1,8 +1,7 @@
-import itertools
 import os
 
 from pd.data.files import load_json, save_json
-from pd.data.plan import STAGE_FILE
+from pd.data.plan import stage_names
 from pd.data.records import in_review_rebuild, set_findings, settle_stage, stage_status
 from pd.rules import review
 from pd.rules.driver import build_order
@@ -90,11 +89,10 @@ def _authored(docs):
 def undo_revision(ctx, before: dict[str, dict]) -> None:
     """Restores the plan files' authored content from before, plan_docs' answer taken before the revision; removes the
     stage files the revision added and keeps the records."""
-    folders = dict.fromkeys(map(os.path.dirname, before))
-    present = itertools.chain.from_iterable(
-        [os.path.join(d, n) for n in filter(STAGE_FILE.fullmatch, os.listdir(d))] for d in folders)
-    for path in [p for p in present if p not in before]:
-        os.remove(path)
+    for folder in dict.fromkeys(map(os.path.dirname, before)):
+        for name in stage_names(folder):
+            if os.path.join(folder, name) not in before:
+                os.remove(os.path.join(folder, name))
     for path, old in before.items():
         now = plan_doc(path)
         restored = _with_record_of(old, now or old)
