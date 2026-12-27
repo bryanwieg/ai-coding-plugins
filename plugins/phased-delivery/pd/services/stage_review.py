@@ -10,6 +10,7 @@ from pd.rules.driver import stop_why
 from pd.rules.gate import scope
 from pd.rules.pushback import pick_name
 from pd.rules.review import describe
+from pd.rules.routing import TOP_UP_USD
 from pd.rules.stage_review import answer_problems, open_rows, outside_brief, repair_step, review_items, review_step
 from pd.services.calls import call, fork_ask, keep_handoff, record_charged, route, stage_pair
 from pd.services.carried import recheck
@@ -19,6 +20,8 @@ from pd.services.run_context import (Halt, changed, gated, guarded, mark_left, p
 
 # in the detail of call's halt for a reviser's edits, by then put back: its reason is that of a failed call too
 BARRED_EDITS = "changed files it may not"
+REPORT_NOW = ("- Report now: the review reached its spending limit. Give the report now, with every listed ID answered, "
+              "and run nothing more.")
 
 
 class Version(NamedTuple):
@@ -207,22 +210,34 @@ def _inputs(ctx, sid):
     paths = scope(changed(ctx), {"files": []}, False, [], plan_rel(ctx))[0]
     pairs, not_compared = similar_functions(ctx.top, "HEAD", paths)
     items = review_items(read_stages(ctx)[sid]["brief"], pairs)
-    return items, [*review_lines(items),
+    return items, [f"- Test folder: `{os.path.join(os.path.abspath(ctx.work), f'scratch-{sid}')}`",
+                   *review_lines(items),
                    *nested("Changed code paths not compared with existing functions", not_compared, "`{}`".format),
                    "- Uncommitted patch:", ctx.git.patch("HEAD", paths)]
 
 
 def _call(ctx, sid, extra, pair):
-    label = f"stage-review-{sid}"
-    ask = {"label": label, "kind": "stage-review", "sid": sid, "extra": extra, "keep_briefs": False,
-           "what": "stage-review", "flags": {}}
-    res = call(ctx, ask, pair)
-    _log(ctx, ask["what"], res)
-    if res["exit"] == 8:
-        raise Halt("review-capped", f"the {label} call reached its cost cap")
+    ask = {"label": f"stage-review-{sid}", "kind": "stage-review", "sid": sid, "extra": extra, "keep_briefs": False,
+           "what": "stage-review", "flags": {}, "session": {"mode": "new"}}
+    first = call(ctx, ask, pair)
+    _log(ctx, ask["what"], first)
+    res = _top_up(ctx, ask, first) if first["exit"] == 8 else first
     if not res["protected"]:
         keep_handoff(ctx, res)
     return res
+
+
+def _top_up(ctx, ask, capped):
+    """The answer of the capped call's session, resumed once; protected holds the paths of both calls."""
+    say(f"{ask['label']}: reached its cost cap; resumed once for its report")
+    request = {"items": [{"text": REPORT_NOW}], "handoffs": [], "reference": []}
+    again = {**ask, "extra": [], "prepared": request, "moved_extra": ask["extra"],
+             "session": {"mode": "resume", "after": capped["folder"]}}
+    res = call(ctx, again, {**capped["pair"], "cap_usd": TOP_UP_USD})
+    _log(ctx, again["what"], res)
+    if res["exit"] == 8:
+        raise Halt("review-capped", f"the {ask['label']} call reached its cost cap, and so did its top-up")
+    return {**res, "protected": list(dict.fromkeys([*capped["protected"], *res["protected"]]))}
 
 
 def _log(ctx, what, res):

@@ -143,7 +143,10 @@ driver writes:
   - `severity`: `blocking` when the phase must not be accepted as it is,
     otherwise `should-fix`;
   - `stage`: the stage whose files the fix changes, or `phase` for the phase's After or a fix that changes
-    files of more than one stage (a fix may change only its stage's files);
+    files of more than one stage (a fix may change only its stage's files).
+    The driver gives a `fix` or `remove` under `phase` the stage that lists the
+    first of its `fix_paths` any stage lists, else the last stage in build
+    order, and then routes it like a finding of that stage;
   - `file` and `line`: where it is (`line` 0 for a whole file);
   - `evidence`: what is wrong and how you know: the run and its output, or
     the brief's words and the code that disagrees; then the better
@@ -161,8 +164,8 @@ driver writes:
     One whose change only needs files outside its stage's files keeps `fix`
     or `remove`, with those paths in `fix_paths`: the driver moves it to the
     stage that owns them all, or sends it to the reviser.
-    A `structure` or `reuse` finding that no fix takes (`stage` `phase`, or
-    action `question` or `plan-gap`) is only noted in the final report; any
+    A `structure` or `reuse` finding that no fix takes (action `question` or
+    `plan-gap`) is only noted in the final report; any
     other type left so halts the phase for the user.
   - `kind` and `level`, for `structure` and `reuse`.
   - `size`, for `remove` and `fix`: `local` when the change is in one

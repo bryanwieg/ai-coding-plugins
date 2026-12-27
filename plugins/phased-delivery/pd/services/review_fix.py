@@ -8,7 +8,7 @@ from pd.data.plan import planned_names, read_plan, read_review
 from pd.render.inputs import failed_patch_line, finding_entry, nested, previous_lines, prompt_inputs
 from pd.rules.gate import TRIES
 from pd.rules import review
-from pd.rules.driver import NO_RESULT, PASSES, PRACTICE_CAUSES, finding_line, stop_why
+from pd.rules.driver import NO_RESULT, PASSES, PRACTICE_CAUSES, build_order, finding_line, stop_why
 from pd.services.calls import (call, fork_ask, keep_handoff, keep_patch, prepare_needs, record_charged, route,
                                stage_pair)
 from pd.services.carried import NAMES, carried_id, mark, revise_carried, save_findings, settle_failed
@@ -150,15 +150,24 @@ def _checked(ctx, kind, fresh):
 
 
 def _completed(ctx, kind, doc):
-    """doc with what the driver adds: links to the carried findings, its measured findings and the shelved copies'
-    removed-test notes. Added findings come last, as the reviewer's answers give findings by index."""
-    linked, measured = doc, []
+    """doc with what the driver adds: links to the carried findings, its measured findings, a stage for each phase
+    finding to fix and the shelved copies' removed-test notes. Added findings come last, as the reviewer's answers give
+    findings by index."""
+    linked, found = doc, doc["findings"]
     if kind == "conformance":
-        linked = link_carried({"stage_answers": [], **doc}, review.carried_findings(read_stages(ctx)))
+        stages = read_stages(ctx)
+        linked = link_carried({"stage_answers": [], **doc}, review.carried_findings(stages))
         # both: linking changes the action of a finding ruled a question, and adds the stage's own findings
         measured = _driver_findings(ctx, [*doc["findings"], *linked["findings"]])
-    found = [*linked["findings"], *measured]
+        owner, last = file_owners(stages), build_order(stages)[-1]
+        found = [_on_stage(f, owner, last) for f in [*linked["findings"], *measured]]
     return {**linked, "findings": found + carried_notes(ctx.pdir, NAMES[(kind, 1)], found)}
+
+
+def _on_stage(f, owner, last):
+    if f["stage"] != "phase" or f["action"] not in ("fix", "remove") or "carried_id" in f:
+        return f
+    return {**f, "stage": next((owner[p] for p in f["fix_paths"] if p in owner), last)}
 
 
 def _driver_findings(ctx, reviewed):
