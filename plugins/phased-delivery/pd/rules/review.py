@@ -106,15 +106,16 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
     contract names; plan_rel is the plan folder relative to the repository. Steps go stage by stage in
     the order of each stage's first finding, its no-longer-measured findings before its fix and moves; conflicting
     findings and those whose fix_paths neither their own stage nor one other stage owns come last, as one revise
-    step. A finding carried from a stage gets steps of its own and joins no conflict; its plan-gap step needs no
-    stage.
+    step. A finding carried from a stage gets steps of its own and joins no conflict; one that names no stage of
+    stages gets a plan-gap step.
     """
     to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages
               or "carried_id" in f and f["action"] in ("remove", "fix", "plan-gap")}
     stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
     live = {k: f for k, f in to_fix.items() if k not in stale}
-    gap = [k for k, f in live.items() if f["action"] == "plan-gap" or any(_planned(n, planned) for n in f["removes"])]
-    rest = {k: f for k, f in live.items() if k not in gap and f["stage"] in stages}
+    gap = [k for k, f in live.items() if f["action"] == "plan-gap" or f["stage"] not in stages
+           or any(_planned(n, planned) for n in f["removes"])]
+    rest = {k: f for k, f in live.items() if k not in gap}
     clash = _conflicts({k: f for k, f in rest.items() if "carried_id" not in f})
     routes = {k: _route(f, stages, plan_rel) for k, f in rest.items() if k not in clash}
     revise = [k for k in rest if k in clash or routes[k][1] == "revise"]

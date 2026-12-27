@@ -24,7 +24,6 @@ def carried_id(ctx, key: tuple) -> str | None:
 
 
 def mark(ctx, keys: list[tuple], status: str) -> None:
-    """Returns None, for the fix steps that end here."""
     entries = phase_record(ctx).get("findings", [])
     save_findings(ctx, [{**x, "status": status} if review.entry_key(x) in keys else x for x in entries])
 
@@ -48,7 +47,12 @@ def revise_carried(ctx, ask: dict, pair: dict, keys: list[tuple]) -> None:
     """Halt revise-failed unless the revision stands; question on an open choice, build-error on a failed process. A
     rejected revision is undone before the call is recorded, as nothing is recorded in a plan that fails its checks."""
     before = gated("plan files", plan_docs, ctx.plan_dir)
-    res = call(ctx, ask, pair)
+    try:
+        res = call(ctx, ask, pair)
+    except Halt as h:
+        if not h.final:
+            gated("undo the revision", undo_revision, ctx, before)
+        raise
     report = res["report"] or {}
     stands = (report.get("result") == "revised" and not plan_check(ctx)
               and _authored(gated("plan files", plan_docs, ctx.plan_dir)) != _authored(before))
