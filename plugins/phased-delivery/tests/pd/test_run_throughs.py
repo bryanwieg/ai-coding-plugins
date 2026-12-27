@@ -466,3 +466,27 @@ def test_a_review_that_skips_a_renamed_look_alike_is_asked_again(tmp_path):
     added = [[line for line in sent.splitlines() if line not in first.splitlines()] for sent in again]
     assert [{i for line in lines for i in ("s1", "d1") if re.search(rf"\b{i}\b", line)} for lines in added] == [{"s1"}]
     built(result)
+
+
+def test_a_phase_finding_is_fixed_by_the_stage_that_lists_its_file(tmp_path):
+    repo = make_repo(tmp_path)
+    finding = {**CONFORMANCE, "stage": "phase", "fix_paths": ["src/one.txt"]}
+    fix = {"files": {"src/one.txt": "one, fixed\n"}, "structured": build_report("src/one.txt")}
+    result = drive(repo, [*HAPPY[:5], review_step(findings=[finding]), fix])
+    assert [f["stage"] for f in read(repo, "review.json")["findings"]] == ["01.1"]
+    assert [x for x in call_labels(repo.parent / "work") if x.startswith(("fix-", "revise"))] == ["fix-01.1"]
+    assert [x["status"] for x in read(repo, "phase.json")["record"]["findings"]] == ["fixed"]
+    built(result)
+
+
+def test_a_capped_stage_review_is_resumed_once_and_a_second_cap_halts(tmp_path):
+    repo = make_repo(tmp_path)
+    capped = {"exit": 8, "cost": 0.8}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, capped, STAGE_REVIEW, BUILD_TWO, capped, capped])
+    logged = [json.loads(x) for x in (repo.parent / "steps.json.calls").read_text().splitlines()]
+    first, top_up = logged[2:4]
+    assert [top_up[top_up.index(flag) + 1] for flag in ("--resume", "--max-budget-usd")] == [
+        first[first.index("--session-id") + 1], "1.1"]
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert halt(repo) == ("review-capped", "01.2")
+    assert git(repo, "ls-tree", "-r", "--name-only", "HEAD", "src").split() == ["src/base.txt", "src/one.txt"]
