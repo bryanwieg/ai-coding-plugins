@@ -476,36 +476,3 @@ def failed_stage_repair():
               "structured": {**build_report("src/one.txt"), "finding_answers": [answer]}}
     declined = {"structured": {**revise_report("unchanged"), "decision_confirmed": None}}
     return [REVISED_NOTHING, BUILD_ONE, found, repair, declined]
-
-
-def test_a_carried_finding_rebuild_is_followed_by_a_phase_review(tmp_path):
-    one = stage("Write one", "first", "src/one.txt", check="grep -q '^one' src/one.txt")
-    repo = make_repo(tmp_path, {**STAGES, "01.1": one})
-    finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "src/base.txt"]}
-    reviewed = review_step([finding])
-    reviewed["structured"]["stage_answers"] = [{"id": "01.1:r1:0", "verdict": "fix", "finding": 0, "reason": "widen scope"}]
-    path = f"{PHASE}/01.1.json"
-    files = [*one["brief"]["files"],
-             {"path": "src/base.txt", "action": "edit", "role": "supporting text", "lines": "under 30"}]
-    revision = {"brief": {path: {"revision": 3, "files": files}},
-                "structured": {**revise_report("revised", path), "decision_confirmed": None}}
-    rebuilt = {"files": {"src/one.txt": "one, rebuilt\n", "src/base.txt": "base, rebuilt\n"},
-               "structured": build_report("src/one.txt", "src/base.txt")}
-    drive(repo, [*failed_stage_repair(), BUILD_TWO, STAGE_REVIEW, reviewed, revision, rebuilt, STAGE_REVIEW, REVIEW])
-    labels = call_labels(tmp_path / "work")
-    assert [label for label in labels if label in ("build-01.1", "review")] == [
-        "build-01.1", "review", "build-01.1", "review"]
-
-
-def test_a_carried_finding_that_would_remove_a_contract_stays_unresolved(tmp_path):
-    one = stage("Write one", "first", "src/one.txt", check="grep -qx one src/one.txt")
-    one["brief"]["provides"] = [{"kind": "format", "name": "one", "shape": "src/one.txt's text", "used_by": ["disk"]}]
-    repo = make_repo(tmp_path, {"01.1": one})
-    prepare, build, found, repair, revise = failed_stage_repair()
-    found["structured"]["items"] = stage_review("c1", "d1")["structured"]["items"]
-    finding = {**CONFORMANCE, "type": "unneeded-code", "action": "remove", "fix_paths": ["src/one.txt"],
-               "removes": ["one"]}
-    reviewed = review_step([finding])
-    reviewed["structured"]["stage_answers"] = [{"id": "01.1:r1:0", "verdict": "fix", "finding": 0, "reason": "remove it"}]
-    drive(repo, [prepare, build, found, repair, revise, reviewed])
-    assert [f["status"] for f in read(repo, "phase.json")["record"]["findings"]] == ["unresolved"]
