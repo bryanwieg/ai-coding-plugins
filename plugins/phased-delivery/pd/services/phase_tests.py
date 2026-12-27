@@ -97,8 +97,16 @@ def _remove(ctx, removed):
         with open(full) as f:
             text = f.read()
         kept = gated(f"remove test {test}", drop_test, path, text, name)
+        if _writer_created(ctx, path) and not added_tests({path: ("", kept)}):
+            os.remove(full)
+            continue
         with open(full, "w") as f:
             f.write(kept)
+
+
+def _writer_created(ctx, path):
+    commit = phase_record(ctx)["tests"]["writer"]["commit"]  # None when the writer changed no file
+    return bool(commit) and ctx.git.show(f"{commit}^", path) is None
 
 
 def _amend(ctx, writer, verdicts, pair):

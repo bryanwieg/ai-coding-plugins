@@ -23,6 +23,12 @@ from pd.services.stats import work_report
 WINDOWS = ("Planning", "Build session")
 REVIEWER = ("Architecture reviewer directions", "Outline reviewer directions", "architecture-reviewer.md",
             "outline-reviewer.md")  # a plan review's first user message names one
+# a log records its working folder in these entries and these parts of a raw JSON line: that is no mention of the plan
+CONTEXT_ENTRIES = ("session_meta", "turn_context", "world_state")
+WORKING_FOLDER = re.compile(r'"(?:cwd|backgroundCwdHint)":\s*"(?:[^"\\]|\\.)*"|"runtime_workspace_roots":\s*\[[^\]]*\]'
+                            r"|<(cwd|workspace_roots)>.*?</\1>|AGENTS\.md instructions for [^\\\"]*")
+# no path goes on to the left; a raw JSON line may hold an escape such as \n there, whose last character is a letter
+PATH_START = r"(?:(?<![\w./~+%$})-])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4})|(?<=file://))"
 
 
 class _Unit(NamedTuple):
@@ -33,6 +39,13 @@ class _Unit(NamedTuple):
     sub: str | None
     kept: list[dict]
     lines: list[tuple[str, dict | None]]
+
+
+class _PlanNames(NamedTuple):
+    paths: tuple[str, str]  # the absolute one and the one relative to repo
+    absolute: re.Pattern
+    relative: re.Pattern
+    repo: str
 
 
 def read_recorded(plan_dir: str) -> tuple[dict, list[RecordedPhase]]:
@@ -67,15 +80,15 @@ def _shelved(pdir):
 def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, logs: tuple[str, str],
                    planning: dict | None) -> list[str]:
     """logs is (transcripts, codex_sessions), the folders searched for sessions that name plan_dir; a session counts
-    from its first mention of the plan. planning is planning.json's content or None: its reviews are headless calls no
-    transcript holds as a subagent."""
+    from its first mention that _qualifies. planning is planning.json's content or None: its reviews are headless calls
+    no transcript holds as a subagent."""
     transcripts, codex_sessions = logs
     absolute = os.path.abspath(plan_dir)
-    paths = sorted({absolute, os.path.relpath(absolute, os.path.abspath(repo))}, key=len, reverse=True)
-    names = re.compile("(?:" + "|".join(map(re.escape, paths)) + ")(?![A-Za-z0-9_-])")
+    names = _plan_names(absolute, repo)
     found = glob.glob(os.path.join(transcripts, "**", "*.jsonl"), recursive=True)
-    sessions = sorted({_session_of(p) for p in found if names.search(_read_text(p))})
-    read = [_session_files(session) for session in sessions] + _codex_reads(codex_sessions, names)
+    sessions = sorted({_session_of(p) for p in found if _may_name(_read_text(p), names)})
+    logged = [_session_files(session) for session in sessions] + _codex_reads(codex_sessions, names)
+    read = [r for r in logged if any(_names_plan(lines, names) for lines in r.values())]
     if not read:
         return [f"unknown: no transcript under {transcripts} or Codex log under {codex_sessions} names {absolute}"]
     window = functools.partial(_window, *_build_span(phases))
@@ -85,6 +98,34 @@ def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, logs: 
     reviews = _review_lines(units, names) if planning is None else _planned_reviews(planning["runs"])
     lines = [*itertools.chain.from_iterable(_window_lines(units, w) for w in WINDOWS), *reviews]
     return lines[1:] + ([f"skipped lines: {skipped}"] if skipped else [])
+
+
+def _plan_names(absolute, repo):
+    relative = os.path.relpath(absolute, os.path.abspath(repo))
+    patterns = [f"{PATH_START}{p}(?![A-Za-z0-9_-])" for p in (re.escape(absolute), rf"(?:\./)?{re.escape(relative)}")]
+    return _PlanNames((absolute, relative), *map(re.compile, patterns), os.path.realpath(repo))
+
+
+def _may_name(text, names):
+    """A quick test: the patterns are too slow to search every line of the logs."""
+    return any(p in text for p in names.paths)
+
+
+def _qualifies(raw, e, names):
+    """The relative path names this plan only when the entry's working folder is the repository or inside it."""
+    if not _may_name(raw, names) or (e or {}).get("type") in CONTEXT_ENTRIES:
+        return False
+    said = WORKING_FOLDER.sub("", raw)
+    if names.absolute.search(said):
+        return True
+    cwd = (e or {}).get("cwd")
+    if not (cwd and names.relative.search(said)):
+        return False
+    return os.path.commonpath([names.repo, os.path.realpath(cwd)]) == names.repo
+
+
+def _names_plan(lines, names):
+    return any(_qualifies(raw, e, names) for raw, e in lines)
 
 
 def _build_span(phases):
@@ -152,10 +193,12 @@ def _codex_reads(directory, names):
     are not sessions."""
     logs = _codex_logs(directory)
     reads = []
-    for path, (meta, text) in logs.items():
-        if meta and meta.get("originator") != "codex_exec" and not _parent_of(meta) and names.search(text):
+    for path, (meta, _) in logs.items():
+        if meta and meta.get("originator") != "codex_exec" and not _parent_of(meta):
             subs = [p for p, (m, _) in logs.items() if meta.get("id") and _parent_of(m) == meta["id"]]
-            reads.append({p: _read_codex(p) for p in [path, *subs]})
+            session = {p: logs[p] for p in [path, *subs]}
+            if any(_may_name(text, names) for _, text in session.values()):
+                reads.append({p: _read_codex(p, m.get("cwd")) for p, (m, _) in session.items()})
     return reads
 
 
@@ -163,15 +206,16 @@ def _parent_of(meta):
     return _dig(meta, "source", "subagent", "thread_spawn", "parent_thread_id")
 
 
-def _read_codex(path):
-    """_read_transcript's lines of a Codex log, each token_usage_record followed by its request as a Claude assistant
-    entry, which _requests, _tokens_of and _window_lines count unchanged."""
+def _read_codex(path, cwd):
+    """_read_transcript's lines of a Codex log, each entry with cwd as a Claude one has, each token_usage_record
+    followed by its request as a Claude assistant entry, which _requests, _tokens_of and _window_lines count
+    unchanged."""
     lines = _read_transcript(path)
     turns = {e["payload"].get("turn_id"): e["payload"] for _, e in lines
              if e and e.get("type") == "turn_context" and isinstance(e.get("payload"), dict)}
     read = []
     for raw, e in lines:
-        read.append((raw, e))
+        read.append((raw, e and {**e, "cwd": cwd}))
         if e and e.get("type") == "token_usage_record" and isinstance(e.get("payload"), dict):
             read.append(("", _codex_request(e, turns.get(e["payload"].get("turn_id")) or {})))
     return read
@@ -191,7 +235,7 @@ def _first_stamp(lines):
 
 
 def _naming(lines, names):
-    return [e["timestamp"] for raw, e in lines if e and e.get("timestamp") and names.search(raw)]
+    return [e["timestamp"] for raw, e in lines if e and e.get("timestamp") and _qualifies(raw, e, names)]
 
 
 def _session_units(read, names, window):
@@ -267,7 +311,7 @@ def _planned_reviews(runs):
 def _plan_review(path, lines, names):
     """None when path does not review this plan."""
     asked = next((raw for raw, e in lines if e and e.get("type") == "user"), "")
-    if not (any(r in asked for r in REVIEWER) and any(names.search(raw) for raw, _ in lines)):
+    if not (any(r in asked for r in REVIEWER) and _names_plan(lines, names)):
         return None
     meta_path = path[:-len(".jsonl")] + ".meta.json"
     meta = files.load_json(meta_path) if os.path.isfile(meta_path) else {}
