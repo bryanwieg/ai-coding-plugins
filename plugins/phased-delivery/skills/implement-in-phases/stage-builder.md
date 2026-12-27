@@ -193,7 +193,7 @@ seen yet.
 
 ## Write it the way the phase review measures it
 
-After the last stage, the code-reviewer and the driver's measure
+After the last stage, the phase reviewer and the driver's measure
 report each of these kinds as a finding, and most findings cost a fix call.
 Write the code so none applies:
 

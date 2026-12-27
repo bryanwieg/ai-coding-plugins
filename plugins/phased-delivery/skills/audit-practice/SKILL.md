@@ -1,13 +1,13 @@
 ---
 name: audit-practice
-description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test code file, rank the hotspots by their findings, have the structure reviewer suggest refactors for the top 10 on Claude or Codex, whichever has quota, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
+description: "Audit a whole repository against the practice limits outside any plan: run audit.py to measure every listed non-test code file, rank the hotspots by their findings, have the auditor suggest refactors for the top 10 on Claude or Codex, whichever has quota, and save the report to the persistent assessments folder. Use whenever the user asks to audit, measure or check an existing project's code quality, find its worst functions or files, or get refactor suggestions without a plan. Report-only: never edits, commits or plans anything in the repository."
 ---
 
 # Audit practice
 
-Measure a repository as it is now, with the measurer, the practice settings
-and the reviewer guides the phased builds use, and save a ranked report of
-its hotspots with refactor suggestions.
+Measure a repository as it is now with the practice settings and save a
+ranked report of its hotspots with refactor suggestions from the auditor
+using `code-audit.md`.
 
 The skill reports only. It never edits, commits or plans a refactor in the
 audited repository; the user decides what to do with the report.
@@ -58,7 +58,7 @@ covers the length of every listed non-test code file in any language (no
 documentation or data file), the other size limits only where a parser covers
 the language (`.py` and `.go`), and, unless `--no-lint`
 is passed, runs the registry's `linters` on the listed files their globs
-match; the review covers the top N hotspots, one structure call each, every call in a
+match. The auditor reviews the top N hotspots, one call each, in a
 temporary copy of the repository's files.
 
 Exit 2 means an invalid `.phased-delivery/helpers.json`, an `--out`

@@ -13,7 +13,7 @@ lists the files that no parser or linter covers. --no-lint starts no command
 of the registry's linters and leaves out the documentation and data files a
 linters glob would add. A score sums 1 per low, 3 per medium
 and 9 per high finding. --out also writes the report to PATH, which must be
-outside DIR. --review runs the structure reviewer guide headless on each of
+outside DIR. --review runs the auditor with code-audit.md on each of
 the top N hotspots, in a temporary copy of DIR's listed files, and adds their
 findings under each hotspot as refactor suggestions. Each review runs on
 claude-code or codex, whichever of the tools in the --available file the
@@ -25,7 +25,7 @@ reviewed, with each tool's reason. A pass that exits non-zero or gives no
 valid structured report is noted as not reviewed. Settings come from DIR's
 .phased-delivery/helpers.json. Never writes in DIR. Exit 2 on an invalid
 settings file, an --out inside DIR, a DIR not in a git repository or
---review without --available.
+missing or invalid review inputs.
 """
 
 import argparse
@@ -36,7 +36,7 @@ from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
 from pd.render.audit import audit_report
 from pd.services.audit import audit
-from pd.services.models import MODELS_TABLE
+from pd.services.models import MODELS_TABLE, load_available, load_models
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -51,6 +51,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     a = p.parse_args(argv)
     if a.review and not a.available:
         p.error("--review needs --available")
+    if a.review:
+        for option, path, load in (("--available", a.available, load_available),
+                                   ("--table", a.table, load_models)):
+            try:
+                load(path)
+            except (ValueError, TypeError, AttributeError) as error:
+                p.error(f"{option} {path}: {error}")
     return a
 
 

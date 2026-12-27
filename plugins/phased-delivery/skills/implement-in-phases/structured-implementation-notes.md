@@ -29,12 +29,9 @@ stopped ratcheting. implement-in-phases now follows the same pattern:
   lets premium pairs through; a forgotten try gets re-dispatched) and the
   work report. The ledger holds them and `commit` writes the trailers in
   the format `stage-stats.sh` already read.
-- **Closed review types.** The phase reviewer reports only untraced
+- **Closed review types.** The phase reviewer reports untraced
   change, check on internal data, bug, not done, test, assumption, rule
-  and unneeded code, as JSON. The open "a simpler structure exists" check
-  was dropped: it is the kind of judgment finding that made plan review
-  ask for more every round. Unneeded code (unused, unasked-for or
-  duplicated) keeps the useful part.
+  and unneeded code, plus structure, leftover and reuse findings, as JSON.
 
 ## Why the revision JSON went away (0.12.0)
 
@@ -244,9 +241,8 @@ when the offered models changed. The model-selector plan replaced both:
   repository, so a reviewer can check them; `pd.rules.load` turns them into needs
   per dimension, and an old-form brief is converted when read.
 - **Calls route by role.** `build` (builds and fixes, by the stage's
-  needs), `pass` (the structure pass and the audit), `review`
-  (prepare, revise and phase reviews) and `top` (the premium reviser and
-  the review of a phase whose stage meets route_call.is_top).
+  needs), `pass` (stage reviews and audits), and `phase-review` (the highest
+  needs across the phase's stages with the `pass` floor, using standard rows).
 - **A local fix routes as a build** with the finding's change lines, not
   on a fixed cheapest model first.
 - **Each build and fix records what it was routed with**, so the commit
