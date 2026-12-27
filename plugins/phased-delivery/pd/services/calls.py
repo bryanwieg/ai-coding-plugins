@@ -29,8 +29,8 @@ from pd.services.inputs import call_inputs
 from pd.services.load import by_driver, dimensions
 from pd.services.models import prompt_tokens, stage_load
 from pd.services.split import choose_tool, pin_tool, tool_rows
-from pd.services.run_context import (Halt, claim, gated, guarded, last_line, mark_left, phase_number, phase_record,
-                                     plan_doc, plan_docs, plan_rel, read_stages, record_changed, say, utc)
+from pd.services.run_context import (REVISERS, Halt, claim, gated, guarded, last_line, mark_left, phase_number,
+                                     phase_record, plan_doc, plan_docs, plan_rel, read_stages, say, settle_records, utc)
 
 COUNTS = ("beyond_pack", "test_runs", "output_tokens", "model_seconds")
 PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "phase-review": "review_pair",
@@ -38,7 +38,6 @@ PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "phase-review": "re
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "test-writer", "test-reviewer",
                           "curator", "curator-check", "stage-review", "stage-repair"})
-REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
 REVIEWS = ("conformance", "test-reviewer", "curator-check", "stage-review")
 
 
@@ -203,10 +202,7 @@ def _settled(ctx, job, taken):
         say(f"{job['label']}: changed what it may not, putting back: {', '.join(undo)}")
         guarded(baseline.restore, None if undo == changed else undo)
     baseline.close()
-    if job["kind"] in REVISERS:
-        _keep_records(docs, after)
-    mark_left(ctx)
-    return any(record_changed(old["record"], after[p]) for p, old in docs.items()), protected
+    return settle_records(ctx, docs, after, job.get("settle_as", job["kind"])), protected
 
 
 def _unowned(ctx, kind, paths):
@@ -222,14 +218,6 @@ def _unowned(ctx, kind, paths):
     users = [p.rstrip("/") for p in preexisting]
     own = [p for p in changed if p not in outside or p in users]
     return (changed, own) if kind in REVIEWS else (own, [p for p in own if p not in recorded])
-
-
-def _keep_records(docs, after):
-    """Put back the records a reviser's call changed in docs, and each document it removed or broke."""
-    for p, old in docs.items():
-        right = old if after[p] is None else {**after[p], "record": old["record"]}
-        if right != after[p]:
-            save_json(p, right)
 
 
 def _moved_job(ctx, job, refusal):

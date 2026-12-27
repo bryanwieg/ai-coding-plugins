@@ -15,8 +15,8 @@ from pd.rules.stage_review import answer_problems, open_rows, outside_brief, rep
 from pd.services.calls import call, fork_ask, keep_handoff, record_charged, route, stage_pair
 from pd.services.carried import recheck
 from pd.services.inputs import call_inputs
-from pd.services.run_context import (Halt, changed, gated, guarded, mark_left, phase_number, phase_record, plan_check,
-                                     plan_doc, plan_rel, read_stages, restore, say)
+from pd.services.run_context import (REVISE_UNSPLIT, Halt, changed, gated, guarded, mark_left, phase_number, phase_record,
+                                     plan_check, plan_doc, plan_rel, read_stages, restore, say)
 
 # The call reports barred edits and tool failures with the same halt reason.
 BARRED_EDITS = "changed files it may not"
@@ -148,7 +148,7 @@ def _text(path):
 def _revise_call(ctx, sid, listed):
     """Return None for barred edits because the call has already restored them."""
     ask = {"label": "revise", "kind": "revise", "sid": sid, "extra": [f"- Problem: stage-review: stage {sid}\n{listed}"],
-           "keep_briefs": False, "what": "revise", "flags": {}}
+           "keep_briefs": False, "what": "revise", "flags": {}, "settle_as": REVISE_UNSPLIT}
     pair = route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"})
     try:
         return call(ctx, ask, pair)
