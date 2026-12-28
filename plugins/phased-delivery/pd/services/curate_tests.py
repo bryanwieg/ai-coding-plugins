@@ -222,7 +222,8 @@ def _range_problem(test: dict, file: _Judged) -> str | None:
         return "the report gives no line range for it"
     if not first <= last <= len(lines):
         return f"lines {first}-{last} are no range of the file's {len(lines)} lines"
-    if test["test"].rpartition("::")[2] not in lines[first - 1]:
+    name = test["test"].rpartition("::")[2]
+    if not name.strip() or name not in lines[first - 1]:
         return f"line {first} does not hold its name"
     ranges = [(t["first"], t["last"]) for t in file.removals if t is not test and t["first"] and t["last"]]
     if any(start <= last and first <= end for start, end in ranges):
