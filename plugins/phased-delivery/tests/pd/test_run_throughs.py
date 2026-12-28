@@ -12,19 +12,16 @@ from unittest import mock
 
 import pytest
 
-from conftest import refused_for_usage
+from conftest import GIT_ENV, fake_env, refused_for_usage
 from pd.cli import plan_check, run_phase, select_models
 from pd.effects.system import Clock
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
-FAKE_CLAUDE = PLUGIN / "tests" / "fake-claude.sh"
 TABLE = PLUGIN / "tests" / "fixtures" / "models.json"
 PLAN_DIR = "docs/plan"
 PHASE = PLAN_DIR + "/01-demo"
-GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
-           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
-           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
 
 # one pair only, so no build steps up to another model
 AVAILABLE = {"tool": "claude-code", "subagent_model_choice": "allowed",
@@ -127,18 +124,6 @@ def make_repo(tmp_path, stages=STAGES, plan=PLAN, more=None):
     git(r, "add", ".")
     git(r, "commit", "-q", "-m", "base")
     return r
-
-
-def fake_env(repo, steps):
-    """Each claude command line of the run is logged to claude.log beside the repository."""
-    tmp = repo.parent
-    (tmp / "bin").mkdir(exist_ok=True)
-    stub = tmp / "bin" / "claude"
-    stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{tmp / "claude.log"}"\nexec sh "{FAKE_CLAUDE}" "$@"\n')
-    stub.chmod(0o755)
-    (tmp / "steps.json").write_text(json.dumps(steps))
-    Path(f"{tmp / 'steps.json'}.calls").unlink(missing_ok=True)
-    return {**GIT_ENV, "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}", "FAKE_CLAUDE_PLAN": str(tmp / "steps.json")}
 
 
 def drive(repo, steps, table=TABLE):

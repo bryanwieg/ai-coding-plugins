@@ -11,6 +11,11 @@ from pathlib import Path
 
 import pytest
 
+FAKE_CLAUDE = Path(__file__).parent / "fake-claude.sh"
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
 
 def noexec(path):
     return bool(os.statvfs(path).f_flag & os.ST_NOEXEC)
@@ -114,6 +119,18 @@ def refused_for_usage(**step):
     """step's fields as a fake-claude.sh step that Claude refuses for usage."""
     info = {"status": "rejected", "unifiedWindows": {"five_hour": {"utilization": 1, "resetsAt": time.time() + 3600}}}
     return {**step, "exit": 1, "events": [{"type": "rate_limit_event", "rate_limit_info": info}]}
+
+
+def fake_env(repo, steps):
+    """Each claude command line of the run is logged to claude.log beside the repository."""
+    tmp = repo.parent
+    (tmp / "bin").mkdir(exist_ok=True)
+    stub = tmp / "bin" / "claude"
+    stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{tmp / "claude.log"}"\nexec sh "{FAKE_CLAUDE}" "$@"\n')
+    stub.chmod(0o755)
+    (tmp / "steps.json").write_text(json.dumps(steps))
+    Path(f"{tmp / 'steps.json'}.calls").unlink(missing_ok=True)
+    return {**GIT_ENV, "PATH": f"{tmp / 'bin'}:{os.environ['PATH']}", "FAKE_CLAUDE_PLAN": str(tmp / "steps.json")}
 
 
 @pytest.fixture
