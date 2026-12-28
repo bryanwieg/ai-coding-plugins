@@ -139,8 +139,11 @@ def _kept(file: _Judged) -> list[dict]:
 
 def _delete(top: str, file: _Judged, kept: set[str]) -> tuple[list[Noted], list[Noted]]:
     """(the tests deleted from file in top, the removals refused)."""
-    objections = [(t, _objection(t, file, kept)) for t in file.removals]
-    text, failed = _drop(file, [t for t, why in objections if why is None])
+    try:
+        objections = [(t, _objection(t, file, kept)) for t in file.removals]
+        text, failed = _drop(file, [t for t, why in objections if why is None])
+    except (MemoryError, RecursionError):  # ast.parse can raise either on too deep a source
+        return [], [Noted(t["test"], "the file is nested too deeply to be parsed") for t in file.removals]
     refused = [Noted(t["test"], why) for t, why in objections if why] + failed
     names = {r.name for r in refused}
     removed = [Noted(t["test"], t["reason"]) for t in file.removals if t["test"] not in names]
