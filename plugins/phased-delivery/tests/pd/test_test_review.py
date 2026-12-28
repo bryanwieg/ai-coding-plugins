@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from conftest import refused_for_usage
@@ -55,6 +57,26 @@ def test_removed_tests_stay_removed_when_the_writers_resumed_call_moves(tmp_path
     steps = [*HAPPY[:5], writer_step(BODY, *tests), reviewed, refused_for_usage(), cut, *HAPPY[5:]]
     built(drive(repo, steps, table=table))
     assert (repo / NEW).read_text() == CUT
+
+
+def test_review_removes_a_writer_created_file_after_its_last_test(tmp_path):
+    plan = {**PLAN, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}]}
+    existing = "tests/test_existing.py"
+    before = tmp_path / "repo" / existing
+    before.parent.mkdir(parents=True)
+    before.write_text("import math\n")
+    repo = make_repo(tmp_path, plan=plan)
+    test = written("test_a", "assert math.sqrt(4) == 2")
+    other = {**written("test_b", "assert math.sqrt(9) == 3"), "test": f"{existing}::test_b"}
+    writer = writer_step("import math\n\n\ndef test_a():\n    assert math.sqrt(4) == 2\n", test, other)
+    writer["files"][existing] = before.read_text() + "\n\ndef test_b():\n    assert math.sqrt(9) == 3\n"
+    removals = [verdict("test_a", "remove"), {**verdict("test_b", "remove"), "test": other["test"]}]
+    reviewed = {"structured": {"tests": removals, "process": None}}
+    built(drive(repo, [*HAPPY[:5], writer, reviewed, *HAPPY[5:]]))
+    assert not (repo / NEW).exists()
+    listing = subprocess.check_output(["git", "ls-tree", "--name-only", "HEAD", "--", NEW], cwd=repo, text=True)
+    assert listing.splitlines() == []
+    assert before.is_file()
 
 
 def test_lint_line_on_a_new_test_goes_to_the_writer_then_to_the_review(tmp_path):

@@ -110,7 +110,7 @@ measurer's findings.
   | test reviewer | nothing | its verdicts are discarded and every test is kept |
   | stage review | test files in its `Test folder` | its report stands, unless it changed a `preexisting` path or a plan file: then it is asked for once more, and a second such call halts `review-invalid` |
   | phase review | nothing | its report stands, unless it changed a `preexisting` path or a plan file: then the review runs once more, and a second such call halts `review-invalid` |
-  | prepare, revise | the plan, but no `record` | halts `build-error` naming the paths |
+  | prepare, revise | the plan, but no `record`, except that a split deletes its stage file | halts `build-error` naming the paths |
   | curator | the repository, but no `preexisting` path and nothing in the plan | halts `curate-failed` |
   | curator check | nothing | its verdicts stand |
 

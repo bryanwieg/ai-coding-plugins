@@ -23,16 +23,36 @@ from pd.services.stats import work_report
 WINDOWS = ("Planning", "Build session")
 REVIEWER = ("Architecture reviewer directions", "Outline reviewer directions", "architecture-reviewer.md",
             "outline-reviewer.md")  # a plan review's first user message names one
+# a log records its working folder in these entries, these fields and this text: that is no mention of the plan
+CONTEXT_ENTRIES = ("session_meta", "turn_context", "world_state")
+FOLDER_FIELDS = ("cwd", "backgroundCwdHint", "runtime_workspace_roots")
+FOLDER_TEXT = re.compile(r"(?s:<(cwd|workspace_roots)>.*?</\1>)|AGENTS\.md instructions for [^\\\n]*")
+# no path goes on to the left; a string may itself hold JSON, with an escape such as \n there that ends in a letter
+PATH_START = r"(?:(?<![\w./~+%$})-])|(?<=\\[nrt])|(?<=file://))"
+# no name goes on to the right: plan.other is another folder, while the dot of "see plan." ends a sentence
+PATH_END = r"(?!~|[.+%@]*[\w-])"
+# where JSON holds JSON an escape has several backslashes; to start with \+ would make the search 10 times slower
+UNICODE_ESCAPES = re.compile(r"\\u[0-9a-fA-F]{4}(?:\\+u[0-9a-fA-F]{4})*")
 
 
 class _Unit(NamedTuple):
-    """A session's requests in one window, or one subagent file's, with the file's lines."""
+    """A session's requests in one window, or one subagent file's, with the file's lines. start is the file's first
+    counted timestamp, None for a session's own transcript."""
 
     window: str
     session: str
     sub: str | None
+    start: str | None
     kept: list[dict]
     lines: list[tuple[str, dict | None]]
+
+
+class _PlanNames(NamedTuple):
+    absolute_path: str
+    relative_path: str
+    absolute: re.Pattern
+    relative: re.Pattern
+    repo: str
 
 
 def read_recorded(plan_dir: str) -> tuple[dict, list[RecordedPhase]]:
@@ -67,15 +87,15 @@ def _shelved(pdir):
 def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, logs: tuple[str, str],
                    planning: dict | None) -> list[str]:
     """logs is (transcripts, codex_sessions), the folders searched for sessions that name plan_dir; a session counts
-    from its first mention of the plan. planning is planning.json's content or None: its reviews are headless calls no
-    transcript holds as a subagent."""
+    from its first mention that _qualifies. planning is planning.json's content or None: its reviews are headless calls
+    no transcript holds as a subagent."""
     transcripts, codex_sessions = logs
     absolute = os.path.abspath(plan_dir)
-    paths = sorted({absolute, os.path.relpath(absolute, os.path.abspath(repo))}, key=len, reverse=True)
-    names = re.compile("(?:" + "|".join(map(re.escape, paths)) + ")(?![A-Za-z0-9_-])")
+    names = _plan_names(absolute, repo)
     found = glob.glob(os.path.join(transcripts, "**", "*.jsonl"), recursive=True)
-    sessions = sorted({_session_of(p) for p in found if names.search(_read_text(p))})
-    read = [_session_files(session) for session in sessions] + _codex_reads(codex_sessions, names)
+    sessions = sorted({_session_of(p) for p in found if _may_name(_read_text(p), names)})
+    logged = [_session_files(session) for session in sessions] + _codex_reads(codex_sessions, names)
+    read = [r for r in logged if any(_names_plan(lines, names) for lines in r.values())]
     if not read:
         return [f"unknown: no transcript under {transcripts} or Codex log under {codex_sessions} names {absolute}"]
     window = functools.partial(_window, *_build_span(phases))
@@ -85,6 +105,50 @@ def planning_lines(phases: list[RecordedPhase], plan_dir: str, repo: str, logs: 
     reviews = _review_lines(units, names) if planning is None else _planned_reviews(planning["runs"])
     lines = [*itertools.chain.from_iterable(_window_lines(units, w) for w in WINDOWS), *reviews]
     return lines[1:] + ([f"skipped lines: {skipped}"] if skipped else [])
+
+
+def _plan_names(absolute, repo):
+    relative = os.path.relpath(absolute, os.path.abspath(repo))
+    patterns = [f"{PATH_START}{p}{PATH_END}" for p in (re.escape(absolute), rf"(?:\./)?{re.escape(relative)}")]
+    return _PlanNames(absolute, relative, *map(re.compile, patterns), os.path.realpath(repo))
+
+
+def _may_name(text, names):
+    """A quick test on raw JSON: decoding every line of the logs is too slow. It may say yes to text without the plan,
+    as it drops every backslash, so that no other escape hides a path."""
+    plain = _decoded(text).replace("\\", "")
+    return any(p.replace("\\", "") in plain for p in (names.absolute_path, names.relative_path))
+
+
+def _decoded(text):
+    return UNICODE_ESCAPES.sub(
+        lambda m: bytes.fromhex(re.sub(r"\\+u", "", m[0])).decode("utf-16-be", "replace"), text)
+
+
+def _strings(value):
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        kept = {k: v for k, v in value.items() if k not in FOLDER_FIELDS}
+        return [*kept, *itertools.chain.from_iterable(map(_strings, kept.values()))]
+    return list(itertools.chain.from_iterable(map(_strings, value))) if isinstance(value, list) else []
+
+
+def _qualifies(raw, e, names):
+    """The relative path names this plan only when the entry's working folder is the repository or inside it."""
+    if not (e and _may_name(raw, names)) or e.get("type") in CONTEXT_ENTRIES:
+        return False
+    said = FOLDER_TEXT.sub("", _decoded("\n".join(_strings(e))))
+    if names.absolute.search(said):
+        return True
+    cwd = e.get("cwd")
+    if not (cwd and names.relative.search(said)):
+        return False
+    return os.path.commonpath([names.repo, os.path.realpath(cwd)]) == names.repo
+
+
+def _names_plan(lines, names):
+    return any(_qualifies(raw, e, names) for raw, e in lines)
 
 
 def _build_span(phases):
@@ -152,10 +216,12 @@ def _codex_reads(directory, names):
     are not sessions."""
     logs = _codex_logs(directory)
     reads = []
-    for path, (meta, text) in logs.items():
-        if meta and meta.get("originator") != "codex_exec" and not _parent_of(meta) and names.search(text):
+    for path, (meta, _) in logs.items():
+        if meta and meta.get("originator") != "codex_exec" and not _parent_of(meta):
             subs = [p for p, (m, _) in logs.items() if meta.get("id") and _parent_of(m) == meta["id"]]
-            reads.append({p: _read_codex(p) for p in [path, *subs]})
+            session = {p: logs[p] for p in [path, *subs]}
+            if any(_may_name(text, names) for _, text in session.values()):
+                reads.append({p: _read_codex(p, m.get("cwd")) for p, (m, _) in session.items()})
     return reads
 
 
@@ -163,15 +229,16 @@ def _parent_of(meta):
     return _dig(meta, "source", "subagent", "thread_spawn", "parent_thread_id")
 
 
-def _read_codex(path):
-    """_read_transcript's lines of a Codex log, each token_usage_record followed by its request as a Claude assistant
-    entry, which _requests, _tokens_of and _window_lines count unchanged."""
+def _read_codex(path, cwd):
+    """_read_transcript's lines of a Codex log, each entry with cwd as a Claude one has, each token_usage_record
+    followed by its request as a Claude assistant entry, which _requests, _tokens_of and _window_lines count
+    unchanged."""
     lines = _read_transcript(path)
     turns = {e["payload"].get("turn_id"): e["payload"] for _, e in lines
              if e and e.get("type") == "turn_context" and isinstance(e.get("payload"), dict)}
     read = []
     for raw, e in lines:
-        read.append((raw, e))
+        read.append((raw, e and {**e, "cwd": cwd}))
         if e and e.get("type") == "token_usage_record" and isinstance(e.get("payload"), dict):
             read.append(("", _codex_request(e, turns.get(e["payload"].get("turn_id")) or {})))
     return read
@@ -186,12 +253,12 @@ def _codex_request(e, turn):
             "effort": turn.get("effort"), "message": {"model": turn.get("model"), "usage": dict(zip(USAGE_KEYS, counts))}}
 
 
-def _first_stamp(lines):
-    return next((e["timestamp"] for _, e in lines if e and e.get("timestamp")), None)
+def _first_stamp(lines, since):
+    return next((e["timestamp"] for _, e in lines if e and (e.get("timestamp") or "") >= since), None)
 
 
 def _naming(lines, names):
-    return [e["timestamp"] for raw, e in lines if e and e.get("timestamp") and names.search(raw)]
+    return [e["timestamp"] for raw, e in lines if e and e.get("timestamp") and _qualifies(raw, e, names)]
 
 
 def _session_units(read, names, window):
@@ -202,11 +269,11 @@ def _session_units(read, names, window):
     session = next(iter(read))
     units = []
     for path, lines in read.items():
+        kept = [e for e in _requests(lines) if e["timestamp"] >= first]
         if path == session:
-            kept = [e for e in _requests(lines) if e["timestamp"] >= first]
-            units += [_Unit(w, session, None, _within(kept, w, window), lines) for w in WINDOWS]
-        elif (stamp := _first_stamp(lines)) and stamp >= first and window(stamp):
-            units.append(_Unit(window(stamp), session, path, _requests(lines), lines))
+            units += [_Unit(w, session, None, None, _within(kept, w, window), lines) for w in WINDOWS]
+        elif (start := _first_stamp(lines, first)) and window(start):
+            units.append(_Unit(window(start), session, path, start, kept, lines))
     return units
 
 
@@ -240,7 +307,7 @@ def _window_lines(units, w):
         return [*head, "None."]
     requested = list(itertools.chain.from_iterable(u.kept for u in group))
     taken = [e["timestamp"] for e in requested]
-    started = [_first_stamp(u.lines) for u in group if u.sub]
+    started = [u.start for u in group if u.sub]
     stamps = sorted(taken + started)
     rows = Counter()
     for u in group:
@@ -253,9 +320,8 @@ def _window_lines(units, w):
 
 
 def _review_lines(units, names):
-    subs = [u for u in units if u.sub]
-    reviews = sorted(((_first_stamp(u.lines), _plan_review(u.sub, u.lines, names)) for u in subs), key=lambda r: r[0])
-    found = [r for _, r in reviews if r]
+    subs = sorted((u for u in units if u.sub), key=lambda u: u.start)
+    found = [r for r in (_plan_review(u, names) for u in subs) if r]
     return ["", f"Plan reviews: {len(found)} rounds", *(f"{i}. {r}" for i, r in enumerate(found, 1))]
 
 
@@ -264,14 +330,14 @@ def _planned_reviews(runs):
     return ["", f"Plan reviews: {len(found)} rounds", *(f"{i}. {run_line(x)}" for i, x in enumerate(found, 1))]
 
 
-def _plan_review(path, lines, names):
-    """None when path does not review this plan."""
+def _plan_review(unit, names):
+    """None when the unit's subagent does not review this plan."""
+    path, kept, lines = unit.sub, unit.kept, unit.lines
     asked = next((raw for raw, e in lines if e and e.get("type") == "user"), "")
-    if not (any(r in asked for r in REVIEWER) and any(names.search(raw) for raw, _ in lines)):
+    if not (any(r in asked for r in REVIEWER) and _names_plan(lines, names)):
         return None
     meta_path = path[:-len(".jsonl")] + ".meta.json"
     meta = files.load_json(meta_path) if os.path.isfile(meta_path) else {}
-    kept = _requests(lines)
     model = meta.get("model") or (kept[0]["message"].get("model") if kept else None) or "unknown"
     effort = meta.get("effort") or (kept[0].get("effort") if kept else None) or "default"
     return (f"{path}: {meta.get('description', 'unknown')}, {model} {effort}, "

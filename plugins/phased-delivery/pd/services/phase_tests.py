@@ -97,8 +97,16 @@ def _remove(ctx, removed):
         with open(full) as f:
             text = f.read()
         kept = gated(f"remove test {test}", drop_test, path, text, name)
+        if _writer_created(ctx, path) and not added_tests({path: ("", kept)}):
+            os.remove(full)
+            continue
         with open(full, "w") as f:
             f.write(kept)
+
+
+def _writer_created(ctx, path):
+    commit = phase_record(ctx)["tests"]["writer"]["commit"]  # None when the writer changed no file
+    return bool(commit) and ctx.git.show(f"{commit}^", path) is None
 
 
 def _amend(ctx, writer, verdicts, pair):
@@ -141,8 +149,9 @@ def _cut(ctx, writer, extra, removed):
 
 
 def _drop_restored(ctx, before, removed):
-    """Delete each removed test the writer's later call brought back, in its file or another. before is the tree that
-    call started from. Returns why the tree it left cannot be read, else nothing."""
+    """Delete each removed test the writer's later call brought back, in its file or another, and each file the removals
+    deleted that it brought back without a test. before is the tree that call started from. Returns why the tree it left
+    cannot be read, else nothing."""
     try:
         tree = working_tree(ctx.git, _written(ctx))
     except RuntimeError as e:
@@ -152,7 +161,16 @@ def _drop_restored(ctx, before, removed):
     if restored:
         say(f"tests: the writer's resumed call brought removed tests back; deleted again: {', '.join(restored)}")
     _remove(ctx, restored)
+    for path in {t.partition("::")[0] for t in removed}:
+        full = os.path.join(ctx.top, path)
+        if os.path.isfile(full) and ctx.git.show(before, path) is None and not _tests_in(ctx, path):
+            os.remove(full)
     return []
+
+
+def _tests_in(ctx, path):
+    with open(os.path.join(ctx.top, path)) as f:
+        return added_tests({path: ("", f.read())})
 
 
 def _again(extra, tests, after):

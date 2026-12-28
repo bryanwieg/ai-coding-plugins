@@ -184,17 +184,31 @@ def executable_index(words: list[Word]) -> int:
     return index
 
 
+def shell_script_index(words: list[str]) -> int | None:
+    if not words or os.path.basename(words[0]) not in ('sh', 'bash', 'dash', 'ksh', 'zsh'):
+        return None
+    if len(words) > 2 and words[1] in ('-c', '-lc'):
+        return 2
+    if len(words) > 3 and words[1:3] == ['-l', '-c']:
+        return 3
+    return None
+
+
 class _Parser:
     def __init__(self, text, folder):
         self.lex = _Lexer(text)
         self.folder = folder
+        self.list_folder = folder
         self.stack = []
+        self.brace_list_folders = []
         self.before = ''
+        # `before` still reports a pipe into a group on the group's first command.
+        self.piped = False
         self.words, self.reads, self.writes = [], [], []
         self.target = ''
         self.result = []
 
-    def finish(self):
+    def finish(self, after=''):
         self.target = ''
         if not (self.words or self.reads or self.writes):
             return
@@ -205,23 +219,27 @@ class _Parser:
             words[index + 2] = Word(run[2].text, None, False)
         before = self.before if self.result else ''
         command = Command(words, self.reads, self.writes, before, self.folder)
-        self.add(command)
+        self.add(command, after)
         self.words, self.reads, self.writes = [], [], []
 
-    def add(self, command):
+    def add(self, command, after):
         index = executable_index(command.words)
         words = command.words[index:]
-        if len(words) > 2 and os.path.basename(words[0].text) in ('sh', 'bash', 'dash', 'ksh', 'zsh') and words[1].text in ('-c', '-lc') and words[2].known:
-            inner = parse_commands(words[2].text, command.folder)
+        script = shell_script_index([w.text for w in words])
+        if script is not None and words[script].known:
+            inner = parse_commands(words[script].text, command.folder)
             if inner:
                 # $0, $1... are kept for their paths, unknown as words: whether the script uses them is not told
-                positional = [w._replace(known=False) for w in words[3:]]
+                positional = [w._replace(known=False) for w in words[script + 1:]]
                 inner[0] = inner[0]._replace(words=command.words[:index] + inner[0].words + positional, before=command.before, reads=command.reads + inner[0].reads,
                                            writes=command.writes + inner[0].writes)
                 self.result.extend(inner)
                 return
+            if script == 3:
+                normalized = command.words[:index + 1] + [Word('-lc', '-lc', True)] + words[script:]
+                command = command._replace(words=normalized)
         self.result.append(command)
-        if words and words[0].text == 'cd':
+        if words and words[0].text == 'cd' and not self.piped and after not in ('|', '|&'):
             self.move(words)
 
     def move(self, words):
@@ -252,17 +270,33 @@ class _Parser:
         if op in ('{', '}') and self.words:
             self.operand(Word(op, op, True))
             return
-        self.finish()
-        if op == '\n' and not ended:
+        self.finish(op)
+        if op == '\n' and not ended and self.before != ';':
             return
+        self.separate(op)
+
+    def separate(self, op):
+        self.piped = op in ('|', '|&')
         if op == '(':
-            self.stack.append(self.folder)
+            self.stack.append((self.folder, self.list_folder))
+            self.list_folder = self.folder
         elif op == ')':
             self.before = ';'
             if self.stack:
-                self.folder = self.stack.pop()
-        elif op not in ('{', '}'):
+                self.folder, self.list_folder = self.stack.pop()
+        elif op == '{':
+            self.brace_list_folders.append(self.list_folder)
+            self.list_folder = self.folder
+        elif op == '}':
+            if self.brace_list_folders:
+                self.before = ';'
+                self.list_folder = self.brace_list_folders.pop()
+        else:
             self.before = {'|&': '|', '\n': ';'}.get(op, op)
+            if op == '&':
+                self.folder = self.list_folder
+            if self.before in (';', '&'):
+                self.list_folder = self.folder
 
 
 def parse_commands(text: str, folder: str) -> list[Command]:

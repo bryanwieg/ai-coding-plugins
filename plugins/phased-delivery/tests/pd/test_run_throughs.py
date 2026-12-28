@@ -232,6 +232,33 @@ def refused_build_is_undone(tmp_path, refused, why):
     assert all(f"+++ b/{p}" in patch.read_text() for p in refused)
 
 
+def test_a_split_stage_builds_its_replacements_and_keeps_its_attempt_charge(tmp_path):
+    work, = PLAN["phases"]
+    docs = {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}
+    plan = {**PLAN, "phases": [{**work, "kind": "work"}, docs]}
+    original = stage("Write both files", "first", "src/one.txt")
+    original["brief"]["kind"] = "internals"
+    original["brief"]["files"] += STAGES["01.2"]["brief"]["files"]
+    repo = make_repo(tmp_path, {"01.1": original}, plan=plan, more={"02-docs/phase.json": PHASE_JSON})
+    one = stage("Write one", "first", "src/one.txt")
+    two = stage("Write two", "after 01.2", "src/two.txt")
+    one["brief"]["kind"] = two["brief"]["kind"] = "internals"
+    removed = f"{PHASE}/01.1.json"
+    replacements = {f"{PHASE}/01.2.json": json.dumps(one), f"{PHASE}/01.3.json": json.dumps(two)}
+    split = {"files": replacements, "run": [f"rm {removed}"],
+             "structured": {**revise_report("revised", removed, *replacements), "decision_confirmed": False}}
+    stopped = {**build_report(), "result": "stopped",
+               "reason": {"needs": "split", "paths": [], "why": "two independent files"}}
+    steps = [REVISED_NOTHING, {"structured": stopped, "cost": 0.25}, split, *HAPPY[1:]]
+    result = drive(repo, steps)
+    assert git(repo, "ls-tree", "-r", "--name-only", "HEAD", "src/one.txt", "src/two.txt").splitlines() == [
+        "src/one.txt", "src/two.txt"], result.stderr
+    assert not (repo / removed).exists()
+    archived = [r for r in read(repo, "phase.json")["record"]["runs"] if r["stage"] == "split-attempt"]
+    assert [r["tokens"] for r in archived] == [1125]
+    assert [r["cost"] for r in archived] == [0.25]
+
+
 def test_a_reviser_cannot_change_the_plans_settings(tmp_path):
     repo = make_repo(tmp_path)
     settings = repo / PLAN_DIR / "build.json"

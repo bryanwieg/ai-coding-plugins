@@ -1,9 +1,11 @@
+import functools
 import os
 import sys
 import time
 from types import SimpleNamespace
 
-from pd.data.files import load_json, save_json
+from pd.data.files import load_json, save_json, validate
+from pd.data.records import add_run
 from pd.effects.baseline import BaselineError, tree_state
 from pd.effects.models import Models
 from pd.effects.system import Git
@@ -11,13 +13,16 @@ from pd.render.feed import feed_label
 from pd.rules.driver import build_order
 from pd.rules.gate import scope
 from pd.rules.review import suite_reused
-from pd.data.plan import STAGE_FILE
+from pd.data.plan import STAGE_FILE, schema, stage_names
 from pd.services.gate import Gate, Refused
 from pd.services.models import MODELS_TABLE, Routing
 from pd.services.pack import pack
 from pd.services.packet import packet, relocate
 from pd.services.plan_check import check_phase, render_plan
 from pd.services.tools import RunTools
+
+REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
+REVISE_UNSPLIT = "revise-unsplit"  # settles the records of a revise call that may not split a stage
 
 
 class Halt(Exception):
@@ -128,6 +133,61 @@ def _unanswered(record):
         return record
     return {**record, "items": [{k: v for k, v in i.items() if k != "answer"} if isinstance(i, dict) else i
                                 for i in items]}
+
+
+def settle_records(ctx, docs: dict[str, dict], after: dict[str, dict | None], kind: str) -> bool:
+    """Whether a call changed a record of docs, the plan's documents before it; after holds them as the call left them.
+    A reviser's changes to records are put back, but a stage file it split stays deleted, its attempts moved to the
+    phase's runs."""
+    split = [p for p in docs if _is_split(p, docs)] if kind in REVISERS else []
+    kept = {p: old for p, old in docs.items() if p not in split}
+    if kind in (*REVISERS, REVISE_UNSPLIT):
+        _keep_records(kept, after)
+    for path in split:  # after _keep_records, which would take the new runs off the phase's record
+        _archive_attempts(path, docs[path]["record"].get("attempts", []))
+    mark_left(ctx)
+    return any(record_changed(old["record"], after[p]) for p, old in kept.items())
+
+
+def _keep_records(docs, after):
+    """Put back the records a reviser's call changed in docs, and each document it removed or broke."""
+    for p, old in docs.items():
+        right = old if after[p] is None else {**after[p], "record": old["record"]}
+        if right != after[p]:
+            save_json(p, right)
+
+
+def _is_split(path, docs):
+    """Whether the call replaced the stage file at path as revise-guide.md's split tells it to."""
+    brief, record = docs[path]["brief"], docs[path]["record"]
+    if os.path.lexists(path) or brief.get("kind") != "internals" or record.get("commit"):
+        return False
+    folder = os.path.dirname(path)
+    created = [p for p in (os.path.join(folder, n) for n in stage_names(folder)) if p not in docs]
+    parts = [provides for provides in map(_internals_provides, created) if provides is not None]
+    return len(parts) > 1 and _contracts(brief["provides"]) <= set().union(*map(_contracts, parts))
+
+
+def _internals_provides(path):
+    """None for a stage file that is unreadable, malformed or of another kind."""
+    brief = (plan_doc(path) or {}).get("brief")
+    if not isinstance(brief, dict) or brief.get("kind") != "internals":
+        return None
+    rule = schema("stage")["properties"]["brief"]["properties"]["provides"]
+    return None if validate(brief.get("provides"), rule) else brief["provides"]
+
+
+def _contracts(provides):
+    return {(c["kind"], c["name"], c["shape"]) for c in provides}
+
+
+def _archive_attempts(stage_path, attempts):
+    path = os.path.join(os.path.dirname(stage_path), "phase.json")
+    declared = schema("phase")["properties"]["record"]["properties"]["runs"]["items"]["properties"]
+    keys = declared.keys() - {"routed"}  # a run's routed needs a figure that an attempt's lacks
+    runs = [{**{k: v for k, v in x.items() if k in keys}, "stage": "split-attempt", "result": "split-attempt"}
+            for x in attempts]
+    save_json(path, functools.reduce(add_run, runs, load_json(path)))
 
 
 def plan_check(ctx) -> str | None:
