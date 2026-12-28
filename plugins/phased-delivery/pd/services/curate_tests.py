@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from pd.data.plan import call_schema, is_test
 from pd.effects.system import Git, Runner
+from pd.rules.gate import added_tests
 from pd.rules.phase_tests import drop_test
 from pd.services.calls import route
 from pd.services.planner_call import PLANNING_TOOLS, report_problem, routed_report
@@ -119,8 +120,7 @@ def _judge(ctx, batches: list[dict[str, bytes]]) -> tuple[list[_Judged], list[No
 
 def _judge_batch(ctx, batch: dict[str, bytes]) -> tuple[list[_Judged], list[Noted]]:
     work = next(iter(batch))
-    pair = {**route(ctx, KIND, {}, {"work": work}), "json_schema": call_schema(KIND), "tools": PLANNING_TOOLS,
-            "read_only": True}
+    pair = {**route(ctx, KIND, {}, {"work": work}), "json_schema": call_schema(KIND), "tools": PLANNING_TOOLS}
     inputs = ["- Test files, relative to the repository's top folder:", *(f"  - {path}" for path in batch)]
     result, changed = routed_report(ctx, KIND, f"{KIND} {work}", inputs, pair)
     problem = f"it changed {', '.join(changed)}" if changed else report_problem(result, KIND)
@@ -139,8 +139,7 @@ def _kept(file: _Judged) -> list[dict]:
 def _delete(top: str, file: _Judged, kept: set[str]) -> tuple[list[Noted], list[Noted]]:
     """(the tests deleted from file in top, the removals refused)."""
     objections = [(t, _objection(t, file, kept)) for t in file.removals]
-    drop = _drop_named if file.path.endswith(DROPPED_BY_NAME) else _drop_ranges
-    text, failed = drop(file, [t for t, why in objections if why is None])
+    text, failed = _drop(file, [t for t, why in objections if why is None])
     refused = [Noted(t["test"], why) for t, why in objections if why] + failed
     names = {r.name for r in refused}
     removed = [Noted(t["test"], t["reason"]) for t in file.removals if t["test"] not in names]
@@ -154,8 +153,8 @@ def _objection(test: dict, file: _Judged, kept: set[str]) -> str | None:
     path, _, name = test["test"].partition("::")
     if path != file.path:
         return f"it is reported under another file, {file.path}"
-    if not name:
-        return "it names no test of the file"
+    if not name and (len(file.tests) > 1 or added_tests({path: ("", file.text)})):
+        return "it is the whole file, and the file or its report names other tests"
     cover = test["covered_by"]
     if (cover or DUPLICATE in test["failed"]) and cover not in kept:
         return f"it is a duplicate, and its cover {cover} is not a test that stays" if cover else \
@@ -180,6 +179,13 @@ def _apart(file: _Judged, name: str, other: str) -> bool:
         return drop_test(file.path, file.text, name) != drop_test(file.path, file.text, other)
     except (ValueError, SyntaxError, StopIteration):
         return False
+
+
+def _drop(file: _Judged, tests: list[dict]) -> tuple[str | None, list[Noted]]:
+    """(file's text without tests, None when the file itself is the test, the removals refused)."""
+    if [t["test"] for t in tests] == [file.path]:
+        return None, []
+    return (_drop_named if file.path.endswith(DROPPED_BY_NAME) else _drop_ranges)(file, tests)
 
 
 def _drop_named(file: _Judged, tests: list[dict]) -> tuple[str, list[Noted]]:
@@ -219,8 +225,8 @@ def _range_problem(test: dict, file: _Judged) -> str | None:
     return None
 
 
-def _replace(top: str, file: _Judged, text: str) -> str | None:
-    """Write text to file in top; when it is not written, why."""
+def _replace(top: str, file: _Judged, text: str | None) -> str | None:
+    """Write text to file in top, or delete the file when text is None; when that is not done, why."""
     full = os.path.join(top, file.path)
     if os.path.realpath(full) != full:
         return "the file is a symlink or lies behind one"
@@ -229,6 +235,9 @@ def _replace(top: str, file: _Judged, text: str) -> str | None:
             current = f.read()
         if current != file.source:
             return "the file is no longer as it was judged"
+        if text is None:
+            os.remove(full)
+            return None
         with open(full, "wb") as f:
             f.write(text.encode())
     except OSError as error:
