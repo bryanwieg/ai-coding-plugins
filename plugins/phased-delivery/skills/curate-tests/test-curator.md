@@ -34,8 +34,10 @@ Split the test into parts: a part is the assertions that check one thing. A part
    - No fixed input at the entry point reaches the path. Name in `reason` what keeps the entry point from it.
    - The break does silent harm: with no error, the mistake of check 3 loses, overwrites, corrupts or miscounts a file
      of the user or the project, credentials, money or usage figures, or a stored record that a later step reads to
-     decide something. Name in `harm` what is harmed and the `file:line` that reads or loses it. A wrong choice, a wrong
-     message, a wrong order, wasted work or a report that only lacks a detail is a silent wrong result, not silent harm.
+     decide something. Name in `harm` what is harmed and the `file:line` that reads or loses it. A stored record is harmed
+     only when correct data already in it is lost, overwritten or corrupted. An entry that the mistake itself computes
+     wrong, adds or leaves out is a wrong result, also when a later step reads it. A wrong choice, a wrong message, a
+     wrong order, wasted work or a report that only lacks a detail is a silent wrong result, not silent harm.
 
    That no other test covers it is not a reason.
 6. **Not a duplicate.** No other test that stays fails for the same mistake. Search the test folder for tests of the same
@@ -44,7 +46,9 @@ Split the test into parts: a part is the assertions that check one thing. A part
    rules. Verify that in those settings; a place in the test folder does not show it. When you cannot verify it, the
    other test is no cover, and the part passes this check. When two tests that the project runs fail for one mistake,
    the one through an entry point stays over the one that calls an inner function; at the same level, the one with fewer
-   assertions about other behaviours stays.
+   assertions about other behaviours stays. For a test that calls an inner function, find the test through an entry point
+   that comes closest to the same path, read it, and name it in `reason` with why it does not fail for this mistake, or
+   say that none reaches the path. Without that, the part does not pass.
 
 ## Verdicts
 
@@ -76,7 +80,7 @@ Each entry of `tests` has:
 - `covered_by`: for a `remove` that failed check 6, the one test that covers it and that you verified the project runs,
   written as `test` is; else null.
 - `weak`: the failing parts of a kept test, `[]` when none.
-- `reason`: one sentence from the code.
+- `reason`: one sentence from the code; for a kept test of an inner function, a second one with what check 6 asks for.
 - `first`, `last`: for a `remove` of a named test that the command cannot delete by its name, the first and last line to
   delete, counted from 1, both included; else null for both. The command deletes by name where it can parse the file's
   language; for example, it parses files ending in `.py` and `.go`, and no others now. The range is the whole test and
