@@ -1,6 +1,7 @@
 import io
 import itertools
 import os
+import re
 import tempfile
 from typing import NamedTuple
 
@@ -222,6 +223,11 @@ def _range_problem(test: dict, file: _Judged) -> str | None:
     ranges = [(t["first"], t["last"]) for t in file.removals if t is not test and t["first"] and t["last"]]
     if any(start <= last and first <= end for start, end in ranges):
         return f"lines {first}-{last} overlap another removal"
+    names = "|".join(re.escape(t["test"].rpartition("::")[2]) for t in _kept(file))
+    # not the first line: a kept test of another group may have the same name
+    held = re.search(rf"(?<!\w)({names})(?!\w)", "".join(lines[first:last])) if names else None
+    if held:
+        return f"lines {first}-{last} hold the name of a test that stays, {held[1]}"
     return None
 
 
