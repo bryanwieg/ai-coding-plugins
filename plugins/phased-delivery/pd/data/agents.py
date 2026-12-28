@@ -1,4 +1,4 @@
-"""Each agent the driver calls: its guide and the shared-guidance files given after it, in prompt order."""
+"""Each agent's guide and shared-guidance files, in prompt order."""
 
 import os
 
@@ -8,6 +8,7 @@ _SKILLS = os.path.normpath(SKILLS)
 _PLANNING = os.path.join(_SKILLS, "plan-in-phases")
 _BUILDING = os.path.join(_SKILLS, "implement-in-phases")
 _CURATING = os.path.join(_SKILLS, "curate-repository")
+_TEST_CURATING = os.path.join(_SKILLS, "curate-tests")
 _SHARED = os.path.join(os.path.dirname(_SKILLS), "shared-guidance")
 _PLAN_FORMAT = os.path.join(_SHARED, "plan-format.md")
 _OUTLINE_FORMAT = os.path.join(_SHARED, "outline-format.md")
@@ -15,10 +16,10 @@ _READING = os.path.join(_SHARED, "reading.md")
 _REVIEW_PRACTICE = os.path.join(_SHARED, "review-practice.md")
 _REVISE_ANSWERS = os.path.join(_SHARED, "revise-answers.md")
 _TEXT_RULES = os.path.join(_SHARED, "text-rules.md")
+_VALUE_RULES = os.path.join(_SHARED, "value-rules.md")
 _STAGE_BUILDER = os.path.join(_BUILDING, "stage-builder.md")
 _REVISE_GUIDE = os.path.join(_BUILDING, "revise-guide.md")
 
-# keyed by the call kinds the callers pass: the planning layers of pd.data.plan.LAYERS and the build kinds
 AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "plan": (os.path.join(_PLANNING, "layer-plan.md"), (_PLAN_FORMAT, _REVISE_ANSWERS, _READING)),
     "architecture": (os.path.join(_PLANNING, "architecture-reviewer.md"), (_PLAN_FORMAT, _REVISE_ANSWERS, _READING)),
@@ -34,8 +35,9 @@ AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "revise": (_REVISE_GUIDE, (_READING,)),
     "conformance": (os.path.join(_BUILDING, "phase-reviewer.md"), (_REVIEW_PRACTICE, _READING)),
     "structure": (os.path.join(_BUILDING, "code-audit.md"), (_REVIEW_PRACTICE, _READING)),
-    "test-writer": (os.path.join(_BUILDING, "test-writer.md"), (_READING,)),
-    "test-reviewer": (os.path.join(_BUILDING, "test-reviewer.md"), (_READING,)),
+    "test-writer": (os.path.join(_BUILDING, "test-writer.md"), (_VALUE_RULES, _READING)),
+    "test-reviewer": (os.path.join(_BUILDING, "test-reviewer.md"), (_VALUE_RULES, _READING)),
     "curator": (os.path.join(_CURATING, "curator.md"), (_TEXT_RULES, _READING)),
     "curator-check": (os.path.join(_CURATING, "curator-check.md"), (_READING,)),
+    "test-curator": (os.path.join(_TEST_CURATING, "test-curator.md"), (_VALUE_RULES, _READING)),
 }

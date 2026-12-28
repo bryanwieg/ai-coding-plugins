@@ -189,6 +189,29 @@
                             "path": {"type": "string", "description": "Free text: the path of the file checked, as the inputs give it"},
                             "verdict": {"enum": ["text-only", "code-changed"]},
                             "why": {"type": "string", "description": "Free text: the reason for the verdict, for people to read"}}}},
-                        "process": {"$ref": "#/definitions/process"}}}
+                        "process": {"$ref": "#/definitions/process"}}},
+    "test-curator": {"type": "object", "additionalProperties": false, "required": ["files"],
+                     "properties": {
+                       "files": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                         "required": ["path", "tests"],
+                         "properties": {
+                           "path": {"type": "string", "description": "Free text: the path of the file judged, as the inputs give it"},
+                           "tests": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+                             "required": ["test", "verdict", "failed", "decides", "silent", "harm", "covered_by", "weak",
+                                          "reason", "first", "last"],
+                             "properties": {
+                               "test": {"type": "string", "pattern": "^[^:\\s][^:\\n]*(::\\S[^\\n]*)?$",
+                                        "description": "The file path, then ::name with each enclosing group, or the path alone for a script that names no test"},
+                               "verdict": {"enum": ["keep", "remove"]},
+                               "failed": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 6}},
+                               "decides": {"type": ["string", "null"], "description": "Free text: the file:line that decides, for people to read"},
+                               "silent": {"type": ["string", "null"], "description": "Free text: the file:line that carries on, or the main result, for people to read"},
+                               "harm": {"type": ["string", "null"], "description": "Free text: what is harmed and its file:line, for people to read"},
+                               "covered_by": {"type": ["string", "null"], "pattern": "^[^:\\s][^:\\n]*(::\\S[^\\n]*)?$",
+                                              "description": "The covering test, written as in test"},
+                               "weak": {"type": "array", "items": {"type": "string", "description": "Free text: a failing part of a kept test, for people to read"}},
+                               "reason": {"type": "string", "description": "Free text: why the verdict holds, for people to read"},
+                               "first": {"type": ["integer", "null"], "minimum": 1},
+                               "last": {"type": ["integer", "null"], "minimum": 1}}}}}}}}}
   }
 }

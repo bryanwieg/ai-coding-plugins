@@ -2,25 +2,19 @@ import itertools
 import os
 import shutil
 import tempfile
-from functools import partial
-from types import SimpleNamespace
 
-from pd.data.files import validate
 from pd.data.plan import call_schema, is_test
-from pd.effects.models import CallResult, Models
-from pd.effects.system import Clock, Git, Runner
-from pd.effects.usage import tool_refusal
+from pd.effects.models import CallResult
 from pd.measure import git, measure
 from pd.measure.helper_candidates import helper_candidates
 from pd.measure.lint import linted_by
 from pd.measure.text import text_of
 from pd.render.audit import finding_line
 from pd.rules.load import is_code
-from pd.services.calls import call_folder, call_limits, reroute, route
-from pd.services.models import Routing
-from pd.services.planner_call import undone
+from pd.services.calls import route
+from pd.services.planner_call import report_problem, routed_report
 from pd.services.run_context import Halt
-from pd.services.tools import RunTools
+from pd.services.tools import standalone_context
 
 WEIGHTS = {"low": 1, "medium": 3, "high": 9}
 # Every first import of a third-party package would be an outside_import: nothing is added in an audit.
@@ -67,7 +61,7 @@ def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[
         copy = os.path.join(tmp, "repo")
         git(tmp, "init", "-q", copy)  # codex exec refuses a folder outside a git repository
         _copied(top, copy)
-        ctx = _context(tmp, copy, offered)
+        ctx = standalone_context(tmp, copy, offered)
         reviews = []
         try:
             for spot in spots:
@@ -79,34 +73,11 @@ def _review(top: str, spots: list[dict], offered: tuple[str, str]) -> list[list[
         return reviews
 
 
-def _context(tmp: str, copy: str, offered: tuple[str, str]) -> SimpleNamespace:
-    """What route, reroute and the calls read of a run's context, for reviews of copy with their files in tmp."""
-    available, table = offered
-    plan = os.path.join(tmp, "plan")  # apart from copy, whose baseline counts the plan folder's files too
-    os.makedirs(plan)
-    held = os.path.join(plan, "models-available.json")  # the name route reads in the plan folder
-    shutil.copyfile(available, held)
-    work = os.path.join(tmp, "calls")
-    os.makedirs(work)
-    clock = Clock()
-    runner, tools = Runner(clock), RunTools(held, table, work, clock)
-    tools.fix_file, tools.fix_picks = available, False  # held is deleted with the audit, and it takes no models.md
-    return SimpleNamespace(plan_dir=plan, work=work, clock=clock, git=Git(copy, runner),
-                           models=Models(runner, clock, copy), tools=tools,
-                           routing=Routing(plan, plan, table, False, work, tools))
-
-
 def _reviewed(ctx, spot: dict) -> CallResult:
     work = f"{spot['file']}:{spot['line']}"
     pair = {**route(ctx, "pass", {}, {"work": work}), "json_schema": call_schema(KIND)}
-    while True:
-        folder = call_folder(ctx.work, KIND)
-        os.makedirs(folder)
-        result, _ = undone(ctx, partial(ctx.models.call, KIND, _audit_inputs(spot), None, pair, folder, call_limits()))
-        refusal = tool_refusal(pair["tool"], result.exit, folder)
-        if refusal is None:
-            return result
-        pair = reroute(ctx, f"{KIND} {work}", pair, refusal)
+    result, _ = routed_report(ctx, KIND, f"{KIND} {work}", _audit_inputs(spot), pair)
+    return result
 
 
 def _copied(top: str, copy: str) -> None:
@@ -121,13 +92,10 @@ def _audit_inputs(spot: dict) -> list[str]:
 
 
 def _pass_lines(result) -> list[str]:
-    if result.exit:
-        return [f"- {KIND}: not reviewed (exit {result.exit})"]
-    problems = validate(result.structured, call_schema(KIND))
-    if not problems:
-        return [_suggestion(x) for x in result.structured["findings"]]
-    where, problem = problems[0]
-    return [f"- {KIND}: not reviewed (no valid structured report: {where + ': ' if where else ''}{problem})"]
+    problem = report_problem(result, KIND)
+    if problem:
+        return [f"- {KIND}: not reviewed ({problem})"]
+    return [_suggestion(x) for x in result.structured["findings"]]
 
 
 def _suggestion(x):

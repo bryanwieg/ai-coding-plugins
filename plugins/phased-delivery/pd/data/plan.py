@@ -19,7 +19,7 @@ ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answer
 # the optional parts only a revise after a review (draft) or a reviewer check (review) fills
 OPTIONAL = {"draft": "finding_answers", "review": "verdicts"}
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer",
-                "curator", "curator-check", "stage-review", "stage-repair")
+                "curator", "curator-check", "test-curator", "stage-review", "stage-repair")
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")

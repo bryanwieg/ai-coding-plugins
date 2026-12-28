@@ -1,14 +1,17 @@
 import math
 import os
 import shlex
+import shutil
+from types import SimpleNamespace
 from typing import NamedTuple
 
 from pd.effects import usage
-from pd.effects.system import Clock
+from pd.effects.models import Models
+from pd.effects.system import Clock, Git, Runner
 from pd.rules.availability import UNAVAILABLE
 from pd.rules.split import TOOLS
-from pd.services.models import (MODELS_TABLE, PLUGIN, SCREEN_KEEP, NoEntry, NoStandardRow, offered_rows,
-                                recent_streams)
+from pd.services.models import (MODELS_TABLE, PLUGIN, SCREEN_KEEP, NoEntry, NoStandardRow, Routing,
+                                offered_rows, recent_streams)
 
 CLAUDE, CODEX = TOOLS
 _ENABLE = {CLAUDE: "AI_CLAUDE", CODEX: "AI_CODEX"}
@@ -121,6 +124,23 @@ class RunTools:
                 self._screen = (now, usage.screen_reading(now))
             readings = [self._screen, *readings]
         return sorted(readings, key=lambda reading: reading[0], reverse=True)
+
+
+def standalone_context(tmp: str, repo: str, offered: tuple[str, str]) -> SimpleNamespace:
+    """offered holds the available file and models table paths."""
+    available, table = offered
+    plan = os.path.join(tmp, "plan")
+    os.makedirs(plan)
+    held = os.path.join(plan, "models-available.json")  # the name route reads in the plan folder
+    shutil.copyfile(available, held)
+    work = os.path.join(tmp, "calls")
+    os.makedirs(work)
+    clock = Clock()
+    runner, tools = Runner(clock), RunTools(held, table, work, clock)
+    tools.fix_file, tools.fix_picks = available, False  # direct offer fixes to the user's original file
+    return SimpleNamespace(plan_dir=plan, work=work, clock=clock, git=Git(repo, runner),
+                           models=Models(runner, clock, repo), tools=tools,
+                           routing=Routing(plan, plan, table, False, work, tools))
 
 
 def is_off(tool: str) -> bool:

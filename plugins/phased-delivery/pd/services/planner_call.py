@@ -1,14 +1,18 @@
 import contextlib
 import os
+from functools import partial
 
-from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
+from pd.data.files import validate
+from pd.data.plan import ANSWERS, OPTIONAL, call_schema, layer_schema
 from pd.effects import codex
 from pd.effects.baseline import Baseline
 from pd.effects.commands import write
+from pd.effects.models import CallResult
+from pd.effects.usage import tool_refusal
 from pd.rules.driver import call_verdict
 from pd.rules.split import choice_line
 from pd.render.feed import feed_label
-from pd.services.calls import call_folder, call_limits, following, refused
+from pd.services.calls import call_folder, call_limits, following, refused, reroute
 from pd.services.run_context import Halt, guarded, say, utc
 from pd.services.run_phase import load_json, save_json
 
@@ -144,6 +148,29 @@ def undone(ctx, run) -> tuple:
         guarded(baseline.restore)
         baseline.close()
     return result, changed
+
+
+def routed_report(ctx, kind: str, label: str, inputs: list[str], pair: dict) -> tuple[CallResult, list[str]]:
+    """Restore each attempt's changes. Return the last attempt's result and changed paths.
+    Use label in the feed when a tool refusal triggers a retry."""
+    while True:
+        folder = call_folder(ctx.work, kind)
+        os.makedirs(folder)
+        result, changed = undone(ctx, partial(ctx.models.call, kind, inputs, None, pair, folder, call_limits()))
+        refusal = tool_refusal(pair["tool"], result.exit, folder)
+        if refusal is None:
+            return result, changed
+        pair = reroute(ctx, label, pair, refusal)
+
+
+def report_problem(result: CallResult, kind: str) -> str | None:
+    if result.exit:
+        return f"exit {result.exit}"
+    problems = validate(result.structured, call_schema(kind))
+    if not problems:
+        return None
+    where, problem = problems[0]
+    return f"no valid structured report: {where + ': ' if where else ''}{problem}"
 
 
 @contextlib.contextmanager
