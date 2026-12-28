@@ -1,6 +1,7 @@
 import math
 import os
 import shlex
+from types import SimpleNamespace
 from typing import NamedTuple
 
 from pd.effects import usage
@@ -121,6 +122,10 @@ class RunTools:
                 self._screen = (now, usage.screen_reading(now))
             readings = [self._screen, *readings]
         return sorted(readings, key=lambda reading: reading[0], reverse=True)
+
+
+def standalone_context(tmp: str, repo: str, offered: tuple[str, str]) -> SimpleNamespace:
+    raise NotImplementedError
 
 
 def is_off(tool: str) -> bool:

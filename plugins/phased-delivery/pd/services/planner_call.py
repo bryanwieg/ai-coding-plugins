@@ -5,6 +5,7 @@ from pd.data.plan import ANSWERS, OPTIONAL, layer_schema
 from pd.effects import codex
 from pd.effects.baseline import Baseline
 from pd.effects.commands import write
+from pd.effects.models import CallResult
 from pd.rules.driver import call_verdict
 from pd.rules.split import choice_line
 from pd.render.feed import feed_label
@@ -144,6 +145,10 @@ def undone(ctx, run) -> tuple:
         guarded(baseline.restore)
         baseline.close()
     return result, changed
+
+
+def routed_report(ctx, kind: str, label: str, inputs: list[str], pair: dict) -> tuple[CallResult, list[str]]:
+    raise NotImplementedError
 
 
 @contextlib.contextmanager
