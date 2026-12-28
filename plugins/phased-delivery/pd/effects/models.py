@@ -67,6 +67,8 @@ class Models:
              limits: dict) -> CallResult:
         """agent is a key of AGENTS. pair holds model, effort and cap_usd, and may hold:
         - json_schema, the output's, and tools, the call's;
+        - read_only, true for a codex call that may write nothing, whatever CODEX_BUILD_SANDBOX allows; a claude call
+          is held to that by tools alone;
         - deny_reads and deny_files, the absolute folder and file paths, glob characters allowed, that the call may not
           read; a codex call is told them in its prompt, and its result names those it reached;
         - session, {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}; the result's usage is

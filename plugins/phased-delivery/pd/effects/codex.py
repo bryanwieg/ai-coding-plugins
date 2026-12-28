@@ -41,9 +41,9 @@ def child_env() -> dict:
 
 def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
     """The command reads the prompt from stdin. mode is its sandbox, read-only in place of workspace-write when pair's
-    tools hold neither Edit nor Write. A json_schema is written in its strict form to folder/schema.json. A new thread
-    gets no subagent tools, and its resumed and forked steps keep that; codex refuses the option for them."""
-    trust = ["--dangerously-bypass-hook-trust"] if mode == "danger-full-access" else []
+    tools hold neither Edit nor Write, and in place of any mode when pair sets read_only. A json_schema is written in
+    its strict form to folder/schema.json. A new thread gets no subagent tools, and its resumed and forked steps keep
+    that; codex refuses the option for them."""
     schema = []
     if "json_schema" in pair:
         schema = ["--output-schema", os.path.abspath(os.path.join(folder, "schema.json"))]
@@ -51,7 +51,9 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
     # exec options go before resume and fork, which take few of their own
     session = [step.mode, step.parent] if step.mode in ("resume", "fork") else []
     reads_only = mode == "workspace-write" and "tools" in pair and not {"Edit", "Write"} & set(pair["tools"])
-    return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", "read-only" if reads_only else mode,
+    sandboxed = "read-only" if reads_only or pair.get("read_only") else mode
+    trust = ["--dangerously-bypass-hook-trust"] if sandboxed == "danger-full-access" else []
+    return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", sandboxed,
             "--cd", repo, *trust,
             "-m", pair["model"], "-c", f"model_reasoning_effort={pair['effort']}", *schema,
             *([] if step.mode else ["--ephemeral"]), *([] if session else ["--no-subagents"]), *session, "-"]
