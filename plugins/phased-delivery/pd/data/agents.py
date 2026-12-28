@@ -1,4 +1,4 @@
-"""Each agent the driver calls: its guide and the shared-guidance files given after it, in prompt order."""
+"""Each agent's guide and shared-guidance files, in prompt order."""
 
 import os
 
@@ -20,7 +20,6 @@ _VALUE_RULES = os.path.join(_SHARED, "value-rules.md")
 _STAGE_BUILDER = os.path.join(_BUILDING, "stage-builder.md")
 _REVISE_GUIDE = os.path.join(_BUILDING, "revise-guide.md")
 
-# keyed by the call kinds the callers pass: the planning layers of pd.data.plan.LAYERS and the build kinds
 AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "plan": (os.path.join(_PLANNING, "layer-plan.md"), (_PLAN_FORMAT, _REVISE_ANSWERS, _READING)),
     "architecture": (os.path.join(_PLANNING, "architecture-reviewer.md"), (_PLAN_FORMAT, _REVISE_ANSWERS, _READING)),

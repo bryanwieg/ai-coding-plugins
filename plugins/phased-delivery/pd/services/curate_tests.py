@@ -18,7 +18,7 @@ from pd.services.tools import standalone_context
 KIND = "test-curator"
 BATCH_BYTES = 40_000
 DROPPED_BY_NAME = (".py", ".go")  # the languages drop_test reads
-DUPLICATE = 6  # the number of the judge's check that finds a duplicate
+DUPLICATE = 6  # check number in the test-curator guide
 
 
 class Noted(NamedTuple):
@@ -44,7 +44,7 @@ class _Judged(NamedTuple):
 
     @property
     def lines(self) -> list[str]:
-        return list(io.StringIO(self.text))  # ends lines at \n alone; str.splitlines ends them at more characters
+        return list(io.StringIO(self.text))  # reported line ranges count only LF
 
     @property
     def removals(self) -> list[dict]:
@@ -52,9 +52,8 @@ class _Judged(NamedTuple):
 
 
 def curate(top: str, named: list[str], offered: tuple[str, str]) -> Curation:
-    """Judge the test files of top's HEAD and those named, then delete in top's working tree the tests that fail.
-    offered is the paths of the available file and the models table. ValueError for a named path HEAD does not
-    track; a Halt leaves the working tree as it was."""
+    """Judge HEAD and apply removals to the working tree. offered holds the available file and models table paths.
+    Raise ValueError for an input path HEAD does not track. A Halt leaves the working tree as it was."""
     records = os.path.realpath(tempfile.gettempdir())
     if os.path.commonpath([records, top]) == top:
         raise ValueError(f"the temporary folder {records} is inside {top}; set TMPDIR to a folder outside it")
@@ -180,7 +179,7 @@ def _same(file: _Judged, selector: str, other: str) -> bool:
 
 
 def _apart(file: _Judged, name: str, other: str) -> bool:
-    """Whether drop_test finds two tests by the names: it takes a bare name for a method's when no function has it."""
+    """drop_test can resolve a bare Python method name when there is no exact match."""
     try:
         return drop_test(file.path, file.text, name) != drop_test(file.path, file.text, other)
     except (ValueError, SyntaxError, StopIteration):
@@ -238,7 +237,7 @@ def _range_problem(test: dict, file: _Judged) -> str | None:
 
 
 def _replace(top: str, file: _Judged, text: str | None) -> str | None:
-    """Write text to file in top, or delete the file when text is None; when that is not done, why."""
+    """None for text requests deletion. A returned string gives the reason for refusing the change."""
     full = os.path.join(top, file.path)
     if os.path.realpath(full) != full:
         return "the file is a symlink or lies behind one"
@@ -257,7 +256,7 @@ def _replace(top: str, file: _Judged, text: str | None) -> str | None:
 
 
 def _write_whole(target: str, content: bytes) -> None:
-    """Write content over target and keep its mode; an OSError leaves target as it was."""
+    """Replace target atomically and preserve its mode."""
     fd, temporary = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".curate-tests-")
     try:
         with os.fdopen(fd, "wb") as f:

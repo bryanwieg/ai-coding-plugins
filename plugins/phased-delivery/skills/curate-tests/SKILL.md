@@ -27,8 +27,7 @@ Create the branch `curate-tests-<YYYY-MM-DD>` (today, UTC; add `-2`, `-3` and so
 
 ## 2. Curate
 
-Run, as a background command, since it makes one model call per 40,000 bytes of test files and may wait for a tool's
-usage limit to reset:
+Run in the background. The command judges batches of test files and may wait for a tool's usage limit to reset.
 
 ```sh
 python3 <plugin>/scripts/curate-tests.py --repo <repository> --available <temporary folder>/models-available.json \
@@ -63,6 +62,5 @@ Run the project's suite.
 
 Delete the temporary folder you made; keep the folder of the call records. Give the user the command's report whole: each
 test removed, each removal refused and each file not judged, with its reason, and where the call records are. Add what
-you removed as unused, the suite's command and result, the branch and its number of commits. When nothing was committed
-because the suite failed or was not found, say so, with the failing tests, and that the removals are uncommitted on the
-branch.
+you removed as unused, the suite's command and result, the branch and its number of commits. If the suite failed, name
+the failing tests. If the suite failed or was unavailable and removals remain, say they are uncommitted on the branch.

@@ -1,5 +1,3 @@
-"""curate-tests.py run on a repository, with a fake claude as the judge."""
-
 import json
 import os
 from pathlib import Path
@@ -24,7 +22,7 @@ def judged(**files):
 
 
 def curate(repo, texts, steps):
-    """The report of one run over a repository holding texts, committed."""
+    """Commit texts as HEAD so the command can judge them."""
     top = Path(repo.top)
     for path, text in texts.items():
         (top / path).parent.mkdir(exist_ok=True)

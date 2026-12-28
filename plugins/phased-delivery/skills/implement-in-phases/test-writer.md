@@ -23,7 +23,7 @@ found by search (`grep -n`) and read by line range; never a whole file, and neve
 A judge reads your tests afterwards. It splits each test into parts (a part is the assertions that check one
 thing) and applies these four checks to every part, in these words:
 
-1. **Value.** Each part's target has value by the value rules at the end of these directions, with the
+1. **Value.** Each part's target has value under the shared Value rules, with the
    evidence they ask for. A part without value is cut. A value that nothing in the code reads yet still has a
    consumer when the inputs' "Why" or "After the phase" statement says a later phase of the plan reads it.
 2. **Exact.** The assertion is the condition itself, not a signal of it. Look for one way it passes while the
@@ -43,8 +43,7 @@ thing) and applies these four checks to every part, in these words:
    fewer assertions about other behaviours stays. A unit test stays beside a behaviour test only as a decision
    table or for a path no fixed input at the entry point reaches.
 
-The value rules the judge uses are at the end of these directions; they are the same text. Everything below is
-a way of meeting these four checks. When a step and a check seem to differ, the check holds.
+When a step and a check differ, the check holds.
 
 ## Step 1: choose at most `Test limit` behaviours
 
@@ -149,8 +148,8 @@ together once.
 
 ### When a test's value is not evident
 
-Before you write a test, put its target through the value gate
-(the value rules at the end of these directions). When the target is an outcome or a contract with
+Before you write a test, apply the shared Value rules to its target.
+When the target is an outcome or a contract with
 the evidence the gate asks for, write the test. When it is not, do
 not write the test and do not stretch the evidence. Ask whether the
 project relies on a standing rule here that the conventions file
@@ -189,8 +188,8 @@ break is loud at first use (a missing package, module or command; a
 program that does not start). Those uses go into the artifact's one
 acceptance test: it starts the artifact the way its user does and
 carries out a representative task that exercises them together. When
-the report lists uses under `acceptance` and no such test exists,
-write it; when one exists, add the use to it only if the task does
+the value rules identify such uses and no acceptance test exists,
+write it. When one exists, add the use only if the task does
 not already exercise it. Write a separate test only for a break that
 is silent, shows later, or loosens a boundary.
 

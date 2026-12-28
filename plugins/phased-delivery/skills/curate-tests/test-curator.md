@@ -14,7 +14,7 @@ show which tests the project runs, found by search and read by line range.
 
 Split the test into parts: a part is the assertions that check one thing. A part passes when it passes all six checks.
 
-1. **Value.** The part's target has value by the value rules at the end of these directions, with their evidence.
+1. **Value.** The part's target has value under the shared Value rules, with the evidence they ask for.
 2. **Exact.** The assertion is the condition itself, not a signal of it. A part that passes while the thing is broken, or
    that fails when the thing is only reworded, renamed or reformatted, does not pass.
 3. **A real bug.** Name one line of the project's code that decides something (a branch, a loop, a computation, a parse,
@@ -58,8 +58,7 @@ Split the test into parts: a part is the assertions that check one thing. A part
 No number of tests has to stay, and lines left without a test are no reason to keep one. When every test of a file fails
 the checks, remove them all.
 
-The value rules name answers this report does not have. A runner gets no entry. A part with `no-value` fails check 1.
-What they put in `cut` goes in `weak` when the test is kept. Leave out what they list under `acceptance`.
+Omit runners and acceptance-test proposals from the report.
 
 ## Report
 

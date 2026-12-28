@@ -127,10 +127,9 @@ class RunTools:
 
 
 def standalone_context(tmp: str, repo: str, offered: tuple[str, str]) -> SimpleNamespace:
-    """What route, reroute and the calls read of a run's context, for calls on repo with their files in tmp. offered
-    is the paths of the available file and the models table."""
+    """offered holds the available file and models table paths."""
     available, table = offered
-    plan = os.path.join(tmp, "plan")  # apart from repo, whose baseline counts the plan folder's files too
+    plan = os.path.join(tmp, "plan")
     os.makedirs(plan)
     held = os.path.join(plan, "models-available.json")  # the name route reads in the plan folder
     shutil.copyfile(available, held)
@@ -138,7 +137,7 @@ def standalone_context(tmp: str, repo: str, offered: tuple[str, str]) -> SimpleN
     os.makedirs(work)
     clock = Clock()
     runner, tools = Runner(clock), RunTools(held, table, work, clock)
-    tools.fix_file, tools.fix_picks = available, False  # held is a copy for this run, which takes no models.md
+    tools.fix_file, tools.fix_picks = available, False  # direct offer fixes to the user's original file
     return SimpleNamespace(plan_dir=plan, work=work, clock=clock, git=Git(repo, runner),
                            models=Models(runner, clock, repo), tools=tools,
                            routing=Routing(plan, plan, table, False, work, tools))

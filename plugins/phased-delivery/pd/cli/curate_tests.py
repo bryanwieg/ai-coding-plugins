@@ -36,7 +36,6 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def _section(title: str, noted: list[Noted]) -> str:
-    # a judge's reason may hold line breaks
     lines = [f"- `{n.name}`: {' '.join(n.why.split())}" for n in noted]
     return f"## {title}\n\n" + ("\n".join(lines) or "none")
 

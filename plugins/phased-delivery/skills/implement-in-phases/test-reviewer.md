@@ -21,7 +21,7 @@ writer's claims.
 
 Split the test into parts: a part is the assertions that check one thing.
 
-1. **Value.** Each part's target has value by the value rules at the end of these directions, with the
+1. **Value.** Each part's target has value under the shared Value rules, with the
    evidence they ask for. A part without value is cut. A value that nothing in the code reads yet still has a
    consumer when the inputs' "Why" or "After the phase" statement says a later phase of the plan reads it.
 2. **Exact.** The assertion is the condition itself, not a signal of it. Look for one way it passes while the

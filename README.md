@@ -15,6 +15,7 @@ Ask your agent in your own words; it picks the skill:
 | assess how a plan's planning and build went | `assess-delivery` |
 | audit a project's code quality | `audit-practice` |
 | clean up a repository's comments and documentation | `curate-repository` |
+| prune low-value or duplicate tests from a repository | `curate-tests` |
 
 To start a skill yourself in Claude Code, type `/phased-delivery:<skill>`.
 

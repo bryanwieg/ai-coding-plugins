@@ -4,8 +4,8 @@
 ## Runners are not tests
 
 A script whose only job is to run other tests, linters or builds, and
-that asserts nothing about the program itself, is a runner. It is
-outside this gate: answer `runner`, with no parts.
+that asserts nothing about the program itself, is a runner. Skip the
+value checks for runners.
 
 ## Parts and targets
 
@@ -40,8 +40,7 @@ evidence.
     uses it stops at once with an error naming it; a program does not
     start): no value at this level. It belongs to the artifact's one
     acceptance test, which starts the artifact the way its user does
-    and carries out a representative task. List the use under
-    `acceptance`.
+    and carries out a representative task that exercises the use.
   - No: the break is silent (the work goes on and something is
     quietly lost or wrong), shows only later or elsewhere (wrong
     ownership, a wrong artifact built without complaint), or loosens
@@ -53,7 +52,7 @@ evidence.
   point at the line that would carry on without the thing (a default
   taken, an error ignored, a fallback path, a file written elsewhere).
   When you would have to guess how the program reacts, the break is
-  loud: list the use under `acceptance`, where a real run settles it.
+  loud and belongs in the acceptance test, where a real run settles it.
   A silent break gives value only to something the artifact does for
   its user. It never rescues a target from "What never has value":
   that something is absent from the artifact (a tool, a folder, an
@@ -109,11 +108,11 @@ of those conventions; a guard exists only for an entry in it.
 A guard states its purpose where a reader of the test sees it: a
 comment or docstring naming the entry's id and the regression it
 blocks. A part that checks an entry's effect has value with or without
-that comment; note a missing one in `cut` as `add the guard comment`.
+that comment. In a report with `cut`, note a missing one there as `add the guard comment`.
 A part that looks like a guard but matches no entry is judged as an
 outcome or a contract; when it then has no value and you think the
 project relies on the rule, say so in `reason` as a convention to
-propose to the user, and still answer `no-value`.
+propose to the user. The part still has no value.
 
 ## What never has value
 

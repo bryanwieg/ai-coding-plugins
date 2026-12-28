@@ -151,8 +151,8 @@ def undone(ctx, run) -> tuple:
 
 
 def routed_report(ctx, kind: str, label: str, inputs: list[str], pair: dict) -> tuple[CallResult, list[str]]:
-    """The result of kind's call and the paths it changed, each put back, both of the last try: a call its tool
-    refuses runs again on the tool reroute gives. label names the call in the line that tells of the move."""
+    """Restore each attempt's changes. Return the last attempt's result and changed paths.
+    Use label in the feed when a tool refusal triggers a retry."""
     while True:
         folder = call_folder(ctx.work, kind)
         os.makedirs(folder)
@@ -164,7 +164,6 @@ def routed_report(ctx, kind: str, label: str, inputs: list[str], pair: dict) -> 
 
 
 def report_problem(result: CallResult, kind: str) -> str | None:
-    """Why result holds no report of kind to use; None when it does."""
     if result.exit:
         return f"exit {result.exit}"
     problems = validate(result.structured, call_schema(kind))
