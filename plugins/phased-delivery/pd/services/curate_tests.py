@@ -2,6 +2,7 @@ import io
 import itertools
 import os
 import re
+import shutil
 import tempfile
 from typing import NamedTuple
 
@@ -249,8 +250,20 @@ def _replace(top: str, file: _Judged, text: str | None) -> str | None:
         if text is None:
             os.remove(full)
             return None
-        with open(full, "wb") as f:
-            f.write(text.encode())
+        _write_whole(full, text.encode())
     except OSError as error:
         return f"the file cannot be changed: {error}"
     return None
+
+
+def _write_whole(target: str, content: bytes) -> None:
+    """Write content over target and keep its mode; an OSError leaves target as it was."""
+    fd, temporary = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".curate-tests-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+        shutil.copymode(target, temporary)
+        os.replace(temporary, target)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
