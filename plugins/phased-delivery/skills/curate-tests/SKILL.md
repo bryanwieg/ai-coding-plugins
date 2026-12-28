@@ -39,7 +39,7 @@ At exit 2, tell the user its message and stop. Otherwise keep its report, which 
 
 ## 3. Remove what is left unused
 
-When the report lists no removed test, go to step 5.
+When the report lists no removed test, go to step 4.
 
 Look in the test files the command changed, and in the test helper files that these or the files it deleted use
 (`git show HEAD:<path>` prints a deleted one). Remove:
