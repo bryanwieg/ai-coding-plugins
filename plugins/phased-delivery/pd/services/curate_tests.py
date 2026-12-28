@@ -161,8 +161,9 @@ def _objection(test: dict, file: _Judged, kept: set[str]) -> str | None:
         return f"it is a duplicate, and its cover {cover} is not a test that stays" if cover else \
             "it is a duplicate, and the report names no cover"
     others = [t["test"] for t in file.tests if t is not test]
-    if any(_same(file, test["test"], other) for other in others):
-        return "another entry of the report names the same test or one inside it"
+    if (any(_same(file, test["test"], other) for other in others)
+            or any(_same(file, t["test"], test["test"]) for t in _kept(file))):
+        return "another entry of the report names the same test, one inside it or a test that stays around it"
     return None
 
 
