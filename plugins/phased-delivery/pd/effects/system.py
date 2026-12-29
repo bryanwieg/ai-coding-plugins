@@ -154,9 +154,9 @@ class Git:
         self.top = os.path.abspath(top)
         self.runner = runner
 
-    def output(self, *args: str, stdin: str | None = None) -> str:
+    def output(self, *args: str, stdin: str | None = None, env: dict | None = None) -> str:
         """A failure raises RuntimeError naming the command and git's message."""
-        r = self.runner.run(["git", "-C", self.top, *args], self.top, stdin=stdin)
+        r = self.runner.run(["git", "-C", self.top, *args], self.top, env=env, stdin=stdin)
         if r.code:
             raise RuntimeError(f"git {' '.join(args)}: {(r.err + r.out).strip()}")
         return r.out
@@ -285,14 +285,15 @@ class Git:
         return failures
 
     @contextmanager
-    def worktree(self, commit: str) -> Iterator[str]:
+    def worktree(self, commit: str, *, hooks: bool = True) -> Iterator[str]:
         """A detached worktree of commit in a new folder under the git common dir, removed on leaving."""
         # not /tmp, which may forbid running programs, nor the working tree, where it would show as a change
         self.output("worktree", "prune")  # an interrupted run's leftover would block the add
+        config = () if hooks else ("-c", f"core.hooksPath={os.devnull}")
         with tempfile.TemporaryDirectory(prefix="pd-wt-", dir=self.common_dir()) as where:
             remove = ("worktree", "remove", "--force", "--force", where)  # twice: an interrupted add leaves it locked
             try:
-                self.output("worktree", "add", "-q", "--detach", where, commit)
+                self.output(*config, "worktree", "add", "-q", "--detach", where, commit)
                 yield where
             except BaseException:
                 # unchecked, as it fails when add registered nothing and would hide the error

@@ -3,6 +3,7 @@ import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from pd.effects.system import Completed, Git, Runner
 
@@ -59,7 +60,19 @@ def _on_disk(top: str, path: str) -> bool:
 
 @contextmanager
 def pending_worktree(git: Git) -> Iterator[str]:
-    yield "."
+    env = {**os.environ, "GIT_AUTHOR_NAME": "Phased Delivery", "GIT_AUTHOR_EMAIL": "phased-delivery@example.invalid",
+           "GIT_COMMITTER_NAME": "Phased Delivery", "GIT_COMMITTER_EMAIL": "phased-delivery@example.invalid"}
+    tree = working_tree(git)
+    commit = git.output("commit-tree", tree, "-p", git.head(), "-m", "Pending files", env=env).strip()
+    with git.worktree(commit, hooks=False) as where:
+        checkout = Git(where, git.runner)
+        if checkout.output("config", "--default", "false", "--bool", "--get", "core.sparseCheckout").strip() == "true":
+            # Nested worktrees inherit these patterns even when sparse checkout is forced by command config.
+            patterns = checkout.output("rev-parse", "--git-path", "info/sparse-checkout").rstrip("\n")
+            Path(where, patterns).unlink(missing_ok=True)
+            checkout.output("read-tree", "--empty")
+            checkout.output("read-tree", "--reset", "-u", "--no-sparse-checkout", "--no-recurse-submodules", commit)
+        yield where
 
 
 @contextmanager
