@@ -1,8 +1,9 @@
 from itertools import chain
 from typing import NamedTuple
 
-from pd.rules.driver import NEXT, Action
+from pd.rules.driver import Action
 from pd.rules.gate import TRIES
+from pd.rules.halts import NEXT
 from pd.rules.plan import brief_items, is_curator_phase
 from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_paths, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
