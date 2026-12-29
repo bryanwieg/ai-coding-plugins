@@ -1,14 +1,21 @@
 from pd.rules.gate import scope
 from pd.rules.review import suite_reused
-from pd.services.run_context import Halt, changed, phase_record, plan_rel, run_suite, say, suite_result
+from pd.services.run_context import (Halt, changed, gated, mark_left, phase_record, plan_rel, read_stages, restore,
+                                     run_suite, say, suite_result)
 
 _WHEN = {"start": "start", "rebuild": "edits"}  # suite_step's step: the `when` of its record.suite entry
 
 
 def suite_step(ctx, action) -> dict:
     """{failed: the failure text, or None}; the caller rejects the build for a failure at step `rebuild` only. Raises
-    Halt suite-slow."""
-    return {"failed": _failure(ctx, _WHEN[action.args["step"]])}
+    Halt suite-slow, the build of step `rebuild` then rejected."""
+    step = action.args["step"]
+    try:
+        return {"failed": _failure(ctx, _WHEN[step])}
+    except Halt as h:
+        if step == "rebuild":
+            _reject_build(ctx, action, str(h))
+        raise
 
 
 def pending_suite(ctx) -> str | None:
@@ -34,6 +41,17 @@ def suite_after_fixes(ctx, _args) -> dict:
     return {"failed": _failure(ctx, "fixes")}
 
 
+def _reject_build(ctx, action, why):
+    """Left accepted, the build and its repair would use up their model pairs, and a rerun could not build the stage. An
+    error is only printed, so it does not hide the suite's halt."""
+    try:
+        for x in gated("read the stages", read_stages, ctx)[action.stage]["record"]["attempts"]:
+            if x["result"] == "accepted" and not x["commit"]:
+                gated("reject", ctx.gate.reject, action.stage, why)
+    except Halt as h:
+        say(f"the accepted build is not rejected: {h}")
+
+
 def _passed_on_head(ctx):
     return suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
 
@@ -44,11 +62,21 @@ def _failure(ctx, when):
 
 
 def _run_in_limit(ctx, when):
+    """Undoes the changes to paths that had none before the run, or the next call would be charged with them."""
+    before = _pending(ctx)
     entry, lines = run_suite(ctx, when)
+    pending = _pending(ctx)
     if entry.get("timed_out"):
-        pending = scope(changed(ctx), {"files": []}, False, [], plan_rel(ctx))[0]
         halt = Halt("suite-slow", f"the suite was stopped at its time limit, after {entry['seconds']}s; uncommitted "
                                   f"pending edits, left in the tree: {', '.join(pending) or 'none'}")
         halt.final = True
         raise halt
+    written = [p for p in pending if p not in before]
+    if written:
+        restore(ctx, written)
+        mark_left(ctx)
     return entry, lines
+
+
+def _pending(ctx):
+    return scope(changed(ctx), {"files": []}, False, [], plan_rel(ctx))[0]
