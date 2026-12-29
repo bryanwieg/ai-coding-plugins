@@ -291,6 +291,7 @@ def reviser_answer(report: dict) -> tuple[str | None, str]:
 
 
 def suite_reused(ran: list, head: str) -> dict | None:
-    """phase.json's last suite entry, of RAN, when it passed on HEAD: the review reuses it instead of running the
-    suite."""
-    return ran[-1] if ran and not ran[-1]["exit"] and ran[-1]["head"] == head else None
+    """phase.json's last suite entry, of RAN, when it passed on HEAD within the time limit: the review reuses it
+    instead of running the suite. A run stopped at the limit may still exit 0."""
+    passed = ran and not ran[-1]["exit"] and not ran[-1].get("timed_out")
+    return ran[-1] if passed and ran[-1]["head"] == head else None

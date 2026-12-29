@@ -12,7 +12,6 @@ from pd.effects.system import Git
 from pd.render.feed import feed_label
 from pd.rules.driver import build_order
 from pd.rules.gate import scope
-from pd.rules.review import suite_reused
 from pd.data.plan import STAGE_FILE, schema, stage_names
 from pd.services.gate import Gate, Refused
 from pd.services.models import MODELS_TABLE, Routing
@@ -281,24 +280,6 @@ def plan_rel(ctx) -> str:
 def last_line(text: str) -> str:
     lines = [x for x in text.splitlines() if x.strip()]
     return lines[-1].strip() if lines else ""
-
-
-def suite_after_fixes(ctx, _args):
-    """{failed: the failed result, or None}; a passing run on HEAD is reused."""
-    if suite_reused(phase_record(ctx).get("suite", []), ctx.git.head()):
-        return {"failed": None}
-    say("suite: after fixes")
-    entry, lines = run_suite(ctx, "fixes")
-    return {"failed": suite_result(entry, lines) if entry["exit"] else None}
-
-
-def review_suite(ctx):
-    """A passing run on this commit is reused."""
-    entry = suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
-    if entry:
-        say("suite: reused")
-        return suite_result(entry, [])
-    return suite_result(*run_suite(ctx, "review"))
 
 
 def suite_on_edits(ctx):
