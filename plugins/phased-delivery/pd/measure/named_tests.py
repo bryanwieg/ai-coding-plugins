@@ -9,6 +9,10 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 GO_FAILS = re.compile(r"\.(?:Errorf?|Fatalf?|Fail|FailNow)\(")
 
 
+def altered_test_files(top: str, base: str, paths: list[str]) -> list[dict]:
+    return []
+
+
 def removed_tests(top: str, base: str, paths: list[str]) -> list[dict]:
     """{file, name} of each Python or Go test in PATHS at commit BASE of the repository at TOP that the working tree's
     file no longer defines."""

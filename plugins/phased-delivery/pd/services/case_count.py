@@ -95,6 +95,14 @@ def _bounds(root: str, configured: set[str]) -> list[str]:
     return below if root in configured else [*below, "-c", os.devnull]
 
 
+def collected_tests(runner: Runner, folder: str, command: str) -> dict[str, str] | None:
+    return None
+
+
+def suite_results(path: str) -> dict[str, str]:
+    return {}
+
+
 def _collected(runner: Runner, folder: str, command: list[str]) -> dict[str, list[str]]:
     run = runner.run(command, folder, timeout=TIMEOUT)
     if run.code not in (0, 5):  # 5: no tests

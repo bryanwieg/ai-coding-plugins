@@ -19,6 +19,7 @@ from pd.data.settings import load_settings
 from pd.rules.load import is_code
 
 from . import go_counts, lint, python_items, text
+from .named_tests import altered_test_files as altered_test_files
 from .named_tests import changed_tests as changed_tests
 from .named_tests import removed_tests as removed_tests
 from .named_tests import test_assertions as test_assertions

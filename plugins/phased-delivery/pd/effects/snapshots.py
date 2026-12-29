@@ -58,6 +58,11 @@ def _on_disk(top: str, path: str) -> bool:
 
 
 @contextmanager
+def pending_worktree(git: Git) -> Iterator[str]:
+    yield "."
+
+
+@contextmanager
 def extracted(git: Git, rev: str) -> Iterator[str]:
     """A new folder under the git common dir holding the files of rev, a commit or tree, removed on leaving."""
     # under the common dir for the reasons Git.worktree gives; not git archive, which leaves export-ignore paths out

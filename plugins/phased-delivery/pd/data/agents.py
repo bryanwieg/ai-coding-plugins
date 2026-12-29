@@ -36,6 +36,7 @@ AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "conformance": (os.path.join(_BUILDING, "phase-reviewer.md"), (_REVIEW_PRACTICE, _READING)),
     "structure": (os.path.join(_BUILDING, "code-audit.md"), (_REVIEW_PRACTICE, _READING)),
     "test-writer": (os.path.join(_BUILDING, "test-writer.md"), (_VALUE_RULES, _READING)),
+    "suite-speeder": (os.path.join(_BUILDING, "suite-speeder.md"), (_READING,)),
     "test-reviewer": (os.path.join(_BUILDING, "test-reviewer.md"), (_VALUE_RULES, _READING)),
     "curator": (os.path.join(_CURATING, "curator.md"), (_TEXT_RULES, _READING)),
     "curator-check": (os.path.join(_CURATING, "curator-check.md"), (_READING,)),
