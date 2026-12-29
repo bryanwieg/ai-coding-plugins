@@ -24,7 +24,7 @@ from pd.services.plan_check import LAYERED, render_plan
 from pd.services.review_report import review_problems
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved",
-        "curator", "curator-check", "stage-review")
+        "curator", "curator-check", "stage-review", "suite-speeder")
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
                    "routed", "session", "split", "origin")
 TAIL = 20  # output lines kept of a failing check, for the next try

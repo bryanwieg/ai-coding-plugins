@@ -324,6 +324,14 @@ def _curator_check(ctx, sid, paths):
                   ("paths", "driver", render.nested("Paths", paths, str))), []
 
 
+def _suite_speeder(ctx, sid, extra):
+    del sid, extra
+    suite = ctx.settings["suite"]
+    command = ctx.settings.get("test_command") or "none"
+    return _items(("suite command", "build.json suite", [f"- Suite command: {suite}"]),
+                  ("test command", "build.json test_command", [f"- Test command: {command}"])), []
+
+
 def _saved(ctx, name, text):
     path = os.path.join(ctx.work, name)
     with open(path, "w") as f:
@@ -333,4 +341,5 @@ def _saved(ctx, name, text):
 
 _KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
           "test-reviewer": _test_reviewer, "curator": _curator, "curator-check": _curator_check,
-          "conformance": _review, "stage-review": _stage_review, "stage-repair": _stage_repair}
+          "conformance": _review, "stage-review": _stage_review, "stage-repair": _stage_repair,
+          "suite-speeder": _suite_speeder}
