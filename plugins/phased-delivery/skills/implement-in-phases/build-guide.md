@@ -135,6 +135,27 @@ and commands the project's allow rules permit. A session already in a
 sandbox container may set it to `bypassPermissions` (the ai-coding sandbox
 sets it already).
 
+## Suite runs
+
+With `build.json`'s `suite` not `""`, the driver runs it at these times, each with its `when`:
+
+- `start`: before a phase's first build, when no stage of the phase has an attempt. A failure is only recorded and the
+  stage is built. What the suite changed in the tree is restored before the build;
+- `review` and `fixes`: before the phase review and after its fixes ("Review and fix");
+- `edits`, on uncommitted work:
+  - before a review fix that passed its gate is committed; a failure rejects the try;
+  - once `record.review_restarts` is set, before each stage commit; a failure rejects the attempt and the stage's
+    ladder goes on. Putting a committed version back after a failed rebuild runs none, as that code was committed
+    before;
+  - before each commit of the test writer's work; a failure does not stop the commit, so a new test that exposes a
+    bug is committed;
+  - in the curator step ("Curator step").
+
+Each run is added to `record.suite` of `phase.json`: `started`, `seconds`, `exit`, `head` (`""` for `edits`), `when`
+and, for a run stopped at the limit, `timed_out`. A run still going at 240 seconds is stopped with its process group
+and never counts as a pass. It halts `suite-slow`, which restores and commits nothing, so the pending edits stay in the
+tree; in the curator step it fails the curator's check instead (`curate-failed`).
+
 ## Start and prepare
 
 In a repository whose git tracks the phased-delivery plugin itself, the
@@ -664,8 +685,7 @@ including the resumed call for cuts or lint, and records their count in `calls`.
 With every stage committed and no `review.json`, the driver first runs
 `build.json`'s `suite` from the repository root (when it is not `""`),
 unless the last recorded run passed on the same commit, which it reuses
-(`suite: reused`), and records the run in `record.suite` of `phase.json` (started, seconds, exit,
-head, when); the reviewer is given its result, with the end of its output
+(`suite: reused`); the reviewer is given its result, with the end of its output
 when it fails. After the fixes, the suite runs again when a fix was
 committed since its last run or that run failed; still failing, it halts
 `suite-failed` with its exit and the end of its output.
@@ -728,7 +748,9 @@ its own stage and another too, goes to the
 reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
 
 - `remove` and `fix` on a stage of the phase: one fix build per stage, in
-  the order of its first finding, with all its findings as the assignment
+  the order of its first finding, except that after any plan gap every step
+  with a `tests` pass finding goes before every step with none (so a bug a new
+  test exposes is repaired before the suite judges other fixes), with all its findings as the assignment
   (stage-builder.md, "Fixing review findings"), recorded with `--fix` and
   committed with `Fixes-Stage:`; all of them are then marked `fixed`. A fix
   is recorded with `--fix` and one `--fix-test PATH` per test path its

@@ -19,7 +19,7 @@ from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_no
                                        unanswered, waive, write_review)
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
                                      plan_check, plan_rel, read_stages, restore, say)
-from pd.services.suite import review_suite, suite_after_fixes
+from pd.services.suite import pending_suite, review_suite, suite_after_fixes
 
 REVIEW_FILE = re.compile(r"review(?:-[a-z0-9]+)*-(\d+)\.json")  # a shelved review file and its number
 
@@ -365,6 +365,9 @@ def _fix_lines(fix):
 
 def _commit(ctx, sid):
     """'' when the fix is committed, else why not."""
+    failed = pending_suite(ctx)
+    if failed:
+        return failed
     try:
         sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
     except Halt as h:

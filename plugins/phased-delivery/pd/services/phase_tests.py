@@ -20,6 +20,7 @@ from pd.services.review_fix import NAMES, table_action
 from pd.services.review_report import write_review
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
                                      plan_rel, read_stages, restore, say)
+from pd.services.suite import pending_suite
 
 CONVENTIONS = "CONVENTIONS.md"
 CAPPED = 8  # the exit of a call stopped at its cost cap
@@ -301,9 +302,12 @@ def _kept(ctx, pair, rejected):
         say(f"tests: the writer's call is undone: {rejected}")
         restore(ctx)
         return None
-    paths = _written(ctx)
+    paths = _written(ctx)  # read before the suite runs, so nothing it writes is committed
+    if not paths:
+        return None
+    pending_suite(ctx)  # a failure does not stop the commit: a new test may expose a bug
     trailers = [f"Model: {pair['model']}", f"Effort: {pair['effort']}"]
-    return gated("commit tests", ctx.gate.commit_tests, paths, trailers) if paths else None
+    return gated("commit tests", ctx.gate.commit_tests, paths, trailers)
 
 
 def _record(tried, pair, kept):

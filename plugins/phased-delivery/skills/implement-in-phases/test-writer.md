@@ -89,6 +89,7 @@ never write a test so that the phase has one.
   Every existing test behaves exactly as before.
 - One scenario per `test_` function, named for its behaviour; parametrise over rows of data, never over
   functions. At most 25 statements a test. Deterministic, and within the test budget.
+  The whole suite with your tests must end within 240 seconds: the driver stops it there.
 - Names, docstrings and comments state the behaviour, never the plan or the past (no outcome or stage numbers,
   no `ported from`, `no longer`, `formerly`).
 

@@ -42,7 +42,8 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
                    "outside the stage's files.")
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-_STEP = {**dict.fromkeys(("build", "gate", "commit", "stage-review", "recover-rebuild"), "build"), "brief": "prepare",
+_STEP = {**dict.fromkeys(("build", "gate", "commit", "stage-review", "recover-rebuild", "suite"), "build"),
+         "brief": "prepare",
          **{k: k for k in ("prepare", "tests", "review", "fix", "curate", "finish")}}
 
 
@@ -213,6 +214,9 @@ def _stages(state, run, **extra):
     chosen = _build(state, sid, run) if sid else _tests_then_review(state, run)
     if held and chosen.kind == "halt":
         return Action("stage-review", held, {"op": "restore", "run": run})
+    untried = not any(s["record"].get("attempts") for s in state.stages.values())
+    if chosen.kind == "build" and state.settings["suite"] and untried and not run.get("suite_started"):
+        chosen = Action("suite", None, {"step": "start", "run": {**run, "suite_started": True}})
     return Action(chosen.kind, chosen.stage, {**chosen.args, **extra})
 
 
@@ -369,7 +373,19 @@ def _with_run(action, run):
 
 
 def _after_stage_review(state, last, run):
-    return Action("commit", last["stage"], {"run": run}) if last["verdict"] == "commit" else _stages(state, run)
+    if last["verdict"] != "commit":
+        return _stages(state, run)
+    if state.settings["suite"] and state.phase["record"].get("review_restarts"):  # a rebuild for a review finding
+        return Action("suite", last["stage"], {"step": "rebuild", "run": run})
+    return Action("commit", last["stage"], {"run": run})
+
+
+def _after_suite(state, last, run):
+    if last["step"] == "start":  # a failure is only recorded; clean, or the build's gate charges it the suite's files
+        return _stages(state, run, clean=True)
+    if not last["failed"]:
+        return Action("commit", last["stage"], {"run": run})
+    return Action("gate", last["stage"], {"op": "reject", "why": last["failed"], "then": None, "run": run})
 
 
 def _after_commit(state, last, run):
@@ -414,4 +430,4 @@ def _after_finish(_state, last, run):
 _AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
           "tests": _after_tests, "curate": _after_curate, "finish": _after_finish,
-          "stage-review": _after_stage_review, "recover-rebuild": _after_commit}
+          "stage-review": _after_stage_review, "recover-rebuild": _after_commit, "suite": _after_suite}

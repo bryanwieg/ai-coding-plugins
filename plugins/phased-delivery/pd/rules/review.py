@@ -101,7 +101,8 @@ def still_measured(found: dict, shown: set) -> set:
 
 
 def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[str], plan_rel: str) -> list[FixStep]:
-    """Plan gaps take priority. Carried findings get their own steps so a failure can settle them independently.
+    """Plan gaps take priority, then steps with a tests-pass finding, so a bug a new test exposes is repaired before
+    the suite judges other fixes. Carried findings get their own steps so a failure can settle them independently.
     measured_now is None when no remeasurement ran."""
     to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages
               or "carried_id" in f and f["action"] in ("remove", "fix", "plan-gap")}
@@ -126,7 +127,8 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
                    key=lambda s: (s.action != "plan-gap", order.index(reported[s.keys[0]]), STEP_RANK.index(s.action)))
     revised = [FixStep(reported[together[0]], together, "revise")] if together else []
     apart = itertools.chain.from_iterable(_apart(s, found) for s in steps)
-    return [*apart, *revised, *(FixStep(reported[k], [k], "revise") for k in alone)]
+    planned_steps = [*apart, *revised, *(FixStep(reported[k], [k], "revise") for k in alone)]
+    return sorted(planned_steps, key=lambda s: (s.action != "plan-gap", all(k[0] != "tests" for k in s.keys)))
 
 
 def _apart(step, found):
