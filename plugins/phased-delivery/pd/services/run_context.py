@@ -288,8 +288,8 @@ def suite_after_fixes(ctx, _args):
     if suite_reused(phase_record(ctx).get("suite", []), ctx.git.head()):
         return {"failed": None}
     say("suite: after fixes")
-    entry, lines = _run_suite(ctx, "fixes")
-    return {"failed": _suite_result(entry, lines) if entry["exit"] else None}
+    entry, lines = run_suite(ctx, "fixes")
+    return {"failed": suite_result(entry, lines) if entry["exit"] else None}
 
 
 def review_suite(ctx):
@@ -297,22 +297,22 @@ def review_suite(ctx):
     entry = suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
     if entry:
         say("suite: reused")
-        return _suite_result(entry, [])
-    return _suite_result(*_run_suite(ctx, "review"))
+        return suite_result(entry, [])
+    return suite_result(*run_suite(ctx, "review"))
 
 
 def suite_on_edits(ctx):
     """Never reuses a pass; None when the suite passes."""
-    entry, lines = _run_suite(ctx, "edits")
-    return _suite_result(entry, lines) if entry["exit"] else None
+    entry, lines = run_suite(ctx, "edits")
+    return suite_result(entry, lines) if entry["exit"] else None
 
 
-def _run_suite(ctx, when):
+def run_suite(ctx, when: str, command: str | None = None) -> tuple[dict, list[str]]:
     """(the run's entry, the last 60 lines of its output). Adds the entry to phase.json's record."""
-    label = feed_label("suite")
-    print(f"{label} $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
+    label, shell = feed_label("suite"), command or ctx.settings["suite"]
+    print(f"{label} $ {shell}", file=sys.stderr, flush=True)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
-    proc, lines = ctx.runner.spawn(["sh", "-c", ctx.settings["suite"]], ctx.top, None, None), []
+    proc, lines = ctx.runner.spawn(["sh", "-c", shell], ctx.top, None, None), []
     for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
         print(f"{label} {line}", file=sys.stderr, flush=True)
         lines = [*lines[-59:], line]
@@ -328,7 +328,7 @@ def _run_suite(ctx, when):
     return entry, lines
 
 
-def _suite_result(entry, lines):
+def suite_result(entry: dict, lines: list[str]) -> str:
     if not entry["exit"]:
         return f"Suite: passed in {entry['seconds']}s"
     return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])

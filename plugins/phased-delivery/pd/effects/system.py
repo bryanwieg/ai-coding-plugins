@@ -39,7 +39,7 @@ class Proc:
         self.popen = popen
         self.clock = clock
 
-    def lines(self, tick: float) -> Iterator[str | None]:
+    def lines(self, tick: float, until: float | None = None) -> Iterator[str | None]:
         """Each output line, or None after each TICK seconds of silence, until the process ends."""
         fd = self.popen.stdout.fileno()
         rest = b""
@@ -57,6 +57,10 @@ class Proc:
         if rest:
             yield rest.decode(errors="replace")
         yield from self._ending(tick)
+
+    def expired(self) -> bool:
+        """Whether lines() ended at its deadline, with the process running or its output still open."""
+        return False
 
     def _ending(self, tick: float) -> Iterator[None]:
         """None per TICK while the process, its output closed, has not ended."""

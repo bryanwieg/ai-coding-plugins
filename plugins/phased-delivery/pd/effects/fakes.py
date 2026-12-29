@@ -33,7 +33,7 @@ class FakeProc(Proc):
         self.script = script
         self.stopped = False
 
-    def lines(self, tick: float):
+    def lines(self, tick: float, until: float | None = None):
         for item in self.script.lines:
             if self.stopped:
                 return

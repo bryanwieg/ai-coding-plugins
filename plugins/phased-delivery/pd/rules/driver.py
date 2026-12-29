@@ -6,7 +6,7 @@ from pd.data.records import in_review_rebuild, rebuild_failure, stage_status
 from pd.rules.gate import FAILED, TRIES
 
 KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "fix", "revise", "tests", "curate",
-         "finish", "halt", "stage-review", "recover-rebuild")
+         "finish", "halt", "stage-review", "recover-rebuild", "suite")
 
 
 class State(NamedTuple):

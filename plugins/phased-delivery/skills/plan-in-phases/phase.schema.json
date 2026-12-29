@@ -6,7 +6,7 @@
                              "record-changed", "models-stale", "session-only", "build-error", "stalled", "review-capped",
                              "review-invalid", "plan-gap", "question", "fix-failed", "suite-failed",
                              "practice-unresolved", "brief-failed", "brief-questions", "dependency",
-                             "codex-unavailable", "no-tool", "curate-failed"]},
+                             "codex-unavailable", "no-tool", "curate-failed", "suite-slow"]},
     "paths": {"type": "array", "items": {"type": "string", "description": "Free text: the path of a file the curator edited"}}},
   "properties": {
     "brief": {"type": "object", "additionalProperties": false,
@@ -64,7 +64,8 @@
           "required": ["started", "seconds", "exit", "head", "when"],
           "properties": {
             "started": {"type": "string"}, "seconds": {"type": "integer", "minimum": 0},
-            "exit": {"type": "integer"}, "head": {"type": "string"}, "when": {"enum": ["review", "fixes", "edits"]}}}},
+            "exit": {"type": "integer"}, "head": {"type": "string"}, "when": {"enum": ["start", "review", "fixes", "edits"]},
+            "timed_out": {"enum": [true]}}}},
         "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["index", "status"],
           "properties": {"index": {"type": "integer", "minimum": 0},
