@@ -1,2 +1,455 @@
+import os
+import shlex
+import shutil
+import stat
+import subprocess
+import tempfile
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from pd.data.files import load_json, save_json
+from pd.effects.baseline import Baseline
+from pd.effects.snapshots import pending_worktree, working_tree
+from pd.effects.system import Git
+from pd.measure.named_tests import altered_test_files
+from pd.rules.driver import stop_why
+from pd.rules.gate import scope
+from pd.services.calls import call, record_charged, route
+from pd.services.case_count import collected_tests, suite_results
+from pd.services.curate_tests import curate
+from pd.services.run_context import (MODELS_TABLE, SUITE_LIMIT, Halt, claim, guarded, mark_left, phase_number,
+                                     phase_record, plan_rel, run_suite, suite_result, utc)
+
+KIND = "suite-speeder"
+
+
+class _Unverified(ValueError):
+    pass
+
+
+@dataclass
+class _Attempt:
+    baseline: Baseline
+    pending: set[str]
+    entry: dict
+
+
 def speed_up(ctx) -> tuple[dict, list[str]] | None:
+    entry = {"started": utc(ctx.clock.now()), "result": "failed", "why": None, "commit": None,
+             "options": [], "files": [], "removed": [], "unapplied": [], "folder": None}
+    attempt = None
+    try:
+        claim(ctx)
+        pending = _project_paths(ctx, ctx.git.changed_paths())
+        attempt = _Attempt(guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work]), set(pending), entry)
+        result = _speed_up(ctx, attempt)
+        _accept(ctx, attempt)
+        return result
+    except Exception as error:
+        if isinstance(error, Halt) and error.final:
+            raise
+        if attempt is not None:
+            _rollback(ctx, attempt)
+        failed = {**entry, "result": "failed", "why": str(error) or type(error).__name__, "commit": None,
+                  "options": [], "files": [], "removed": []}
+        _save_entry(ctx, failed)
+        return None
+    finally:
+        if attempt is not None:
+            attempt.baseline.close()
+
+
+def _speed_up(ctx, attempt):
+    suite = ctx.settings["suite"]
+    collected = _collect(ctx, suite, attempt.entry)
+    if collected is not None:
+        return _verified_speed_up(ctx, attempt, collected)
+    _curate(ctx, attempt)
+    result = _trial(ctx, suite)
+    if result[0]["exit"] or result[0].get("timed_out"):
+        raise ValueError(suite_result(*result))
+    return result
+
+
+def _collect(ctx, suite, entry):
+    try:
+        with _undo_writes(ctx):
+            collected = collected_tests(ctx.runner, ctx.top, suite)
+    except RuntimeError as error:
+        why = str(error)
+    else:
+        if collected is not None:
+            return collected
+        why = "suite is outside the supported single pytest commands"
+    _unapplied(entry, KIND, f"changes could not be verified: {why}")
     return None
+
+
+def _verified_speed_up(ctx, attempt, collected):
+    entry = attempt.entry
+    _speeder(ctx, attempt, working_tree(ctx.git))
+    try:
+        result = _checked_trial(ctx, attempt, collected)
+    except _Unverified as error:
+        paths = _project_paths(ctx, guarded(attempt.baseline.changed))
+        for change in [*paths, *entry["options"]] or [KIND]:
+            _unapplied(entry, change, str(error))
+        _restore_project(ctx, attempt)
+        entry["options"] = []
+    else:
+        if not result[0].get("timed_out"):
+            return result
+    _curate(ctx, attempt)
+    result = _checked_trial(ctx, attempt, collected)
+    if result[0].get("timed_out"):
+        raise ValueError(suite_result(*result))
+    return result
+
+
+def _speeder(ctx, attempt, tree):
+    pair = route(ctx, KIND, {}, {"work": phase_number(ctx)})
+    ask = {"label": KIND, "kind": KIND, "sid": None, "extra": [], "keep_briefs": False, "what": KIND, "flags": {}}
+    res = call(ctx, ask, pair)
+    entry, report = attempt.entry, res["report"]
+    for path in res["protected"]:
+        _unapplied(entry, path, "the call restored this protected path")
+    record_charged(ctx, KIND, res["pair"], res, {})
+    if res["exit"]:
+        raise ValueError(f"{KIND} exited {res['exit']}: {res['stderr']}")
+    if stopped := stop_why(report):
+        raise ValueError(stopped)
+    _restore_disallowed(ctx, attempt, tree)
+    entry["options"] = [f"--{option}={report[key]}" for key, option in (("workers", "numprocesses"), ("dist", "dist"))
+                        if report[key] is not None]
+
+
+def _restore_disallowed(ctx, attempt, tree):
+    baseline = attempt.baseline
+    paths = _project_paths(ctx, guarded(baseline.changed))
+    users = _user_paths(ctx)
+    paths = [path for path in paths if path not in users]
+    denied = altered_test_files(ctx.top, tree, paths)
+    accepted = set(paths) - {item["file"] for item in denied}
+    with _baseline(ctx) as after:
+        staged = {p for p in accepted if baseline.index.get(p) != after.index.get(p)}
+        denied.extend(_mode_edits(baseline, after, sorted(accepted)))
+    accepted -= {item["file"] for item in denied}
+    denied.extend(_mismatched_sources(ctx, attempt, (tree, sorted(accepted))))
+    for item in denied:
+        _unapplied(attempt.entry, item["file"], item["why"])
+    guarded(baseline.restore, [item["file"] for item in denied])
+    _unstage(ctx, attempt, sorted(staged - {item["file"] for item in denied}))
+    _restore_revealed(ctx, attempt, set(paths) | users)
+    mark_left(ctx)
+
+
+def _restore_revealed(ctx, attempt, inspected):
+    baseline = attempt.baseline
+    while paths := [p for p in _project_paths(ctx, guarded(baseline.changed)) if p not in inspected]:
+        for path in paths:
+            _unapplied(attempt.entry, path, "restoring the agent's edits revealed an unverified path")
+        guarded(baseline.restore, paths)
+
+
+def _mode_edits(before, after, paths):
+    executable = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+    return [{"file": p, "why": "the executable mode changed"} for p in paths
+            if (before.modes.get(p, 0) ^ after.modes.get(p, 0)) & executable]
+
+
+def _unstage(ctx, attempt, paths):
+    for path in paths:
+        source = Path(ctx.top, path)
+        content = source.read_bytes()
+        guarded(attempt.baseline.restore, [path])
+        source.write_bytes(content)
+        _unapplied(attempt.entry, f"staged change to {path}", "the speed-up cannot stage changes")
+
+
+def _mismatched_sources(ctx, attempt, sources):
+    tree, paths = sources
+    if not paths:
+        return []
+    with _undo_writes(ctx):
+        guarded(attempt.baseline.restore, paths)
+        return [{"file": path, "why": "the Git snapshot differs from the original test source"} for path in paths
+                if not _same_source(ctx.git, tree, Path(ctx.top, path))]
+
+
+def _same_source(git, tree, path):
+    snapshot = git.output("rev-parse", f"{tree}:{path.relative_to(git.top)}").strip()
+    source = git.output("hash-object", "--no-filters", "--", str(path)).strip()
+    return snapshot == source
+
+
+def _checked_trial(ctx, attempt, collected):
+    entry = attempt.entry
+    expected = {key: test for key, test in collected.items() if not _removed(test, entry["removed"])}
+    with tempfile.TemporaryDirectory(prefix="suite-results-", dir=ctx.work) as folder:
+        result_path = os.path.join(folder, "suite.xml")
+        command = _command(ctx, entry["options"])
+        result = _trial(ctx, f"{command} --junitxml={shlex.quote(result_path)}")
+        if result[0].get("timed_out"):
+            return result
+        actual = _read_results(result_path)
+        if actual.keys() != expected.keys():
+            missing, extra = sorted(expected.keys() - actual.keys()), sorted(actual.keys() - expected.keys())
+            raise _Unverified(f"pytest results disagree with collection (missing {missing}, unexpected {extra})")
+        nonpassing = [(key, expected[key], status) for key, status in actual.items() if status != "passed"]
+        if nonpassing:
+            _confirm_statuses(ctx, attempt, (folder, nonpassing))
+        return result
+
+
+def _read_results(path):
+    try:
+        return suite_results(path)
+    except ValueError as error:
+        raise _Unverified(str(error)) from error
+
+
+def _confirm_statuses(ctx, attempt, verification):
+    folder, nonpassing = verification
+    if _user_paths(ctx).intersection(guarded(attempt.baseline.changed)):
+        raise _Unverified("test_command could not check the original files after new user edits")
+    with _undo_writes(ctx):
+        _restore_project(ctx, attempt)
+        for test in nonpassing:
+            _confirm_status(ctx, folder, test)
+
+
+def _confirm_status(ctx, folder, test):
+    key, selector, status = test
+    command = ctx.settings.get("test_command")
+    if not command:
+        raise _Unverified(f"test_command is needed to verify {status} for {selector}")
+    result = Path(folder, "individual.xml")
+    result.unlink(missing_ok=True)
+    shell = f"{command} {shlex.quote(selector)} --junitxml={shlex.quote(str(result))}"
+    with _undo_writes(ctx):
+        try:
+            run = ctx.runner.run(["sh", "-c", shell], ctx.top, timeout=SUITE_LIMIT)
+        except subprocess.TimeoutExpired as error:
+            raise _Unverified(f"test_command timed out for {selector}") from error
+    if run.code not in (0, 1) or _read_results(str(result)) != {key: status}:
+        raise _Unverified(f"test_command could not confirm {status} for {selector}")
+
+
+def _removed(test, selectors):
+    file, _, name = test.partition("::")
+    group = name.partition("[")[0]
+    return any(test == selector or _matches_group(selector, file, group) for selector in selectors)
+
+
+def _matches_group(selector, file, group):
+    selected_file, sep, selected = selector.partition("::")
+    return selected_file == file and (not sep or group == selected or group.startswith(f"{selected}::"))
+
+
+def _curate(ctx, attempt):
+    claim(ctx)
+    entry = attempt.entry
+    with pending_worktree(ctx.git) as checkout:
+        folder = tempfile.mkdtemp(prefix="suite-curator-", dir=ctx.work)
+        entry["folder"] = os.path.relpath(folder, ctx.plan_dir)
+        result = _judge(ctx, checkout, folder)
+        for item in [*result.refused, *result.not_judged]:
+            _unapplied(entry, item.name, item.why)
+        if result.not_judged:
+            reasons = ", ".join(f"{item.name}: {item.why}" for item in result.not_judged)
+            raise ValueError(f"curator judgment incomplete: {reasons}")
+        guarded(attempt.baseline.changed)
+        _copy_removals(ctx, checkout, (result, entry))
+    mark_left(ctx)
+
+
+def _judge(ctx, checkout, folder):
+    available = os.path.join(ctx.plan_dir, "models-available.json")
+    table = ctx.args.table or MODELS_TABLE
+    tempdir, final = tempfile.tempdir, False
+    try:
+        tempfile.tempdir = os.path.abspath(folder)
+        return curate(checkout, [], (available, table))
+    except Halt as halt:
+        final = halt.final
+        raise
+    finally:
+        tempfile.tempdir = tempdir
+        if not final:
+            claim(ctx)
+
+
+def _copy_removals(ctx, checkout, curation):
+    result, entry = curation
+    users = _user_paths(ctx)
+    removed = {item.name: item.name.partition("::")[0] for item in result.removed}
+    detached = Git(checkout, ctx.runner)
+    reasons = _unapplied_removals(ctx, detached, set(removed.values()) - users)
+    for selector, path in removed.items():
+        if path in users or path in reasons:
+            _unapplied(entry, selector, reasons.get(path, "the file holds preexisting user edits"))
+    kept = [test for test, path in removed.items() if path not in users and path not in reasons]
+    for path in sorted({removed[test] for test in kept}):
+        source, target = Path(checkout, path), Path(ctx.top, path)
+        if source.is_file():
+            shutil.copyfile(source, target)
+        else:
+            target.unlink()
+    entry["removed"] = kept
+
+
+def _unapplied_removals(ctx, checkout, paths):
+    head = checkout.head()
+    changed = set(checkout.changed_paths())
+    reasons = {path: "the curator did not change the snapshot file" for path in paths - changed}
+    for path in sorted(paths & changed):
+        source = Path(ctx.top, path)
+        if source.resolve() != source or not source.is_file() or not _same_source(ctx.git, head, source):
+            reasons[path] = "the curator's snapshot differs from the working file"
+    return reasons
+
+
+def _trial(ctx, command):
+    with _undo_writes(ctx):
+        result = run_suite(ctx, "edits", command)
+    path = _phase_path(ctx)
+    phase = load_json(path)
+    record = phase["record"]
+    _save_document(path, {**phase, "record": {**record, "suite": [*record.get("suite", []), result[0]]}})
+    return result
+
+
+@contextmanager
+def _baseline(ctx):
+    baseline = guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work])
+    try:
+        yield baseline
+    finally:
+        baseline.close()
+
+
+@contextmanager
+def _undo_writes(ctx):
+    with _baseline(ctx) as baseline:
+        final = False
+        try:
+            yield
+        except Halt as halt:
+            final = halt.final
+            raise
+        finally:
+            if not final:
+                guarded(baseline.restore)
+                mark_left(ctx)
+
+
+def _rollback(ctx, attempt):
+    branch, original = attempt.baseline.head
+    commit = attempt.entry["commit"]
+    if commit:
+        current_branch, current = ctx.git.head_state()
+        if (current_branch, current) == (branch, commit):
+            try:
+                ctx.git.output("update-ref", branch or "HEAD", original, current)
+            except RuntimeError:
+                guarded(attempt.baseline.changed)
+                raise
+    changed = guarded(attempt.baseline.changed)
+    kept = {_phase_path(ctx), os.path.join(ctx.plan_dir, "models-available.json")}
+    users = _user_paths(ctx)
+    paths = [p for p in changed if p not in users and os.path.normpath(os.path.join(ctx.top, p)) not in kept]
+    guarded(attempt.baseline.restore, paths)
+    mark_left(ctx)
+
+
+def _restore_project(ctx, attempt):
+    changed = _project_paths(ctx, guarded(attempt.baseline.changed))
+    users = _user_paths(ctx)
+    guarded(attempt.baseline.restore, [path for path in changed if path not in users])
+    mark_left(ctx)
+
+
+def _accept(ctx, attempt):
+    claim(ctx)
+    entry = attempt.entry
+    files = _project_paths(ctx, guarded(attempt.baseline.changed))
+    users = _user_paths(ctx)
+    entry["files"] = [path for path in files if path not in users]
+    paths = [path for path in entry["files"] if path not in attempt.pending]
+    if paths:
+        _commit_tests(ctx, attempt, paths)
+    suite = _command(ctx, entry["options"])
+    if entry["options"]:
+        build = os.path.join(ctx.plan_dir, "build.json")
+        _save_document(build, {**load_json(build), "suite": suite})
+    mark_left(ctx)
+    _save_entry(ctx, {**entry, "result": "accepted"})
+    ctx.settings["suite"] = suite
+
+
+def _commit_tests(ctx, attempt, paths):
+    key = "GIT_LITERAL_PATHSPECS"
+    value = os.environ.get(key)
+    try:
+        os.environ[key] = "1"
+        short = ctx.gate.commit_tests(paths, ctx.settings["trailers"])
+    finally:
+        if value is None:
+            del os.environ[key]
+        else:
+            os.environ[key] = value
+    branch, commit = ctx.git.head_state()
+    if branch != attempt.baseline.head[0] or not commit.startswith(short):
+        guarded(attempt.baseline.changed)
+        raise ValueError("the test commit is no longer at HEAD")
+    parent = ctx.git.output("rev-parse", f"{commit}^").strip()
+    if parent != attempt.baseline.head[1]:
+        guarded(attempt.baseline.changed)
+    attempt.entry["commit"] = commit
+    _check_commit(ctx.git, commit, paths)
+
+
+def _check_commit(git, commit, paths):
+    listed = git.output("diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit)
+    if set(listed.split("\0")) - {""} != set(paths):
+        raise ValueError("the test commit differs from the verified paths")
+    for path in paths:
+        source = Path(git.top, path)
+        if source.exists() and not _same_source(git, commit, source):
+            raise ValueError(f"the committed test source differs from the verified file: {path}")
+
+
+def _command(ctx, options):
+    return " ".join([ctx.settings["suite"], *options])
+
+
+def _unapplied(entry, change, why):
+    entry["unapplied"].append({"change": change, "why": why})
+
+
+def _user_paths(ctx):
+    return {p.rstrip("/") for p in phase_record(ctx).get("preexisting", [])}
+
+
+def _project_paths(ctx, paths):
+    return scope(paths, {"files": []}, False, [], plan_rel(ctx))[0]
+
+
+def _phase_path(ctx):
+    return os.path.join(ctx.pdir, "phase.json")
+
+
+def _save_entry(ctx, entry):
+    path = _phase_path(ctx)
+    phase = load_json(path)
+    record = phase["record"]
+    _save_document(path, {**phase, "record": {**record, "speed_ups": [*record.get("speed_ups", []), entry]}})
+
+
+def _save_document(path, document):
+    with tempfile.TemporaryDirectory(prefix=".suite-", dir=os.path.dirname(path)) as folder:
+        draft = os.path.join(folder, os.path.basename(path))
+        save_json(draft, document)
+        shutil.copymode(path, draft)
+        os.replace(draft, path)
