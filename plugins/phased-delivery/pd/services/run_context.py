@@ -22,6 +22,7 @@ from pd.services.tools import RunTools
 
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
 REVISE_UNSPLIT = "revise-unsplit"  # settles the records of a revise call that may not split a stage
+SUITE_LIMIT = 240  # seconds a suite run may take
 
 
 class Halt(Exception):
@@ -285,7 +286,7 @@ def last_line(text: str) -> str:
 def suite_on_edits(ctx):
     """Never reuses a pass; None when the suite passes."""
     entry, lines = run_suite(ctx, "edits")
-    return suite_result(entry, lines) if entry["exit"] else None
+    return suite_result(entry, lines) if entry["exit"] or entry.get("timed_out") else None
 
 
 def run_suite(ctx, when: str, command: str | None = None) -> tuple[dict, list[str]]:
@@ -294,22 +295,31 @@ def run_suite(ctx, when: str, command: str | None = None) -> tuple[dict, list[st
     print(f"{label} $ {shell}", file=sys.stderr, flush=True)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     proc, lines = ctx.runner.spawn(["sh", "-c", shell], ctx.top, None, None), []
-    for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
+    for line in (x.rstrip("\r\n") for x in proc.lines(60.0, until=begun + SUITE_LIMIT) if x is not None):
         print(f"{label} {line}", file=sys.stderr, flush=True)
         lines = [*lines[-59:], line]
+    timed_out = proc.expired()
+    if timed_out:
+        proc.stop_group()
     code = proc.wait()
     print(f"{label} exit {code}", file=sys.stderr, flush=True)
     entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
-             "head": "" if when == "edits" else ctx.git.head(), "when": when}  # edits are no commit
+             "head": "" if when == "edits" else ctx.git.head(), "when": when,  # edits are no commit
+             **({"timed_out": True} if timed_out else {})}
     path = os.path.join(ctx.pdir, "phase.json")
     doc = load_json(path)
     save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
-    say("suite: " + ("passed" if not code else f"failed, exit {code}"))
+    outcome = "passed" if not code else f"failed, exit {code}"
+    say("suite: " + ("timed out" if timed_out else outcome))
     mark_left(ctx)  # what the suite wrote is no edit of the user's
     return entry, lines
 
 
 def suite_result(entry: dict, lines: list[str]) -> str:
-    if not entry["exit"]:
+    if entry.get("timed_out"):
+        ended = f"timed out after {entry['seconds']}s"
+    elif entry["exit"]:
+        ended = f"failed, exit {entry['exit']}"
+    else:
         return f"Suite: passed in {entry['seconds']}s"
-    return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])
+    return "\n".join([f"Suite: {ended}; the end of its output:", "", "```", *lines, "```"])

@@ -35,40 +35,59 @@ class Clock:
 class Proc:
     """A spawned process, in its own process group."""
 
+    _expired = False
+
     def __init__(self, popen: subprocess.Popen, clock: Clock):
         self.popen = popen
         self.clock = clock
 
     def lines(self, tick: float, until: float | None = None) -> Iterator[str | None]:
-        """Each output line, or None after each TICK seconds of silence, until the process ends."""
+        """Each output line, or None after each TICK seconds of silence, until the process ends.
+
+        With the monotonic deadline UNTIL, an ended process is read until its output closes, and the lines end at
+        UNTIL if the process still runs or its output is still open, as expired() then says."""
         fd = self.popen.stdout.fileno()
         rest = b""
         while True:
-            if select.select([fd], [], [], tick)[0]:
+            if self._due(until) and (self.popen.poll() is None or not _hung_up(fd)):
+                self._expired = True
+                break
+            if select.select([fd], [], [], self._wait_for(tick, until))[0]:
                 chunk = os.read(fd, 65536)
                 if not chunk:
                     break
                 *whole, rest = (rest + chunk).split(b"\n")
                 yield from (line.decode(errors="replace") + "\n" for line in whole)
-            elif self.popen.poll() is not None:
+            elif until is None and self.popen.poll() is not None:
                 break
             else:
                 yield None
         if rest:
             yield rest.decode(errors="replace")
-        yield from self._ending(tick)
+        if not self._expired:
+            yield from self._ending(tick, until)
 
     def expired(self) -> bool:
         """Whether lines() ended at its deadline, with the process running or its output still open."""
-        return False
+        return self._expired
 
-    def _ending(self, tick: float) -> Iterator[None]:
+    def _due(self, until: float | None) -> bool:
+        return until is not None and self.clock.monotonic() >= until
+
+    def _wait_for(self, tick: float, until: float | None) -> float:
+        """TICK, cut short at the deadline."""
+        return tick if until is None else max(0.0, min(tick, until - self.clock.monotonic()))
+
+    def _ending(self, tick: float, until: float | None) -> Iterator[None]:
         """None per TICK while the process, its output closed, has not ended."""
         while True:
             try:
-                self.popen.wait(timeout=tick)
+                self.popen.wait(timeout=self._wait_for(tick, until))
                 return
             except subprocess.TimeoutExpired:
+                if self._due(until):
+                    self._expired = True
+                    return
                 yield None
 
     def stop_group(self) -> None:
@@ -83,6 +102,13 @@ class Proc:
 
     def wait(self) -> int:
         return self.popen.wait()
+
+
+def _hung_up(fd: int) -> bool:
+    """Whether every writer of the pipe has closed it, with output left to read or not."""
+    watch = select.poll()
+    watch.register(fd, select.POLLIN)
+    return any(event & select.POLLHUP for _, event in watch.poll(0))
 
 
 def _signal_group(group: int, sig: int) -> None:

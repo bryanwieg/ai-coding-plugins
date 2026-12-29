@@ -40,10 +40,11 @@ class FakeProc(Proc):
             if isinstance(item, str):
                 yield item
                 continue
+            self._expired = until is not None and self.clock.monotonic() + item > until
             for _ in range(math.ceil(item / tick)):
-                self.clock.advance(tick)
+                self.clock.advance(tick if until is None else min(tick, until - self.clock.monotonic()))
                 yield None
-                if self.stopped:
+                if self.stopped or self._expired and self.clock.monotonic() >= until:
                     return
 
     def stop_group(self) -> None:
