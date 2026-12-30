@@ -88,7 +88,13 @@ def _run_in_limit(ctx, when):
 def run_suite(ctx, when):
     """Restores the working files and index on timeout and retains the suite record."""
     record = os.path.join(ctx.pdir, "phase.json")
-    baseline = guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work, record])
+    try:
+        baseline = guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work, record])
+    except Halt:
+        entry, lines = run_limited_suite(ctx, when)
+        if entry.get("timed_out"):
+            raise
+        return entry, lines
     try:
         entry, lines = run_limited_suite(ctx, when)
         if entry.get("timed_out"):

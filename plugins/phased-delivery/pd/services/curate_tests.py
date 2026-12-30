@@ -51,7 +51,7 @@ class _Judged(NamedTuple):
         return [t for t in self.tests if t["verdict"] == "remove"]
 
 
-def curate(top: str, named: list[str], offered: tuple[str, str]) -> Curation:
+def curate(top: str, named: list[str], offered: tuple[str, str], *, phase: str | None = None) -> Curation:
     """Judge HEAD and apply removals to the working tree. offered holds the available file and models table paths.
     Raise ValueError for an input path HEAD does not track. A Halt leaves the working tree as it was."""
     records = os.path.realpath(tempfile.gettempdir())
@@ -62,6 +62,7 @@ def curate(top: str, named: list[str], offered: tuple[str, str]) -> Curation:
         checkout = os.path.realpath(where)
         sources, unread = _sources(checkout, named)
         ctx = standalone_context(tempfile.mkdtemp(prefix="curate-tests-"), checkout, offered)
+        ctx.feed_phase = phase
         say(f"call records: {ctx.work}")
         files, unjudged = _judge(ctx, _batches(sources))
     kept = {t["test"] for t in itertools.chain.from_iterable(map(_kept, files))}

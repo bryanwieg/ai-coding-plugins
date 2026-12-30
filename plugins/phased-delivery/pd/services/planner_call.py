@@ -1,5 +1,6 @@
 import contextlib
 import os
+import sys
 from functools import partial
 
 from pd.data.files import load_json, save_json, validate
@@ -152,14 +153,30 @@ def undone(ctx, run) -> tuple:
 def routed_report(ctx, kind: str, label: str, inputs: list[str], pair: dict) -> tuple[CallResult, list[str]]:
     """Restore each attempt's changes. Return the last attempt's result and changed paths.
     Use label in the feed when a tool refusal triggers a retry."""
+    phase = getattr(ctx, "feed_phase", None)
     while True:
         folder = call_folder(ctx.work, kind)
         os.makedirs(folder)
-        result, changed = undone(ctx, partial(ctx.models.call, kind, inputs, None, pair, folder, call_limits()))
+        progress = (_follow_report(ctx.models, feed_label(kind, phase, pair["model"], pair["effort"]), folder)
+                    if phase is not None else contextlib.nullcontext())
+        with progress:
+            result, changed = undone(ctx, partial(ctx.models.call, kind, inputs, None, pair, folder, call_limits()))
         refusal = tool_refusal(pair["tool"], result.exit, folder)
         if refusal is None:
             return result, changed
         pair = reroute(ctx, label, pair, refusal)
+
+
+@contextlib.contextmanager
+def _follow_report(models, label, folder):
+    original = models.say
+    models.say = lambda text: print("\n".join(f"{label} {line}" for line in text.split("\n")),
+                                    file=sys.stderr, flush=True)
+    try:
+        with following(label, folder):
+            yield
+    finally:
+        models.say = original
 
 
 def report_problem(result: CallResult, kind: str) -> str | None:

@@ -269,7 +269,7 @@ def _judge(ctx, checkout, folder):
     tempdir, final = tempfile.tempdir, False
     try:
         tempfile.tempdir = os.path.abspath(folder)
-        return curate(checkout, [], (available, table))
+        return curate(checkout, [], (available, table), phase=phase_number(ctx))
     except Halt as halt:
         final = halt.final
         raise
