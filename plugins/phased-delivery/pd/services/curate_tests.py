@@ -52,8 +52,8 @@ class _Judged(NamedTuple):
 
 
 def curate(top: str, named: list[str], offered: tuple[str, str], *, phase: str | None = None) -> Curation:
-    """Judge HEAD and apply removals to the working tree. offered holds the available file and models table paths.
-    Raise ValueError for an input path HEAD does not track. A Halt leaves the working tree as it was."""
+    """Judge committed tests and apply removals to the working tree. offered is the available-models file and model
+    table, in that order. Halt leaves the working tree unchanged."""
     records = os.path.realpath(tempfile.gettempdir())
     if os.path.commonpath([records, top]) == top:
         raise ValueError(f"the temporary folder {records} is inside {top}; set TMPDIR to a folder outside it")

@@ -22,9 +22,8 @@ class _IndexRunner(Runner):
 
 
 def working_tree(git: Git, paths: list[str] | None = None, *, base: str | None = None) -> str:
-    """Tree ID with working files overlaid on base (default HEAD), and paths=None selects changes against HEAD.
-    The real index, files and refs stay unchanged.
-    Raises RuntimeError on failure."""
+    """Tree ID without changes to the index, files or refs. Changes are selected against HEAD when paths is None,
+    even with a different base. Raises RuntimeError on failure."""
     try:
         with tempfile.TemporaryDirectory(prefix="pd-index-", dir=git.common_dir()) as tmp:
             own = Git(git.top, _IndexRunner(git.runner, os.path.join(tmp, "index")))

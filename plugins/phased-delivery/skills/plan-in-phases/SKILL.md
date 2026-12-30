@@ -95,12 +95,9 @@ these: the driver does. You write the files it reads first:
   "suite": "the command that runs the whole test suite from the repository
   root, or empty for none"}`, every key present. When the project's pytest
   has pytest-xdist, add `-n auto` to `suite` so it runs in parallel. The
-  phase driver runs `suite` before a phase's first build, before its review
-  and after the review's fixes (reusing a run that passed on the same
-  commit), before it commits a review fix, a stage rebuilt for a finding or
-  the test writer's tests, and in the docs curator step; stage checks never
-  run it. A run is stopped at 240 seconds, so give a command that ends
-  within that. Both drivers read `build.json` and stop without it.
+  phase driver runs `suite` separately from stage checks. Give a command
+  that finishes within 240 seconds. Both drivers read `build.json` and stop
+  without it.
 
 `build.json` may also hold `helpers`, `limits`, `premium_reviser`,
 `driver_briefs`, `reference`, `fail_level`, `stage_pairs` (`{"NN.n": "<model> <effort>"}`, a

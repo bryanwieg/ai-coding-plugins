@@ -140,7 +140,7 @@ sets it already).
 With `build.json`'s `suite` not `""`, the driver runs it at these times, each with its `when`:
 
 - `start`: before a phase's first build, when no stage of the phase has an attempt. A failure is only recorded and the
-  stage is built. What the suite changed in the tree is restored before the build;
+  stage is built;
 - `review` and `fixes`: before the phase review and after its fixes ("Review and fix");
 - `edits`, on uncommitted work:
   - before a review fix that passed its gate is committed; a failure rejects the try;
@@ -149,7 +149,9 @@ With `build.json`'s `suite` not `""`, the driver runs it at these times, each wi
     before;
   - before each commit of the test writer's work; a failure does not stop the commit, so a new test that exposes a
     bug is committed;
-  - in the curator step ("Curator step").
+  - when the docs curator's edits need a reader check ("Curator step").
+
+For runs that finish within the limit, the driver restores paths first changed by the suite, except during docs curation.
 
 Each run is added to `record.suite` of `phase.json`: `started`, `seconds`, `exit`, `head` (`""` for `edits`), `when`
 and, for a run stopped at the limit, `timed_out`. A run still going at 240 seconds is stopped with its process group

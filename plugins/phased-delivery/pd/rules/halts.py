@@ -1,5 +1,3 @@
-"""What the session does before the rerun, by halt reason."""
-
 _NEXT_TEXT = """
 revise-failed: Read the detail (the reviser's report and plan-check.py's errors, or build-check.py start's
   refusal), correct the stage files by revising.md or clean the working tree, then rerun.

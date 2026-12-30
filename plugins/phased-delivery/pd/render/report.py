@@ -9,8 +9,7 @@ from pd.rules.split import run_tool
 
 
 def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats: str | None) -> list[str]:
-    """The report after its Phase line: found holds the review finding of each entry of rec's findings, in order; stats
-    stage-stats.sh's report, None when halted."""
+    """Pass found in the same order as the recorded findings."""
     # commit also marks the same fix's earlier failed attempts, whose edits were undone
     fixed = itertools.chain.from_iterable(_tests_outside(sid, x) for sid, x in _attempts(stages)
                                           if x["result"] == "accepted" and x.get("commit"))

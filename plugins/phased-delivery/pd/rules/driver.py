@@ -375,13 +375,13 @@ def _with_run(action, run):
 def _after_stage_review(state, last, run):
     if last["verdict"] != "commit":
         return _stages(state, run)
-    if state.settings["suite"] and state.phase["record"].get("review_restarts"):  # a rebuild for a review finding
+    if state.settings["suite"] and state.phase["record"].get("review_restarts"):
         return Action("suite", last["stage"], {"step": "rebuild", "run": run})
     return Action("commit", last["stage"], {"run": run})
 
 
 def _after_suite(state, last, run):
-    if last["step"] == "start":  # a failure is only recorded; clean, or the build's gate charges it the suite's files
+    if last["step"] == "start":  # A failing start run does not block the first build.
         return _stages(state, run, clean=True)
     if not last["failed"]:
         return Action("commit", last["stage"], {"run": run})

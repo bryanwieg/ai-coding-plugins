@@ -151,8 +151,7 @@ def undone(ctx, run) -> tuple:
 
 
 def routed_report(ctx, kind: str, label: str, inputs: list[str], pair: dict) -> tuple[CallResult, list[str]]:
-    """Restore each attempt's changes. Return the last attempt's result and changed paths.
-    Use label in the feed when a tool refusal triggers a retry."""
+    """Report only the last attempt's changed paths. All attempts' edits are restored."""
     phase = getattr(ctx, "feed_phase", None)
     while True:
         folder = call_folder(ctx.work, kind)

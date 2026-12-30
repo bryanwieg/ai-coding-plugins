@@ -194,8 +194,8 @@ class Gate:
         return sha
 
     def commit_tests(self, paths: list[str], trailers: list[str], *, parent: str | None = None) -> str:
-        """Full ID without updating refs when parent is given, otherwise short ID of the published commit.
-        Declined for no path or one that is neither a test file nor CONVENTIONS.md."""
+        """With parent, return a full commit ID without updating refs. Otherwise publish and return a short ID.
+        Raise Declined for empty paths or paths outside tests and CONVENTIONS.md."""
         other = [p for p in paths if not (is_test(p) or p == "CONVENTIONS.md")]
         if other or not paths:
             raise Declined(f"not a test file: {other[0]}" if other else "no test files to commit")

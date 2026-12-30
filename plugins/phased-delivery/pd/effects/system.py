@@ -42,10 +42,8 @@ class Proc:
         self.clock = clock
 
     def lines(self, tick: float, until: float | None = None) -> Iterator[str | None]:
-        """Each output line, or None after each TICK seconds of silence, until the process ends.
-
-        With the monotonic deadline UNTIL, an ended process is read until its output closes, and the lines end at
-        UNTIL if the process still runs or its output is still open, as expired() then says."""
+        """Yield None after tick seconds of silence. With a monotonic deadline, read open output even after the
+        process exits. If expired() is true afterward, call stop_group() before wait()."""
         fd = self.popen.stdout.fileno()
         rest = b""
         while True:
@@ -68,18 +66,16 @@ class Proc:
             yield from self._ending(tick, until)
 
     def expired(self) -> bool:
-        """Whether lines() ended at its deadline, with the process running or its output still open."""
+        """Whether lines() stopped at the deadline while the process or an output writer was still active."""
         return self._expired
 
     def _due(self, until: float | None) -> bool:
         return until is not None and self.clock.monotonic() >= until
 
     def _wait_for(self, tick: float, until: float | None) -> float:
-        """TICK, cut short at the deadline."""
         return tick if until is None else max(0.0, min(tick, until - self.clock.monotonic()))
 
     def _ending(self, tick: float, until: float | None) -> Iterator[None]:
-        """None per TICK while the process, its output closed, has not ended."""
         while True:
             try:
                 self.popen.wait(timeout=self._wait_for(tick, until))
@@ -105,7 +101,7 @@ class Proc:
 
 
 def _hung_up(fd: int) -> bool:
-    """Whether every writer of the pipe has closed it, with output left to read or not."""
+    """All pipe writers have closed their ends. Unread output can remain."""
     watch = select.poll()
     watch.register(fd, select.POLLIN)
     return any(event & select.POLLHUP for _, event in watch.poll(0))
@@ -259,8 +255,7 @@ class Git:
         return where != top and os.path.commonpath([top, where]) == top
 
     def clear(self, path: str) -> None:
-        """Remove a path, a link not followed: a registered worktree through git, so that git forgets it, then any
-        leftover."""
+        """Unregister worktrees before deletion. Symlinks are removed without following them."""
         full = os.path.join(self.top, path)
         if os.path.isdir(full) and not os.path.islink(full):
             self.runner.run(["git", "-C", self.top, "worktree", "remove", "--force", "--", path], self.top)  # fails on a plain folder
@@ -286,7 +281,7 @@ class Git:
 
     @contextmanager
     def worktree(self, commit: str, *, hooks: bool = True) -> Iterator[str]:
-        """A detached worktree of commit in a new folder under the git common dir, removed on leaving."""
+        """Yield a detached checkout path that is removed on exit."""
         # not /tmp, which may forbid running programs, nor the working tree, where it would show as a change
         self.output("worktree", "prune")  # an interrupted run's leftover would block the add
         config = () if hooks else ("-c", f"core.hooksPath={os.devnull}")
@@ -307,7 +302,7 @@ class Git:
             # made from HEAD's tree, so that paths staged by someone else stay out of it
             self.output("update-ref", "HEAD", self.output("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", message).strip())
             return self.output("rev-parse", "--short", "HEAD").strip()
-        # a deletion is left to commit's pathspec: git add fails on one already staged (git rm)
+        # A deletion is left to commit's pathspec because git add fails after git rm.
         present = [p for p in paths if os.path.lexists(os.path.join(self.top, p))]
         if present:
             self.output("--literal-pathspecs", "add", "-A", "--", *present)

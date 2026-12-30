@@ -234,7 +234,7 @@ def _problem(file, where, kind, msg):
 
 
 def _schema_errors(data, schema):
-    # Older builds can leave retired fields in records. Speed-up entries have no legacy fields.
+    # Allow retired record fields for compatibility with older builds.
     return [(where, msg) for where, msg in files.validate(data, schema)
             if not (where.startswith("/record") and not where.startswith("/record/speed_ups/")
                     and msg.startswith("unknown field "))]

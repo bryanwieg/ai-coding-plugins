@@ -101,9 +101,8 @@ def still_measured(found: dict, shown: set) -> set:
 
 
 def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[str], plan_rel: str) -> list[FixStep]:
-    """Plan gaps take priority, then steps with a tests-pass finding, so a bug a new test exposes is repaired before
-    the suite judges other fixes. Carried findings get their own steps so a failure can settle them independently.
-    measured_now is None when no remeasurement ran."""
+    """Repair bugs exposed by new tests before the suite judges other fixes. Separate carried findings so failures
+    can be handled independently. Pass measured_now=None when remeasurement did not run."""
     to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages
               or "carried_id" in f and f["action"] in ("remove", "fix", "plan-gap")}
     stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
@@ -293,7 +292,6 @@ def reviser_answer(report: dict) -> tuple[str | None, str]:
 
 
 def suite_reused(ran: list, head: str) -> dict | None:
-    """phase.json's last suite entry, of RAN, when it passed on HEAD within the time limit: the review reuses it
-    instead of running the suite. A run stopped at the limit may still exit 0."""
+    """A timed-out run can exit 0 and is never reusable."""
     passed = ran and not ran[-1]["exit"] and not ran[-1].get("timed_out")
     return ran[-1] if passed and ran[-1]["head"] == head else None

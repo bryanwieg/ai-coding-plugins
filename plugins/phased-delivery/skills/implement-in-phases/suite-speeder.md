@@ -10,14 +10,13 @@ Help the suite finish within 240 seconds with the same tests and results.
 ## Changes
 
 The only file edits you may make are to the `scope` argument of fixture decorators in Python test files.
-The driver puts back every other file change. Preserve all tests and assertions. Commit nothing.
+Commit nothing. The driver checks edits before keeping them.
 
 Use the test command to run selected files or test IDs. Never run the whole suite.
 When the test command is `none`, work from the files without running tests.
 The driver runs the suite and verifies that the changes preserve its tests and results.
 
 Request parallel runs through `workers` and `dist` only if pytest-xdist is already installed.
-The driver applies those options to the suite command.
 
 ## Report
 

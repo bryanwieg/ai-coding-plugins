@@ -11,7 +11,7 @@ Inputs:
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Stages with no check commands, which only this review checks: `<stage ids or "none">`
-- Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (build.json's suite, which the driver ran once on the built phase)
+- Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (the result of build.json's suite for the built phase)
 - Tests the phase changed or removed: one nested bullet per existing test, `file::name (changed)` or `file::name (removed)`, or `none`
 - New code files: one nested bullet per code file (no test, documentation or data file) the phase's commits added, or `none`
 - Measured findings: the measurer's structure findings on the phase's files, each with level, kind, file, line, name, metric, value and limit, or `none`; `Not measured:` lists the files it could not measure

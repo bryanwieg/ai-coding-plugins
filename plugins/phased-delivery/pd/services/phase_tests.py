@@ -123,9 +123,8 @@ def _writer_created(ctx, path):
 
 
 def _amend(ctx, writer, verdicts, pair, curated):
-    """The rejection of the writer's resumed call, empty when accepted or not made. verdicts is (removed tests, cuts).
-    Adds the resumed call's tokens, cost and seconds to writer, and commits what stands with pair's trailers, or with
-    the resumed call's pair when that call was accepted."""
+    """verdicts holds removed tests and cuts, in that order. Update writer usage in place and commit the surviving
+    edits under the accepted call's pair. Return an empty string unless the resumed call was rejected."""
     removed, cuts = verdicts
     _remove(ctx, removed)
     lines = [f"- Cut from `{x['test']}` (fails checks {', '.join(map(str, x['failed']))}): {'; '.join(x['cut'])}"
@@ -322,7 +321,7 @@ def _defined_since(ctx, base, tree):
 
 
 def _kept(ctx, pair, rejected):
-    """The commit; None when no path changed or the call was rejected, which undoes the whole call."""
+    """Return the commit or None. Restore the edits if the call was rejected."""
     if rejected:
         say(f"tests: the writer's call is undone: {rejected}")
         restore(ctx)
@@ -363,8 +362,7 @@ def _total(tried, key):
 
 
 def _run(ctx, writer, removed):
-    """The failing new tests, in report order. Writes review-tests.json: a finding for each, then one per lint finding
-    left."""
+    """Return failing new tests in report order and write review-tests.json."""
     accepted = writer and not writer.get("rejected")
     reported = writer_report(ctx, writer)[1]["tests"] if accepted else []
     curated = accepted_removals(phase_record(ctx))

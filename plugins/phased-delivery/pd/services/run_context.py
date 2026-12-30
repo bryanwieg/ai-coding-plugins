@@ -22,7 +22,7 @@ from pd.services.tools import RunTools
 
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
 REVISE_UNSPLIT = "revise-unsplit"  # settles the records of a revise call that may not split a stage
-SUITE_LIMIT = 240  # seconds a suite run may take
+SUITE_LIMIT = 240  # seconds
 
 
 class Halt(Exception):
@@ -284,7 +284,7 @@ def last_line(text: str) -> str:
 
 
 def suite_on_edits(ctx):
-    """Never reuses a pass; None when the suite passes."""
+    """Return failure text or None. A timeout counts as failure even with exit 0."""
     entry, lines = run_suite(ctx, "edits")
     return suite_result(entry, lines) if entry["exit"] or entry.get("timed_out") else None
 
@@ -304,7 +304,7 @@ def run_suite(ctx, when: str, command: str | None = None) -> tuple[dict, list[st
     code = proc.wait()
     print(f"{label} exit {code}", file=sys.stderr, flush=True)
     entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
-             "head": "" if when == "edits" else ctx.git.head(), "when": when,  # edits are no commit
+             "head": "" if when == "edits" else ctx.git.head(), "when": when,
              **({"timed_out": True} if timed_out else {})}
     path = os.path.join(ctx.pdir, "phase.json")
     doc = load_json(path)

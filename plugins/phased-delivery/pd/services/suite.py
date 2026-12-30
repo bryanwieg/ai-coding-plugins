@@ -7,12 +7,11 @@ from pd.services.run_context import (Halt, changed, gated, guarded, mark_left, p
                                      restore, run_suite as run_limited_suite, say, suite_result)
 from pd.services.speed_suite import speed_up
 
-_WHEN = {"start": "start", "rebuild": "edits"}  # suite_step's step: the `when` of its record.suite entry
+_WHEN = {"start": "start", "rebuild": "edits"}
 
 
 def suite_step(ctx, action) -> dict:
-    """{failed: the failure text, or None}; the caller rejects the build for a failure at step `rebuild` only. Raises
-    Halt suite-slow, the build of step `rebuild` then rejected."""
+    """The caller handles ordinary failures. On a suite-slow halt, reject a rebuild before propagating the halt."""
     step = action.args["step"]
     try:
         return {"failed": _failure(ctx, _WHEN[step])}
@@ -23,13 +22,12 @@ def suite_step(ctx, action) -> dict:
 
 
 def pending_suite(ctx) -> str | None:
-    """The failure text of the suite on the uncommitted edits; None when it passes or none is set. Raises Halt
-    suite-slow."""
+    """Return failure text or None for a pass or unset suite. An unsuccessful speed-up raises Halt."""
     return _failure(ctx, "edits") if ctx.settings["suite"] else None
 
 
 def review_suite(ctx) -> str:
-    """A passing run on this commit is reused. Raises Halt suite-slow."""
+    """An unsuccessful speed-up raises Halt."""
     entry = _passed_on_head(ctx)
     if entry:
         say("suite: reused")
@@ -38,7 +36,7 @@ def review_suite(ctx) -> str:
 
 
 def suite_after_fixes(ctx, _args) -> dict:
-    """{failed: the failure text, or None}; a passing run on HEAD is reused. Raises Halt suite-slow."""
+    """An unsuccessful speed-up raises Halt."""
     if _passed_on_head(ctx):
         return {"failed": None}
     say("suite: after fixes")
@@ -46,8 +44,7 @@ def suite_after_fixes(ctx, _args) -> dict:
 
 
 def _reject_build(ctx, action, why):
-    """Left accepted, the build and its repair would use up their model pairs, and a rerun could not build the stage. An
-    error is only printed, so it does not hide the suite's halt."""
+    """Free the model pairs for a rerun. Log rejection errors to preserve the original halt."""
     try:
         for x in gated("read the stages", read_stages, ctx)[action.stage]["record"]["attempts"]:
             if x["result"] == "accepted" and not x["commit"]:
@@ -66,7 +63,7 @@ def _failure(ctx, when):
 
 
 def _run_in_limit(ctx, when):
-    """Undoes the changes to paths that had none before the run, or the next call would be charged with them."""
+    """On completion within the limit, restore newly changed paths so the next call is not charged for suite writes."""
     before = _pending(ctx)
     entry, lines = run_suite(ctx, when)
     if entry.get("timed_out"):
