@@ -361,7 +361,7 @@ def _rollback(ctx, attempt):
         current_branch, current = ctx.git.head_state()
         if (current_branch, current) == (branch, commit):
             try:
-                ctx.git.output("update-ref", branch or "HEAD", original, current)
+                ctx.git.output("update-ref", "--no-deref", branch or "HEAD", original, current)
             except RuntimeError:
                 guarded(attempt.baseline.changed)
                 raise
@@ -400,28 +400,20 @@ def _accept(ctx, attempt):
 
 def _commit_tests(ctx, attempt, paths):
     with _baseline(ctx) as verified:
+        branch, parent = verified.head
         expected = _verified_entries(verified, paths)
         guarded(attempt.baseline.changed)
+        commit = ctx.gate.commit_tests(paths, ctx.settings["trailers"], parent=parent)
+        _check_commit(verified, commit, expected)
         if guarded(verified.changed) or _changed_modes(verified):
             raise ValueError("the verified files or index changed before the test commit")
-        try:
-            short = ctx.gate.commit_tests(paths, ctx.settings["trailers"])
-            branch, commit = ctx.git.head_state()
-            if branch != verified.head[0] or not commit.startswith(short):
-                guarded(attempt.baseline.changed)
-                raise ValueError("the test commit is no longer at HEAD")
-            if ctx.git.output("rev-parse", f"{commit}^").strip() != verified.head[1]:
-                guarded(attempt.baseline.changed)
-            attempt.entry["commit"] = commit
-            verified.head = branch, commit
-            _check_commit(verified, commit, expected)
-        except Exception as error:
-            if isinstance(error, Halt) and error.final:
-                raise
-            guarded(verified.restore)
-            for path in _changed_modes(verified):
-                os.chmod(Path(verified.top, path), verified.modes[path])
-            raise
+        attempt.entry["commit"] = commit
+        ctx.git.output("update-ref", "--no-deref", branch or "HEAD", commit, parent)
+        verified.head = branch, commit
+        if guarded(verified.changed) or _changed_modes(verified):
+            raise ValueError("publishing the test commit changed the working files or index")
+        ctx.git.output("-c", f"core.hooksPath={os.devnull}", "--literal-pathspecs", "restore",
+                       f"--source={commit}", "--staged", "--ignore-skip-worktree-bits", "--", *paths)
 
 
 def _verified_entries(verified, paths):
@@ -440,6 +432,8 @@ def _verified_entries(verified, paths):
 
 
 def _check_commit(verified, commit, expected):
+    if verified.git.output("rev-list", "--parents", "-n", "1", commit).split() != [commit, verified.head[1]]:
+        raise ValueError("the test commit does not have the verified parent")
     listed = verified.git.output("diff-tree", "--no-commit-id", "--no-renames", "--no-abbrev", "-r", "-z", commit)
     rows = iter(listed.split("\0")[:-1])
     committed = {}
@@ -449,15 +443,6 @@ def _check_commit(verified, commit, expected):
     if committed != expected:
         mismatches = sorted(path for path in expected.keys() | committed.keys() if expected.get(path) != committed.get(path))
         raise ValueError(f"the test commit differs from the verified files: {', '.join(mismatches)}")
-    # Rollback still needs the index from before the commit.
-    index = verified.index
-    verified.index = {path: entries for path, entries in {**index, **expected}.items() if entries}
-    try:
-        changed = guarded(verified.changed) or _changed_modes(verified)
-    finally:
-        verified.index = index
-    if changed:
-        raise ValueError(f"test commit changed the working files or index: {', '.join(changed)}")
 
 
 def _changed_modes(verified):
