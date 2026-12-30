@@ -1,3 +1,4 @@
+import ast
 import os
 import shlex
 import shutil
@@ -13,8 +14,10 @@ from pd.effects.baseline import Baseline
 from pd.effects.snapshots import pending_worktree, working_tree
 from pd.effects.system import Git
 from pd.measure.named_tests import altered_test_files
+from pd.measure.python_items import defs
 from pd.rules.driver import stop_why
 from pd.rules.gate import scope
+from pd.rules.phase_tests import drop_test
 from pd.services.calls import call, record_charged, route
 from pd.services.case_count import collected_tests, matches_removal, suite_results
 from pd.services.curate_tests import curate
@@ -279,13 +282,27 @@ def _copy_removals(ctx, checkout, curation):
         if path in users or path in reasons:
             _unapplied(entry, selector, reasons.get(path, "the file holds preexisting user edits"))
     kept = [test for test, path in removed.items() if path not in users and path not in reasons]
+    entry["removed"] = [_qualified_removal(detached, test) for test in kept]
     for path in sorted({removed[test] for test in kept}):
         source, target = Path(checkout, path), Path(ctx.top, path)
         if source.is_file():
             shutil.copyfile(source, target)
         else:
             target.unlink()
-    entry["removed"] = kept
+
+
+def _qualified_removal(git, selector):
+    path, _, name = selector.partition("::")
+    if not path.endswith(".py") or not name or "::" in name:
+        return selector
+    original = git.output("show", f"HEAD:./{path}")
+    kept = drop_test(path, original, name)
+    qualified, = _definitions(original) - _definitions(kept)
+    return f"{path}::{qualified.replace('.', '::')}"
+
+
+def _definitions(source):
+    return {name for name, node in defs(ast.parse(source).body, "") if not isinstance(node, ast.ClassDef)}
 
 
 def _unapplied_removals(ctx, checkout, paths):

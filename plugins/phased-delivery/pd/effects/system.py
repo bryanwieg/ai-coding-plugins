@@ -310,8 +310,8 @@ class Git:
         # a deletion is left to commit's pathspec: git add fails on one already staged (git rm)
         present = [p for p in paths if os.path.lexists(os.path.join(self.top, p))]
         if present:
-            self.output("add", "-A", "--", *present)
-        self.output("commit", "-q", "-m", message, "--", *paths)
+            self.output("--literal-pathspecs", "add", "-A", "--", *present)
+        self.output("--literal-pathspecs", "commit", "-q", "-m", message, "--", *paths)
         return self.output("rev-parse", "--short", "HEAD").strip()
 
 

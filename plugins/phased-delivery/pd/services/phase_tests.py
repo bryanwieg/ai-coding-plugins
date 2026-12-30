@@ -5,6 +5,7 @@ import shlex
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
 from pd.data.settings import load_settings
+from pd.effects.baseline import Baseline
 from pd.effects.snapshots import working_tree
 from pd.measure import test_assertions
 from pd.measure.lint import lint_findings
@@ -14,11 +15,11 @@ from pd.rules.phase_tests import drop_test, reviewer_verdicts, stage_tests, writ
 from pd.rules.split import run_tool
 from pd.services.branch_cases import open_charges
 from pd.services.calls import call, record_charged, route
-from pd.services.case_count import count_cases
-from pd.services.inputs import places_left
+from pd.services.case_count import count_cases, matches_removal
+from pd.services.inputs import accepted_removals, places_left, writer_report
 from pd.services.review_fix import NAMES, table_action
 from pd.services.review_report import write_review
-from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
+from pd.services.run_context import (Halt, changed, file_owners, gated, guarded, mark_left, phase_number, phase_record,
                                      plan_rel, read_stages, restore, say)
 from pd.services.suite import pending_suite
 
@@ -57,24 +58,35 @@ def _review(ctx, tests):
     if not writer or writer.get("rejected") or not writer["written"]:
         say("tests: no new tests to review; no test-reviewer call")
         return None
+    new, curated = _reviewable(ctx, writer)
+    if curated and not new:
+        say("tests: the curator removed all reported tests; no test-reviewer call")
+        return None
     if not ctx.settings.get("test_review", True):
         say("tests: test_review is false; no test-reviewer call")
-        _amend(ctx, writer, ([], []), writer)
+        _amend(ctx, writer, ([], []), writer, curated)
         return None
     pair = {**route(ctx, "test-reviewer", {}, {"work": phase_number(ctx)}), "tools": READ_TOOLS}
     ask = {**WRITER_ASK, "label": "test-reviewer", "kind": "test-reviewer", "what": "test-reviewer"}
     res = _reviewer_call(ctx, ask, pair)
     pair = res["pair"]
-    new = [t["test"] for t in load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"]]
     verdicts = {} if res["rejected"] else reviewer_verdicts(res["report"], new)
     removed = [t for t, entry in verdicts.items() if entry["verdict"] == "remove"]
     cuts = [entry for entry in verdicts.values() if entry["verdict"] == "cut"]
-    cut = _amend(ctx, writer, (removed, cuts), pair)
+    cut = _amend(ctx, writer, (removed, cuts), pair, curated)
     counts = {v: sum(entry["verdict"] == v for entry in verdicts.values()) for v in VERDICTS}
     say(f"tests: reviewed: {', '.join(f'{v} {n}' for v, n in counts.items())}")
     return {"model": pair["model"], "effort": pair["effort"], "tokens": _total([res], "tokens"),
             "cost": _total([res], "cost"), "seconds": res["seconds"], "verdicts": counts, "removed": removed,
             "rejected": res["rejected"] or cut}
+
+
+def _reviewable(ctx, writer):
+    _, report = writer_report(ctx, writer)
+    reported = [entry["test"] for entry in report["tests"]]
+    removed = accepted_removals(phase_record(ctx))
+    curated = [test for test in reported if matches_removal(test, removed)]
+    return [test for test in reported if test not in curated], curated
 
 
 def _reviewer_call(ctx, ask, pair):
@@ -110,7 +122,7 @@ def _writer_created(ctx, path):
     return bool(commit) and ctx.git.show(f"{commit}^", path) is None
 
 
-def _amend(ctx, writer, verdicts, pair):
+def _amend(ctx, writer, verdicts, pair, curated):
     """The rejection of the writer's resumed call, empty when accepted or not made. verdicts is (removed tests, cuts).
     Adds the resumed call's tokens, cost and seconds to writer, and commits what stands with pair's trailers, or with
     the resumed call's pair when that call was accepted."""
@@ -121,32 +133,45 @@ def _amend(ctx, writer, verdicts, pair):
     lint = [f"- {_report_line(x)}" for x in _lint(ctx, writer)]
     extra = [*([CUT_REQUEST, *lines] if cuts else []), *([LINT_REQUEST, *lint] if lint else [])]
     mark_left(ctx)  # the removals, and what a linter wrote, are no edits of the user's
-    resumed = _cut(ctx, writer, extra, removed) if extra else None
+    resumed = _cut(ctx, writer, extra, [*removed, *curated]) if extra else None
     if resumed:
         writer.update({key: _total([writer, resumed], key) for key in ("tokens", "cost", "seconds")})
         writer["calls"] = writer.get("calls", 1) + 1
     cut = resumed["rejected"] if resumed else ""
-    if cut:  # _cut's restore to HEAD brought them back
-        _remove(ctx, removed)
     _kept(ctx, resumed["pair"] if resumed and not cut else pair, "")
     return cut
 
 
 def _cut(ctx, writer, extra, removed):
     """A call that is rejected, or that leaves refused cases, is undone."""
-    runs = [r for r in phase_record(ctx)["runs"] if r["stage"] == "test-writer"
+    record = phase_record(ctx)
+    runs = [r for r in record["runs"] if r["stage"] == "test-writer"
             and r["model"] == writer["model"] and r["effort"] == writer["effort"]]
     held, folder = run_tool(runs[-1]), os.path.join(ctx.plan_dir, writer["folder"])
     pair = route(ctx, "test-writer", {}, {"work": phase_number(ctx)}, held=held)
-    tests = [t["test"] for t in load_json(os.path.join(folder, "report.json"))["tests"] if t["test"] not in removed]
-    res = _writer_call(ctx, _again(extra, tests, folder if pair["tool"] == held else None), pair)
-    refused = [] if res["rejected"] else (_drop_restored(ctx, res["before"], removed)
-                                          or _refused_cases(ctx, f"{writer['commit']}^"))
-    result = {**res, "rejected": res["rejected"] or "; ".join(refused)}
-    if result["rejected"]:
-        say(f"tests: the writer's resumed call is undone: {result['rejected']}")
-        restore(ctx)
+    _, report = writer_report(ctx, writer)
+    tests = [t["test"] for t in report["tests"] if t["test"] not in removed]
+    baseline = guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work])
+    try:
+        res = _writer_call(ctx, _again(extra, tests, folder if pair["tool"] == held else None), pair)
+        refused = [] if res["rejected"] else (_drop_restored(ctx, res["before"], removed)
+                                              or _refused_cases(ctx, f"{writer['commit']}^"))
+        result = {**res, "rejected": res["rejected"] or "; ".join(refused)}
+        if result["rejected"]:
+            say(f"tests: the writer's resumed call is undone: {result['rejected']}")
+            _restore_amendment(ctx, baseline, record.get("preexisting", []))
+    finally:
+        baseline.close()
+    mark_left(ctx)
     return result
+
+
+def _restore_amendment(ctx, baseline, preexisting):
+    claimed = set(phase_record(ctx).get("preexisting", [])) - set(preexisting)
+    kept = {"files": [{"path": path.rstrip("/")} for path in claimed]}
+    # Restoring an ignore file can reveal a path the call created.
+    while paths := scope(guarded(baseline.changed), kept, False, [], plan_rel(ctx))[0]:
+        guarded(baseline.restore, paths)
 
 
 def _drop_restored(ctx, before, removed):
@@ -306,6 +331,13 @@ def _kept(ctx, pair, rejected):
     if not paths:
         return None
     pending_suite(ctx)  # a failure does not stop the commit: a new test may expose a bug
+    tree = gated("snapshot the writer's files", working_tree, ctx.git, paths)
+    listed = gated("compare the writer's files", ctx.git.output, "diff", "--name-only", "--no-renames", "-z",
+                   "HEAD", tree, "--")
+    remaining = set(listed.split("\0"))
+    paths = [path for path in paths if path in remaining]
+    if not paths:
+        return None
     trailers = [f"Model: {pair['model']}", f"Effort: {pair['effort']}"]
     return gated("commit tests", ctx.gate.commit_tests, paths, trailers)
 
@@ -334,8 +366,9 @@ def _run(ctx, writer, removed):
     """The failing new tests, in report order. Writes review-tests.json: a finding for each, then one per lint finding
     left."""
     accepted = writer and not writer.get("rejected")
-    reported = load_json(os.path.join(ctx.plan_dir, writer["folder"], "report.json"))["tests"] if accepted else []
-    tests = [t for t in reported if t["test"] not in removed]
+    reported = writer_report(ctx, writer)[1]["tests"] if accepted else []
+    curated = accepted_removals(phase_record(ctx))
+    tests = [t for t in reported if t["test"] not in removed and not matches_removal(t["test"], curated)]
     command = ctx.settings.get("test_command")
     failed = _failing(ctx, command, [t["test"] for t in tests]) if command and tests else []
     owner = file_owners(read_stages(ctx))
