@@ -7,12 +7,12 @@ from types import SimpleNamespace
 import pytest
 
 import pd.measure
-from pd.effects.fakes import FakeClock
+from pd.effects.fakes import FakeClock, FakeProc, Spawn
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
 from pd.rules.driver import Action
-from pd.services import calls, run_phase
+from pd.services import calls, curate_tests, run_phase
 from pd.services.run_context import context
 
 START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
@@ -64,7 +64,7 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
         out = steps.pop(0)(top, Path(folder))
         code, report = out if isinstance(out, tuple) else (0, out)
         (Path(folder) / "stderr.txt").write_text("")
-        return CallResult(code, 100, 0.5, 20, 7, 0, 1, report, structured(pair, report))
+        return CallResult(code, 100, 0.5, 20, 7, 0, 1, str(report), structured(pair, report))
 
     def inputs(_ctx, sid, kind, extra):
         extras.append((kind, sid, list(extra)))
@@ -87,7 +87,8 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
 
 
 def structured(pair, report):
-    """The structured report a schema kind's scripted Result line stands for, None for any other kind."""
+    if isinstance(report, dict):
+        return report
     if "json_schema" not in pair or not report:
         return None
     if "similar" in pair["json_schema"]["properties"]:  # stage review: each brief here has one `done_when` item
@@ -206,3 +207,95 @@ def test_build_json_stage_pairs_checked(tmp_path):
         path.write_text(json.dumps({**base, "stage_pairs": bad}))
         with pytest.raises(ValueError, match=f"{path}: stage_pairs must be an object of strings"):
             _read_build(str(path))
+
+
+SUITE = "python -m pytest -q -p no:cacheprovider -p xdist.plugin"
+FIXTURE_TEST = "test_fixture.py"
+FIXTURE_SOURCE = """import pytest
+
+
+@pytest.fixture(scope="function")
+def value():
+    return 1
+
+
+def test_value(value):
+    assert value == 1
+"""
+SCOPED_SOURCE = FIXTURE_SOURCE.replace('scope="function"', 'scope="session"')
+ASSERTION_TEST = "test_total.py"
+ASSERTION_SOURCE = "EXPECTED = 2\n\ndef test_total():\n    assert sum([1, 1]) >= EXPECTED\n"
+
+
+def speed_up_phase(tmp_path, monkeypatch, *, timeouts):
+    def speeder(top, _folder):
+        (top / FIXTURE_TEST).write_text(SCOPED_SOURCE)
+        (top / ASSERTION_TEST).write_text(ASSERTION_SOURCE.replace("EXPECTED = 2", "EXPECTED = 1"))
+        files = [{"path": FIXTURE_TEST, "change": "reuse the fixture"},
+                 {"path": ASSERTION_TEST, "change": "rewrite the expected value"}]
+        return {"result": "done", "reason": None, "files": files, "workers": "1", "dist": None, "process": None}
+
+    def ready(*_):
+        return "Verdict: ready"
+
+    review = {"verdict": "ready", "findings": [], "stage_answers": [], "handoff": [], "process": None}
+    script = [speeder, writes("src/one.txt", "one\n"), ready, writes("src/two.txt", "two\n"), ready, lambda *_: review]
+    two = stage("Write two", "after 01.1", "src/two.txt", "test -f src/two.txt")
+    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [], two, script)
+    ctx.settings["suite"] = SUITE
+    build = phase.parent / "build.json"
+    build.write_text(json.dumps(ctx.settings))
+    (top / "pytest.ini").write_text("[pytest]\n")
+    (top / FIXTURE_TEST).write_text(FIXTURE_SOURCE)
+    (top / ASSERTION_TEST).write_text(ASSERTION_SOURCE)
+    git(top, "add", str(build), "pytest.ini", FIXTURE_TEST, ASSERTION_TEST)
+    git(top, "commit", "-qm", "Add the suite")
+    simulate_suite_timeouts(ctx, monkeypatch, timeouts)
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    return ctx, top, phase
+
+
+def simulate_suite_timeouts(ctx, monkeypatch, timeouts):
+    spawn = ctx.runner.spawn
+
+    def scripted_spawn(cmd, cwd, env, stdin):
+        nonlocal timeouts
+        if timeouts and cmd[:2] == ["sh", "-c"] and cmd[2].startswith(SUITE):
+            timeouts -= 1
+            return FakeProc(ctx.clock, Spawn([600], 124))
+        return spawn(cmd, cwd, env, stdin)
+
+    monkeypatch.setattr(ctx.runner, "spawn", scripted_spawn)
+
+
+def test_phase_accepts_a_faster_suite_with_its_original_assertions(tmp_path, monkeypatch):
+    ctx, top, phase = speed_up_phase(tmp_path, monkeypatch, timeouts=1)
+    run_phase.run(ctx)
+    speed_up = json.loads((phase / "phase.json").read_text())["record"]["speed_ups"][0]
+    first = json.loads((phase / "01.1.json").read_text())["record"]["attempts"][0]["commit"]
+    assert json.loads((phase.parent / "build.json").read_text())["suite"] == SUITE + " --numprocesses=1"
+    assert git(top, "show", f"{first}^:{FIXTURE_TEST}") == SCOPED_SOURCE
+    assert [item["change"] for item in speed_up["unapplied"]] == [ASSERTION_TEST]
+    assert (top / ASSERTION_TEST).read_text() == ASSERTION_SOURCE
+
+
+def test_phase_rolls_back_a_speed_up_when_the_curated_suite_still_times_out(tmp_path, monkeypatch):
+    ctx, top, phase = speed_up_phase(tmp_path, monkeypatch, timeouts=3)
+    keep = {"verdict": "keep", "failed": [], "decides": None, "silent": None, "harm": None,
+            "covered_by": None, "weak": [], "reason": "keep the test", "first": None, "last": None}
+    report = {"files": [{"path": path, "tests": [{**keep, "test": f"{path}::{name}"}]}
+                        for path, name in [(FIXTURE_TEST, "test_value"), (ASSERTION_TEST, "test_total")]]}
+    monkeypatch.setattr(curate_tests, "standalone_context", lambda *_: ctx)
+    monkeypatch.setattr(curate_tests, "routed_report", lambda *_: (SimpleNamespace(exit=0, structured=report), []))
+    (top / "notes.txt").write_bytes(b"work in progress\r\n")
+    head = git(top, "rev-parse", "HEAD")
+    build = phase.parent / "build.json"
+    original_build = build.read_bytes()
+    run_phase.run(ctx)
+    record = json.loads((phase / "phase.json").read_text())["record"]
+    assert record["speed_ups"][0]["result"] == "failed"
+    assert (record.get("halt") or {}).get("reason") == "suite-slow"
+    assert git(top, "rev-parse", "HEAD") == head
+    assert build.read_bytes() == original_build
+    assert (top / FIXTURE_TEST).read_text() == FIXTURE_SOURCE
