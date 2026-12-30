@@ -395,16 +395,7 @@ def _accept(ctx, attempt):
 
 
 def _commit_tests(ctx, attempt, paths):
-    key = "GIT_LITERAL_PATHSPECS"
-    value = os.environ.get(key)
-    try:
-        os.environ[key] = "1"
-        short = ctx.gate.commit_tests(paths, ctx.settings["trailers"])
-    finally:
-        if value is None:
-            del os.environ[key]
-        else:
-            os.environ[key] = value
+    short = ctx.gate.commit_tests(paths, ctx.settings["trailers"])
     branch, commit = ctx.git.head_state()
     if branch != attempt.baseline.head[0] or not commit.startswith(short):
         guarded(attempt.baseline.changed)
