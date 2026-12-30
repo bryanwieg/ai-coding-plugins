@@ -1,7 +1,10 @@
+import os
+
+from pd.effects.baseline import Baseline
 from pd.rules.gate import scope
 from pd.rules.review import suite_reused
-from pd.services.run_context import (Halt, changed, gated, mark_left, phase_record, plan_rel, read_stages, restore,
-                                     run_suite, say, suite_result)
+from pd.services.run_context import (Halt, changed, gated, guarded, mark_left, phase_record, plan_rel, read_stages,
+                                     restore, run_suite as run_limited_suite, say, suite_result)
 from pd.services.speed_suite import speed_up
 
 _WHEN = {"start": "start", "rebuild": "edits"}  # suite_step's step: the `when` of its record.suite entry
@@ -66,10 +69,6 @@ def _run_in_limit(ctx, when):
     """Undoes the changes to paths that had none before the run, or the next call would be charged with them."""
     before = _pending(ctx)
     entry, lines = run_suite(ctx, when)
-    written = [p for p in _pending(ctx) if p not in before]
-    if written:
-        restore(ctx, written)
-        mark_left(ctx)
     if entry.get("timed_out"):
         accepted = speed_up(ctx)
         if accepted is not None:
@@ -79,7 +78,25 @@ def _run_in_limit(ctx, when):
                                   f"Pending edits left uncommitted: {', '.join(_pending(ctx)) or 'none'}")
         halt.final = True
         raise halt
+    written = [p for p in _pending(ctx) if p not in before]
+    if written:
+        restore(ctx, written)
+        mark_left(ctx)
     return entry, lines
+
+
+def run_suite(ctx, when):
+    """Restores the working files and index on timeout and retains the suite record."""
+    record = os.path.join(ctx.pdir, "phase.json")
+    baseline = guarded(Baseline, ctx.git, ctx.plan_dir, [ctx.work, record])
+    try:
+        entry, lines = run_limited_suite(ctx, when)
+        if entry.get("timed_out"):
+            guarded(baseline.restore)
+            mark_left(ctx)
+        return entry, lines
+    finally:
+        baseline.close()
 
 
 def _pending(ctx):
