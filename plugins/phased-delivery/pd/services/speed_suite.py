@@ -21,7 +21,7 @@ from pd.rules.gate import scope
 from pd.rules.phase_tests import drop_test
 from pd.services.calls import call, record_charged, route
 from pd.services.case_count import collected_tests, matches_removal, suite_results
-from pd.services.curate_tests import curate
+from pd.services.curate_tests import curate, replace_curated_file
 from pd.services.run_context import (MODELS_TABLE, SUITE_LIMIT, Halt, claim, gated, guarded, mark_left, phase_number,
                                      phase_record, plan_rel, run_suite, suite_result, utc)
 
@@ -304,7 +304,7 @@ def _copy_removals(ctx, detached, curation):
     for path in sorted({removed[test] for test in kept}):
         source, target = Path(detached.top, path), Path(ctx.top, path)
         if source.is_file():
-            shutil.copyfile(source, target)
+            replace_curated_file(str(target), source.read_bytes())
         else:
             target.unlink()
 

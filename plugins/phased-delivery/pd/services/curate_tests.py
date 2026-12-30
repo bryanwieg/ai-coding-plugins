@@ -250,13 +250,13 @@ def _replace(top: str, file: _Judged, text: str | None) -> str | None:
         if text is None:
             os.remove(full)
             return None
-        _write_whole(full, text.encode())
+        replace_curated_file(full, text.encode())
     except OSError as error:
         return f"the file cannot be changed: {error}"
     return None
 
 
-def _write_whole(target: str, content: bytes) -> None:
+def replace_curated_file(target: str, content: bytes) -> None:
     """Replace target atomically and preserve its mode."""
     fd, temporary = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".curate-tests-")
     try:
