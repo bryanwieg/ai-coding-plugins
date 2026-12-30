@@ -131,7 +131,7 @@ phase not yet built and `plan.json`, once.
 | `fix-failed` | The fix for a review finding failed. One carried from a stage does not halt: it ends as `unresolved`. | Revise the stage's brief and raise its revision so the driver rebuilds it, or settle the finding with the user. |
 | `practice-unresolved` | A stage's measured findings, named in the detail, were not resolved by its builds and revisions. It does not occur when a review fixer names a decision of its phase and the reviser confirms it and changes nothing: those findings are noted. | Revise the whole plan once by [revise-guide.md](revise-guide.md) for those findings, then rerun; if it halts so again on the stage, stop: **the user** reviews the run and the skill. |
 | `suite-failed` | build.json's suite still fails after the review's fixes; the detail holds its exit and the end of its output. | Revise the brief of the stage at fault and raise its revision, so the driver rebuilds it and runs the suite and the review again; or, **with the user**, commit a repair or set `suite` to `''`. A rerun without either runs the suite again and halts while it fails. |
-| `suite-slow` | A suite run was stopped at its 240-second limit; the detail names the uncommitted edits, which stay in the tree. | **With the user**, make the suite fit the limit; then commit or remove the named edits. |
+| `suite-slow` | The suite hit its 240-second limit and the speed-up failed. The detail names the uncommitted edits left in the tree. | Read the cause in `phase.json`'s `record.speed_ups`. **With the user**, make the suite fit the limit, then commit or remove the named edits. |
 | `curate-failed` | The curator's call failed or stopped, or its edits changed code, deleted a file, changed `CONVENTIONS.md`, a plan file or the user's edits, or did not pass the suite or the reader. The driver undid all of them and committed nothing. | Read the detail and the call's folder. Remove the cause when it is outside the call: a service or script error, or a suite that also fails without the edits (repair it **with the user**). The rerun calls the curator again; if it halts so again for the same cause, **ask the user**. |
 
 ### A session-only stage
@@ -165,6 +165,8 @@ When the driver exits 0, stop and report to the user:
   ruling (`stage_answers` in `review.json`) and what was tried
   (`stage_review_findings` in the stage's `record`), and ask what to do;
 - every halt of the phase and how it was answered;
+- each suite speed-up, including its result, removed tests, unapplied changes and reasons, and the location of any
+  test curator call records. The phase totals exclude the test curator's cost;
 - what was verified by running something versus only by reading code, and
   what could not be verified;
 - plan adjustments made, as recorded in the phase's `notes`;

@@ -32,7 +32,6 @@ from pd.services.stage_review import review_stage
 from pd.services.stats import work_report
 from pd.services.suite import suite_step
 
-# a module import: planner_call imports this module's load_json, so a name import here would be circular
 from pd.services import planner_call as planner
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # the outline fields a brief keeps

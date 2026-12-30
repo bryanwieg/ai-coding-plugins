@@ -153,8 +153,20 @@ With `build.json`'s `suite` not `""`, the driver runs it at these times, each wi
 
 Each run is added to `record.suite` of `phase.json`: `started`, `seconds`, `exit`, `head` (`""` for `edits`), `when`
 and, for a run stopped at the limit, `timed_out`. A run still going at 240 seconds is stopped with its process group
-and never counts as a pass. It halts `suite-slow`, which restores and commits nothing, so the pending edits stay in the
-tree; in the curator step it fails the curator's check instead (`curate-failed`).
+and never counts as a pass. A timeout in the docs curator step fails its check (`curate-failed`). Other timeouts trigger
+one speed-up attempt.
+
+For a single pytest command whose collection can be read, `suite-speeder` can change fixture decorator scopes in Python
+test files and request pytest-xdist worker count and distribution mode options. The driver keeps only verified edits and
+options. If the suite still exceeds the limit, the changes cannot be verified, or collection is unsupported, the driver
+tries the test curator on a snapshot that includes pending edits and applies removals only in files without user edits.
+
+The driver checks the finished run against the original collection, allowing the curator's removals. Any test that did
+not pass must give the same result on the original files when run with `test_command`. When collection is unsupported,
+the suite must exit 0 within the limit. The caller receives the accepted run's exit and output. The driver appends
+accepted options to `build.json`'s `suite` and commits test changes in files without pending edits. A failed speed-up
+rolls back its changes and halts `suite-slow`, leaving the pending edits in the tree. Each attempt is recorded in
+`phase.json`'s `record.speed_ups`.
 
 ## Start and prepare
 
@@ -501,6 +513,7 @@ What each role picks:
 | `brief` | a stage's brief call | The stage's `build` pick when it is at step 0, else step 1 high (the highest offered row below it, else the lowest offered row, when step 1 high is not offered), whatever its retry's `up`. |
 | `test-writer` | the phase's test step | The cheapest standard row rated comprehension 1, context 1 and thinking 2 (step 1 medium); no needs. Its record is `record.tests.writer` of `phase.json`. |
 | `test-reviewer` | the test step's review | The cheapest standard row rated comprehension 2, context 2 and thinking 2 (step 2 medium); no needs, read-only tools. Its record is `record.tests.reviewer` of `phase.json`. |
+| `suite-speeder` | a suite speed-up | The same pick as `test-writer`. |
 | `revise` | a stage's revise after failed builds | The cheapest standard row rated comprehension 2 and context 2, whatever built the stage (step 2 medium on the shipped table). |
 
 Other rules of `route`:

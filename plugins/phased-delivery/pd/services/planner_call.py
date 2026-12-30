@@ -2,7 +2,7 @@ import contextlib
 import os
 from functools import partial
 
-from pd.data.files import validate
+from pd.data.files import load_json, save_json, validate
 from pd.data.plan import ANSWERS, OPTIONAL, call_schema, layer_schema
 from pd.effects import codex
 from pd.effects.baseline import Baseline
@@ -14,7 +14,6 @@ from pd.rules.split import choice_line
 from pd.render.feed import feed_label
 from pd.services.calls import call_folder, call_limits, following, refused, reroute
 from pd.services.run_context import Halt, guarded, say, utc
-from pd.services.run_phase import load_json, save_json
 
 # no tool that writes: only the driver writes the plan JSON
 PLANNING_TOOLS = ("Read", "Grep", "Glob")

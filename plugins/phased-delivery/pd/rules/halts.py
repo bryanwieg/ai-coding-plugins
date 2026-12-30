@@ -67,8 +67,8 @@ no-tool: Both tools are unavailable and neither has a return time. Apply a fix n
 
 curate-failed: The curator's edits were undone: settle the cause in the detail, then rerun to call it again.
 
-suite-slow: The suite exceeds 240 seconds: make it fit that limit with the user, then commit or remove the pending
-  edits named in the detail before the rerun.
+suite-slow: The suite speed-up failed. Read its cause in phase.json's record.speed_ups. Make the suite fit the
+  240-second limit with the user, then commit or remove the pending edits named in the detail before the rerun.
 """
 _ENTRIES = (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))
 NEXT: dict[str, str] = {k: " ".join(v.split()) for k, v in _ENTRIES}
