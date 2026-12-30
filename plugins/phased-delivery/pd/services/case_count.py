@@ -207,6 +207,10 @@ def suite_results(path: str) -> dict[str, str]:
         raise ValueError(f"JUnit results at {path}: {error}") from error
 
 
+def matches_removal(test: str, selectors: list[str]) -> bool:
+    return False
+
+
 def _result_statuses(root: ET.Element) -> dict[str, str]:
     results: dict[str, str] = {}
     for case in root.iter("testcase"):
