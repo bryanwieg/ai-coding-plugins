@@ -182,8 +182,11 @@ def _mismatched_sources(ctx, attempt, sources):
 
 def _same_source(git, tree, path):
     snapshot = git.output("rev-parse", f"{tree}:{path.relative_to(git.top)}").strip()
-    source = git.output("hash-object", "--no-filters", "--", str(path)).strip()
-    return snapshot == source
+    return snapshot == _source_hash(git, path)
+
+
+def _source_hash(git, path):
+    return git.output("hash-object", "--no-filters", "--", str(path)).strip()
 
 
 def _checked_trial(ctx, attempt, collected):
@@ -395,26 +398,70 @@ def _accept(ctx, attempt):
 
 
 def _commit_tests(ctx, attempt, paths):
-    short = ctx.gate.commit_tests(paths, ctx.settings["trailers"])
-    branch, commit = ctx.git.head_state()
-    if branch != attempt.baseline.head[0] or not commit.startswith(short):
+    with _baseline(ctx) as verified:
+        expected = _verified_entries(verified, paths)
         guarded(attempt.baseline.changed)
-        raise ValueError("the test commit is no longer at HEAD")
-    parent = ctx.git.output("rev-parse", f"{commit}^").strip()
-    if parent != attempt.baseline.head[1]:
-        guarded(attempt.baseline.changed)
-    attempt.entry["commit"] = commit
-    _check_commit(ctx.git, commit, paths)
+        if guarded(verified.changed) or _changed_modes(verified):
+            raise ValueError("the verified files or index changed before the test commit")
+        try:
+            short = ctx.gate.commit_tests(paths, ctx.settings["trailers"])
+            branch, commit = ctx.git.head_state()
+            if branch != verified.head[0] or not commit.startswith(short):
+                guarded(attempt.baseline.changed)
+                raise ValueError("the test commit is no longer at HEAD")
+            if ctx.git.output("rev-parse", f"{commit}^").strip() != verified.head[1]:
+                guarded(attempt.baseline.changed)
+            attempt.entry["commit"] = commit
+            verified.head = branch, commit
+            _check_commit(verified, commit, expected)
+        except Exception as error:
+            if isinstance(error, Halt) and error.final:
+                raise
+            guarded(verified.restore)
+            for path in _changed_modes(verified):
+                os.chmod(Path(verified.top, path), verified.modes[path])
+            raise
 
 
-def _check_commit(git, commit, paths):
-    listed = git.output("diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit)
-    if set(listed.split("\0")) - {""} != set(paths):
-        raise ValueError("the test commit differs from the verified paths")
+def _verified_entries(verified, paths):
+    entries = {}
     for path in paths:
-        source = Path(git.top, path)
-        if source.exists() and not _same_source(git, commit, source):
-            raise ValueError(f"the committed test source differs from the verified file: {path}")
+        kind = verified.files[path][0]
+        if kind == "absent":
+            entries[path] = ()
+            continue
+        if kind != "file":
+            raise ValueError(f"the verified test path is not a regular file: {path}")
+        mode = "100755" if verified.modes[path] & stat.S_IXUSR else "100644"
+        source = _source_hash(verified.git, Path(verified.top, path))
+        entries[path] = (f"{mode} {source} 0",)
+    return entries
+
+
+def _check_commit(verified, commit, expected):
+    listed = verified.git.output("diff-tree", "--no-commit-id", "--no-renames", "--no-abbrev", "-r", "-z", commit)
+    rows = iter(listed.split("\0")[:-1])
+    committed = {}
+    for info, path in zip(rows, rows, strict=True):
+        _, mode, _, source, _ = info.split()
+        committed[path] = () if mode == "000000" else (f"{mode} {source} 0",)
+    if committed != expected:
+        mismatches = sorted(path for path in expected.keys() | committed.keys() if expected.get(path) != committed.get(path))
+        raise ValueError(f"the test commit differs from the verified files: {', '.join(mismatches)}")
+    # Rollback still needs the index from before the commit.
+    index = verified.index
+    verified.index = {path: entries for path, entries in {**index, **expected}.items() if entries}
+    try:
+        changed = guarded(verified.changed) or _changed_modes(verified)
+    finally:
+        verified.index = index
+    if changed:
+        raise ValueError(f"test commit changed the working files or index: {', '.join(changed)}")
+
+
+def _changed_modes(verified):
+    return [path for path, mode in verified.modes.items()
+            if stat.S_IMODE(Path(verified.top, path).lstat().st_mode) != mode]
 
 
 def _command(ctx, options):
