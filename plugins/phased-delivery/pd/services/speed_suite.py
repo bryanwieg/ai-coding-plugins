@@ -191,20 +191,17 @@ def _source_hash(git, path):
 
 
 def _checked_trial(ctx, attempt, collected):
-    entry = attempt.entry
-    expected = {key: test for key, test in collected.items() if not matches_removal(test, entry["removed"])}
+    expected = {key: test for key, test in collected.items() if not matches_removal(test, attempt.entry["removed"])}
     with tempfile.TemporaryDirectory(prefix="suite-results-", dir=ctx.work) as folder:
         result_path = os.path.join(folder, "suite.xml")
-        command = _command(ctx, entry["options"])
-        result = _trial(ctx, f"{command} --junitxml={shlex.quote(result_path)}")
+        result = _trial(ctx, f"{_command(ctx, attempt.entry['options'])} --junitxml={shlex.quote(result_path)}")
         if result[0].get("timed_out"):
             return result
         actual = _read_results(result_path)
         if actual.keys() != expected.keys():
             missing, extra = sorted(expected.keys() - actual.keys()), sorted(actual.keys() - expected.keys())
             raise _Unverified(f"pytest results disagree with collection (missing {missing}, unexpected {extra})")
-        nonpassing = [(key, expected[key], status) for key, status in actual.items() if status != "passed"]
-        if nonpassing:
+        if nonpassing := [(expected[key], status) for key, status in actual.items() if status != "passed"]:
             _confirm_statuses(ctx, attempt, (folder, nonpassing))
         return result
 
@@ -222,25 +219,28 @@ def _confirm_statuses(ctx, attempt, verification):
         raise _Unverified("test_command could not check the original files after new user edits")
     with _undo_writes(ctx):
         _restore_project(ctx, attempt)
-        for test in nonpassing:
-            _confirm_status(ctx, folder, test)
+        for index, test in enumerate(nonpassing):
+            _confirm_status(ctx, Path(folder, f"individual-{index}.xml"), test)
 
 
-def _confirm_status(ctx, folder, test):
-    key, selector, status = test
+def _confirm_status(ctx, result, test):
+    selector, status = test
     command = ctx.settings.get("test_command")
     if not command:
         raise _Unverified(f"test_command is needed to verify {status} for {selector}")
-    result = Path(folder, "individual.xml")
-    result.unlink(missing_ok=True)
-    shell = f"{command} {shlex.quote(selector)} --junitxml={shlex.quote(str(result))}"
-    with _undo_writes(ctx):
-        try:
-            run = ctx.runner.run(["sh", "-c", shell], ctx.top, timeout=SUITE_LIMIT)
-        except subprocess.TimeoutExpired as error:
-            raise _Unverified(f"test_command timed out for {selector}") from error
-    if run.code not in (0, 1) or _read_results(str(result)) != {key: status}:
-        raise _Unverified(f"test_command could not confirm {status} for {selector}")
+    selected = f"{command} {shlex.quote(selector)}"
+    try:
+        with _undo_writes(ctx):
+            identities = collected_tests(ctx.runner, ctx.top, selected) or {}
+        if list(identities.values()) == [selector]:
+            shell = f"{selected} --junitxml={shlex.quote(str(result))}"
+            with _undo_writes(ctx):
+                run = ctx.runner.run(["sh", "-c", shell], ctx.top, timeout=SUITE_LIMIT)
+            if run.code in (0, 1) and _read_results(str(result)) == dict.fromkeys(identities, status):
+                return
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        raise _Unverified(f"test_command could not confirm {status} for {selector}: {error}") from error
+    raise _Unverified(f"test_command could not confirm {status} for {selector}")
 
 
 def _curate(ctx, attempt):
