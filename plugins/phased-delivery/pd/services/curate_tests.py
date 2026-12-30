@@ -58,7 +58,7 @@ def curate(top: str, named: list[str], offered: tuple[str, str], *, phase: str |
     if os.path.commonpath([records, top]) == top:
         raise ValueError(f"the temporary folder {records} is inside {top}; set TMPDIR to a folder outside it")
     git = Git(top, Runner())
-    with git.worktree(git.head()) as where:
+    with git.worktree(git.head(), hooks=phase is None) as where:
         checkout = os.path.realpath(where)
         sources, unread = _sources(checkout, named)
         ctx = standalone_context(tempfile.mkdtemp(prefix="curate-tests-"), checkout, offered)
