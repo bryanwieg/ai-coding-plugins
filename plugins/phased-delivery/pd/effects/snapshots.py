@@ -17,7 +17,7 @@ class _IndexRunner(Runner):
     def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
             timeout: float | None = None) -> Completed:
         own = {**(os.environ if env is None else env), "GIT_INDEX_FILE": self.index}
-        quiet = ["git", "-c", f"core.hooksPath={os.devnull}", *cmd[1:]]
+        quiet = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *cmd[1:]]
         return self.runner.run(quiet, cwd, own, stdin, timeout)
 
 
