@@ -130,21 +130,21 @@ def _speeder(ctx, attempt, tree):
 
 def _restore_disallowed(ctx, attempt, tree):
     baseline = attempt.baseline
-    paths = _project_paths(ctx, guarded(baseline.changed))
     users = _user_paths(ctx)
-    paths = [path for path in paths if path not in users]
-    denied = altered_test_files(ctx.top, tree, paths)
-    accepted = set(paths) - {item["file"] for item in denied}
+    paths = set(_project_paths(ctx, guarded(baseline.changed))) - users
+    rejected = altered_test_files(ctx.top, tree, sorted(paths))
+    accepted = paths - {item["file"] for item in rejected}
+    guarded(baseline.restore, sorted(paths - accepted))
+    _restore_revealed(ctx, attempt, paths | users)
     with _baseline(ctx) as after:
         staged = {p for p in accepted if baseline.index.get(p) != after.index.get(p)}
-        denied.extend(_mode_edits(baseline, after, sorted(accepted)))
+        denied = _mode_edits(baseline, after, sorted(accepted))
     accepted -= {item["file"] for item in denied}
     denied.extend(_mismatched_sources(ctx, attempt, (tree, sorted(accepted))))
-    for item in denied:
+    for item in [*rejected, *denied]:
         _unapplied(attempt.entry, item["file"], item["why"])
     guarded(baseline.restore, [item["file"] for item in denied])
     _unstage(ctx, attempt, sorted(staged - {item["file"] for item in denied}))
-    _restore_revealed(ctx, attempt, set(paths) | users)
     mark_left(ctx)
 
 

@@ -264,10 +264,10 @@ class Git:
         full = os.path.join(self.top, path)
         if os.path.isdir(full) and not os.path.islink(full):
             self.runner.run(["git", "-C", self.top, "worktree", "remove", "--force", "--", path], self.top)  # fails on a plain folder
-        if os.path.islink(full) or os.path.isfile(full):
-            os.remove(full)
+            if os.path.lexists(full):
+                shutil.rmtree(full)
         elif os.path.lexists(full):
-            shutil.rmtree(full)
+            os.remove(full)
 
     def restore(self, paths: list[str]) -> list[str]:
         """Put paths back as HEAD has them: a path HEAD lacks, a folder or worktree too, is unstaged and removed; the
