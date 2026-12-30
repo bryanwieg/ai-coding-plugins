@@ -295,13 +295,17 @@ def _copy_removals(ctx, detached, curation):
     paths = set(removed.values()) - users
     changed = set(detached.changed_paths())
     reasons = dict.fromkeys(paths - changed, "the curator did not change the snapshot file")
-    reasons.update(_unapplied_removals(ctx, paths & changed, originals))
+    reasons.update({path: "the curator's snapshot differs from the working file" for path in paths & changed
+                    if (source := Path(ctx.top, path)).resolve() != source or not source.is_file()
+                    or source.read_bytes() != originals.get(path)})
+    replayed, entry["removed"] = {}, []
     for selector, path in removed.items():
         if path in users or path in reasons:
             _unapplied(entry, selector, reasons.get(path, "the file holds preexisting user edits"))
-    kept = [test for test, path in removed.items() if path not in users and path not in reasons]
-    entry["removed"] = [_qualified_removal(test, originals[removed[test]]) for test in kept]
-    for path in sorted({removed[test] for test in kept}):
+            continue
+        qualified, replayed[path] = _qualified_removal(selector, replayed.get(path, originals[path]))
+        entry["removed"].append(qualified)
+    for path in sorted(replayed):
         source, target = Path(detached.top, path), Path(ctx.top, path)
         if source.is_file():
             replace_curated_file(str(target), source.read_bytes())
@@ -311,22 +315,18 @@ def _copy_removals(ctx, detached, curation):
 
 def _qualified_removal(selector, content):
     path, _, name = selector.partition("::")
-    if not path.endswith(".py") or not name or "::" in name:
-        return selector
+    if not path.endswith(".py") or not name:
+        return selector, content
     original = content.decode()
     kept = drop_test(path, original, name)
-    qualified, = _definitions(original) - _definitions(kept)
-    return f"{path}::{qualified.replace('.', '::')}"
+    if "::" not in name:
+        qualified, = _definitions(original) - _definitions(kept)
+        selector = f"{path}::{qualified.replace('.', '::')}"
+    return selector, kept.encode()
 
 
 def _definitions(source):
     return {name for name, node in defs(ast.parse(source).body, "") if not isinstance(node, ast.ClassDef)}
-
-
-def _unapplied_removals(ctx, paths, originals):
-    return {path: "the curator's snapshot differs from the working file" for path in paths
-            if (source := Path(ctx.top, path)).resolve() != source or not source.is_file()
-            or source.read_bytes() != originals.get(path)}
 
 
 def _trial(ctx, command):
