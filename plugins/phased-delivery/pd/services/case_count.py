@@ -208,7 +208,10 @@ def suite_results(path: str) -> dict[str, str]:
 
 
 def matches_removal(test: str, selectors: list[str]) -> bool:
-    return False
+    path, separator, name = test.partition("::")
+    unparametrized = path + separator + name.partition("[")[0]
+    return any(selector == test or selector == unparametrized or unparametrized.startswith(f"{selector}::")
+               for selector in selectors)
 
 
 def _result_statuses(root: ET.Element) -> dict[str, str]:

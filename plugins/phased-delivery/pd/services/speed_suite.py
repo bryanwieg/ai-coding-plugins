@@ -16,7 +16,7 @@ from pd.measure.named_tests import altered_test_files
 from pd.rules.driver import stop_why
 from pd.rules.gate import scope
 from pd.services.calls import call, record_charged, route
-from pd.services.case_count import collected_tests, suite_results
+from pd.services.case_count import collected_tests, matches_removal, suite_results
 from pd.services.curate_tests import curate
 from pd.services.run_context import (MODELS_TABLE, SUITE_LIMIT, Halt, claim, guarded, mark_left, phase_number,
                                      phase_record, plan_rel, run_suite, suite_result, utc)
@@ -185,7 +185,7 @@ def _same_source(git, tree, path):
 
 def _checked_trial(ctx, attempt, collected):
     entry = attempt.entry
-    expected = {key: test for key, test in collected.items() if not _removed(test, entry["removed"])}
+    expected = {key: test for key, test in collected.items() if not matches_removal(test, entry["removed"])}
     with tempfile.TemporaryDirectory(prefix="suite-results-", dir=ctx.work) as folder:
         result_path = os.path.join(folder, "suite.xml")
         command = _command(ctx, entry["options"])
@@ -234,17 +234,6 @@ def _confirm_status(ctx, folder, test):
             raise _Unverified(f"test_command timed out for {selector}") from error
     if run.code not in (0, 1) or _read_results(str(result)) != {key: status}:
         raise _Unverified(f"test_command could not confirm {status} for {selector}")
-
-
-def _removed(test, selectors):
-    file, _, name = test.partition("::")
-    group = name.partition("[")[0]
-    return any(test == selector or _matches_group(selector, file, group) for selector in selectors)
-
-
-def _matches_group(selector, file, group):
-    selected_file, sep, selected = selector.partition("::")
-    return selected_file == file and (not sep or group == selected or group.startswith(f"{selected}::"))
 
 
 def _curate(ctx, attempt):
