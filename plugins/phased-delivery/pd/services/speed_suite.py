@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pd.data.files import load_json, save_json
+from pd.data.plan import is_test
 from pd.effects.baseline import Baseline
 from pd.effects.snapshots import pending_worktree, working_tree
 from pd.effects.system import Git
@@ -246,6 +247,9 @@ def _curate(ctx, attempt):
     claim(ctx)
     entry = attempt.entry
     with pending_worktree(ctx.git) as checkout:
+        detached = Git(checkout, ctx.runner)
+        originals = {path: source.read_bytes() for path in detached.tracked()
+                     if is_test(path) and (source := Path(checkout, path)).resolve() == source and source.is_file()}
         folder = tempfile.mkdtemp(prefix="suite-curator-", dir=ctx.work)
         entry["folder"] = os.path.relpath(folder, ctx.plan_dir)
         result = _judge(ctx, checkout, folder)
@@ -255,7 +259,7 @@ def _curate(ctx, attempt):
             reasons = ", ".join(f"{item.name}: {item.why}" for item in result.not_judged)
             raise ValueError(f"curator judgment incomplete: {reasons}")
         guarded(attempt.baseline.changed)
-        _copy_removals(ctx, checkout, (result, entry))
+        _copy_removals(ctx, detached, (result, entry, originals))
     mark_left(ctx)
 
 
@@ -275,30 +279,32 @@ def _judge(ctx, checkout, folder):
             claim(ctx)
 
 
-def _copy_removals(ctx, checkout, curation):
-    result, entry = curation
+def _copy_removals(ctx, detached, curation):
+    result, entry, originals = curation
     users = _user_paths(ctx)
     removed = {item.name: item.name.partition("::")[0] for item in result.removed}
-    detached = Git(checkout, ctx.runner)
-    reasons = _unapplied_removals(ctx, detached, set(removed.values()) - users)
+    paths = set(removed.values()) - users
+    changed = set(detached.changed_paths())
+    reasons = dict.fromkeys(paths - changed, "the curator did not change the snapshot file")
+    reasons.update(_unapplied_removals(ctx, paths & changed, originals))
     for selector, path in removed.items():
         if path in users or path in reasons:
             _unapplied(entry, selector, reasons.get(path, "the file holds preexisting user edits"))
     kept = [test for test, path in removed.items() if path not in users and path not in reasons]
-    entry["removed"] = [_qualified_removal(detached, test) for test in kept]
+    entry["removed"] = [_qualified_removal(test, originals[removed[test]]) for test in kept]
     for path in sorted({removed[test] for test in kept}):
-        source, target = Path(checkout, path), Path(ctx.top, path)
+        source, target = Path(detached.top, path), Path(ctx.top, path)
         if source.is_file():
             shutil.copyfile(source, target)
         else:
             target.unlink()
 
 
-def _qualified_removal(git, selector):
+def _qualified_removal(selector, content):
     path, _, name = selector.partition("::")
     if not path.endswith(".py") or not name or "::" in name:
         return selector
-    original = git.output("show", f"HEAD:./{path}")
+    original = content.decode()
     kept = drop_test(path, original, name)
     qualified, = _definitions(original) - _definitions(kept)
     return f"{path}::{qualified.replace('.', '::')}"
@@ -308,15 +314,10 @@ def _definitions(source):
     return {name for name, node in defs(ast.parse(source).body, "") if not isinstance(node, ast.ClassDef)}
 
 
-def _unapplied_removals(ctx, checkout, paths):
-    head = checkout.head()
-    changed = set(checkout.changed_paths())
-    reasons = {path: "the curator did not change the snapshot file" for path in paths - changed}
-    for path in sorted(paths & changed):
-        source = Path(ctx.top, path)
-        if source.resolve() != source or not source.is_file() or not _same_source(ctx.git, head, source):
-            reasons[path] = "the curator's snapshot differs from the working file"
-    return reasons
+def _unapplied_removals(ctx, paths, originals):
+    return {path: "the curator's snapshot differs from the working file" for path in paths
+            if (source := Path(ctx.top, path)).resolve() != source or not source.is_file()
+            or source.read_bytes() != originals.get(path)}
 
 
 def _trial(ctx, command):
