@@ -17,11 +17,13 @@ class _IndexRunner(Runner):
     def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
             timeout: float | None = None) -> Completed:
         own = {**(os.environ if env is None else env), "GIT_INDEX_FILE": self.index}
-        return self.runner.run(cmd, cwd, own, stdin, timeout)
+        quiet = ["git", "-c", f"core.hooksPath={os.devnull}", *cmd[1:]]
+        return self.runner.run(quiet, cwd, own, stdin, timeout)
 
 
-def working_tree(git: Git, paths: list[str] | None = None) -> str:
-    """Id of HEAD's tree with paths, None for all changed, as the files stand; index, files and refs stay unchanged.
+def working_tree(git: Git, paths: list[str] | None = None, *, base: str | None = None) -> str:
+    """Tree ID with working files overlaid on base (default HEAD), and paths=None selects changes against HEAD.
+    The real index, files and refs stay unchanged.
     Raises RuntimeError on failure."""
     try:
         with tempfile.TemporaryDirectory(prefix="pd-index-", dir=git.common_dir()) as tmp:
@@ -31,7 +33,10 @@ def working_tree(git: Git, paths: list[str] | None = None) -> str:
                     # git status refreshes the index it reads, so it gets a copy
                     shutil.copyfile(git.index_file(), os.path.join(tmp, "index"))
                 paths = own.changed_paths()
-            own.output("read-tree", "HEAD" if git.head_state()[1] else "--empty")
+            if base is None:
+                own.output("read-tree", "HEAD" if git.head_state()[1] else "--empty")
+            else:
+                own.output("read-tree", "--", base)
             _stage(own, paths)
             return own.output("write-tree").strip()
     except (OSError, ValueError) as error:
