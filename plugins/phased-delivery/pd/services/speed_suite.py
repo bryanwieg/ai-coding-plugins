@@ -11,9 +11,9 @@ from pathlib import Path
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
-from pd.effects.baseline import Baseline
+from pd.effects.baseline import Baseline, tree_state
 from pd.effects.snapshots import pending_worktree, working_tree
-from pd.effects.system import Git
+from pd.effects.system import Git, Runner
 from pd.measure.named_tests import altered_test_files
 from pd.measure.python_items import defs
 from pd.rules.driver import stop_why
@@ -22,7 +22,7 @@ from pd.rules.phase_tests import drop_test
 from pd.services.calls import call, record_charged, route
 from pd.services.case_count import collected_tests, matches_removal, suite_results
 from pd.services.curate_tests import curate
-from pd.services.run_context import (MODELS_TABLE, SUITE_LIMIT, Halt, claim, guarded, mark_left, phase_number,
+from pd.services.run_context import (MODELS_TABLE, SUITE_LIMIT, Halt, claim, gated, guarded, mark_left, phase_number,
                                      phase_record, plan_rel, run_suite, suite_result, utc)
 
 KIND = "suite-speeder"
@@ -37,6 +37,15 @@ class _Attempt:
     baseline: Baseline
     pending: set[str]
     entry: dict
+
+
+class _PublicationRunner(Runner):
+    def __init__(self, runner):
+        super().__init__(runner.clock)
+        self.runner = runner
+
+    def run(self, cmd, cwd, env=None, stdin=None, timeout=None):
+        return self.runner.run(["git", "-c", "core.fsmonitor=false", *cmd[1:]], cwd, env, stdin, timeout)
 
 
 def speed_up(ctx) -> tuple[dict, list[str]] | None:
@@ -393,7 +402,8 @@ def _accept(ctx, attempt):
     if entry["options"]:
         build = os.path.join(ctx.plan_dir, "build.json")
         _save_document(build, {**load_json(build), "suite": suite})
-    mark_left(ctx)
+    if not paths:
+        mark_left(ctx)
     _save_entry(ctx, {**entry, "result": "accepted"})
     ctx.settings["suite"] = suite
 
@@ -410,10 +420,15 @@ def _commit_tests(ctx, attempt, paths):
         attempt.entry["commit"] = commit
         ctx.git.output("update-ref", "--no-deref", branch or "HEAD", commit, parent)
         verified.head = branch, commit
+        verified.git = Git(ctx.top, _PublicationRunner(ctx.git.runner))
         if guarded(verified.changed) or _changed_modes(verified):
             raise ValueError("publishing the test commit changed the working files or index")
-        ctx.git.output("-c", f"core.hooksPath={os.devnull}", "--literal-pathspecs", "restore",
-                       f"--source={commit}", "--staged", "--ignore-skip-worktree-bits", "--", *paths)
+        verified.git.output("-c", f"core.hooksPath={os.devnull}", "--literal-pathspecs", "restore",
+                            f"--source={commit}", "--staged", "--ignore-skip-worktree-bits", "--", *paths)
+        verified.index = {path: entries for path, entries in (verified.index | expected).items() if entries}
+        ctx.left = gated("claim", tree_state, verified.git)
+        if guarded(verified.changed) or _changed_modes(verified):
+            raise ValueError("restoring the test commit's index changed the verified files or left unexpected entries")
 
 
 def _verified_entries(verified, paths):
