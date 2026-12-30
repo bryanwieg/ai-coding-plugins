@@ -1,5 +1,6 @@
 import datetime
 import json
+import shlex
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -274,10 +275,15 @@ def test_phase_accepts_a_faster_suite_with_its_original_assertions(tmp_path, mon
     run_phase.run(ctx)
     speed_up = json.loads((phase / "phase.json").read_text())["record"]["speed_ups"][0]
     first = json.loads((phase / "01.1.json").read_text())["record"]["attempts"][0]["commit"]
-    assert json.loads((phase.parent / "build.json").read_text())["suite"] == SUITE + " --numprocesses=1"
-    assert git(top, "show", f"{first}^:{FIXTURE_TEST}") == SCOPED_SOURCE
+    command = shlex.split(json.loads((phase.parent / "build.json").read_text())["suite"])
+    if "--numprocesses" in command:
+        worker_option = command.index("--numprocesses")
+        command[worker_option:worker_option + 2] = ["=".join(command[worker_option:worker_option + 2])]
+    assert command == [*shlex.split(SUITE), "--numprocesses=1"]
+    blob = subprocess.check_output(["git", "-C", str(top), "cat-file", "blob", f"{first}^:{FIXTURE_TEST}"])
+    assert blob == SCOPED_SOURCE.encode()
     assert [item["change"] for item in speed_up["unapplied"]] == [ASSERTION_TEST]
-    assert (top / ASSERTION_TEST).read_text() == ASSERTION_SOURCE
+    assert (top / ASSERTION_TEST).read_bytes() == ASSERTION_SOURCE.encode()
 
 
 def test_phase_rolls_back_a_speed_up_when_the_curated_suite_still_times_out(tmp_path, monkeypatch):
@@ -298,4 +304,4 @@ def test_phase_rolls_back_a_speed_up_when_the_curated_suite_still_times_out(tmp_
     assert (record.get("halt") or {}).get("reason") == "suite-slow"
     assert git(top, "rev-parse", "HEAD") == head
     assert build.read_bytes() == original_build
-    assert (top / FIXTURE_TEST).read_text() == FIXTURE_SOURCE
+    assert (top / FIXTURE_TEST).read_bytes() == FIXTURE_SOURCE.encode()
