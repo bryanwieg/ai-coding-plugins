@@ -411,8 +411,9 @@ parallel. For each:
 
    **Revision.** The stage gets one. The accepted attempt is rejected, the
    build's code is put back to `HEAD`, and the reviser is given the open
-   findings as a `stage-review: stage NN.n` problem. It may change only that
-   stage's `brief`. A `revised` brief that passes `plan-check.py` with nothing
+   findings as a `stage-review: stage NN.n` problem, with the discarded build's
+   diff (`failed.patch` in its call folder), which the rebuild gets too. It may
+   change only that stage's `brief`. A `revised` brief that passes `plan-check.py` with nothing
    else changed is built and reviewed again, before any other stage; when the
    brief is now `session_only`, or builds on or is ordered against an
    uncommitted stage, it restores instead. An `escalate` for a choice the

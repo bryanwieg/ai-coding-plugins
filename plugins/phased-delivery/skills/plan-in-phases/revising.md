@@ -70,7 +70,8 @@ checks nothing else. To convert format 1 to 2:
 1. Set `"format": 2` in `plan.json`.
 2. When the plan has no `build.json`, write it from the project's
    instructions: their paths, the commit subject annotation and the
-   trailers the plan's commits already carry.
+   trailers the plan's commits already carry, except one that names a model
+   or tool as author, such as `Co-Authored-By`.
 3. Give each `files` entry `lines`, estimated from the brief and the code,
    and drop the stage-level `lines`.
 4. Replace each `model_basis` with a `load` section: the facts

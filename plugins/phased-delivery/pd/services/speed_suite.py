@@ -412,7 +412,7 @@ def _commit_tests(ctx, attempt, paths):
         branch, parent = verified.head
         expected = _verified_entries(verified, paths)
         guarded(attempt.baseline.changed)
-        commit = ctx.gate.commit_tests(paths, ctx.settings["trailers"], parent=parent)
+        commit = ctx.gate.commit_tests(paths, ctx.settings["trailers"], "suite sped up", parent=parent)
         _check_commit(verified, commit, expected)
         if guarded(verified.changed) or _changed_modes(verified):
             raise ValueError("the verified files or index changed before the test commit")

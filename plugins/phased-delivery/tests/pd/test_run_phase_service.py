@@ -291,7 +291,7 @@ def test_phase_accepts_a_faster_suite_with_its_original_assertions(tmp_path, mon
     assert blob == SCOPED_SOURCE.encode()
     assert (top / FIXTURE_TEST).read_bytes() == SCOPED_SOURCE.replace("\n", "\r\n").encode()
     message = subprocess.check_output(["git", "-C", str(top), "log", "-1", "--format=%B", first + "^"])
-    assert b"Trial: accepted\n" in message
+    assert message.startswith(b"01-demo tests: suite sped up\n") and b"Trial: accepted\n" in message
     assert [item["change"] for item in speed_up["unapplied"]] == [ASSERTION_TEST]
     assert (top / ASSERTION_TEST).read_bytes() == ASSERTION_SOURCE.encode()
 

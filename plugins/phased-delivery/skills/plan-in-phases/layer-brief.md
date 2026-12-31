@@ -191,7 +191,8 @@ non-empty `reason`. The verdict follows the item's kind (the letter of its
 - `t` (a check rule that matches a stage file): `in_checks`, with the `checks`
   command that runs what the rule asks in `command`.
 - `c` (a `top-step` candidate that holds): `keep` with one of `one contract`,
-  `atomic change` or `security boundary`, or `fact dropped` carried out in
+  `atomic change` or `security boundary` whose definition in keep-reasons.md
+  the code meets, or `fact dropped` carried out in
   `load`. Never answer `split`: the stage structure is fixed, so a stage that
   wants a split goes to a question. No free-text keep.
 

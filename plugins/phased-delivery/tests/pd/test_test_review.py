@@ -7,7 +7,7 @@ from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
 from pd.render.assess import record_sections
 from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, STAGE_REVIEW, TABLE, built, build_report, call_inputs,
-                               call_labels, drive, make_repo, read, stage)
+                               call_labels, drive, git, make_repo, read, stage)
 
 NEW = "tests/test_new.py"
 BODY = "def test_a():\n    assert 1 == 1\n    assert 4 == 4\n\n\ndef test_b():\n    assert 2 == 2\n"
@@ -41,6 +41,8 @@ def test_reviewer_removes_and_cuts_reach_the_commit(tmp_path):
     built(drive(repo, steps))
     assert (repo / NEW).read_text() == CUT
     assert read(repo, "phase.json")["record"]["tests"]["reviewer"]["verdicts"] == {"keep": 0, "cut": 1, "remove": 1}
+    subjects = git(repo, "log", "--format=%s", "--", NEW).splitlines()
+    assert subjects == ["01-demo tests: revised after their review", "01-demo tests: written"]
     labels = call_labels(tmp_path / "work")
     assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer", "test-writer"]
 
