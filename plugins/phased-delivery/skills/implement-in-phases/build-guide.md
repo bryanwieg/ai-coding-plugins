@@ -135,6 +135,41 @@ and commands the project's allow rules permit. A session already in a
 sandbox container may set it to `bypassPermissions` (the ai-coding sandbox
 sets it already).
 
+## Suite runs
+
+With `build.json`'s `suite` not `""`, the driver runs it at these times, each with its `when`:
+
+- `start`: before a phase's first build, when no stage of the phase has an attempt. A failure is only recorded and the
+  stage is built;
+- `review` and `fixes`: before the phase review and after its fixes ("Review and fix");
+- `edits`, on uncommitted work:
+  - before a review fix that passed its gate is committed; a failure rejects the try;
+  - once `record.review_restarts` is set, before each stage commit; a failure rejects the attempt and the stage's
+    ladder goes on. Putting a committed version back after a failed rebuild runs none, as that code was committed
+    before;
+  - before each commit of the test writer's work; a failure does not stop the commit, so a new test that exposes a
+    bug is committed;
+  - when the docs curator's edits need a reader check ("Curator step").
+
+For runs that finish within the limit, the driver restores paths first changed by the suite, except during docs curation.
+
+Each run is added to `record.suite` of `phase.json`: `started`, `seconds`, `exit`, `head` (`""` for `edits`), `when`
+and, for a run stopped at the limit, `timed_out`. A run still going at 240 seconds is stopped with its process group
+and never counts as a pass. A timeout in the docs curator step fails its check (`curate-failed`). Other timeouts trigger
+one speed-up attempt.
+
+For a single pytest command whose collection can be read, `suite-speeder` can change fixture decorator scopes in Python
+test files and request pytest-xdist worker count and distribution mode options. The driver keeps only verified edits and
+options. If the suite still exceeds the limit, the changes cannot be verified, or collection is unsupported, the driver
+tries the test curator on a snapshot that includes pending edits and applies removals only in files without user edits.
+
+The driver checks the finished run against the original collection, allowing the curator's removals. Any test that did
+not pass must give the same result on the original files when run with `test_command`. When collection is unsupported,
+the suite must exit 0 within the limit. The caller receives the accepted run's exit and output. The driver appends
+accepted options to `build.json`'s `suite` and commits test changes in files without pending edits. A failed speed-up
+rolls back its changes and halts `suite-slow`, leaving the pending edits in the tree. Each attempt is recorded in
+`phase.json`'s `record.speed_ups`.
+
 ## Start and prepare
 
 In a repository whose git tracks the phased-delivery plugin itself, the
@@ -480,6 +515,7 @@ What each role picks:
 | `brief` | a stage's brief call | The stage's `build` pick when it is at step 0, else step 1 high (the highest offered row below it, else the lowest offered row, when step 1 high is not offered), whatever its retry's `up`. |
 | `test-writer` | the phase's test step | The cheapest standard row rated comprehension 1, context 1 and thinking 2 (step 1 medium); no needs. Its record is `record.tests.writer` of `phase.json`. |
 | `test-reviewer` | the test step's review | The cheapest standard row rated comprehension 2, context 2 and thinking 2 (step 2 medium); no needs, read-only tools. Its record is `record.tests.reviewer` of `phase.json`. |
+| `suite-speeder` | a suite speed-up | The same pick as `test-writer`. |
 | `revise` | a stage's revise after failed builds | The cheapest standard row rated comprehension 2 and context 2, whatever built the stage (step 2 medium on the shipped table). |
 
 Other rules of `route`:
@@ -664,8 +700,7 @@ including the resumed call for cuts or lint, and records their count in `calls`.
 With every stage committed and no `review.json`, the driver first runs
 `build.json`'s `suite` from the repository root (when it is not `""`),
 unless the last recorded run passed on the same commit, which it reuses
-(`suite: reused`), and records the run in `record.suite` of `phase.json` (started, seconds, exit,
-head, when); the reviewer is given its result, with the end of its output
+(`suite: reused`); the reviewer is given its result, with the end of its output
 when it fails. After the fixes, the suite runs again when a fix was
 committed since its last run or that run failed; still failing, it halts
 `suite-failed` with its exit and the end of its output.
@@ -728,7 +763,9 @@ its own stage and another too, goes to the
 reviser as a failed fix does. One with empty `fix_paths` reaches its fixer.
 
 - `remove` and `fix` on a stage of the phase: one fix build per stage, in
-  the order of its first finding, with all its findings as the assignment
+  the order of its first finding, except that after any plan gap every step
+  with a `tests` pass finding goes before every step with none (so a bug a new
+  test exposes is repaired before the suite judges other fixes), with all its findings as the assignment
   (stage-builder.md, "Fixing review findings"), recorded with `--fix` and
   committed with `Fixes-Stage:`; all of them are then marked `fixed`. A fix
   is recorded with `--fix` and one `--fix-test PATH` per test path its

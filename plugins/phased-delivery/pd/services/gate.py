@@ -24,7 +24,7 @@ from pd.services.plan_check import LAYERED, render_plan
 from pd.services.review_report import review_problems
 
 RUNS = ("review", "prepare", "revise", "test-writer", "test-reviewer", "moved",
-        "curator", "curator-check", "stage-review")
+        "curator", "curator-check", "stage-review", "suite-speeder")
 OPTIONAL_FIELDS = ("started", "seconds", "beyond_pack", "test_runs", "output_tokens", "model_seconds", "feedback",
                    "routed", "session", "split", "origin")
 TAIL = 20  # output lines kept of a failing check, for the next try
@@ -193,13 +193,18 @@ class Gate:
         render_plan(self.plan_dir)
         return sha
 
-    def commit_tests(self, paths: list[str], trailers: list[str]) -> str:
-        """The new commit; Declined for no path or one that is neither a test file nor CONVENTIONS.md."""
+    def commit_tests(self, paths: list[str], trailers: list[str], *, parent: str | None = None) -> str:
+        """With parent, return a full commit ID without updating refs. Otherwise publish and return a short ID.
+        Raise Declined for empty paths or paths outside tests and CONVENTIONS.md."""
         other = [p for p in paths if not (is_test(p) or p == "CONVENTIONS.md")]
         if other or not paths:
             raise Declined(f"not a test file: {other[0]}" if other else "no test files to commit")
         phase = os.path.relpath(self.pdir, self.top)
-        return self.git.commit(paths, f"{os.path.basename(self.pdir)} tests\n\n" + "\n".join([f"Phase: {phase}", *trailers]))
+        message = f"{os.path.basename(self.pdir)} tests\n\n" + "\n".join([f"Phase: {phase}", *trailers])
+        if parent is None:
+            return self.git.commit(paths, message)
+        tree = working_tree(self.git, paths, base=parent)
+        return self.git.output("commit-tree", tree, "-p", parent, "-m", message).strip()
 
     def spend(self) -> float:
         """In dollars, of the premium calls only."""

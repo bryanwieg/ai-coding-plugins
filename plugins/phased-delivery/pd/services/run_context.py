@@ -12,7 +12,6 @@ from pd.effects.system import Git
 from pd.render.feed import feed_label
 from pd.rules.driver import build_order
 from pd.rules.gate import scope
-from pd.rules.review import suite_reused
 from pd.data.plan import STAGE_FILE, schema, stage_names
 from pd.services.gate import Gate, Refused
 from pd.services.models import MODELS_TABLE, Routing
@@ -23,6 +22,7 @@ from pd.services.tools import RunTools
 
 REVISERS = ("prepare", "revise")  # the kinds whose calls may edit the plan, its records and build.json apart
 REVISE_UNSPLIT = "revise-unsplit"  # settles the records of a revise call that may not split a stage
+SUITE_LIMIT = 240  # seconds
 
 
 class Halt(Exception):
@@ -283,52 +283,43 @@ def last_line(text: str) -> str:
     return lines[-1].strip() if lines else ""
 
 
-def suite_after_fixes(ctx, _args):
-    """{failed: the failed result, or None}; a passing run on HEAD is reused."""
-    if suite_reused(phase_record(ctx).get("suite", []), ctx.git.head()):
-        return {"failed": None}
-    say("suite: after fixes")
-    entry, lines = _run_suite(ctx, "fixes")
-    return {"failed": _suite_result(entry, lines) if entry["exit"] else None}
-
-
-def review_suite(ctx):
-    """A passing run on this commit is reused."""
-    entry = suite_reused(phase_record(ctx).get("suite", []), ctx.git.head())
-    if entry:
-        say("suite: reused")
-        return _suite_result(entry, [])
-    return _suite_result(*_run_suite(ctx, "review"))
-
-
 def suite_on_edits(ctx):
-    """Never reuses a pass; None when the suite passes."""
-    entry, lines = _run_suite(ctx, "edits")
-    return _suite_result(entry, lines) if entry["exit"] else None
+    """Return failure text or None. A timeout counts as failure even with exit 0."""
+    entry, lines = run_suite(ctx, "edits")
+    return suite_result(entry, lines) if entry["exit"] or entry.get("timed_out") else None
 
 
-def _run_suite(ctx, when):
+def run_suite(ctx, when: str, command: str | None = None) -> tuple[dict, list[str]]:
     """(the run's entry, the last 60 lines of its output). Adds the entry to phase.json's record."""
-    label = feed_label("suite")
-    print(f"{label} $ {ctx.settings['suite']}", file=sys.stderr, flush=True)
+    label, shell = feed_label("suite"), command or ctx.settings["suite"]
+    print(f"{label} $ {shell}", file=sys.stderr, flush=True)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
-    proc, lines = ctx.runner.spawn(["sh", "-c", ctx.settings["suite"]], ctx.top, None, None), []
-    for line in (x.rstrip("\r\n") for x in proc.lines(60.0) if x is not None):
+    proc, lines = ctx.runner.spawn(["sh", "-c", shell], ctx.top, None, None), []
+    for line in (x.rstrip("\r\n") for x in proc.lines(60.0, until=begun + SUITE_LIMIT) if x is not None):
         print(f"{label} {line}", file=sys.stderr, flush=True)
         lines = [*lines[-59:], line]
+    timed_out = proc.expired()
+    if timed_out:
+        proc.stop_group()
     code = proc.wait()
     print(f"{label} exit {code}", file=sys.stderr, flush=True)
     entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
-             "head": "" if when == "edits" else ctx.git.head(), "when": when}  # edits are no commit
+             "head": "" if when == "edits" else ctx.git.head(), "when": when,
+             **({"timed_out": True} if timed_out else {})}
     path = os.path.join(ctx.pdir, "phase.json")
     doc = load_json(path)
     save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
-    say("suite: " + ("passed" if not code else f"failed, exit {code}"))
+    outcome = "passed" if not code else f"failed, exit {code}"
+    say("suite: " + ("timed out" if timed_out else outcome))
     mark_left(ctx)  # what the suite wrote is no edit of the user's
     return entry, lines
 
 
-def _suite_result(entry, lines):
-    if not entry["exit"]:
+def suite_result(entry: dict, lines: list[str]) -> str:
+    if entry.get("timed_out"):
+        ended = f"timed out after {entry['seconds']}s"
+    elif entry["exit"]:
+        ended = f"failed, exit {entry['exit']}"
+    else:
         return f"Suite: passed in {entry['seconds']}s"
-    return "\n".join([f"Suite: failed, exit {entry['exit']}; the end of its output:", "", "```", *lines, "```"])
+    return "\n".join([f"Suite: {ended}; the end of its output:", "", "```", *lines, "```"])

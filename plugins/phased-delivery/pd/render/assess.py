@@ -209,14 +209,15 @@ def _token_lines(phases):
 
 def _failure_lines(phases):
     tried = _tries(phases)
-    suites = [(pid, s) for pid, s in _recorded(phases, "suite") if s["exit"] != 0]
+    suites = [(pid, s, "timed out" if s.get("timed_out") else f"exit {s['exit']}")
+              for pid, s in _recorded(phases, "suite") if s["exit"] != 0 or s.get("timed_out")]
     if not tried and not suites:
         return []
     counts = Counter(a["result"] for _, a in tried)
     lines = ["Attempts by result: " + (", ".join(f"{r} {n}" for r, n in sorted(counts.items())) or "none")]
     lines += [f"- {sid} revision {a['revision']} attempt {a['n']}{' fix' if a['fix'] else ''} ({_who(a)}): "
               f"{a['result']}: {a['why'] or 'unknown'}" for sid, a in tried if a["result"] != "accepted"]
-    return lines + [f"- suite of phase {pid} at {s['when']} ({s['started']}): exit {s['exit']}" for pid, s in suites]
+    return lines + [f"- suite of phase {pid} at {s['when']} ({s['started']}): {end}" for pid, s, end in suites]
 
 
 def _halts(phases):

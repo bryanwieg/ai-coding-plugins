@@ -33,17 +33,18 @@ class FakeProc(Proc):
         self.script = script
         self.stopped = False
 
-    def lines(self, tick: float):
+    def lines(self, tick: float, until: float | None = None):
         for item in self.script.lines:
             if self.stopped:
                 return
             if isinstance(item, str):
                 yield item
                 continue
+            self._expired = until is not None and self.clock.monotonic() + item > until
             for _ in range(math.ceil(item / tick)):
-                self.clock.advance(tick)
+                self.clock.advance(tick if until is None else min(tick, until - self.clock.monotonic()))
                 yield None
-                if self.stopped:
+                if self.stopped or self._expired and self.clock.monotonic() >= until:
                     return
 
     def stop_group(self) -> None:

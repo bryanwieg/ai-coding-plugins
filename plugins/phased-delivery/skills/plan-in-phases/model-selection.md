@@ -227,6 +227,7 @@ the matching need; no need is capped.
 - **`test-curator`**: the judging of a repository's existing tests: the cheapest
   standard row rated comprehension 2, context 2 and thinking 2 (step 2 medium),
   or the highest offered standard row when none meets those ratings.
+- **`suite-speeder`** selects the same row as `test-writer` for a suite speed-up.
 
 The driver's calls, flags, exit codes and caps are in "Route each stage" and "Limits" in
 [build-guide.md](../implement-in-phases/build-guide.md).

@@ -51,17 +51,18 @@ class _Judged(NamedTuple):
         return [t for t in self.tests if t["verdict"] == "remove"]
 
 
-def curate(top: str, named: list[str], offered: tuple[str, str]) -> Curation:
-    """Judge HEAD and apply removals to the working tree. offered holds the available file and models table paths.
-    Raise ValueError for an input path HEAD does not track. A Halt leaves the working tree as it was."""
+def curate(top: str, named: list[str], offered: tuple[str, str], *, phase: str | None = None) -> Curation:
+    """Judge committed tests and apply removals to the working tree. offered is the available-models file and model
+    table, in that order. Halt leaves the working tree unchanged."""
     records = os.path.realpath(tempfile.gettempdir())
     if os.path.commonpath([records, top]) == top:
         raise ValueError(f"the temporary folder {records} is inside {top}; set TMPDIR to a folder outside it")
     git = Git(top, Runner())
-    with git.worktree(git.head()) as where:
+    with git.worktree(git.head(), hooks=phase is None) as where:
         checkout = os.path.realpath(where)
         sources, unread = _sources(checkout, named)
         ctx = standalone_context(tempfile.mkdtemp(prefix="curate-tests-"), checkout, offered)
+        ctx.feed_phase = phase
         say(f"call records: {ctx.work}")
         files, unjudged = _judge(ctx, _batches(sources))
     kept = {t["test"] for t in itertools.chain.from_iterable(map(_kept, files))}
@@ -249,13 +250,13 @@ def _replace(top: str, file: _Judged, text: str | None) -> str | None:
         if text is None:
             os.remove(full)
             return None
-        _write_whole(full, text.encode())
+        replace_curated_file(full, text.encode())
     except OSError as error:
         return f"the file cannot be changed: {error}"
     return None
 
 
-def _write_whole(target: str, content: bytes) -> None:
+def replace_curated_file(target: str, content: bytes) -> None:
     """Replace target atomically and preserve its mode."""
     fd, temporary = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".curate-tests-")
     try:

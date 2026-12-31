@@ -37,7 +37,7 @@ PIN_KEYS = {"build": "stage_pairs", "review": "review_pair", "phase-review": "re
             "plan": "plan_pair", "outline": "outline_pair"}
 # the kinds whose calls end with a checked structured report
 SCHEMA_KINDS = frozenset({"build", "fix", "prepare", "revise", "conformance", "test-writer", "test-reviewer",
-                          "curator", "curator-check", "stage-review", "stage-repair"})
+                          "curator", "curator-check", "stage-review", "stage-repair", "suite-speeder"})
 REVIEWS = ("conformance", "test-reviewer", "curator-check", "stage-review")
 
 

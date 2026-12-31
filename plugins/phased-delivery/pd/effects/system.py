@@ -35,36 +35,55 @@ class Clock:
 class Proc:
     """A spawned process, in its own process group."""
 
+    _expired = False
+
     def __init__(self, popen: subprocess.Popen, clock: Clock):
         self.popen = popen
         self.clock = clock
 
-    def lines(self, tick: float) -> Iterator[str | None]:
-        """Each output line, or None after each TICK seconds of silence, until the process ends."""
+    def lines(self, tick: float, until: float | None = None) -> Iterator[str | None]:
+        """Yield None after tick seconds of silence. With a monotonic deadline, read open output even after the
+        process exits. If expired() is true afterward, call stop_group() before wait()."""
         fd = self.popen.stdout.fileno()
         rest = b""
         while True:
-            if select.select([fd], [], [], tick)[0]:
+            if self._due(until) and (self.popen.poll() is None or not _hung_up(fd)):
+                self._expired = True
+                break
+            if select.select([fd], [], [], self._wait_for(tick, until))[0]:
                 chunk = os.read(fd, 65536)
                 if not chunk:
                     break
                 *whole, rest = (rest + chunk).split(b"\n")
                 yield from (line.decode(errors="replace") + "\n" for line in whole)
-            elif self.popen.poll() is not None:
+            elif until is None and self.popen.poll() is not None:
                 break
             else:
                 yield None
         if rest:
             yield rest.decode(errors="replace")
-        yield from self._ending(tick)
+        if not self._expired:
+            yield from self._ending(tick, until)
 
-    def _ending(self, tick: float) -> Iterator[None]:
-        """None per TICK while the process, its output closed, has not ended."""
+    def expired(self) -> bool:
+        """Whether lines() stopped at the deadline while the process or an output writer was still active."""
+        return self._expired
+
+    def _due(self, until: float | None) -> bool:
+        return until is not None and self.clock.monotonic() >= until
+
+    def _wait_for(self, tick: float, until: float | None) -> float:
+        return tick if until is None else max(0.0, min(tick, until - self.clock.monotonic()))
+
+    def _ending(self, tick: float, until: float | None) -> Iterator[None]:
         while True:
             try:
-                self.popen.wait(timeout=tick)
+                self.popen.wait(timeout=self._wait_for(tick, until))
                 return
             except subprocess.TimeoutExpired:
+                if self._due(until):
+                    self._expired = True
+                    return
                 yield None
 
     def stop_group(self) -> None:
@@ -79,6 +98,13 @@ class Proc:
 
     def wait(self) -> int:
         return self.popen.wait()
+
+
+def _hung_up(fd: int) -> bool:
+    """All pipe writers have closed their ends. Unread output can remain."""
+    watch = select.poll()
+    watch.register(fd, select.POLLIN)
+    return any(event & select.POLLHUP for _, event in watch.poll(0))
 
 
 def _signal_group(group: int, sig: int) -> None:
@@ -124,9 +150,9 @@ class Git:
         self.top = os.path.abspath(top)
         self.runner = runner
 
-    def output(self, *args: str, stdin: str | None = None) -> str:
+    def output(self, *args: str, stdin: str | None = None, env: dict | None = None) -> str:
         """A failure raises RuntimeError naming the command and git's message."""
-        r = self.runner.run(["git", "-C", self.top, *args], self.top, stdin=stdin)
+        r = self.runner.run(["git", "-C", self.top, *args], self.top, env=env, stdin=stdin)
         if r.code:
             raise RuntimeError(f"git {' '.join(args)}: {(r.err + r.out).strip()}")
         return r.out
@@ -229,15 +255,14 @@ class Git:
         return where != top and os.path.commonpath([top, where]) == top
 
     def clear(self, path: str) -> None:
-        """Remove a path, a link not followed: a registered worktree through git, so that git forgets it, then any
-        leftover."""
+        """Unregister worktrees before deletion. Symlinks are removed without following them."""
         full = os.path.join(self.top, path)
         if os.path.isdir(full) and not os.path.islink(full):
             self.runner.run(["git", "-C", self.top, "worktree", "remove", "--force", "--", path], self.top)  # fails on a plain folder
-        if os.path.islink(full) or os.path.isfile(full):
-            os.remove(full)
+            if os.path.lexists(full):
+                shutil.rmtree(full)
         elif os.path.lexists(full):
-            shutil.rmtree(full)
+            os.remove(full)
 
     def restore(self, paths: list[str]) -> list[str]:
         """Put paths back as HEAD has them: a path HEAD lacks, a folder or worktree too, is unstaged and removed; the
@@ -255,14 +280,15 @@ class Git:
         return failures
 
     @contextmanager
-    def worktree(self, commit: str) -> Iterator[str]:
-        """A detached worktree of commit in a new folder under the git common dir, removed on leaving."""
+    def worktree(self, commit: str, *, hooks: bool = True) -> Iterator[str]:
+        """Yield a detached checkout path that is removed on exit."""
         # not /tmp, which may forbid running programs, nor the working tree, where it would show as a change
         self.output("worktree", "prune")  # an interrupted run's leftover would block the add
+        config = () if hooks else ("-c", f"core.hooksPath={os.devnull}")
         with tempfile.TemporaryDirectory(prefix="pd-wt-", dir=self.common_dir()) as where:
             remove = ("worktree", "remove", "--force", "--force", where)  # twice: an interrupted add leaves it locked
             try:
-                self.output("worktree", "add", "-q", "--detach", where, commit)
+                self.output(*config, "worktree", "add", "-q", "--detach", where, commit)
                 yield where
             except BaseException:
                 # unchecked, as it fails when add registered nothing and would hide the error
@@ -276,11 +302,11 @@ class Git:
             # made from HEAD's tree, so that paths staged by someone else stay out of it
             self.output("update-ref", "HEAD", self.output("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", message).strip())
             return self.output("rev-parse", "--short", "HEAD").strip()
-        # a deletion is left to commit's pathspec: git add fails on one already staged (git rm)
+        # A deletion is left to commit's pathspec because git add fails after git rm.
         present = [p for p in paths if os.path.lexists(os.path.join(self.top, p))]
         if present:
-            self.output("add", "-A", "--", *present)
-        self.output("commit", "-q", "-m", message, "--", *paths)
+            self.output("--literal-pathspecs", "add", "-A", "--", *present)
+        self.output("--literal-pathspecs", "commit", "-q", "-m", message, "--", *paths)
         return self.output("rev-parse", "--short", "HEAD").strip()
 
 

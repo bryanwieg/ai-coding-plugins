@@ -101,8 +101,8 @@ def still_measured(found: dict, shown: set) -> set:
 
 
 def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[str], plan_rel: str) -> list[FixStep]:
-    """Plan gaps take priority. Carried findings get their own steps so a failure can settle them independently.
-    measured_now is None when no remeasurement ran."""
+    """Repair bugs exposed by new tests before the suite judges other fixes. Separate carried findings so failures
+    can be handled independently. Pass measured_now=None when remeasurement did not run."""
     to_fix = {k: f for k, f in found.items() if f["action"] in ("remove", "fix") and f["stage"] in stages
               or "carried_id" in f and f["action"] in ("remove", "fix", "plan-gap")}
     stale = [k for k in measured(to_fix) if measured_now is not None and k not in measured_now]
@@ -126,7 +126,8 @@ def fix_plan(found: dict, stages: dict, measured_now: set | None, planned: set[s
                    key=lambda s: (s.action != "plan-gap", order.index(reported[s.keys[0]]), STEP_RANK.index(s.action)))
     revised = [FixStep(reported[together[0]], together, "revise")] if together else []
     apart = itertools.chain.from_iterable(_apart(s, found) for s in steps)
-    return [*apart, *revised, *(FixStep(reported[k], [k], "revise") for k in alone)]
+    planned_steps = [*apart, *revised, *(FixStep(reported[k], [k], "revise") for k in alone)]
+    return sorted(planned_steps, key=lambda s: (s.action != "plan-gap", all(k[0] != "tests" for k in s.keys)))
 
 
 def _apart(step, found):
@@ -291,6 +292,6 @@ def reviser_answer(report: dict) -> tuple[str | None, str]:
 
 
 def suite_reused(ran: list, head: str) -> dict | None:
-    """phase.json's last suite entry, of RAN, when it passed on HEAD: the review reuses it instead of running the
-    suite."""
-    return ran[-1] if ran and not ran[-1]["exit"] and ran[-1]["head"] == head else None
+    """A timed-out run can exit 0 and is never reusable."""
+    passed = ran and not ran[-1]["exit"] and not ran[-1].get("timed_out")
+    return ran[-1] if passed and ran[-1]["head"] == head else None

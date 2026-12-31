@@ -3,10 +3,11 @@ from typing import NamedTuple
 
 from pd.data.plan import is_outline
 from pd.data.records import in_review_rebuild, rebuild_failure, stage_status
+from pd.rules import halts
 from pd.rules.gate import FAILED, TRIES
 
 KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "fix", "revise", "tests", "curate",
-         "finish", "halt", "stage-review", "recover-rebuild")
+         "finish", "halt", "stage-review", "recover-rebuild", "suite")
 
 
 class State(NamedTuple):
@@ -31,76 +32,6 @@ class Action(NamedTuple):
     args: dict
 
 
-# What the session does about each halt before rerunning the driver: "reason: text", an entry per paragraph.
-_NEXT_TEXT = """
-revise-failed: Read the detail (the reviser's report and plan-check.py's errors, or build-check.py start's
-  refusal), correct the stage files by revising.md or clean the working tree, then rerun.
-
-escalated: The reviser says the problem is above this phase: settle it with the user in the spec, the design or
-  the plan, revise the stage files to match, then rerun.
-
-revise-capped: The stage was revised twice for failures in this run, or the reviser found nothing to change
-  after a used-up ladder: go through its attempts and its brief with the user, revise the brief and raise its
-  revision, then rerun.
-
-builder-stopped: Read the builder's report: correct the brief it could not build and raise its revision, then
-  rerun.
-
-brief-changed: A brief changed without a higher revision: raise the stage's revision or restore the brief, then
-  rerun.
-
-record-changed: A model call changed a record, which only the scripts write; the driver has already restored it.
-  Check that step's directions, named in the detail, with the user, then rerun.
-
-models-stale: Rerun select-models.py on models-available.json as model-selection.md says, then rerun.
-
-session-only: Build, record and commit the stage in the session before rerunning: a rerun restores uncommitted
-  stage files.
-
-build-error: The build failed for a reason that is not the model's (sign-in, service): clear the cause in the
-  detail, then rerun. When the detail names paths to restore, first recover them from the kept backup folder it
-  names.
-
-stalled: A model call was stopped as stalled and its edits were undone: read the stall.md named in the detail
-  first, then act on its What to check section, then rerun.
-
-review-capped: The review call stopped at its cost cap, so there is no usable review file for that pass: tell
-  the user, and rerun when they agree; the review runs again.
-
-review-invalid: Delete any saved review file named as invalid in the detail, then rerun. The driver discards
-  rejected phase review replies from the active review path and keeps them in their call folders.
-
-plan-gap: A review finding is a gap in the plan: revise the stage files by revising.md to cover it, then rerun.
-
-question: A review finding is a question: answer it with the user, revise the plan by revising.md if the answer
-  needs it, then rerun; the driver marks the finding answered.
-
-fix-failed: The fix for a review finding failed: revise the stage's brief and raise its revision so the driver
-  rebuilds it, or settle the finding with the user, then rerun.
-
-practice-unresolved: A stage's measured findings, named in the detail, were not resolved by its builds and
-  revisions: revise the whole plan once by revising.md for them, then rerun; if it halts so again, stop: the
-  user reviews the run and the skill. A review fix whose fixer named a decision of its phase does not halt so when
-  the reviser confirms that decision and changes nothing: its findings are noted.
-
-suite-failed: build.json's suite still fails after the review's fixes: revise the brief of the stage at fault
-  and raise its revision, or with the user commit a repair or set suite to '', then rerun.
-
-brief-failed: A stage's brief did not pass plan-check in three tries: read the problems in the detail, settle their
-  cause with the user in the spec, the design or the stage's outline, then rerun; the brief is written again.
-
-brief-questions: A brief call asked the questions in questions.json: answer them with the user, put the answers in
-  the spec, the design or the stage's outline, then rerun; the brief is written again.
-
-dependency: A stage the detail names builds on, or is ordered after, a stage that is not committed: build and
-  commit that stage first, or correct the builds_on or order by revising.md, then rerun.
-
-no-tool: Both tools are unavailable and neither has a return time. Apply a fix named in the detail, then rerun.
-
-curate-failed: The curator's edits were undone: settle the cause in the detail, then rerun to call it again.
-"""
-NEXT = {k: " ".join(v.split()) for k, v in (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))}
-
 PASSES = ("conformance", "tests")  # Phase review records still use the conformance key.
 TEST_STEPS = ("write", "review", "run")  # the steps of a `tests` action in the order taken
 BRIEF_TRIES = 3  # tries of one brief in a run
@@ -111,7 +42,8 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
                    "outside the stage's files.")
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
-_STEP = {**dict.fromkeys(("build", "gate", "commit", "stage-review", "recover-rebuild"), "build"), "brief": "prepare",
+_STEP = {**dict.fromkeys(("build", "gate", "commit", "stage-review", "recover-rebuild", "suite"), "build"),
+         "brief": "prepare",
          **{k: k for k in ("prepare", "tests", "review", "fix", "curate", "finish")}}
 
 
@@ -165,7 +97,7 @@ def practice_line(f: dict) -> str:
 
 
 def _halt(reason, detail, step, stage=None):
-    return Action("halt", stage, {"reason": reason, "detail": detail, "step": step, "next": NEXT[reason]})
+    return Action("halt", stage, {"reason": reason, "detail": detail, "step": step, "next": halts.NEXT[reason]})
 
 
 def _halt_from(last):
@@ -282,6 +214,9 @@ def _stages(state, run, **extra):
     chosen = _build(state, sid, run) if sid else _tests_then_review(state, run)
     if held and chosen.kind == "halt":
         return Action("stage-review", held, {"op": "restore", "run": run})
+    untried = not any(s["record"].get("attempts") for s in state.stages.values())
+    if chosen.kind == "build" and state.settings["suite"] and untried and not run.get("suite_started"):
+        chosen = Action("suite", None, {"step": "start", "run": {**run, "suite_started": True}})
     return Action(chosen.kind, chosen.stage, {**chosen.args, **extra})
 
 
@@ -438,7 +373,19 @@ def _with_run(action, run):
 
 
 def _after_stage_review(state, last, run):
-    return Action("commit", last["stage"], {"run": run}) if last["verdict"] == "commit" else _stages(state, run)
+    if last["verdict"] != "commit":
+        return _stages(state, run)
+    if state.settings["suite"] and state.phase["record"].get("review_restarts"):
+        return Action("suite", last["stage"], {"step": "rebuild", "run": run})
+    return Action("commit", last["stage"], {"run": run})
+
+
+def _after_suite(state, last, run):
+    if last["step"] == "start":  # A failing start run does not block the first build.
+        return _stages(state, run, clean=True)
+    if not last["failed"]:
+        return Action("commit", last["stage"], {"run": run})
+    return Action("gate", last["stage"], {"op": "reject", "why": last["failed"], "then": None, "run": run})
 
 
 def _after_commit(state, last, run):
@@ -483,4 +430,4 @@ def _after_finish(_state, last, run):
 _AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
           "tests": _after_tests, "curate": _after_curate, "finish": _after_finish,
-          "stage-review": _after_stage_review, "recover-rebuild": _after_commit}
+          "stage-review": _after_stage_review, "recover-rebuild": _after_commit, "suite": _after_suite}

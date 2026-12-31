@@ -9,8 +9,7 @@ from pd.rules.split import run_tool
 
 
 def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats: str | None) -> list[str]:
-    """The report after its Phase line: found holds the review finding of each entry of rec's findings, in order; stats
-    stage-stats.sh's report, None when halted."""
+    """Pass found in the same order as the recorded findings."""
     # commit also marks the same fix's earlier failed attempts, whose edits were undone
     fixed = itertools.chain.from_iterable(_tests_outside(sid, x) for sid, x in _attempts(stages)
                                           if x["result"] == "accepted" and x.get("commit"))
@@ -19,7 +18,8 @@ def report(stages: dict, rec: dict, found: list[dict], halt: dict | None, stats:
             or "skipped (nothing unresolved)")
     return ["Stages:", *bullets(stages.items(), lambda x: f"{x[0]}: {stage_status(x[1])}"),
             "Review findings:", *bullets(zip(rec.get("findings", []), found), lambda x: describe(x[1], x[0]["status"])),
-            "Fix test files:", *bullets(fixed, str), *outcome_lines(rec), *curator_lines(rec), *halt_lines(halt),
+            "Fix test files:", *bullets(fixed, str), *outcome_lines(rec), *curator_lines(rec),
+            *_speed_up_lines(rec), *halt_lines(halt),
             f"Prepare: {prep}", builds_line(stages), calls_line(called), time_line(rec, stages),
             reads_line(rec, stages), *([] if stats is None else ["", stats])]
 
@@ -62,6 +62,21 @@ def curator_lines(rec: dict) -> list[str]:
             "Curator approvals:", *bullets(done["approvals"], "{kind} {path}: {why}".format_map),
             "Curator suggestions:", *bullets(done["suggestions"], (
                 "{kind} at {file}:{line}: {change} (saves {comment_lines} comment lines)").format_map)]
+
+
+def _speed_up_lines(rec):
+    entries = rec.get("speed_ups", [])
+    lines = ["Suite speed-ups:"] if entries else []
+    for entry in entries:
+        why = f" ({entry['why']})" if entry["why"] is not None else ""
+        lines.extend([f"- {entry['result']}{why}",
+                      f"  Options: {', '.join(entry['options']) or 'none'}",
+                      f"  Removed tests: {', '.join(entry['removed']) or 'none'}",
+                      "  Unapplied changes:"])
+        lines.extend(f"    {line}" for line in bullets(entry["unapplied"], "{change}: {why}".format_map))
+        if entry["folder"] is not None:
+            lines.append(f"  Curator records: `{entry['folder']}`. The curator's cost is not in the phase's totals.")
+    return lines
 
 
 def _check_used(done, path):

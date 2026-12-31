@@ -3,13 +3,13 @@ import math
 from pd.rules.tiers import PASS_NEEDS, highest, week_left
 
 ROLES = ("build", "fix", "review", "phase-review", "top", "pass", "prepare", "brief", "revise", "plan", "outline",
-         "test-writer", "test-reviewer", "curator", "curator-check", "test-curator")
+         "test-writer", "test-reviewer", "curator", "curator-check", "test-curator", "suite-speeder")
 ROUTED_AS = {"fix": "build"}
 NEEDS_ROLES = ("build", "phase-review", "prepare", "brief", "revise", "plan", "outline")
 NO_NEEDS = {"comprehension": 0, "context": 0, "thinking": 0}
 CAP_TOKENS = {"pass": 400000, "review": 1000000, "phase-review": 1000000, "top": 1000000, "plan": 1000000,
               "outline": 1000000, "test-writer": 1000000, "test-reviewer": 1000000, "curator": 1000000, "curator-check": 1000000,
-              "test-curator": 1000000}
+              "test-curator": 1000000, "suite-speeder": 1000000}
 BUILD_CAP = (150000, 1500000)
 TOKENS_PER_PROMPT = 15  # 95th percentile of build tokens per prompt token and change size was 12.9
 MIN_CAP_USD = 0.25

@@ -218,7 +218,7 @@ def curator(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> 
 ROLE_RULES = {"build": build, "pass": passed, "review": review, "phase-review": phase_review, "top": top, "prepare": prepare, "brief": brief,
               "revise": revise, "plan": plan, "outline": outline, "test-writer": test_writer,
               "test-reviewer": test_reviewer, "curator": curator, "curator-check": curator,
-              "test-curator": test_reviewer}
+              "test-curator": test_reviewer, "suite-speeder": test_writer}
 
 
 def choose(rows: list[dict], role: str, needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:

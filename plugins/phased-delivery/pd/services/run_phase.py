@@ -30,8 +30,8 @@ from pd.services.run_context import (Halt, changed, claim, gated, last_line, mar
                                      plan_check, read_stages, restore, say, utc)
 from pd.services.stage_review import review_stage
 from pd.services.stats import work_report
+from pd.services.suite import suite_step
 
-# a module import: planner_call imports this module's load_json, so a name import here would be circular
 from pd.services import planner_call as planner
 
 LOCKED = ("revision", "title", "kind", "order", "files", "provides", "uses")  # the outline fields a brief keeps
@@ -442,6 +442,8 @@ def _gate(ctx, action):
                 gated("reject", ctx.gate.reject, sid, args["why"])
         say(f"stage {sid}: rejected after its checks passed: {args['why']}")
         res = args["run"].get("try")  # none after a restore, which calls no model
+        if res:
+            keep_handoff(ctx, res, True)
         return {"run": _with_patch(ctx, args["run"], sid, res) if res else args["run"]}
     res = args["call"]
     logged = record_charged(ctx, sid, res["pair"], res, res["flags"])
@@ -492,4 +494,5 @@ def _save_halt(ctx, halt, render=True):
 
 
 STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,
-         "tests": test_step, "curate": curate_step, "stage-review": _stage_review, "recover-rebuild": recover_rebuild}
+         "tests": test_step, "curate": curate_step, "stage-review": _stage_review, "recover-rebuild": recover_rebuild,
+         "suite": suite_step}

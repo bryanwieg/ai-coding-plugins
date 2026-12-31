@@ -6,6 +6,10 @@ def report_text(kind: str, report: dict) -> str:
     body = [*_reason(report.get("reason")), *_files(report.get("files")), *_done_when(report.get("done_when")),
             *_verified(report.get("verified")), *_findings(report.get("findings")),
             *(_verdicts(report) if kind == "test-reviewer" else _written(report)), *_list("Deviations", report.get("deviations")), *_list("Handoff", report.get("handoff"))]
+    if kind == "suite-speeder":
+        labels = {"workers": "Worker count", "dist": "Distribution mode"}
+        body += _bullets("Requested options", [f"{label}: `{report[key]}`" for key, label in labels.items()
+                                               if report[key] is not None])
     process = report.get("process")
     return "\n\n".join([f"# {kind} report", *head, *body, *([f"## Process\n\n{process}"] if process else [])]) + "\n"
 

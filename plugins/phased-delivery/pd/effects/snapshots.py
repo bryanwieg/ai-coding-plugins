@@ -3,6 +3,7 @@ import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from pd.effects.system import Completed, Git, Runner
 
@@ -16,12 +17,13 @@ class _IndexRunner(Runner):
     def run(self, cmd: list[str], cwd: str, env: dict | None = None, stdin: str | None = None,
             timeout: float | None = None) -> Completed:
         own = {**(os.environ if env is None else env), "GIT_INDEX_FILE": self.index}
-        return self.runner.run(cmd, cwd, own, stdin, timeout)
+        quiet = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *cmd[1:]]
+        return self.runner.run(quiet, cwd, own, stdin, timeout)
 
 
-def working_tree(git: Git, paths: list[str] | None = None) -> str:
-    """Id of HEAD's tree with paths, None for all changed, as the files stand; index, files and refs stay unchanged.
-    Raises RuntimeError on failure."""
+def working_tree(git: Git, paths: list[str] | None = None, *, base: str | None = None) -> str:
+    """Tree ID without changes to the index, files or refs. Changes are selected against HEAD when paths is None,
+    even with a different base. Raises RuntimeError on failure."""
     try:
         with tempfile.TemporaryDirectory(prefix="pd-index-", dir=git.common_dir()) as tmp:
             own = Git(git.top, _IndexRunner(git.runner, os.path.join(tmp, "index")))
@@ -30,7 +32,10 @@ def working_tree(git: Git, paths: list[str] | None = None) -> str:
                     # git status refreshes the index it reads, so it gets a copy
                     shutil.copyfile(git.index_file(), os.path.join(tmp, "index"))
                 paths = own.changed_paths()
-            own.output("read-tree", "HEAD" if git.head_state()[1] else "--empty")
+            if base is None:
+                own.output("read-tree", "HEAD" if git.head_state()[1] else "--empty")
+            else:
+                own.output("read-tree", "--", base)
             _stage(own, paths)
             return own.output("write-tree").strip()
     except (OSError, ValueError) as error:
@@ -55,6 +60,23 @@ def _on_disk(top: str, path: str) -> bool:
     folder = os.path.dirname(os.path.join(top, path))
     straight = os.path.normpath(os.path.join(os.path.realpath(top), os.path.dirname(path)))
     return os.path.lexists(os.path.join(top, path)) and os.path.realpath(folder) == straight
+
+
+@contextmanager
+def pending_worktree(git: Git) -> Iterator[str]:
+    env = {**os.environ, "GIT_AUTHOR_NAME": "Phased Delivery", "GIT_AUTHOR_EMAIL": "phased-delivery@example.invalid",
+           "GIT_COMMITTER_NAME": "Phased Delivery", "GIT_COMMITTER_EMAIL": "phased-delivery@example.invalid"}
+    tree = working_tree(git)
+    commit = git.output("commit-tree", tree, "-p", git.head(), "-m", "Pending files", env=env).strip()
+    with git.worktree(commit, hooks=False) as where:
+        checkout = Git(where, git.runner)
+        if checkout.output("config", "--default", "false", "--bool", "--get", "core.sparseCheckout").strip() == "true":
+            # Nested worktrees inherit these patterns even when sparse checkout is forced by command config.
+            patterns = checkout.output("rev-parse", "--git-path", "info/sparse-checkout").rstrip("\n")
+            Path(where, patterns).unlink(missing_ok=True)
+            checkout.output("read-tree", "--empty")
+            checkout.output("read-tree", "--reset", "-u", "--no-sparse-checkout", "--no-recurse-submodules", commit)
+        yield where
 
 
 @contextmanager

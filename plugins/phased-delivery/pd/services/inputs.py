@@ -2,7 +2,7 @@ import glob
 import itertools
 import os
 
-from pd.data.files import load_json
+from pd.data.files import load_json, save_json
 from pd.data.plan import is_test, read_plan
 from pd.render import inputs as render
 from pd.rules.case_limit import phase_limit
@@ -10,6 +10,7 @@ from pd.rules.gate import outside_folder, scope
 from pd.rules.phase_tests import stage_tests
 from pd.rules.review import carried_findings
 from pd.services.branch_cases import phase_charges
+from pd.services.case_count import matches_removal
 from pd.services.load import by_driver, concerns
 from pd.services.run_context import gated, phase_number, phase_record, plan_rel, read_stages, say
 from pd.services.sources import imported
@@ -268,9 +269,9 @@ def _test_reviewer(ctx, sid, extra):
     pj = load_json(os.path.join(ctx.pdir, "phase.json"))
     rec = pj["record"]
     writer = rec["tests"]["writer"]
-    report = os.path.join(ctx.plan_dir, writer["folder"], "report.json")
+    report, contents = _reviewer_report(ctx, writer, rec)
     tests_patch, created = _tests_patch(ctx, writer["commit"])
-    new = [t["test"] for t in load_json(report)["tests"]]
+    new = [t["test"] for t in contents["tests"]]
     existing = [hit for hit in _existing_tests(ctx, rec["start_commit"]) if hit[0] not in created]
     return _items(
         _outcomes(ctx),
@@ -282,6 +283,28 @@ def _test_reviewer(ctx, sid, extra):
         ("new tests", "the writer report's tests", render.nested("New tests", new, "`{}`".format)),
         ("existing tests", "tracked test files importing changed code",
          render.nested("Existing tests", existing, render.importer_line))), []
+
+
+def accepted_removals(record: dict) -> list[str]:
+    return list(itertools.chain.from_iterable(entry["removed"] for entry in record.get("speed_ups", [])
+                                              if entry["result"] == "accepted"))
+
+
+def writer_report(ctx, writer):
+    path = os.path.join(ctx.plan_dir, writer["folder"], "report.json")
+    return path, load_json(path)
+
+
+def _reviewer_report(ctx, writer, record):
+    path, report = writer_report(ctx, writer)
+    removed = accepted_removals(record)
+    filtered = dict(report)
+    for field in report.keys() & {"tests", "failing"}:
+        filtered[field] = [entry for entry in report[field] if not matches_removal(entry["test"], removed)]
+    if filtered != report:
+        path = os.path.join(ctx.work, "test-review-writer-report.json")
+        save_json(path, filtered)
+    return path, filtered
 
 
 def _phase_patch(ctx, rec):
@@ -324,6 +347,14 @@ def _curator_check(ctx, sid, paths):
                   ("paths", "driver", render.nested("Paths", paths, str))), []
 
 
+def _suite_speeder(ctx, sid, extra):
+    del sid, extra
+    suite = ctx.settings["suite"]
+    command = ctx.settings.get("test_command") or "none"
+    return _items(("suite command", "build.json suite", [f"- Suite command: {suite}"]),
+                  ("test command", "build.json test_command", [f"- Test command: {command}"])), []
+
+
 def _saved(ctx, name, text):
     path = os.path.join(ctx.work, name)
     with open(path, "w") as f:
@@ -333,4 +364,5 @@ def _saved(ctx, name, text):
 
 _KINDS = {"build": _build, "fix": _fix, "prepare": _revise, "revise": _revise, "test-writer": _test_writer,
           "test-reviewer": _test_reviewer, "curator": _curator, "curator-check": _curator_check,
-          "conformance": _review, "stage-review": _stage_review, "stage-repair": _stage_repair}
+          "conformance": _review, "stage-review": _stage_review, "stage-repair": _stage_repair,
+          "suite-speeder": _suite_speeder}

@@ -99,8 +99,7 @@ seen yet.
 - The gate runs only the stage's checks, which run existing tests of the
   code the stage changes; run those, not the whole suite. As your last step, after your last edit,
   run the check command from your inputs (`build-check.py checks`); the gate
-  reuses that run when nothing changed after it. The driver runs the whole
-  suite once at the phase end, before the review.
+  reuses that run when nothing changed after it. The driver runs the whole suite separately.
 - Check an edit with `git diff` of the file you changed, not by reading
   the range again.
 - Follow the project's rules for testing, size limits and what may be run.

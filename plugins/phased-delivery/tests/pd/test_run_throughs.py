@@ -15,6 +15,7 @@ import pytest
 from conftest import GIT_ENV, fake_env, refused_for_usage
 from pd.cli import plan_check, run_phase, select_models
 from pd.effects.system import Clock
+from pd.services import run_context
 from test_gate import strict_problems
 
 PLUGIN = Path(__file__).resolve().parents[2]
@@ -503,3 +504,26 @@ def test_a_capped_stage_review_is_resumed_once_and_a_second_cap_halts(tmp_path):
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("review-capped", "01.2")
     assert git(repo, "ls-tree", "-r", "--name-only", "HEAD", "src").split() == ["src/base.txt", "src/one.txt"]
+
+
+def test_a_review_fix_is_committed_only_once_the_suite_passes_on_its_edits(tmp_path):
+    repo = make_repo(tmp_path, more={"build.json": {**BUILD, "suite": "! grep -q bad src/one.txt"}})
+    fixes = [{"files": {"src/one.txt": text}, "structured": build_report("src/one.txt")} for text in ("bad\n", "good\n")]
+    drive(repo, [*HAPPY[:5], review_step(findings=[CONFORMANCE]), *fixes])
+    assert git(repo, "show", "HEAD:src/one.txt") == "good\n"
+    assert [x["result"] for x in read(repo, "01.1.json")["record"]["attempts"]] == ["accepted", "rejected", "accepted"]
+
+
+def test_a_suite_over_its_limit_on_the_writers_tests_leaves_them_uncommitted_and_halts(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_context, "SUITE_LIMIT", 2)
+    outcomes = [{**x, "phase": "01"} for x in PLAN["outcomes"]]
+    suite = "test ! -e tests/test_new.py || sleep 600"
+    repo = make_repo(tmp_path, plan={**PLAN, "outcomes": outcomes}, more={"build.json": {**BUILD, "suite": suite}})
+    part = {"asserts": ["assert 1 + 1 == 2"], "decides": "src/one.txt:1", "line": "one", "reader": "user",
+            "change": "one to two", "failed": "assert 1 + 1 == 2"}
+    report = {"tests": [{"test": "tests/test_new.py::test_new", "outcomes": ["O1"], "entry": "e", "parts": [part]}],
+              "covered": [], "skipped": [], "failing": [], "conventions": [], "process": None}
+    writer = {"files": {"tests/test_new.py": "def test_new():\n    assert 1 + 1 == 2\n"}, "structured": report}
+    halted = drive(repo, [*HAPPY[:5], writer])
+    assert halt(repo)[0] == "suite-slow", halted.stdout + halted.stderr
+    assert git(repo, "status", "--porcelain", "--untracked-files=all", "tests") == "?? tests/test_new.py\n"

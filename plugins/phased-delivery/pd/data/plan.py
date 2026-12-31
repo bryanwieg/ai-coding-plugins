@@ -19,7 +19,7 @@ ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answer
 # the optional parts only a revise after a review (draft) or a reviewer check (review) fills
 OPTIONAL = {"draft": "finding_answers", "review": "verdicts"}
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer",
-                "curator", "curator-check", "test-curator", "stage-review", "stage-repair")
+                "curator", "curator-check", "test-curator", "stage-review", "stage-repair", "suite-speeder")
 OUTLINE_BRIEF = OUTLINE + ["kind", "load", "answers", "tests"]
 STAGE_FILE = re.compile(r"\d\d\.\d+\.json")
 TEST = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*$|_test\.\w+$|\.test\.\w+$|(^|/)conftest\.py$")
@@ -234,9 +234,10 @@ def _problem(file, where, kind, msg):
 
 
 def _schema_errors(data, schema):
-    # records written by older builds keep fields the schema has since dropped; plan-check accepts them too
+    # Allow retired record fields for compatibility with older builds.
     return [(where, msg) for where, msg in files.validate(data, schema)
-            if not (where.startswith("/record") and msg.startswith("unknown field "))]
+            if not (where.startswith("/record") and not where.startswith("/record/speed_ups/")
+                    and msg.startswith("unknown field "))]
 
 
 def _read_valid(path, name):
