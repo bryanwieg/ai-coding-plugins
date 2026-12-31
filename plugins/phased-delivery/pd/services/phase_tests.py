@@ -137,7 +137,7 @@ def _amend(ctx, writer, verdicts, pair, curated):
         writer.update({key: _total([writer, resumed], key) for key in ("tokens", "cost", "seconds")})
         writer["calls"] = writer.get("calls", 1) + 1
     cut = resumed["rejected"] if resumed else ""
-    _kept(ctx, resumed["pair"] if resumed and not cut else pair, "")
+    _kept(ctx, resumed["pair"] if resumed and not cut else pair, "", "revised after their review")
     return cut
 
 
@@ -254,7 +254,7 @@ def _write(ctx):
     failed = f"the report fails its check again: {'; '.join(still)}" if still else ""
     rejected = tried[-1]["rejected"] or failed
     written = [] if rejected else ctx.gate.added_tests(phase_record(ctx)["preexisting"])
-    kept = {"written": len(written), "rejected": rejected, "commit": _kept(ctx, pair, rejected),
+    kept = {"written": len(written), "rejected": rejected, "commit": _kept(ctx, pair, rejected, "written"),
             "folder": os.path.relpath(tried[-1]["folder"], ctx.plan_dir)}
     return _record(tried, pair, kept)
 
@@ -320,7 +320,7 @@ def _defined_since(ctx, base, tree):
     return added_tests({p: (ctx.git.show(base, p) or "", ctx.git.show(tree, p) or "") for p in paths})
 
 
-def _kept(ctx, pair, rejected):
+def _kept(ctx, pair, rejected, what):
     """Return the commit or None. Restore the edits if the call was rejected."""
     if rejected:
         say(f"tests: the writer's call is undone: {rejected}")
@@ -338,7 +338,7 @@ def _kept(ctx, pair, rejected):
     if not paths:
         return None
     trailers = [f"Model: {pair['model']}", f"Effort: {pair['effort']}"]
-    return gated("commit tests", ctx.gate.commit_tests, paths, trailers)
+    return gated("commit tests", ctx.gate.commit_tests, paths, trailers, what)
 
 
 def _record(tried, pair, kept):

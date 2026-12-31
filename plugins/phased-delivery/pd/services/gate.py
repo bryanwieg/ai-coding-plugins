@@ -194,14 +194,15 @@ class Gate:
         render_plan(self.plan_dir)
         return sha
 
-    def commit_tests(self, paths: list[str], trailers: list[str], *, parent: str | None = None) -> str:
-        """With parent, return a full commit ID without updating refs. Otherwise publish and return a short ID.
+    def commit_tests(self, paths: list[str], trailers: list[str], what: str, *, parent: str | None = None) -> str:
+        """what ends the subject: what was done to the tests. With parent, return a full commit ID without updating
+        refs. Otherwise publish and return a short ID.
         Raise Declined for empty paths or paths outside tests and CONVENTIONS.md."""
         other = [p for p in paths if not (is_test(p) or p == "CONVENTIONS.md")]
         if other or not paths:
             raise Declined(f"not a test file: {other[0]}" if other else "no test files to commit")
         phase = os.path.relpath(self.pdir, self.top)
-        message = f"{os.path.basename(self.pdir)} tests\n\n" + "\n".join([f"Phase: {phase}", *trailers])
+        message = f"{os.path.basename(self.pdir)} tests: {what}\n\n" + "\n".join([f"Phase: {phase}", *trailers])
         if parent is None:
             return self.git.commit(paths, message)
         tree = working_tree(self.git, paths, base=parent)
