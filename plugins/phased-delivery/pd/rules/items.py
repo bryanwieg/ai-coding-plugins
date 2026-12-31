@@ -114,6 +114,11 @@ def older_items(items: list[dict]) -> bool:
     return any(i.get("rule") in RETIRED.get(i.get("kind"), ()) for i in items)
 
 
+def without_unused_files(answers: list[dict]) -> list[dict]:
+    """Only an `affected` answer names a file."""
+    return [a if a["verdict"] == "affected" else {**a, "file": ""} for a in answers]
+
+
 def merged_answers(kept: list[dict], given: list[dict]) -> list[dict]:
     return list(({a["id"]: a for a in kept} | {a["id"]: a for a in given}).values())
 

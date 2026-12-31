@@ -86,7 +86,9 @@ works this way is in
    view of that shell. The
    driver keeps the same feed in `feed.log` in its work folder, named on
    its first stderr line. Do not read the feed into your own context; wait
-   for the exit and read the report.
+   for the exit and read the report. Only to investigate a problem, read the
+   lines of the call, stage or step concerned, and that call's folder when
+   they are not enough.
    Before each call the driver checks the usage and availability of both
    `claude` and `codex` and picks the tool. When one tool is unavailable, the
    driver sends the work to the other. When both are unavailable and either

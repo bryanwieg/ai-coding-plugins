@@ -6,9 +6,9 @@ Write plan.json, format 3, the first of three layers: the outcomes, the
 decisions that span phases, the existing interfaces, and the phases with each
 phase's contracts and files. Level 2 writes each phase's stages and level 3
 each stage's brief, later and against the code as it is then, so write no
-stage, kind, test, behaviour or load fact here. `plan-check.py` accepts format
-2 and 3 and reports any other as the one format error; in format 3 its
-pushback problems are errors.
+stage, kind, test, behaviour or load fact here. The driver runs
+`plan-check.py` on your answer and sends back its problems; do not look for
+it or run it.
 
 The plan names a thing only if something outside the stage that builds it uses
 it: another phase, existing code, the user or a file on disk. Those are given
@@ -39,8 +39,9 @@ The driver fills in these lines, in this order, each present when it applies:
 The plan call answers in two steps of one session. The draft, from the lines
 above, returns `plan`. When the driver finds readers for that draft, it marks
 the draft drafted and sends an items step: its input is the line
-`- Step: items` after the layer, then an Items line listing the reader items it
-stored in plan.json's `readers`, one JSON bullet each: a tracked test file
+`- Step: items` after the layer, then an Items line listing the reader items of
+plan.json's `readers` that have no answer yet, one JSON bullet each (an earlier
+answer stands while its item's `evidence` is unchanged): a tracked test file
 (`file`) that imports a non-test file of phase `phase`. The items step returns
 `reader_answers`, answering every listed item once as `{id, verdict, reason,
 command, file}`: `affected` with `file` the item's own file, when the phase's

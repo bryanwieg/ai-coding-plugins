@@ -5,6 +5,7 @@ import re
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_plan, read_review
+from pd.data.records import json_hash
 from pd.render.inputs import failed_patch_line, finding_entry, nested, previous_lines, prompt_inputs
 from pd.rules.gate import TRIES
 from pd.rules import review
@@ -13,7 +14,7 @@ from pd.services.calls import (call, fork_ask, keep_handoff, keep_patch, prepare
                                stage_pair)
 from pd.services.carried import NAMES, carried_id, mark, revise_carried, save_findings, settle_failed
 from pd.services.gate import Declined
-from pd.services.inputs import call_inputs, changed_tests_lines
+from pd.services.inputs import call_inputs, changed_tests_lines, writer_files_lines
 from pd.services.phase_tests import refresh_test_findings
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, link_carried, new_code_files,
                                        new_file_problems, report_problems, stage_answer_problems, structure_measured,
@@ -37,7 +38,7 @@ def carry(ctx, action) -> dict:
 
 def _review(ctx):
     old = phase_record(ctx).get("findings", [])
-    recorded = {review.entry_key(x)[0] for x in old}
+    recorded = {review.entry_key(x)[0] for x in old} | _accepted(ctx)
     if "conformance" not in recorded and unanswered(_path(ctx, "conformance"), _new_files(ctx)):
         shelve(ctx, ["conformance"])
     if not os.path.isfile(_path(ctx, "conformance")):
@@ -56,7 +57,20 @@ def _review(ctx):
         first.update({(p, 1, i): s for i, s in review.review_states(doc).items()})
     say(f"review: {len(found)} findings")
     save_findings(ctx, review.round_entries(first, old))
+    _set_record(ctx, accepted_review=json_hash(docs["conformance"]))
     return {"found": found}
+
+
+def _accepted(ctx):
+    """A review without findings leaves no entry in the record, only its hash."""
+    path, held = _path(ctx, "conformance"), phase_record(ctx).get("accepted_review")
+    return {"conformance"} if held and os.path.isfile(path) and json_hash(load_json(path)) == held else set()
+
+
+def _set_record(ctx, **fields):
+    path = os.path.join(ctx.pdir, "phase.json")
+    doc = load_json(path)
+    save_json(path, {**doc, "record": {**doc["record"], **fields}})
 
 
 def _path(ctx, kind):
@@ -134,6 +148,7 @@ def _evidence(ctx):
     listed = [finding_line(f) for f in mine]
     return ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
             f"- {suite}", *told, *changed_tests_lines(ctx, record["start_commit"]),
+            *writer_files_lines(ctx, record),
             *nested("New code files", _new_files(ctx), str), "- Measured findings:" + ("" if listed else " none"), *listed,
             "- Not measured: " + (", ".join(unmeasured) or "none")]
 
@@ -335,7 +350,7 @@ def _fix_try(ctx, fix):
     decision = reason.get("decision") and review.phase_decision(reason["decision"], read_plan(ctx.plan_dir).plan["decisions"], sid)
     why = (stopped or (res["edited"] and f"edited {', '.join(res['protected'])}")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
-           or _commit(ctx, sid))
+           or _commit(ctx, sid, fix.found))
     keep_handoff(ctx, res, bool(why))
     if not why:
         return "", fix._replace(high=[], pair=pair, patch=None)
@@ -363,13 +378,14 @@ def _fix_lines(fix):
             *([failed_patch_line(fix.patch)] if fix.patch else [])]
 
 
-def _commit(ctx, sid):
+def _commit(ctx, sid, found):
     """'' when the fix is committed, else why not."""
     failed = pending_suite(ctx)
     if failed:
         return failed
+    reason = "; ".join(review.describe(f, "review finding") for f in found)
     try:
-        sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
+        sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"], reason)
     except Halt as h:
         if isinstance(h.__cause__, Declined):
             return "the fix changed none of the stage's files"
@@ -400,9 +416,7 @@ def _unfixed(ctx, sid, keys, lines, named=None):
     if word == "unchanged":
         raise Halt("practice-unresolved", f"stage {sid}: the reviser changed nothing for:\n{listed}")
     shelve(ctx, passes)
-    path = os.path.join(ctx.pdir, "phase.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "record": {**doc["record"], "review_restarts": 1}})
+    _set_record(ctx, review_restarts=1)
     return sid
 
 

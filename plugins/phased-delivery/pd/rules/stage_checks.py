@@ -1,7 +1,7 @@
 import itertools
 import re
 
-from pd.data.records import brief_hash
+from pd.data.records import json_hash
 from pd.rules.citations import norm
 
 WARNINGS = {"checks-scope", "code", "existing-type", "length", "load-pattern", "other", "order-hint", "over-limit", "script-tests",
@@ -11,6 +11,8 @@ LIMITS = {"behaviour": 8, "done_when": 6, "out_of_scope": 5}
 CODE_READ_MAX, DESIGN_MAX, GOAL_MAX, SENTENCES_MAX = 8, 4, 250, 6
 CODEY = re.compile(r"```|`[^`\n]*(?:==|!=|\bis (?:not )?None\b|\breturn\b|\.get\(|\bfor \w+ in\b|\bif\b|\belse\b|\+=)[^`\n]*`")
 PLAN_IDS = re.compile(r"\b[CD]\d{1,3}\b")
+PROSE = {"role", "other_reason", "fact", "proves", "why", "how", "before", "after", "text", "evidence", "notes",
+         "test_budget"}  # an outline's fields a person or an agent only reads
 NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.]\d)")  # 10 but not 100 or v10
 
 
@@ -127,6 +129,18 @@ def standalone_problems(file: str, where: str, data: object, ids: set[str]) -> l
     return found
 
 
+def with_decision_texts(data: object, decisions: dict[str, str], prose: bool = False) -> object:
+    """data with each id of decisions, {id: text}, replaced by its text in the PROSE fields: elsewhere an id may be part
+    of a path, a name or a quote."""
+    if isinstance(data, dict):
+        return {k: with_decision_texts(v, decisions, k in PROSE) for k, v in data.items()}
+    if isinstance(data, list):
+        return [with_decision_texts(v, decisions, prose) for v in data]
+    if not prose or not isinstance(data, str):
+        return data
+    return PLAN_IDS.sub(lambda m: f"the decision \"{decisions[m[0]]}\"" if m[0] in decisions else m[0], data)
+
+
 def phase_problems(file: str, brief: dict, ids: set[str]) -> list[dict]:
     counts = [(k, len(re.findall(r"[.!?](?:\s|$)", brief[k]))) for k in ("before", "after")]
     return [*standalone_problems(file, "", brief, ids),
@@ -137,7 +151,7 @@ def revision_problems(sid: str, s: dict) -> list[dict]:
     revs, rev = s["record"].get("revisions", {}), s["brief"]["revision"]
     bad = [n for n in revs if not n.isdecimal()]
     msgs = [f"stage {sid}: revisions keys {bad} are not revision numbers"] if bad else []
-    if str(rev) in revs and revs[str(rev)] != brief_hash(s["brief"]):
+    if str(rev) in revs and revs[str(rev)] != json_hash(s["brief"]):
         msgs.append(f"stage {sid}: the brief changed since revision {rev} was built; raise revision")
     elif any(int(n) > rev for n in revs if n.isdecimal()):
         msgs.append(f"stage {sid}: revision {rev} is lower than a revision already built")

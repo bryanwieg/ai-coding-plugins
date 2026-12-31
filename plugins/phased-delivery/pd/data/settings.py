@@ -13,13 +13,14 @@ import re
 
 from . import files
 
+SETTINGS_FILE = ".phased-delivery/helpers.json"
 LIMIT_KEYS = ("statements", "nesting", "branches", "params", "returns", "file_lines")
 PLAN_LIMITS = {"new_code_files": 8, "decisions": 16, "phase_new_code_files": 3, "phase_contracts": 14}
 
 
 def load_settings(top: str, plan_dir: str | None) -> dict:
     """ValueError naming the file and key when invalid."""
-    found = [_read(os.path.join(top, ".phased-delivery", "helpers.json"))]
+    found = [_read(os.path.join(top, SETTINGS_FILE))]
     plan_limits = {}
     if plan_dir is not None:
         found.append(_read(os.path.join(plan_dir, "build.json")))

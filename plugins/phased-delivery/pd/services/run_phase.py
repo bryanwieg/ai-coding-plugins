@@ -9,7 +9,7 @@ from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, outline_lines, prompt_inputs, slice_line, unbuilt_lines
 from pd.render.report import halt_lines, halted_line, report
 from pd.rules.driver import State, next_action
-from pd.rules.items import merged_answers, with_cover
+from pd.rules.items import merged_answers, with_cover, without_unused_files
 from pd.rules.load import needs
 from pd.rules.plan import is_curator_phase, unbuilt_stages
 from pd.rules.plan_entries import rejected_paths
@@ -389,7 +389,8 @@ def _write_brief(ctx, job, brief):
     """The problems of an outline field or outcome test the brief changes; nothing is written then."""
     old = job["outline"]["brief"]
     # files is not in the brief's schema and kind is optional there: a locked field left out keeps the outline's
-    brief = {**{k: old[k] for k in LOCKED if k in old}, **brief, "files": old["files"]}
+    brief = {**{k: old[k] for k in LOCKED if k in old}, **brief, "files": old["files"],
+             "item_answers": without_unused_files(brief["item_answers"])}
     sid, file = job["ask"]["stage"], os.path.relpath(job["path"], ctx.plan_dir)
     changed_keys = [k for k in LOCKED if brief.get(k) != old.get(k)]
     lost = [t["test"] for t in old["tests"] if t not in brief.get("tests", [])]

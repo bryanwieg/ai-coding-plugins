@@ -123,7 +123,8 @@ def restore_committed(ctx, sid: str, brief: dict) -> None:
     if logged["result"] != "accepted":
         raise Halt("build-error", f"the committed version of stage {sid} failed its gate again: {logged['why']}")
     gated("restore committed code", restore, ctx)
-    sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
+    sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"],
+                "committed version restored after its rebuild failed")
     say(f"stage {sid}: committed {sha}")
 
 

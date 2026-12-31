@@ -208,7 +208,9 @@ window before each call as the build driver does. Run it from the
 repository with this command, as a background shell with its output
 neither redirected nor piped (the user watches the live feed on its stderr,
 and the driver keeps the same feed in `feed.log` in its work folder, named
-on its first stderr line; do not read the feed into your own context):
+on its first stderr line; do not read the feed into your own context, except
+to investigate a problem: then read only the lines of the call or step
+concerned, and that call's folder when they are not enough):
 
 ```
 python3 <plugin>/scripts/run-plan.py <plan dir> --spec <spec> [--design <design>] [--repo <repo>] [--size full|quick] [--table <path>] [--allow-fable] [--work <dir>] [--report]

@@ -7,6 +7,7 @@ import re
 import sys
 from typing import TYPE_CHECKING
 
+from pd.data.agents import AGENTS
 from pd.data.files import load_json, save_json
 from pd.effects import usage
 from pd.effects.system import Clock, Git
@@ -22,7 +23,6 @@ if TYPE_CHECKING:
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MODELS_TABLE = os.path.join(PLUGIN, "models.json")
 SELECTOR = "python3 -m pd.cli.select_models"
-STAGE_BUILDER = os.path.join(PLUGIN, "skills", "implement-in-phases", "stage-builder.md")
 DEFAULT_EFFORT = "default"
 RECORD_KEYS = ("resets_at", "used", "rates", "calls")
 MODELS_KEYS = ("format", "checked", "source", "candidates")
@@ -111,7 +111,7 @@ class Routing:
 
 def prompt_tokens(inputs: str) -> int:
     """An estimate for the whole prompt: the builder's directions and inputs."""
-    with open(STAGE_BUILDER, encoding="utf-8") as f:
+    with open(AGENTS["build"][0], encoding="utf-8") as f:
         return len(f.read() + inputs) // 4
 
 

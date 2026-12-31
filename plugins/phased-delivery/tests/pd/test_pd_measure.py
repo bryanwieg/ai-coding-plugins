@@ -120,6 +120,10 @@ def test_fail_level_setting_checked(tmp_path):
     write(tmp_path, {HELPERS: json.dumps({"fail_level": "low"})})
     with pytest.raises(ValueError, match="helpers.json: fail_level"):
         load_settings(str(tmp_path), None)
+    # a stage's own edit of the registry does not raise the limits it is measured under
+    change = {"src/t.py": function("tally", 30), HELPERS: json.dumps({"limits": {"statements": 99}})}
+    found = measured(tmp_path / "raised", {}, change, {})["findings"]
+    assert [x["limit"] for x in found if x["metric"] == "statements"] == [25]
 
 
 def test_counting_rules():

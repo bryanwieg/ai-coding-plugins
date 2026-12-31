@@ -48,7 +48,8 @@ tests that are slow by nature marked; and `notes`, empty at this layer.
 - `files`: every path the stage changes, with `action`, `role` and `lines`
   (`under 30`, `30-150` or `over 150`) as the phase's `files` in plan.json
   give them: the code lines the stage adds or rewrites in the file, comment
-  lines and the lines of a documentation file not counted. Set
+  lines, the lines of a documentation file and lines moved unchanged from
+  another file not counted. Set
   `comments_only` `true` on a file in which the stage changes only comments,
   and leave it out otherwise; such a file and a documentation file (`.md`,
   `.rst`, `.txt`) carry no load: each counts as no edited file, no module and

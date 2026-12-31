@@ -4,16 +4,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
-from pd.measure import measure
+from pd.measure import measure, settings_at
 from pd.rules.case_limit import branch_refusals
 from pd.rules.driver import finding_line
 from pd.rules.load import is_code
 from pd.services.branch_cases import phase_charges
 
 SETTING = "phased-delivery.base"
-SETTINGS_FILE = ".phased-delivery/helpers.json"
 PATH_KEY_BY_EDIT_TOOL = {"Edit": "file_path", "Write": "file_path", "NotebookEdit": "notebook_path"}
 PLAN_METRICS = {"outside_import"}  # judged against a plan's contracts, which direct work lacks
 
@@ -161,26 +159,14 @@ def _work(folder: str, runner: Runner) -> tuple[Git, str] | None:
 
 def _measured(repo: Git, base: str, paths: list[str]) -> dict:
     """measure()'s result for the working tree of repo, under the settings base holds."""
-    settings = _settings_at(repo, base)
     try:
-        return measure(repo.top, base, paths, settings, {"allow": [], "contract_paths": []})
+        return measure(repo.top, base, paths, settings_at(repo.top, base, None), {"allow": [], "contract_paths": []})
     except subprocess.CalledProcessError as error:
         raise RuntimeError(f"{error} {error.stderr}".strip()) from error
     except (OSError, RuntimeError, ValueError):
         raise
     except Exception as error:
         raise RuntimeError(f"measuring failed: {type(error).__name__}: {error}") from error
-
-
-def _settings_at(repo: Git, base: str) -> dict:
-    held = repo.output("ls-tree", "--name-only", base, "--", SETTINGS_FILE)
-    text = repo.output("show", f"{base}:{SETTINGS_FILE}") if held else None
-    with tempfile.TemporaryDirectory(prefix="pd-settings-") as folder:
-        if text is not None:
-            copy = Path(folder, SETTINGS_FILE)
-            copy.parent.mkdir()
-            copy.write_text(text, encoding="utf-8")
-        return load_settings(folder, None)
 
 
 def _within(findings: list[dict], paths: set[str]) -> list[dict]:

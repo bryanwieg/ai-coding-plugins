@@ -436,9 +436,10 @@ parallel. For each:
    repair, the revision or the restore is reported at step `build` and
    rejects the accepted build, so a rerun builds and reviews the stage again.
 7. **Commit.** Only the stage's changed files, with the subject `NN.n
-   <title>` and the trailers `stage-stats.sh` reads (Stage, Plan, Needs
+   <title>`, or `NN.n fix: <title>` once the stage has a commit, and the trailers `stage-stats.sh` reads (Stage, Plan, Needs
    (the needs the attempt was routed with, recorded by `build-check.py
-   record --routed`), Tool, Model, Effort, Attempt, Tokens, Cost, Tool-Calls, Seconds,
+   record --routed`), Tool, Model, Effort, Fix-Reason (on a fix: the review findings it fixes, the
+   restore of a failed rebuild, or the brief's new revision), Attempt, Tokens, Cost, Tool-Calls, Seconds,
    Beyond-Pack, Test-Runs, Output-Tokens and Model-Seconds (`unknown`
    when not recorded), Plan (which
    `stage-stats.sh` uses to match a fix to the stage of its own plan), and an
@@ -742,7 +743,8 @@ rerun calls the reviewer again. A review stopped at its cap halts `review-capped
 To a valid review the driver adds, after the reviewer's findings, the measured
 ones (`by: driver`), ruled by the reviewer guide's decision table. There is no
 second round. The review stands through its fixes, and a rerun after a halt
-reuses it.
+reuses it, one without findings by its hash in `record.accepted_review` of
+`phase.json`.
 
 Each finding's status is kept in `record.findings` of `phase.json`, keyed
 by pass, round and index. New findings use round 1. A finding carries

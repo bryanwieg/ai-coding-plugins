@@ -5,7 +5,6 @@ import re
 
 from pd.data.files import load_json, save_json, validate
 from pd.data.plan import read_review, schema
-from pd.data.settings import load_settings
 from pd.effects.system import Git
 from pd.rules.gate import scope
 from pd.rules.load import is_code
@@ -179,7 +178,8 @@ def structure_measured(ctx, stages: dict, rec: dict, plan_rel: str) -> tuple[lis
     merged = {"allow": list(itertools.chain.from_iterable(s["allow"] for s in scopes)),
               "contract_paths": sorted(set(itertools.chain.from_iterable(s["contract_paths"] for s in scopes))),
               "provided": sorted(set(itertools.chain.from_iterable(s["provided"] for s in scopes)))}
-    result = measurer.measure(ctx.top, rec["start_commit"], paths, load_settings(ctx.top, ctx.plan_dir), merged)
+    settings = measurer.change_settings(ctx.top, rec["start_commit"], ctx.plan_dir)
+    result = measurer.measure(ctx.top, rec["start_commit"], paths, settings, merged)
     return [f for f in result["findings"] if f["kind"] in STRUCTURE_MEASURED], result["not_measured"]
 
 

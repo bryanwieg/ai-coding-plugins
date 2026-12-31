@@ -20,7 +20,7 @@ def add_run(phase: dict, run: dict) -> dict:
 
 def pin_revision(stage: dict) -> dict:
     revs, rev = stage["record"].get("revisions", {}), str(stage["brief"]["revision"])
-    return stage if rev in revs else _with_record(stage, revisions={**revs, rev: brief_hash(stage["brief"])})
+    return stage if rev in revs else _with_record(stage, revisions={**revs, rev: json_hash(stage["brief"])})
 
 
 def set_halt(phase: dict, halt: dict | None, now: str) -> dict:
@@ -46,8 +46,8 @@ def settle_stage(stage: dict, rows: list[dict], brief: dict | None) -> dict:
     return {**settled, "brief": {**brief, "revision": revision}}
 
 
-def brief_hash(brief: dict) -> str:
-    return hashlib.sha256(json.dumps(brief, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+def json_hash(data: dict) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def pinned_start(record: dict, stages) -> str | None:
