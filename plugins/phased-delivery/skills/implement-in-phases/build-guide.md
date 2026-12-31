@@ -124,7 +124,10 @@ measurer's findings.
   an earlier call left changed and uncommitted, could be yours or the call's:
   the driver then makes no call and halts. Do not edit while a call, a check
   or the suite runs: the driver cannot tell such an edit from theirs.
-- That halt, a baseline that cannot be taken, compared or put back, and a
+- A file git ignores by itself, such as `.env`, is watched by its size and
+  modification time, and a call that changed or deleted one halts. A folder
+  ignored whole, such as a cache, is not watched.
+- Those halts, a baseline that cannot be taken, compared or put back, and a
   call that moved `HEAD` are final `build-error` halts: the run ends in any
   step, and the driver restores, commits and records nothing
   after it but the halt. After a failed restore the detail names the folder

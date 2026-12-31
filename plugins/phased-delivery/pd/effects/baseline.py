@@ -28,7 +28,8 @@ class BaselineError(RuntimeError):
 
 class Baseline:
     """The state of git's repository and of plan_dir when made, the exempt folders left out. Paths are relative to the
-    repository, those outside it starting with ../; changed and restore raise BaselineError when HEAD moved."""
+    repository, those outside it starting with ../; changed and restore raise BaselineError when HEAD moved or a file git ignores by
+    itself, not with its whole folder, was changed: its content is not kept."""
 
     def __init__(self, git: Git, plan_dir: str, exempt: list[str]):
         self.git = git
@@ -88,6 +89,7 @@ class Baseline:
         unread = [p for p, state in self.files.items() if not _readable(state)]
         if unread:
             raise BaselineError(f"cannot read {', '.join(unread)}", unread, None)
+        self.lone = {p: _stamp(self._full(p)) for p in self._lone()}
         self.modes = {}
         for p, state in self.files.items():
             self._copy(p, state)
@@ -102,6 +104,13 @@ class Baseline:
     def _seen(self, index: dict) -> set[str]:
         plan = [os.path.relpath(f, self.top) for f in _walk(self.plan)]
         return {p for p in (*index, *self.git.untracked(), *plan) if not self._skips(p)}
+
+    def _lone(self) -> list[str]:
+        """The files git ignores one by one. A folder ignored whole is left out: test runs and tools rewrite those."""
+        listed = self.git.untracked("--ignored", "--directory")
+        folders = {p for p in listed if os.path.isdir(self._full(p))}
+        return [p for p in listed if p not in folders and p not in self.files and not self._skips(p)
+                and not any(_within(p, folder) for folder in folders)]
 
     def _copy_of(self, path: str) -> str:
         if path.startswith("../"):
@@ -135,6 +144,10 @@ class Baseline:
             raise BaselineError(f"HEAD moved during the call, from `{' '.join(self.head).strip()}` to "
                                 f"`{' '.join(head).strip()}`, so nothing was restored; put HEAD back before running "
                                 "again", [], None)
+        lost = sorted(p for p, stamp in self.lone.items() if _stamp(self._full(p)) != stamp)
+        if lost:
+            raise BaselineError(f"files git ignores were changed during the call: {', '.join(lost)}; their earlier "
+                                "content was not kept, and nothing was restored", lost, None)
         index = _index(self.git)
         return sorted(p for p in self._seen(index) | set(self.files) if self._differs(p, index))
 
@@ -261,6 +274,15 @@ def _state(full: str) -> tuple:
     if not stat.S_ISREG(mode):  # reading a pipe would hang
         return ("other",)
     return ("file", _digest(full), mode & EXECUTE_BITS)
+
+
+def _stamp(full: str) -> tuple | None:
+    """A file's size and modification time, its content unread as it may be a secret; None when it is missing."""
+    try:
+        found = os.lstat(full)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return found.st_size, found.st_mtime_ns
 
 
 def _digest(full: str) -> str | None:
