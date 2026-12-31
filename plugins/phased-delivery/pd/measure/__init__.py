@@ -30,7 +30,7 @@ METRICS = ("statements", "nesting", "branches", "params", "returns")
 BODY_METRICS = ("statements", "nesting", "branches")  # a module or class body is measured for these alone
 DENSE_RULES = ("nested_conditional", "comprehension_fors", "flatten_fors")
 SPLIT_RULES = ("private_params", "private_kwargs", "numbered_name", "private_returns")
-SPLIT_PARAMS = 4  # a new private function with one caller takes fewer parameters than this
+SPLIT_PARAMS = 4  # a private function with one caller takes fewer parameters than this
 SPLIT_RETURNS = 3  # and hands back fewer values than this
 LEVELS = ["low", "medium", "high"]
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -250,7 +250,9 @@ def function_findings(path, qual, now, was, context):
     sizes = [size_finding(site, m, now[m], was and was[m], context["limits"][m]) for m in METRICS]
     changed = was is None or was["body"] != now["body"]
     dense = [rule_finding("dense", {**site, "line": line}, rule) for rule, line in now["dense"]] if changed else []
-    split = [rule_finding("split", site, rule) for rule in split_rules(qual, now, context["refs"])] if was is None else []
+    # old counts with the new references: an edit breaks a rule by its own change, not by its callers'
+    broken = split_rules(qual, was, context["refs"]) if was else []
+    split = [rule_finding("split", site, rule) for rule in split_rules(qual, now, context["refs"]) if rule not in broken]
     return [f for f in sizes if f] + dense + split
 
 
@@ -325,7 +327,7 @@ def boundary_findings(top, olds, news, paths, exempt):
 def detail(rule):
     if rule[0] != "outside_import":
         return rule[2]
-    return f"{rule[2]}: list its contract in the stage's uses or in plan.json existing"
+    return f"{rule[2]}: its path must be in plan.json's existing or a stage must provide its contract; the stage's uses does not clear this"
 
 
 def module_files(path, module, files):
