@@ -5,14 +5,14 @@ from pd.data.files import load_json, save_json
 from pd.data.records import settle_stage
 from pd.effects.baseline import Baseline
 from pd.measure.similar import similar_functions
-from pd.render.inputs import nested, prompt_inputs, review_lines
+from pd.render.inputs import failed_patch_line, nested, prompt_inputs, review_lines
 from pd.rules.driver import stop_why
 from pd.rules.gate import scope
 from pd.rules.pushback import pick_name
 from pd.rules.review import describe
 from pd.rules.routing import TOP_UP_USD
 from pd.rules.stage_review import answer_problems, open_rows, outside_brief, repair_step, review_items, review_step
-from pd.services.calls import call, fork_ask, keep_handoff, record_charged, route, stage_pair
+from pd.services.calls import call, fork_ask, keep_handoff, keep_patch, record_charged, route, stage_pair
 from pd.services.carried import recheck
 from pd.services.inputs import call_inputs
 from pd.services.run_context import (REVISE_UNSPLIT, Halt, changed, gated, guarded, mark_left, phase_number, phase_record,
@@ -30,6 +30,7 @@ class Version(NamedTuple):
     brief: dict
     build: dict
     rows: list[dict]
+    patch: str | None = None  # the diff of the build a revision discarded
 
 
 def review_stage(ctx, action) -> dict:
@@ -37,12 +38,14 @@ def review_stage(ctx, action) -> dict:
     sid, run = action.stage, action.args["run"]
     saved = dict(run.get("saved", {}))
     try:
-        verdict = _settle(ctx, sid, saved) if action.args["op"] == "review" else _fall_back(ctx, sid, saved[sid])
+        verdict = _settle(ctx, sid, saved, run) if action.args["op"] == "review" else _fall_back(ctx, sid, saved[sid])
     except BaseException:  # an interrupted review too would leave its build's pair used up
         _abandon(ctx, sid, saved)
         raise
     if verdict == "commit":
         saved.pop(sid).baseline.close()
+    elif patch := saved[sid].patch:
+        run = {**run, "patches": {**run.get("patches", {}), sid: patch}}
     return {"verdict": verdict, "run": {**run, "saved": saved}}
 
 
@@ -60,7 +63,7 @@ def _reject(ctx, sid, why):
         ctx.gate.reject(sid, why)
 
 
-def _settle(ctx, sid, saved):
+def _settle(ctx, sid, saved, run):
     revised = sid in saved
     disputed = [r for r in saved[sid].rows if r["disposition"] == "disputed"] if revised else []
     _save_version(ctx, sid, saved)
@@ -81,7 +84,7 @@ def _settle(ctx, sid, saved):
     if step == "commit":
         _store(ctx, sid, saved[sid].rows, None)
         return "commit"
-    if step == "revise" and _revised(ctx, sid, saved):
+    if step == "revise" and _revised(ctx, sid, saved, run["try"]["folder"]):
         return "build"
     return _fall_back(ctx, sid, saved[sid])
 
@@ -99,14 +102,18 @@ def _store(ctx, sid, rows, brief):
     save_json(path, settle_stage(load_json(path), rows, brief))
 
 
-def _revised(ctx, sid, saved):
+def _revised(ctx, sid, saved, folder):
+    """folder is the discarded build's call folder, which keeps its diff."""
+    patch = keep_patch(ctx, folder, changed(ctx))
+    saved[sid] = saved[sid]._replace(patch=patch)
     gated("reject", _reject, ctx, sid, "its stage review findings need a revision")
     restore(ctx)  # the plan check refuses a brief that creates a file already in the tree
     mark_left(ctx)
     own = f"{os.path.basename(ctx.pdir)}/{sid}.json"
     listed = "\n".join(map(_row_line, saved[sid].rows))
     before = gated("plan files", _plan_files, ctx)
-    res = _revise_call(ctx, sid, listed)
+    res = _revise_call(ctx, sid, [f"- Problem: stage-review: stage {sid}\n{listed}",
+                                  *([failed_patch_line(patch)] if patch else [])])
     after = gated("plan files", _plan_files, ctx)
     report = (res and res["report"]) or {}
     outside = outside_brief(before, after, own)
@@ -145,10 +152,10 @@ def _text(path):
         return f.read()
 
 
-def _revise_call(ctx, sid, listed):
+def _revise_call(ctx, sid, extra):
     """Return None for barred edits because the call has already restored them."""
-    ask = {"label": "revise", "kind": "revise", "sid": sid, "extra": [f"- Problem: stage-review: stage {sid}\n{listed}"],
-           "keep_briefs": False, "what": "revise", "flags": {}, "settle_as": REVISE_UNSPLIT}
+    ask = {"label": "revise", "kind": "revise", "sid": sid, "extra": extra, "keep_briefs": False,
+           "what": "revise", "flags": {}, "settle_as": REVISE_UNSPLIT}
     pair = route(ctx, "revise", {}, {"work": f"{phase_number(ctx)}:{sid}"})
     try:
         return call(ctx, ask, pair)

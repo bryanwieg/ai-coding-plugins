@@ -436,11 +436,22 @@ def test_a_stage_review_finding_is_repaired_before_the_stage_commit(tmp_path):
     answer = {"id": "01.1:r1:0", "verdict": "fixed", "reason": "rewrote the line", "paths": []}
     repair = {"files": {"src/one.txt": "one, fixed\n"},
               "structured": {**build_report("src/one.txt"), "finding_answers": [answer]}}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, unchecked, found, repair, BUILD_TWO, STAGE_REVIEW, REVIEW])
+    gap = {"structured": {**found["structured"], "findings": [{**finding, "action": "plan-gap"}]}}
+    raise_revision = ("import json, sys; d = json.load(open(sys.argv[1])); "
+                      "d['brief'].update(revision=2, goal='two, revised'); json.dump(d, open(sys.argv[1], 'w'))")
+    revise = {"run": [f'{sys.executable} -c "{raise_revision}" {PHASE}/01.2.json'],
+              "structured": {**revise_report("revised", f"{PHASE}/01.2.json"), "decision_confirmed": None}}
+    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, unchecked, found, repair, BUILD_TWO, gap, revise,
+                          {**BUILD_TWO, "files": {"src/two.txt": "two, rebuilt\n"}}, STAGE_REVIEW, REVIEW])
     assert stage_calls(repo.parent / "work", "01.1") == [
         "build-01.1", "stage-review-01.1", "stage-review-01.1", "stage-repair-01.1"]
     commit = read(repo, "01.1.json")["record"]["attempts"][-1]["commit"]
     assert git(repo, "show", f"{commit}:src/one.txt") == "one, fixed\n"
+    assert git(repo, "show", "HEAD:src/two.txt") == "two, rebuilt\n"
+    work = repo.parent / "work"
+    told = [re.findall(r"`(\S+/failed\.patch)`", sent)
+            for sent in (call_inputs(work, "revise")[-1], call_inputs(work, "build-01.2")[-1])]
+    assert told[0] == told[1] and "+two\n" in Path(told[0][0]).read_text()
     built(result)
 
 

@@ -9,6 +9,7 @@ Inputs:
 
 - Phase folder: `<plan>/NN-name`
 - Problem: `<the failed stage and what failed, the review finding, or "none" before the phase is built>`
+- Failed try's diff: `<path of the diff of the build a stage review discarded>`; the line appears only for a `stage-review:` problem
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - For a failed stage, its stage packet; then a context pack under its own
@@ -174,7 +175,8 @@ findings and keeps the decision and the fixer's why in the review file.
 
 A problem `stage-review: stage NN.n` lists the findings of the review made
 before that stage's commit, each with its ID, its `fix_paths` and what was
-tried. The stage gets this one revision and is then rebuilt. For this
+tried. That build's code is no longer in the tree; read it in the file named by
+`Failed try's diff`. The stage gets this one revision and is then rebuilt. For this
 problem, these limits replace "What you may change" and win over the rest of
 this guide:
 
