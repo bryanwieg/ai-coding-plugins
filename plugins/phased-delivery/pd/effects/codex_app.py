@@ -1,6 +1,7 @@
 import json
 import os
 import select
+import shutil
 import subprocess
 import time
 
@@ -41,6 +42,8 @@ def hooks_warning() -> str | None:
     """Report what a separate app server sees. The active session can have different trust settings."""
     if "CODEX_THREAD_ID" not in os.environ:
         return None
+    if not shutil.which("codex"):
+        return "WARNING: cannot check phased-delivery hooks: codex executable not found on PATH."
     answer = app_server_answer("hooks/list", {"cwds": [os.getcwd()]})
     try:
         hooks = [h for entry in answer["data"] for h in entry["hooks"]

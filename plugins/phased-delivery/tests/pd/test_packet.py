@@ -82,6 +82,14 @@ def test_pack_holds_test_helpers(tmp_path):
     assert "test_one" not in excerpts and "def long" not in excerpts and "test_bad" not in excerpts
 
 
+def test_review_pack_keeps_diff_when_whole_function_exceeds_cap(tmp_path):
+    source = "def login():\n" + "    # padding\n" * 7000 + "    return render()\n"
+    _, base = planned(tmp_path, changed(), {"app/views.py": source}, valid=False)
+    (tmp_path / "app/views.py").write_text(source.replace("render()", "updated()"))
+    text = packed(tmp_path, base, ("01.1", "01.2"), review=())
+    assert "+    return updated()" in text and len(text) <= 80000
+
+
 def test_pack_headroom_over_limit(tmp_path):
     body = "".join(f"    x{i} = {i}\n" for i in range(39))
     pad = "".join(f"P{i} = {i}\n" for i in range(620 - 43))

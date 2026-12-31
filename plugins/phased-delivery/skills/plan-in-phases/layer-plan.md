@@ -118,8 +118,8 @@ quick run no reviewer reads the plan after you.
 
 ## Output
 
-One JSON object matching the call's schema: `plan`, the whole plan.json, from
-the draft; `reader_answers`, from the items step; or
+One JSON object matching the call's schema: `plan`, the draft without the stored
+`reader_answers` field; `reader_answers` at the top level from the items step; or
 `questions`, each with its options, a recommendation and why, when the spec
 leaves a choice open. A revise for the architecture review's `now` findings also returns
 `finding_answers`, one answer per finding by its `id`, in the format of

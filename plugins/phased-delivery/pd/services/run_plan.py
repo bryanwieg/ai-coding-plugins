@@ -112,11 +112,12 @@ def _step(ctx, a, pair):
     resumed = {"after": after, "resume": True} if after else {}
     ask = {"layer": layer, "phase": phase, "stage": None, "inputs": _inputs(ctx, a, after), "step": step, **resumed}
     res = planner_call(ctx, ask, pair)
+    a = {**a, "other_tool": other_tool}
     found, out = _found(res), res["output"]
     if res["result"] == "files":
         return _requested(ctx, phase, res)
     if res["result"] != "accepted":
-        return found
+        return answered(ctx, a, after, res, found)
     if layer in REVIEWS:
         stored = reviewed(ctx, a, out)
         if layer == "outline-review":
@@ -126,7 +127,7 @@ def _step(ctx, a, pair):
     outcome = finish(ctx, {**a, "pair": pair}, res)
     if "restart" in outcome:
         return outcome
-    return answered(ctx, {**a, "other_tool": other_tool}, after, res, outcome)
+    return answered(ctx, a, after, res, outcome)
 
 
 def _requested(ctx, phase, res):

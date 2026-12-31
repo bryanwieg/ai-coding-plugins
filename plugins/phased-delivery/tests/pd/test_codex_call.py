@@ -92,6 +92,7 @@ def test_a_new_codex_thread_gets_no_subagents(tmp_path, mode, given):
     # codex-cli 0.179.0 keeps the choice for a thread's later steps, and exits 1 when they are given the option
     cmd = codex.command(PAIR, SimpleNamespace(mode=mode, parent=THREAD), "workspace-write", str(tmp_path), str(tmp_path))
     assert cmd.count("--no-subagents") == given
+    assert cmd[cmd.index("--effort") + 1] == PAIR["effort"]
 
 
 def test_stalled_codex_call_ends_with_the_watchdog_exit(tmp_path):

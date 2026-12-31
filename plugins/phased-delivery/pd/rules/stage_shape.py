@@ -55,7 +55,7 @@ def _layers(ph, stages):
     inner = [sid for sid, s in stages.items()
              if "internals" in s["brief"].get("kind", "").split("+") and not is_small(s["brief"])]
     first = next(iter(stages), None)
-    if len(inner) < 2 or _scaffold(stages[first]["brief"].get("kind", "")) or not _linked(stages, inner):
+    if len(inner) < 2 or is_scaffold(stages[first]["brief"].get("kind", "")) or not _linked(stages, inner):
         return []
     return [_finding(ph, first, "layers", "error",
                      f"phase {ph['phase']} has {len(inner)} internals stages that share files or contracts but opens "
@@ -99,7 +99,7 @@ def _small(stages):
     # a scaffold stage is small by design: the layers rule asks for it
     built = _built(stages)
     return [sid for sid, s in stages.items()
-            if sid not in built and is_small(s["brief"]) and not _scaffold(s["brief"].get("kind", ""))]
+            if sid not in built and is_small(s["brief"]) and not is_scaffold(s["brief"].get("kind", ""))]
 
 
 def _overlapping(sid, stages):
@@ -167,5 +167,5 @@ def _small_phases(work):
     return found
 
 
-def _scaffold(kind):
+def is_scaffold(kind):
     return kind in ("skeleton", "interfaces", "skeleton+interfaces")

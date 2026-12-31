@@ -1,6 +1,8 @@
 import json
+from types import SimpleNamespace
 
 from pd.render.planning import planning_report
+from pd.services.plan_revise import answered
 from pd.services.assess import planning_lines
 from test_assess import answer, said, write_jsonl
 
@@ -35,6 +37,13 @@ def test_report_lines_show_revise_and_step_up(tmp_path):
         "1 changed, 0 disputed, answers [AR2 rule unchecked], fresh revise ran, cache 7 read / 3 written"]
     assert [x for x in lines if "step-up" in x] == [
         "outline 01 step-up: ran on p2, left m high, 3 failed tries, accepted"]
+
+    runs = planned()[:4] + [run("plan", "01", result="questions")]
+    (tmp_path / "planning.json").write_text(json.dumps({"runs": runs, "halt": None, "halts": []}))
+    answered(SimpleNamespace(plan_dir=str(tmp_path)), {"now": [{}], "fresh": True, "phase": "01"},
+             None, {}, runs[-1])
+    lines = [x for x in planning_report(str(tmp_path)) if " revise (" in x]
+    assert "fresh revise ran" in lines[0] and "asked questions" in lines[1]
 
 
 def test_report_line_of_a_revise_that_failed_its_gate_gives_its_problems_and_no_verdict(tmp_path):

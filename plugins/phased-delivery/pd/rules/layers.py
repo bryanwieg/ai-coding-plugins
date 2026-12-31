@@ -23,6 +23,16 @@ def layer_problems(plan: dict, stages: dict) -> list[dict]:
             + _later_users(work, stages, existing))
 
 
+def outline_files(phase: dict, stages: dict) -> list[dict]:
+    planned = {f["path"] for f in phase.get("files", [])}
+    actual = {f["path"] for _, f in brief_items(stages, "files")}
+    path = f"{phase['dir']}/phase.json"
+    missing = [problem(path, phase["phase"], "files", f"{p}: listed in the phase but absent from its stages")
+               for p in sorted(planned - actual)]
+    return missing + [problem(path, phase["phase"], "files", f"{p}: absent from the phase, request it with files_request")
+                      for p in sorted(actual - planned)]
+
+
 def _phase_fields(work):
     missing = [(ph["phase"], [k for k in ("provides", "files") if k not in ph]) for ph in work]
     return [problem(F, n, CONTRACTS, f"work phase {n} lists no {' or '.join(keys)} in plan.json")

@@ -138,6 +138,8 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
     """found with its finding answers gated and stored on its run, when a holds now findings and the draft passed its
     own gate; any other outcome as it is. res is the draft call; after is the folder it resumed, None for a new
     session."""
+    if a.get("now") and found["result"] == "questions":
+        amend_run(ctx.plan_dir, {"revise": _revise_record(a, after)})
     if not a.get("now") or found["result"] != "accepted":
         return found
     answers = res["output"].get(OPTIONAL["draft"]) or []

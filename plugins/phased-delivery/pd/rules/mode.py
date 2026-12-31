@@ -1,7 +1,10 @@
 import re
+import symtable
 from itertools import chain
 
-from pd.rules.plan import stage_lines
+from pd.rules.load import MIDPOINTS, band
+from pd.rules.plan import brief_items, stage_lines
+from pd.rules.stage_shape import is_scaffold
 
 # a removal is reference fixes that fail loudly when one is missed, so it weighs as internal and has no reach
 WEIGHT = {"new": 0.5, "internal": 1, "removal": 1, "interface": 2, "architecture": 3, "data": 3}
@@ -89,7 +92,25 @@ def _holds(texts, contract):
     member = contract["kind"] in ("function", "class")
     name = contract["name"].rsplit(".", 1)[-1] if member else contract["name"]
     word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
-    return any(word.search(text) for text in texts)
+    for path, text in texts.items():
+        if not word.search(text):
+            continue
+        if not member or not path.endswith(".py"):
+            return True
+        try:
+            table = symtable.symtable(text, path, "exec")
+        except (SyntaxError, ValueError):
+            return True
+        if _binds(table, name):
+            return True
+    return False
+
+
+def _binds(table, name):
+    """Whether the module or a class in it defines or assigns name; a function's own names and imports do not count."""
+    if name in table.get_identifiers() and table.lookup(name).is_assigned():
+        return True
+    return any(_binds(t, name) for t in table.get_children() if t.get_type() == "class")
 
 
 def _stage_part(sid, b, texts):
@@ -98,7 +119,7 @@ def _stage_part(sid, b, texts):
     kept = [f for f in b["files"] if f["action"] != "delete"]
     paths = {f["path"] for f in kept}
     # a name the edited files do not hold yet is new: nothing uses it, and the edits that will are the plan's own
-    edited = [texts.get(p, "") for p in paths]
+    edited = {p: texts.get(p, "") for p in paths}
     changed = [c for c in b["provides"] if c["used_by"] and _holds(edited, c)]
     listed = set().union(*(c["used_by"] for c in changed))
     if changed:
@@ -116,5 +137,32 @@ def _stage_part(sid, b, texts):
 
 def plan_parts(phases: list[dict], texts: dict[str, str]) -> list[dict]:
     """texts holds the repository's files by path as they are before the build."""
-    staged = chain.from_iterable(stages.items() for stages in phases)
-    return [_stage_part(sid, st["brief"], texts) for sid, st in staged]
+    return list(chain.from_iterable(_phase_parts(stages, texts) for stages in phases))
+
+
+def _phase_parts(stages, texts):
+    scaffold = {sid: s for sid, s in stages.items() if is_scaffold(s["brief"].get("kind"))}
+    shared = {f["path"]: dict(f) for _, f in brief_items(scaffold, "files") if f["action"] != "delete"}
+    parts, folded = {}, {}
+    for sid, stage in stages.items():
+        b = stage["brief"]
+        if sid in scaffold:
+            continue
+        part = _stage_part(sid, b, texts)
+        if "internals" in b.get("kind", "").split("+") and part["kind"] == "internal":
+            edits = [f for f in b["files"] if f["path"] in shared and f["action"] == "edit"]
+            for f in edits:
+                folded[f["path"]] = folded.get(f["path"], 0) + MIDPOINTS[f["lines"]]
+            other = [f for f in b["files"] if f not in edits]
+            if not other:
+                continue
+            part = _stage_part(sid, {**b, "files": other}, texts)
+        parts[sid] = part
+    for path, lines in folded.items():  # the internals stages' edits add up; the scaffold's are among them
+        summed = list(MIDPOINTS)[band(lines, 30, 151)]
+        shared[path]["lines"] = max(shared[path]["lines"], summed, key=SIZE.get)
+    for sid, stage in scaffold.items():
+        b = stage["brief"]
+        files = [shared.get(f["path"], f) for f in b["files"]]
+        parts[sid] = _stage_part(sid, {**b, "files": files}, texts)
+    return [parts[sid] for sid in stages if sid in parts]

@@ -53,7 +53,7 @@ def command(pair: dict, step, mode: str, repo: str, folder: str) -> list[str]:
     reads_only = mode == "workspace-write" and "tools" in pair and not {"Edit", "Write"} & set(pair["tools"])
     return ["codex", "exec", "--json", "--ignore-user-config", "--sandbox", "read-only" if reads_only else mode,
             "--cd", repo, *trust,
-            "-m", pair["model"], "-c", f"model_reasoning_effort={pair['effort']}", *schema,
+            "-m", pair["model"], "--effort", pair["effort"], *schema,
             *([] if step.mode else ["--ephemeral"]), *([] if session else ["--no-subagents"]), *session, "-"]
 
 

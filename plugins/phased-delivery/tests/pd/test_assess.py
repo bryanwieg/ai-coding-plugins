@@ -168,6 +168,9 @@ def test_matches_assess_run(tmp_path):
     result = drive(repo, HAPPY[1:])
     assert result.returncode == 0, result.stdout + result.stderr
     same(SHEETS[2])
+    invalid = pd_assess(*args, "--repo", tmp_path)
+    assert invalid.returncode == 2 and f"cannot assess {tmp_path}" in invalid.stderr
+    assert "Traceback" not in invalid.stderr
     missing = tmp_path / "none"
     new = pd_assess(missing)
     assert new.returncode == 2 and str(missing / "plan.json") in new.stderr

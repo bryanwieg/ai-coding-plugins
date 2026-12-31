@@ -12,7 +12,7 @@ Gathers every fact about one plan's build from plan.json, each phase's phase.jso
 the work report over the plan's commits. Works on a partly built plan: what is not recorded says None., not built or
 unknown. Writes nothing unless --fable-rates: then, after the fact sheet, relearns the Fable week's rates from the
 call folders of every plan under --plans (default PLAN_DIR's parent). Exit 0; 2 when plan.json is missing or
-unreadable.
+unreadable or the repository cannot be assessed.
 """
 
 import argparse
@@ -42,7 +42,12 @@ def main(argv: list[str]) -> int:
     except (OSError, ValueError) as e:
         print(f"{prog}: cannot read {plan_path}: {e}", file=sys.stderr)
         return 2
-    sys.stdout.write(fact_sheet(args.plan_dir, args.repo, args.transcripts, args.codex_sessions))
+    try:
+        sheet = fact_sheet(args.plan_dir, args.repo, args.transcripts, args.codex_sessions)
+    except (OSError, RuntimeError) as e:
+        print(f"{prog}: cannot assess {args.repo}: {e}", file=sys.stderr)
+        return 2
+    sys.stdout.write(sheet)
     if args.fable_rates:
         top = args.plans or os.path.dirname(os.path.abspath(args.plan_dir))
         relearn_rates(sorted(os.path.dirname(path) for path in glob.glob(os.path.join(top, "*", "plan.json"))))

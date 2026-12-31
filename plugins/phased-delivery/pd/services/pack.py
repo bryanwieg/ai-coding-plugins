@@ -15,7 +15,7 @@ PACK_CAP = 80000
 
 def pack(plan_dir: str, sids: list[str], repo: str, base: str, review: tuple[str, ...] | None = None) -> str:
     """The context pack of those stages; ValueError for a stage not in the plan or a failing git. For a phase review,
-    review names the sections it leaves out (helpers, headroom, definitions), and its changes show whole functions."""
+    review names the sections it leaves out (helpers, headroom, definitions), and its changes show whole functions when they fit."""
     omit, cap = review or (), PACK_CAP
     plan, phases = read_plan_files(plan_dir)
     stages = dict(itertools.chain.from_iterable(found.items() for _, _, found in phases))
@@ -106,6 +106,8 @@ def _changes_since(git, args, cap):
     split = args.index("--")
     try:
         diff = git.patch(args[split - 1], args[split + 1:], tuple(args[:split - 1]))
+        if len(diff) > cap and "--function-context" in args[:split - 1]:
+            diff = git.patch(args[split - 1], args[split + 1:])
     except RuntimeError as e:
         raise ValueError(str(e)) from e
     return diff.rstrip("\n") if len(diff) <= cap else "over the cap; run: " + " ".join(["git", "diff", *args])

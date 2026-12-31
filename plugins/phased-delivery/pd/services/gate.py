@@ -76,14 +76,14 @@ class Gate:
         now, rec = self.git.changed_paths(), pj["record"]
         if pinned_start(rec, stages.values()):
             # resume: keep paths changed since the last run, so a restore never deletes or reverts them
-            if new := self._outside(now, set(rec["preexisting"]).union(*map(_brief_files, stages.values())))[0]:
+            if new := self._outside(now, set(rec["preexisting"]).union(*map(rules.brief_files, stages.values())))[0]:
                 self._save_phase(pj, preexisting=rec["preexisting"] + new)
             return
         name = os.path.basename(self.pdir)
         dirty = []
         for sid, s in stages.items():
             dirty += [{"file": f"{name}/{sid}.json", "where": sid, "msg": f"stage file already modified: {p}"}
-                      for p in _brief_files(s) if p in now]
+                      for p in rules.brief_files(s) if p in now]
         if dirty:
             raise Refused(dirty, 1)
         self._save_phase(pj, start_commit=self.git.head(), preexisting=now)
@@ -94,7 +94,7 @@ class Gate:
         if pj is None:
             raise Refused(problems, 2)
         new = self._outside(paths, pj["record"]["preexisting"])[0]
-        unbuilt = set().union(*(_brief_files(s) for s in stages.values() if stage_status(s) != "done"))
+        unbuilt = set().union(*(rules.brief_files(s) for s in stages.values() if stage_status(s) != "done"))
         unclear = [p for p in new if p in unbuilt or p in left]
         if new and not unclear:
             self._save_phase(pj, preexisting=pj["record"]["preexisting"] + new)
@@ -114,9 +114,7 @@ class Gate:
             self._save_phase(add_run(pj, run))
             return {"stage": a.stage, "attempt": 0, "result": a.stage, "outside": [], "checks": [], "measured": []}
         s = pin_revision(_buildable(stages, a))
-        uncommitted = (_brief_files(x) for x in stages.values()  # Stage repairs cannot borrow paths from later stages.
-                       if not x["record"].get("commit") and getattr(a, "origin", None) != "stage-repair")
-        allowed = {*_brief_files(s), *pj["record"]["preexisting"]}.union(*uncommitted)
+        allowed = rules.allowed_paths(stages, a.stage, pj["record"], getattr(a, "origin", None))
         changed = self.git.changed_paths()
         outside, tests_outside = self._outside(changed, allowed, a.fix, a.fix_tests)
         barred = "" if a.exit_code or outside else rules.barred(
@@ -128,6 +126,8 @@ class Gate:
         checks, check_fields = self._gate_checks(a, s["brief"]["checks"], gated)
         found = self._measured(pj, s["brief"]) if gated else {"findings": []}
         result, why = rules.verdict(a.exit_code, checks, found["findings"], outside, barred)
+        if result == "accepted" and rules.requires_edits(s) and not rules.commit_paths(s, changed, pj["record"], tests_outside):
+            result, why = "failed", "no changed files for the stage"
         # a fix's rebuild is never blamed: it would blame a later stage and loop through the reviser
         blame = self._blame(a.stage, checks) if why == "check failed" and not a.fix else {}
         saved = add_attempt(s, {**base, "result": result, "why": why, **check_fields, "checks": checks,
@@ -175,9 +175,8 @@ class Gate:
         pj, stages = self._started()
         s = _stage_of(stages, sid)
         x = _open_attempt(s, sid)
-        now = set(self.git.changed_paths()) - set(pj["record"]["preexisting"])
-        paths = [p for p in _brief_files(s) + x.get("tests_outside", []) if p in now]
-        if not paths and not (s["brief"].get("session_only") or stage_status(s) == "reopened"):
+        paths = rules.commit_paths(s, self.git.changed_paths(), pj["record"], x.get("tests_outside", []))
+        if not paths and rules.requires_edits(s):
             raise Declined(f"no changed files for {sid}")
         earlier = [y for y in _attempts(s) if y is not x and y["fix"] == x["fix"]
                    and y["result"] in ("accepted", "failed", "stopped", "rejected") and not y["commit"]]
@@ -481,10 +480,6 @@ def _replaced(s, marked, **fields):
 
 def _with_attempts(s, attempts, **fields):
     return {**s, "record": {**s["record"], "attempts": attempts, **fields}}
-
-
-def _brief_files(s):
-    return [f["path"] for f in s["brief"]["files"]]
 
 
 def _content_hash(full):
