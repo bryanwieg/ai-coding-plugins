@@ -83,8 +83,8 @@ def _clean_of(group):
 def _fable_lines(phases, rate):
     used = {ph.id: rate * _premium_usd(ph) for ph in phases}
     share = PLAN_PERCENT / len(phases)
-    return [*(f"- Fable weekly percent, phase {pid}: {p:.2f} of its share {share:.2f}" for pid, p in used.items()),
-            f"- Fable weekly percent, plan: {sum(used.values()):.2f} of its share {PLAN_PERCENT:.2f}"]
+    return [*(f"- Premium weekly percent, phase {pid}: {p:.2f} of its share {share:.2f}" for pid, p in used.items()),
+            f"- Premium weekly percent, plan: {sum(used.values()):.2f} of its share {PLAN_PERCENT:.2f}"]
 
 
 def _premium_usd(ph):
@@ -98,11 +98,11 @@ def _charged_cost(x):
 
 
 def rates_learned(runs: list[list[dict]], current: dict) -> dict:
-    """{percent_per_usd, fable_weight} from runs, each a list of call facts {readings, cost, fable}; a rate with
+    """{percent_per_usd, fable_weight} from runs, each a list of call facts {readings, cost, premium}; a rate with
     nothing to learn from keeps its current value."""
     weight = current["fable_weight"]
     week = [_run_week(run, weight) for run in runs]
-    calls = [(c["fable"], _change(c["readings"], "five_hour"), c["cost"]) for c in itertools.chain.from_iterable(runs)]
+    calls = [(c["premium"], _change(c["readings"], "five_hour"), c["cost"]) for c in itertools.chain.from_iterable(runs)]
     fable = [(d, usd) for f, d, usd in calls if f and d is not None]
     other = [(d, usd) for f, d, usd in calls if not f and d is not None]
     per_usd = _ratio([(d, usd) for d, usd in week if d is not None])
@@ -127,5 +127,5 @@ def _ratio(pairs):
 
 def _run_week(run, weight):
     change = _change(list(itertools.chain.from_iterable(c["readings"] for c in run)), "seven_day")
-    dollars = sum(c["cost"] * (weight if c["fable"] else 1) for c in run)
+    dollars = sum(c["cost"] * (weight if c["premium"] else 1) for c in run)
     return change, dollars
