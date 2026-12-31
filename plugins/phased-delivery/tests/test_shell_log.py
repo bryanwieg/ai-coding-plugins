@@ -3,6 +3,8 @@ from pathlib import Path
 import subprocess
 import time
 
+from conftest import noexec
+
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "shell-log.sh"
 
@@ -19,7 +21,8 @@ def start(string, commands, **env):
     full.pop("CLAUDE_BUILD_COMMANDS", None)
     if commands:
         full["CLAUDE_BUILD_COMMANDS"] = str(commands)
-    return subprocess.Popen([str(SCRIPT), string], env=full, stdin=subprocess.PIPE,
+    wrapper = ["bash", str(SCRIPT)] if noexec(SCRIPT) else [str(SCRIPT)]
+    return subprocess.Popen([*wrapper, string], env=full, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 

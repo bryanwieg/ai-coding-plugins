@@ -198,9 +198,8 @@ def _budget(sid, s, suite):
     weight = sum(WEIGHTS[f["lines"]] / (1 if f["action"] == "edit" else 2) for f in b["files"])
     heavy = [problem(s["file"], sid, "size", f"stage {sid} weighs {weight:g} > the budget {STAGE_BUDGET}; split it")
              ] if weight > STAGE_BUDGET else []
-    suited = [problem(s["file"], sid, "checks", f"stage {sid} checks run build.json's suite, which runs once per "
-                                                "phase; run only the stage's tests")
-              ] if suite and suite in b.get("checks", []) else []
+    msg = f"stage {sid} checks include build.json's suite. Run only the stage's tests."
+    suited = [problem(s["file"], sid, "checks", msg)] if suite and suite in b.get("checks", []) else []
     return heavy + suited
 
 

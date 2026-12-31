@@ -11,6 +11,7 @@ from pd.rules.gate import is_cache
 
 ABSENT = ("absent",)
 FOLDER = ("dir",)
+EXECUTE_BITS = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
 INTENT = "intent-to-add"  # marks an index entry of `git add -N`, which ls-files shows as a staged empty file
 FAILURES = (OSError, RuntimeError, ValueError)
 
@@ -233,7 +234,7 @@ def _index(git: Git) -> dict[str, tuple]:
 
 def _state(full: str) -> tuple:
     """What lies at full, a link not followed: its kind, then a link's target, or a file's digest, None when
-    unreadable, and executable bit."""
+    unreadable, and execute bits."""
     folder = os.path.dirname(full)
     if os.path.realpath(folder) != folder:  # behind a link: full's own place holds nothing
         return ABSENT
@@ -249,7 +250,7 @@ def _state(full: str) -> tuple:
         return FOLDER
     if not stat.S_ISREG(mode):  # reading a pipe would hang
         return ("other",)
-    return ("file", _digest(full), bool(mode & stat.S_IXUSR))
+    return ("file", _digest(full), mode & EXECUTE_BITS)
 
 
 def _digest(full: str) -> str | None:
