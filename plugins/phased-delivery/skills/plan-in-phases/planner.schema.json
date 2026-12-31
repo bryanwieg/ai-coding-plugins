@@ -11,7 +11,11 @@
         "lines": {"enum": ["under 30", "30-150", "over 150"]}, "why": {"type": "string"}}}},
     "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false,
       "required": ["type", "when", "phase", "stage", "files", "evidence", "recommendation"],
-      "properties": {"type": {"type": "string"}, "when": {"enum": ["now", "build"]},
+      "properties": {"type": {"enum": [
+          "approach-fails", "simpler-approach", "trust-boundary", "requirement-uncovered", "departure-unrecorded",
+          "contract-conflict", "contradicts-code", "outcome-untestable", "order-wrong", "layering",
+          "over-specified", "keep-wrong", "load-fact-wrong", "padding-uses", "tests-stage"]},
+        "when": {"enum": ["now", "build"]},
         "phase": {"type": "string", "pattern": "^\\d\\d$"},
         "stage": {"type": ["string", "null"], "pattern": "^\\d\\d\\.\\d+$"},
         "files": {"type": "array", "items": {"type": "string"}},
