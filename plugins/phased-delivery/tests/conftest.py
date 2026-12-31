@@ -124,6 +124,7 @@ def refused_for_usage(**step):
 def fake_env(repo, steps):
     """Each claude command line of the run is logged to claude.log beside the repository."""
     tmp = repo.parent
+    assert not noexec(tmp), f"{tmp} is mounted noexec: the stub could not run and the real claude would answer"
     (tmp / "bin").mkdir(exist_ok=True)
     stub = tmp / "bin" / "claude"
     stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{tmp / "claude.log"}"\nexec sh "{FAKE_CLAUDE}" "$@"\n')

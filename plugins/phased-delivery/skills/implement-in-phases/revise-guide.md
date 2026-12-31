@@ -226,7 +226,8 @@ resume, `start` keeps the existing record.
 
 ## Report
 
-Your final answer is structured output, with these fields:
+Your final answer is structured output, with these fields. A prepare report
+has no `decision_confirmed` and no `open_choice`: leave both out.
 
 - `result`: `revised` (stage files edited, revisions raised, `plan-check.py`
   reports no error, or not run and said so in `verified`), `unchanged`

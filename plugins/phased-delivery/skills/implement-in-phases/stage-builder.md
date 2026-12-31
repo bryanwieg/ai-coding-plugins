@@ -128,7 +128,8 @@ seen yet.
   only: imports, function and class definitions, docstrings and
   assignments directly in the body (`x = ...`, `x: int = 0`) are free.
 
-  New code also keeps these rules, each a medium finding (`flatten_fors`
+  New code also keeps these rules, and an edit of an existing function may not
+  newly break one of the first four. Each is a medium finding (`flatten_fors`
   low), which fails the gate when the plan sets `fail_level` to medium:
 
   - `private_params`: a new private function with one caller takes at most

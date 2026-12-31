@@ -88,6 +88,8 @@ def test_review_pack_keeps_diff_when_whole_function_exceeds_cap(tmp_path):
     (tmp_path / "app/views.py").write_text(source.replace("render()", "updated()"))
     text = packed(tmp_path, base, ("01.1", "01.2"), review=())
     assert "+    return updated()" in text and len(text) <= 80000
+    (tmp_path / "app/views.py").write_text(source.replace("padding", "changed"))
+    assert f"over the cap; run: git diff {base} -- " in packed(tmp_path, base, ("01.1", "01.2"), review=())
 
 
 def test_pack_headroom_over_limit(tmp_path):

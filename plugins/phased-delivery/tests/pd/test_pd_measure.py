@@ -15,7 +15,7 @@ GO = pytest.mark.skipif(shutil.which("go") is None, reason="go not found")
 HELPERS = ".phased-delivery/helpers.json"
 LOG = {"name": "log", "rules": "log through log()", "forbid": [r"print\("], "interface": {"where": "src/log.py:1",
                                                                                         "shows": "s"}}
-CLEAR = ": list its contract in the stage's uses or in plan.json existing"
+CLEAR = ": its path must be in plan.json's existing or a stage must provide its contract; the stage's uses does not clear this"
 
 
 def function(name, statements):
@@ -42,6 +42,9 @@ RETURNS = {"src/r.py": "def five(a):\n    return a, a, a, a, a\n\n\ndef four(a):
 GO_RETURNS = ("package r\n\nfunc Five() (int, int, int, int, int, error) {\n\treturn 1, 2, 3, 4, 5, nil\n}\n\n"
               "func three() (int, int, int, error) {\n\treturn 1, 2, 3, nil\n}\n\n"
               "func Use() int {\n\ta, _, _, _ := three()\n\treturn a\n}\n")
+# _wide broke the rule before the edit, so its change is not reported
+SPLIT = ("def _cut({0}):\n    return [{0}]\n\n\ndef _wide(a, b, c, d):\n    return [{0}]\n\n\n"
+         "def go(a, b, c, d):\n    return _cut({0}), _wide(a, b, c, d)\n")
 STATEMENTS = ("limit", "growth")
 DUP = ("duplicate",)
 ALL = ("limit", "growth", "orphan", "unreferenced", "residue", "forbidden", "duplicate", "boundary",
@@ -68,6 +71,8 @@ CASES = [
      False, DUP, [f("duplicate", "src/y.py:2", "", "duplicate_lines", 12, "medium", "same as src/x.py:2")]),
     ("returns limit", {}, RETURNS, {}, False, STATEMENTS,
      [f("limit", "src/r.py:1", "five", "returns", 5, "low")]),
+    ("edit newly breaks a split rule", {"src/s.py": SPLIT.format("a, b, c")}, {"src/s.py": SPLIT.format("a, b, c, d")},
+     {}, False, ("split",), [f("split", "src/s.py:1", "_cut", "private_params", 1, "medium")]),
     ("go returns", {}, {"src/r.go": GO_RETURNS}, {"marks": GO}, False, ("limit", "growth", "split"),
      [f("limit", "src/r.go:3", "Five", "returns", 5, "low"),
       f("split", "src/r.go:7", "three", "private_returns", 1, "medium")]),
