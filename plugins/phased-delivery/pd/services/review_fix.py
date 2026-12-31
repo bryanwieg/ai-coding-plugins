@@ -5,6 +5,7 @@ import re
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import planned_names, read_plan, read_review
+from pd.data.records import json_hash
 from pd.render.inputs import failed_patch_line, finding_entry, nested, previous_lines, prompt_inputs
 from pd.rules.gate import TRIES
 from pd.rules import review
@@ -37,7 +38,7 @@ def carry(ctx, action) -> dict:
 
 def _review(ctx):
     old = phase_record(ctx).get("findings", [])
-    recorded = {review.entry_key(x)[0] for x in old}
+    recorded = {review.entry_key(x)[0] for x in old} | _accepted(ctx)
     if "conformance" not in recorded and unanswered(_path(ctx, "conformance"), _new_files(ctx)):
         shelve(ctx, ["conformance"])
     if not os.path.isfile(_path(ctx, "conformance")):
@@ -56,7 +57,20 @@ def _review(ctx):
         first.update({(p, 1, i): s for i, s in review.review_states(doc).items()})
     say(f"review: {len(found)} findings")
     save_findings(ctx, review.round_entries(first, old))
+    _set_record(ctx, accepted_review=json_hash(docs["conformance"]))
     return {"found": found}
+
+
+def _accepted(ctx):
+    """A review without findings leaves no entry in the record, only its hash."""
+    path, held = _path(ctx, "conformance"), phase_record(ctx).get("accepted_review")
+    return {"conformance"} if held and os.path.isfile(path) and json_hash(load_json(path)) == held else set()
+
+
+def _set_record(ctx, **fields):
+    path = os.path.join(ctx.pdir, "phase.json")
+    doc = load_json(path)
+    save_json(path, {**doc, "record": {**doc["record"], **fields}})
 
 
 def _path(ctx, kind):
@@ -400,9 +414,7 @@ def _unfixed(ctx, sid, keys, lines, named=None):
     if word == "unchanged":
         raise Halt("practice-unresolved", f"stage {sid}: the reviser changed nothing for:\n{listed}")
     shelve(ctx, passes)
-    path = os.path.join(ctx.pdir, "phase.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "record": {**doc["record"], "review_restarts": 1}})
+    _set_record(ctx, review_restarts=1)
     return sid
 
 

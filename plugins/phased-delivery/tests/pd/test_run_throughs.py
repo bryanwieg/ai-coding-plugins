@@ -362,6 +362,7 @@ def test_a_finished_phase_with_a_revised_stage_is_rebuilt_across_a_halt(tmp_path
                 f"{first}..HEAD").splitlines()
     fixed = [x.split() for x in fixes if len(x.split()) == 2]  # the commits with a Fixes-Stage trailer
     assert [sid for _, sid in fixed] == ["01.1"]
+    assert "01.1 fix: Write one" in git(repo, "log", "--format=%s", f"{first}..HEAD").splitlines()
     assert read(repo, "phase.json")["record"]["built"] == fixed[0][0]
     assert (repo / PHASE / "review-1.json").is_file()
 

@@ -266,3 +266,8 @@ def test_review_rechecks_only_surviving_tests_after_curation(tmp_path, monkeypat
     evidence = str(log.calls[0][0]["extra"])
     assert removed not in evidence and kept in evidence
     assert removed not in str(result["found"]) and kept in str(result["found"])
+    # the review had no finding; a rerun takes it as it stands and measures nothing anew
+    late = {"kind": "limit", "level": "high", "file": "b.py", "line": 1, "name": "f", "metric": "statements",
+            "value": 30, "limit": 25, "detail": "d", "edited": True}
+    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [late], "not_measured": []})
+    assert review_fix.carry(ctx, Action("review", None, {})) == result

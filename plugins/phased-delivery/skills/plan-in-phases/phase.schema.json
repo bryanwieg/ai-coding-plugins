@@ -88,6 +88,7 @@
             "status": {"enum": ["open", "fixed", "asked", "answered", "noted", "mismeasured", "unresolved"]},
             "pass": {"enum": ["conformance", "structure", "reuse", "tests"]}, "round": {"enum": [1, 2]}}}},
         "review_restarts": {"type": "integer", "minimum": 0},
+        "accepted_review": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
         "review_rebuild": {"type": "object", "additionalProperties": false, "required": ["ids", "briefs"],
           "properties": {"ids": {"type": "array", "items": {"type": "string", "pattern": "^\\d\\d\\.\\d+:r\\d+:\\d+$"}},
             "briefs": {"type": "object", "additionalProperties": {"type": "object"}},

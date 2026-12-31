@@ -186,7 +186,7 @@ class Gate:
                  f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
                  f"Attempt: {len(earlier) + 1}", *render.usage_trailers(x),
                  *map(render.earlier_line, told), *trailers]
-        subject = f"{sid} {s['brief']['title']}" + (f" {suffix}" if suffix else "")
+        subject = f"{sid} {'fix: ' if x['fix'] else ''}{s['brief']['title']}" + (f" {suffix}" if suffix else "")
         sha = self.git.commit(paths, subject + "\n\n" + "\n".join(lines))
         self._save_stage(sid, _with_attempts(s, _replaced(s, earlier + [x], commit=sha), commit=sha))
         render_plan(self.plan_dir)
