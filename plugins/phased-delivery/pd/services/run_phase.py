@@ -26,8 +26,8 @@ from pd.services.load import dimensions
 from pd.services.phase_tests import test_step
 from pd.services.plan_check import draft_items, listed_items
 from pd.services.review_fix import NAMES, carry, revise, shelve
-from pd.services.run_context import (Halt, changed, claim, gated, last_line, mark_left, phase_number, phase_record,
-                                     plan_check, read_stages, restore, say, utc)
+from pd.services.run_context import (Halt, changed, claim, gated, last_line, list_for_brief, mark_left, phase_errors,
+                                     phase_number, phase_record, plan_check, read_stages, restore, say, utc)
 from pd.services.stage_review import review_stage
 from pd.services.stats import work_report
 from pd.services.suite import suite_step
@@ -274,7 +274,7 @@ def _driver_written(ctx, job, rules):
     if first is None or _write_brief(ctx, job, first):
         return False
     brief = driver_brief(outline, _union(ctx, job["path"]), rules, command)
-    return brief is not None and not _write_brief(ctx, job, brief) and not _phase_errors(ctx)
+    return brief is not None and not _write_brief(ctx, job, brief) and not phase_errors(ctx)
 
 
 def _kept(after):
@@ -292,7 +292,7 @@ def _reanswered(ctx, job, kept, given):
         _union(ctx, job["path"])
         problems = _write_brief(ctx, job, {**draft, "item_answers": merged_answers(kept["item_answers"],
                                                                                  given["item_answers"])})
-    return _brief_gated(ctx, job, problems or _phase_errors(ctx))
+    return _brief_gated(ctx, job, problems or phase_errors(ctx))
 
 
 def _ended(ctx, ask, res):
@@ -301,6 +301,8 @@ def _ended(ctx, ask, res):
         save_json(os.path.join(ctx.plan_dir, "questions.json"), {**{k: ask[k] for k in ("layer", "phase", "stage")},
                                                                  "questions": res["output"]["questions"]})
         return {"questions": True}
+    if res["result"] == "files":
+        return {"problems": list_for_brief(ctx, ask["stage"], res["output"]["files_request"])}
     if res["result"] != "accepted":
         msg = f"the brief call ended {res['result']}{rejected_paths(res['outside'], res['denied'])}"
         return {"problems": [{"file": "", "where": ask["stage"], "msg": msg}]}
@@ -314,7 +316,7 @@ def _drafted(ctx, job, res):
     problems = _write_brief(ctx, job, {**draft, "item_answers": []})
     items = [] if problems else _union(ctx, job["path"])
     if problems or not items:
-        return _brief_gated(ctx, job, problems or _phase_errors(ctx))
+        return _brief_gated(ctx, job, problems or phase_errors(ctx))
     from pd.services.plan_revise import amend_run  # not at the top: plan_revise imports this module
     amend_run(ctx.plan_dir, {"result": "drafted"})
     pair, asked = job["pair"], job["pair"]["asked"]
@@ -330,13 +332,15 @@ def _drafted(ctx, job, res):
     step = planner.planner_call(ctx, ask, job["pair"])
     if step["result"] == "moved":
         return _restarted(ctx, job, step)
+    if step["result"] != "accepted":  # before _ended, which may add a file to it
+        save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline
     ended = _ended(ctx, ask, step)
     if ended:
-        save_json(job["path"], job["outline"])  # every retry and rerun starts from the outline
-        return {**ended, "folder": job["folder"], "pair": job["pair"]}
+        # a file request changed the outline, which only a new session is given again
+        return {**ended, "folder": None if step["result"] == "files" else job["folder"], "pair": job["pair"]}
     given, job = step["output"], {**job, "folder": step["folder"]}
     problems = _write_brief(ctx, job, {**given.get("brief", draft), "item_answers": given["item_answers"]})
-    return _brief_gated(ctx, job, problems or _phase_errors(ctx))
+    return _brief_gated(ctx, job, problems or phase_errors(ctx))
 
 
 def _brief_gated(ctx, job, problems):
@@ -400,13 +404,6 @@ def _write_brief(ctx, job, brief):
     if not problems:
         save_json(job["path"], {**load_json(job["path"]), "brief": brief})
     return problems
-
-
-def _phase_errors(ctx):
-    code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, phase_number(ctx))
-    if code != 1:  # 2: the plan could not be read, its lines plain text
-        return [{"file": "", "where": "plan-check", "msg": x} for x in out] if code else []
-    return [x for x in map(json.loads, out[:-1]) if x["level"] == "error"]
 
 
 def _build(ctx, action):

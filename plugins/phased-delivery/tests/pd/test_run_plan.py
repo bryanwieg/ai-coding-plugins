@@ -326,6 +326,7 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
 
 
 def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
+    """Its first try asks for a file at the items step: the driver lists it, and the next try drafts again."""
     check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
     write(repo, changed(layered, outlined))
     # driver_briefs off: 01.2 is small, and the steps run out at its brief call
@@ -338,14 +339,16 @@ def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
     def answer(command):
         return {"structured": {"item_answers": [{"id": "t1", "verdict": "in_checks", "reason": "r", "file": "",
                                                  "command": command}]}}
-    steps = [{"structured": {"brief": {**draft, "load": LOAD}}}, answer(""), answer(check)]
+    drafted = {"structured": {"brief": {**draft, "load": LOAD}}}
+    steps = [drafted, request("edit"), drafted, answer(""), answer(check)]
     args = [str(x) for x in (repo / "plan" / P1, "--repo", repo, "--table", TABLE, "--work", repo.parent / "work")]
     with (mock.patch.dict(os.environ, {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}), contextlib.chdir(repo),
           contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
         run_phase.main(args)  # halts at 01.2's brief, the steps used up
-    assert call_labels(repo.parent / "work")[:4] == ["brief-01.1", "brief-01.1-items", "brief-01.1-retry", "brief-01.2"]
-    assert [r["result"] for r in planning(repo)["runs"][:3]] == ["drafted", "failed", "accepted"]
+    assert [r["result"] for r in planning(repo)["runs"][:5]] == ["drafted", "files", "drafted", "failed", "accepted"]
+    assert "spec.md" in [f["path"] for f in json.loads((repo / "plan/plan.json").read_text())["phases"][0]["files"]]
     stage = json.loads((repo / "plan" / P1 / "01.1.json").read_text())
+    assert "spec.md" in [f["path"] for f in stage["brief"]["files"]]
     assert stage["brief"]["goal"] == draft["goal"] and stage["brief"]["item_answers"][0]["command"] == check
 
 

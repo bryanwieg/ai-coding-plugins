@@ -238,3 +238,12 @@ Each of these has failed a brief before; check the answer against each.
 One JSON object matching the call's schema: `brief`, the stage's whole
 brief; or `questions`, each with its options, a recommendation and why. The
 driver writes the stage file; edit no file.
+
+When the stage must change a repository file its `files` do not list, return
+`files_request` instead, in either step: each `{"path", "action", "lines",
+"why"}`, the path, how the stage changes it (`create`, `edit` or `delete`), the
+lines it adds or rewrites there (`under 30`, `30-150` or `over 150`) and why
+the stage must change it. Never ask a question for it: the driver lists the
+file in the stage and its phase and calls you again, with the request among the
+Plan-check problems. A request takes one of the brief's three tries, so ask for
+every such file at once.

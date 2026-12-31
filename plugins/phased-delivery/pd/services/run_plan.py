@@ -26,7 +26,7 @@ from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes,
                                        resumable, staged_docs_phase, stamp_runs, with_docs_folder)
 from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
 from pd.services.readers import plan_readers, standing_answers
-from pd.services.run_context import Halt, gated, plan_rel, say, utc
+from pd.services.run_context import Halt, gated, list_files, plan_rel, say, utc
 from pd.services.run_phase import configured, end_final, load_json, save_json, set_halt
 from pd.services.spec_review import reviewed_spec
 
@@ -138,27 +138,9 @@ def _requested(ctx, phase, res):
     findings = [{"type": "files-request", "when": "plan", "phase": phase, "stage": None, "files": [x["path"]],
                  "evidence": x["why"], "recommendation": f"List {x['path']} in the files of phase {phase}."}
                 for x in asked]
-    listed = _list_files(ctx, phase, asked)
+    listed = not list_files(ctx.plan_dir, phase, asked, lambda: _plan_errors(ctx, []))
     amend_run(ctx.plan_dir, {"findings": findings, "listed": listed})
     return {**_found(res), "findings": findings, "listed": listed}
-
-
-def _list_files(ctx, phase, asked):
-    """True when the plan passes its check with them; else plan.json is as it was."""
-    path = os.path.join(ctx.plan_dir, "plan.json")
-    held = load_json(path)
-    save_json(path, {**held, "phases": [_with_asked(ph, asked) if ph["phase"] == phase else ph
-                                        for ph in held["phases"]]})
-    if not _plan_errors(ctx, []):
-        return True
-    save_json(path, held)
-    return False
-
-
-def _with_asked(ph, asked):
-    have = {f["path"] for f in ph.get("files", [])}
-    new = {x["path"]: {k: x[k] for k in ("path", "action", "lines")} for x in asked if x["path"] not in have}
-    return {**ph, "files": [*ph.get("files", []), *new.values()]}
 
 
 def _found(res):

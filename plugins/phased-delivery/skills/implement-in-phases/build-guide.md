@@ -232,6 +232,9 @@ reads `brief NN.n: role brief, up N, <pair>: <why>`.
 Each call is given the stage's outline, the plan and the code as it is now,
 and its answer is gated with `plan-check.py`; a failed gate gives its
 problems to the next try, up to three tries in a run. A call that answers
+with `files_request` uses a try: the driver lists the files in the stage and
+its phase, or puts both back when the phase check then fails, and the next
+try is a new session given the outline as it then is. A call that answers
 with questions writes `questions.json` and halts `brief-questions`; a stage
 without a brief that passes after three tries halts `brief-failed`. Each
 halt's `next` says to settle the cause with the user in the specification,
