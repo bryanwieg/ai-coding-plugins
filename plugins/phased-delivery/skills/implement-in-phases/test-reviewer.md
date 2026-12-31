@@ -41,20 +41,22 @@ Split the test into parts: a part is the assertions that check one thing.
    fewer assertions about other behaviours stays. A unit test stays beside a behaviour test only as a decision
    table or for a path no fixed input at the entry point reaches.
 
-Before cutting a part or removing a test, check which assertion would still fail if the required
-caller-visible behaviour broke. If the change would remove its last assertion, keep that part or
-specify an exact replacement in `cut`. Apply this exception to the verdicts below.
+**The last-assertion exception.** Before you cut a part or remove a test, look at each outcome in the inputs'
+`Outcomes of the phase` that the part covers. When the part fails if that outcome breaks, and no other test, new
+or existing, does, keep the part; when it fails check 2, say in `cut` what exact comparison replaces it. This
+exception goes before the four checks and every verdict rule below. It protects only an assertion the writer
+wrote: an outcome without one stays without one.
 
 ## Verdicts
 
-- `keep`: every part passes all four checks.
-- `cut`: at least one part passes all four and at least one does not; `cut` says what goes or what comparison
+- `keep`: every part passes all four checks or stays by the exception.
+- `cut`: at least one part passes all four or stays by the exception, and at least one is cut or made exact; `cut` says what goes or what comparison
   is made exact, one sentence per part. Never ask for a split or a rename.
-- `remove`: no part passes all four. When you cannot settle between `remove` and another verdict: `remove`.
+- `remove`: no part passes all four or stays by the exception. When you cannot settle between `remove` and another verdict: `remove`.
 
 Tests are optional: no phase requires one. You decide whether this phase keeps any: when no test has a part that
-passes all four checks, give every test `remove`, and the phase ends with no new test. That is a valid result.
-Never give `keep` or `cut` so that the phase, or one of its outcomes, has a test.
+passes all four checks or stays by the exception, give every test `remove`, and the phase ends with no new test. That is a valid result.
+Apart from the exception, never give `keep` or `cut` so that the phase, or one of its outcomes, has a test.
 
 ## You do not extend the tests
 

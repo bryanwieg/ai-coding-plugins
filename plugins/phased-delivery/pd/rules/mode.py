@@ -1,8 +1,8 @@
-import ast
 import re
+import symtable
 from itertools import chain
 
-from pd.measure.python_items import defs
+from pd.rules.load import MIDPOINTS, band
 from pd.rules.plan import brief_items, stage_lines
 from pd.rules.stage_shape import is_scaffold
 
@@ -98,12 +98,19 @@ def _holds(texts, contract):
         if not member or not path.endswith(".py"):
             return True
         try:
-            tree = ast.parse(text)
+            table = symtable.symtable(text, path, "exec")
         except (SyntaxError, ValueError):
             return True
-        if any(node.name == name for _, node in defs(tree.body, "")):
+        if _binds(table, name):
             return True
     return False
+
+
+def _binds(table, name):
+    """Whether the module or a class in it defines or assigns name; a function's own names and imports do not count."""
+    if name in table.get_identifiers() and table.lookup(name).is_assigned():
+        return True
+    return any(_binds(t, name) for t in table.get_children() if t.get_type() == "class")
 
 
 def _stage_part(sid, b, texts):
@@ -136,31 +143,26 @@ def plan_parts(phases: list[dict], texts: dict[str, str]) -> list[dict]:
 def _phase_parts(stages, texts):
     scaffold = {sid: s for sid, s in stages.items() if is_scaffold(s["brief"].get("kind"))}
     shared = {f["path"]: dict(f) for _, f in brief_items(scaffold, "files") if f["action"] != "delete"}
-    parts = {}
+    parts, folded = {}, {}
     for sid, stage in stages.items():
         b = stage["brief"]
         if sid in scaffold:
             continue
         part = _stage_part(sid, b, texts)
-        if shared and b.get("kind") == "internals" and part["kind"] == "internal":
-            other = _fold_edits(b["files"], shared)
+        if "internals" in b.get("kind", "").split("+") and part["kind"] == "internal":
+            edits = [f for f in b["files"] if f["path"] in shared and f["action"] == "edit"]
+            for f in edits:
+                folded[f["path"]] = folded.get(f["path"], 0) + MIDPOINTS[f["lines"]]
+            other = [f for f in b["files"] if f not in edits]
             if not other:
                 continue
             part = _stage_part(sid, {**b, "files": other}, texts)
         parts[sid] = part
+    for path, lines in folded.items():  # the internals stages' edits add up; the scaffold's are among them
+        summed = list(MIDPOINTS)[band(lines, 30, 151)]
+        shared[path]["lines"] = max(shared[path]["lines"], summed, key=SIZE.get)
     for sid, stage in scaffold.items():
         b = stage["brief"]
         files = [shared.get(f["path"], f) for f in b["files"]]
         parts[sid] = _stage_part(sid, {**b, "files": files}, texts)
     return [parts[sid] for sid in stages if sid in parts]
-
-
-def _fold_edits(files, shared):
-    other = []
-    for f in files:
-        prior = shared.get(f["path"])
-        if prior is None or f["action"] != "edit":
-            other.append(f)
-        elif SIZE[f["lines"]] > SIZE[prior["lines"]]:
-            prior["lines"] = f["lines"]
-    return other

@@ -76,6 +76,8 @@ def test_rescore_counts_no_deleted_lines_or_new_names():
                                  "provides": []}}}
     [combined] = plan_parts([split], texts)
     assert combined["lines"] == "30-150" and edit["lines"] == "under 30"
+    second = {**split["01.2"]["brief"], "kind": "internals+integration"}
+    assert score(plan_parts([{**split, "01.3": {"brief": second}}], texts), [], [])[:2] == ("quick", 5)
     # a contract the user uses is an interface, but `user` and `disk` are no files of its reach
     def rescored(kind, name):
         provided = {"kind": kind, "name": name, "used_by": ["user", "disk", "run.sh"]}
@@ -89,3 +91,5 @@ def test_rescore_counts_no_deleted_lines_or_new_names():
     texts["worker.py"] = "def work(deadline):\n    return deadline\n"
     assert rescored("function", "deadline") == ("internal", set())
     assert rescored("function", "work") == ("interface", {"run.sh"})
+    texts["worker.py"] = "try:\n    from fast import load\nexcept ImportError:\n    def load(): pass\nPoint = tuple\n"
+    assert rescored("function", "load") == rescored("class", "Point") == ("interface", {"run.sh"})
