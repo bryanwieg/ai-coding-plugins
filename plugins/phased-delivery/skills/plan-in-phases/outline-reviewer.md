@@ -99,7 +99,7 @@ a stage `02.2` with answer `keep` for `top-step` and reason "one
 contract", whose two files `app/ratelimit.py` and `app/lockout.py` share no
 contract: the stage splits by file, each part keeping its own test.
 
-### Now or build
+### Now, build or plan
 
 Mark each finding with when it must be dealt with:
 
@@ -113,13 +113,20 @@ Mark each finding with when it must be dealt with:
   the code: a `load` fact that is wrong without changing the
   stage's step. The driver records it in the phase's `notes`.
 
-When unsure, mark it `now`. A `load-fact-wrong` finding whose fix changes the
+- `plan`: the fix changes this phase's `provides`, `files` or `depends_on` in
+  `plan.json`, or a decision or outcome there, which the outline cannot edit.
+  Name in `files` each file of this phase that holds the contract or work
+  concerned. The planner changes `plan.json`, then this phase is outlined and
+  reviewed again.
+
+When unsure between `now` and `build`, mark it `now`. A `load-fact-wrong` finding whose fix changes the
 stage's step is `now`.
 
 ## Output
 
 One JSON object matching the call's schema: `findings`, each with its type,
-when (`now` for a revise of the outline, `build` for the phase's notes),
+when (`now` for a revise of the outline, `build` for the phase's notes,
+`plan` for a change of `plan.json`),
 phase, stage or null, `files` (the repository paths its fix edits, empty
 when none), evidence and recommendation; an empty list when there is none.
 Edit no file. A finding whose `files` hold a path no phase of `plan.json`
