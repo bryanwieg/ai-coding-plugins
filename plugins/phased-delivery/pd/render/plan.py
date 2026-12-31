@@ -140,8 +140,8 @@ def render_phase(ph: dict, pj: dict, found: dict, plan: dict, stages: dict) -> s
     assumed = bullets(d["assumptions"], lambda a: f"{a['status'].capitalize()}: {a['text']} ({a['evidence']})")
     quick = plan["size"]["verdict"] == "quick"
     sized = ["", "## Size", "", "Quick plan:"] + bullets(plan["size"]["evidence"], str) if quick else []
-    tests = ["", "## Outcome tests", f"Budget: {d['test_budget']}", "",
-             "| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"]
+    tests = ["", "## Outcome tests", f"Budget: {d['test_budget']}", ""]
+    tests += ["| Outcome | Test | Written in | Passes from |", "| --- | --- | --- | --- |"] if rows else ["No stage writes one."]
     tests += [f"| {proves[t['outcome'], t['test']]} | `{t['test']}` | {t['written_in']} | {t['passes_from']} |" for t in rows]
     table = _stage_table(found)
     sections = itertools.chain.from_iterable(render_stage(sid, s, plan, stages, proves) for sid, s in found.items())

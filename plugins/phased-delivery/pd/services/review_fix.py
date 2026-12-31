@@ -14,7 +14,7 @@ from pd.services.calls import (call, fork_ask, keep_handoff, keep_patch, prepare
                                stage_pair)
 from pd.services.carried import NAMES, carried_id, mark, revise_carried, save_findings, settle_failed
 from pd.services.gate import Declined
-from pd.services.inputs import call_inputs, changed_tests_lines
+from pd.services.inputs import call_inputs, changed_tests_lines, writer_files_lines
 from pd.services.phase_tests import refresh_test_findings
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, link_carried, new_code_files,
                                        new_file_problems, report_problems, stage_answer_problems, structure_measured,
@@ -148,6 +148,7 @@ def _evidence(ctx):
     listed = [finding_line(f) for f in mine]
     return ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
             f"- {suite}", *told, *changed_tests_lines(ctx, record["start_commit"]),
+            *writer_files_lines(ctx, record),
             *nested("New code files", _new_files(ctx), str), "- Measured findings:" + ("" if listed else " none"), *listed,
             "- Not measured: " + (", ".join(unmeasured) or "none")]
 

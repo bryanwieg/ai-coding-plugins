@@ -13,6 +13,7 @@ Inputs:
 - Stages with no check commands, which only this review checks: `<stage ids or "none">`
 - Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (the result of build.json's suite for the built phase)
 - Tests the phase changed or removed: one nested bullet per existing test, `file::name (changed)` or `file::name (removed)`, or `none`
+- Files the phase's test writer changed: one nested bullet per file of the test writer's own commit, or `none`; every other change to a test is a stage's
 - New code files: one nested bullet per code file (no test, documentation or data file) the phase's commits added, or `none`
 - Measured findings: the measurer's structure findings on the phase's files, each with level, kind, file, line, name, metric, value and limit, or `none`; `Not measured:` lists the files it could not measure
 - Carried findings: one nested bullet per finding a stage's own review left open, under its ID, with its evidence, action, fix paths, disposition (`disputed` by the builder, or `unresolved`) and what was tried, or `none`

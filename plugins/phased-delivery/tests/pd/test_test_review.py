@@ -131,6 +131,8 @@ def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_pa
         text = call_inputs(tmp_path / "work", label)[0]
         assert "required by the plan; never change them: `tests/test_req.py`" in text
         assert "`tests/test_req.py` imports `src/one.py`" in text
+    text = call_inputs(tmp_path / "work", "review")[0]
+    assert "- Files the phase's test writer changed:\n  - `tests/test_new.py`\n- New code files:" in text
 
 
 def recorded(pid, written, verdicts):

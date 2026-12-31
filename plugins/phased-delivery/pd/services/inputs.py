@@ -212,6 +212,13 @@ def changed_tests_lines(ctx, base):
                          lambda t: f"{t['file']}::{t['name']} ({t['change']})")
 
 
+def writer_files_lines(ctx, record):
+    writer = record.get("tests", {}).get("writer") or {}
+    commit = writer.get("commit")
+    names = ctx.git.output("diff", "--name-only", "-z", f"{commit}^", commit, "--") if commit else ""
+    return render.nested("Files the phase's test writer changed", names.split("\0")[:-1], "`{}`".format)
+
+
 def _test_writer(ctx, sid, extra):
     del sid
     pj = load_json(os.path.join(ctx.pdir, "phase.json"))
