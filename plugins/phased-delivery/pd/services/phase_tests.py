@@ -15,10 +15,10 @@ from pd.rules.phase_tests import drop_test, reviewer_verdicts, stage_tests, writ
 from pd.rules.split import run_tool
 from pd.services.branch_cases import open_charges
 from pd.services.calls import call, record_charged, route
+from pd.services.carried import NAMES
 from pd.services.case_count import count_cases, matches_removal
 from pd.services.inputs import accepted_removals, places_left, writer_report
-from pd.services.review_fix import NAMES, table_action
-from pd.services.review_report import write_review
+from pd.services.review_report import table_action, write_review
 from pd.services.run_context import (Halt, changed, file_owners, gated, guarded, mark_left, phase_number, phase_record,
                                      plan_rel, read_stages, restore, say)
 from pd.services.suite import pending_suite
@@ -359,6 +359,18 @@ def _total(tried, key):
     """None when one is unknown."""
     values = [x[key] for x in tried]
     return sum(values) if all(isinstance(v, (int, float)) for v in values) else None
+
+
+def refresh_test_findings(ctx, record):
+    """A review suite can curate tests after the test step, before findings get their permanent indices."""
+    tests = record.get("tests") or {}
+    writer = tests.get("writer")
+    if not writer or writer.get("rejected") or not accepted_removals(record):
+        return
+    if any(entry["pass"] == "tests" for entry in record.get("findings", [])):
+        return
+    if _reviewable(ctx, writer)[1]:
+        _run(ctx, writer, (tests.get("reviewer") or {}).get("removed", []))
 
 
 def _run(ctx, writer, removed):

@@ -17,6 +17,10 @@ DEFAULT_KINDS = {"structure": "pattern", "leftover": "residue", "reuse": "existi
 STRUCTURE_MEASURED = {"limit", "growth", "split", "dense", "boundary", "lint"}  # the kinds the review rules on
 
 
+def table_action(m):
+    return "note" if m["level"] == "low" and m["kind"] != "growth" and not m["edited"] else "fix"
+
+
 def write_review(path: str, report: dict) -> None:
     """Leaves out `by`, which only the driver writes, and null optional fields."""
     findings = [{k: v for k, v in without_nulls(f).items() if k != "by"} for f in report["findings"]]

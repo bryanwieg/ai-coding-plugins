@@ -247,3 +247,22 @@ def test_stopped_fix_naming_a_phase_decision_is_noted_only_when_the_reviser_conf
     assert waived == [None if halts else {"decision": "D3", "why": "D3 excludes the split"}]
     problem = log.calls[-1][0]["extra"][0]
     assert f"  - decision named: {'D3' if named == 'D3' else 'none'}" in problem.splitlines()
+
+
+def test_review_rechecks_only_surviving_tests_after_curation(tmp_path, monkeypatch):
+    ctx, _, phase, log = make_ctx(tmp_path, monkeypatch, [("review", "accepted", reports())])
+    doc = json.loads((phase / "phase.json").read_text())
+    removed, kept = "tests/a.py::test_old", "tests/a.py::test_keep"
+    doc["record"]["tests"] = {"writer": {"folder": "writer", "commit": None}}
+    doc["record"]["speed_ups"] = [{"result": "accepted", "removed": [removed]}]
+    (phase / "phase.json").write_text(json.dumps(doc))
+    writer = phase.parent / "writer"
+    writer.mkdir()
+    (writer / "report.json").write_text(json.dumps({"tests": [{"test": removed + "[1]"}, {"test": kept}]}))
+    ctx.settings["test_command"] = "sh -c 'echo $@ && exit 1' tests"
+    stale = finding("01.1", "a.py", 1, type="test", evidence=removed)
+    (phase / "review-tests.json").write_text(json.dumps({"findings": [stale], "verdict": "not-ready"}))
+    result = review_fix.carry(ctx, Action("review", None, {}))
+    evidence = str(log.calls[0][0]["extra"])
+    assert removed not in evidence and kept in evidence
+    assert removed not in str(result["found"]) and kept in str(result["found"])

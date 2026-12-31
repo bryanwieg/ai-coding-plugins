@@ -14,9 +14,10 @@ from pd.services.calls import (call, fork_ask, keep_handoff, keep_patch, prepare
 from pd.services.carried import NAMES, carried_id, mark, revise_carried, save_findings, settle_failed
 from pd.services.gate import Declined
 from pd.services.inputs import call_inputs, changed_tests_lines
+from pd.services.phase_tests import refresh_test_findings
 from pd.services.review_report import (PRACTICE_KINDS, carried_notes, is_test_note, link_carried, new_code_files,
                                        new_file_problems, report_problems, stage_answer_problems, structure_measured,
-                                       unanswered, waive, write_review)
+                                       table_action, unanswered, waive, write_review)
 from pd.services.run_context import (Halt, changed, file_owners, gated, mark_left, phase_number, phase_record,
                                      plan_check, plan_rel, read_stages, restore, say)
 from pd.services.suite import pending_suite, review_suite, suite_after_fixes
@@ -123,7 +124,10 @@ def _evidence(ctx):
     stages, record = read_stages(ctx), phase_record(ctx)
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
     tested = _path(ctx, "tests")
-    failing = read_review(tested)["findings"] if os.path.isfile(tested) else []
+    failing = []
+    if os.path.isfile(tested):
+        refresh_test_findings(ctx, record)
+        failing = read_review(tested)["findings"]
     told = [("- Failing new tests, already findings of the tests pass; do not report them: "
              f"{'; '.join(f['evidence'] for f in failing)}")] if failing else []
     mine, unmeasured = structure_measured(ctx, stages, record, plan_rel(ctx))
@@ -182,10 +186,6 @@ def _driver_findings(ctx, reviewed):
              "fix_paths": [m["file"]], "removes": [], "by": "driver"}
             for m in kept]
     return sorted(made, key=lambda f: (f["file"], f["line"], f["kind"]))
-
-
-def table_action(m):
-    return "note" if m["level"] == "low" and m["kind"] != "growth" and not m["edited"] else "fix"
 
 
 def _fix(ctx, found):
