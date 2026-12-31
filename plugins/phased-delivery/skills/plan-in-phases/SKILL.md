@@ -91,7 +91,9 @@ these: the driver does. You write the files it reads first:
 - `build.json`, from the project's instructions (CLAUDE.md, AGENTS.md and
   what they require of commits): `{"instructions": [repo-relative paths of
   the instruction files], "subject_suffix": "the required commit subject
-  annotation, or empty", "trailers": ["each required commit trailer line"],
+  annotation, or empty", "trailers": ["each required commit trailer line,
+  except one that names a model or tool as author, such as `Co-Authored-By`:
+  the driver adds these lines to every commit, whichever model built it"],
   "suite": "the command that runs the whole test suite from the repository
   root, or empty for none"}`, every key present. When the project's pytest
   has pytest-xdist, add `-n auto` to `suite` so it runs in parallel. The
