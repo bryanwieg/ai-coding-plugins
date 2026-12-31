@@ -194,7 +194,8 @@ this guide:
    unchanged revision is an error from `plan-check.py` and `build-check.py`;
    a raised one lets every model pair be tried again.
 2. Record each change and its reason in `phase.json`'s `notes`.
-3. Run `scripts/plan-check.py <plan dir> --repo <repo> --phase NN` and fix
+3. Use the plan check command in the driver's inputs with `<plan dir> --repo <repo> --phase NN`.
+   For a manual revision select the checker as described in revising.md. Fix
    every error, until it reports no error. A headless reviser runs it when the
    project's rules allow it to; the driver runs it after the reviser anyway,
    and a revision that fails it is not built.

@@ -291,7 +291,17 @@ def suite_on_edits(ctx):
 
 def run_suite(ctx, when: str, command: str | None = None) -> tuple[dict, list[str]]:
     """(the run's entry, the last 60 lines of its output). Adds the entry to phase.json's record."""
-    label, shell = feed_label("suite"), command or ctx.settings["suite"]
+    entry, lines = execute_suite(ctx, when, command or ctx.settings["suite"])
+    path = os.path.join(ctx.pdir, "phase.json")
+    doc = load_json(path)
+    save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
+    mark_left(ctx)  # what the suite wrote is no edit of the user's
+    return entry, lines
+
+
+def execute_suite(ctx, when: str, command: str) -> tuple[dict, list[str]]:
+    """Return the entry and output tail so a trial can restore its writes before recording the result."""
+    label, shell = feed_label("suite"), command
     print(f"{label} $ {shell}", file=sys.stderr, flush=True)
     started, begun = utc(ctx.clock.now()), ctx.clock.monotonic()
     proc, lines = ctx.runner.spawn(["sh", "-c", shell], ctx.top, None, None), []
@@ -306,12 +316,8 @@ def run_suite(ctx, when: str, command: str | None = None) -> tuple[dict, list[st
     entry = {"started": started, "seconds": round(ctx.clock.monotonic() - begun), "exit": code,
              "head": "" if when == "edits" else ctx.git.head(), "when": when,
              **({"timed_out": True} if timed_out else {})}
-    path = os.path.join(ctx.pdir, "phase.json")
-    doc = load_json(path)
-    save_json(path, {**doc, "record": {**doc["record"], "suite": [*doc["record"].get("suite", []), entry]}})
     outcome = "passed" if not code else f"failed, exit {code}"
     say("suite: " + ("timed out" if timed_out else outcome))
-    mark_left(ctx)  # what the suite wrote is no edit of the user's
     return entry, lines
 
 

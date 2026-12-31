@@ -296,6 +296,24 @@ class Git:
                 raise
             self.output(*remove)
 
+    def source_hash(self, path) -> str:
+        """Allow Git to normalize CRLF to LF while rejecting other filter changes."""
+        raw = self.output("hash-object", "--no-filters", "--", str(path)).strip()
+        data = path.read_bytes()
+        if b"\r\n" not in data:
+            return raw
+        cleaned = self.output("hash-object", "--", str(path)).strip()
+        normalized = subprocess.run(["git", "hash-object", "--stdin"], cwd=self.top,
+                                    input=data.replace(b"\r\n", b"\n"), capture_output=True, check=True)
+        return cleaned if cleaned == normalized.stdout.decode().strip() else raw
+
+    def prepare_commit(self, tree: str, parent: str, message: str) -> str:
+        cleanup = self.output("config", "--default", "default", "--get", "commit.cleanup").strip()
+        if cleanup != "verbatim":
+            options = ["--strip-comments"] if cleanup == "strip" else []
+            message = self.output("stripspace", *options, stdin=message)
+        return self.output("commit-tree", tree, "-p", parent, "-m", message).strip()
+
     def commit(self, paths: list[str], message: str) -> str:
         """Commit paths with message; the new commit, short. With no paths, an empty commit of HEAD's tree."""
         if not paths:

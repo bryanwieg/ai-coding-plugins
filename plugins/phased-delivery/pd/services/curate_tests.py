@@ -64,9 +64,10 @@ def curate(top: str, named: list[str], offered: tuple[str, str], *, phase: str |
         ctx = standalone_context(tempfile.mkdtemp(prefix="curate-tests-"), checkout, offered)
         ctx.feed_phase = phase
         say(f"call records: {ctx.work}")
+        guards = _required_files(checkout, sources)
         files, unjudged = _judge(ctx, _batches(sources))
     kept = {t["test"] for t in itertools.chain.from_iterable(map(_kept, files))}
-    outcomes = [_delete(top, file, kept) for file in files]
+    outcomes = [_delete(top, file, kept, guards) for file in files]
     return Curation(list(itertools.chain.from_iterable(removed for removed, _ in outcomes)),
                     list(itertools.chain.from_iterable(refused for _, refused in outcomes)),
                     sorted(unread + unjudged), ctx.work)
@@ -92,6 +93,19 @@ def _sources(checkout: str, named: list[str]) -> tuple[dict[str, bytes], list[No
         else:
             sources[path] = source
     return sources, unread
+
+
+def _required_files(checkout, sources):
+    path = os.path.join(checkout, "CONVENTIONS.md")
+    if os.path.islink(path) or not os.path.isfile(path):
+        return set()
+    names = set()
+    with open(path) as rules:
+        for line in rules:
+            cell = line.rstrip(" |\n").rpartition("|")[2].strip()
+            if cell.startswith("test"):
+                names.update(re.findall(r"`([^`]+)`", cell))
+    return {path for path in sources if any(path == name or path.endswith("/" + name) for name in names)}
 
 
 def _batches(sources: dict[str, bytes]) -> list[dict[str, bytes]]:
@@ -138,8 +152,10 @@ def _kept(file: _Judged) -> list[dict]:
     return [t for t in file.tests if t["verdict"] == "keep" and t["test"].partition("::")[0] == file.path]
 
 
-def _delete(top: str, file: _Judged, kept: set[str]) -> tuple[list[Noted], list[Noted]]:
+def _delete(top: str, file: _Judged, kept: set[str], guards: set[str]) -> tuple[list[Noted], list[Noted]]:
     """(the tests deleted from file in top, the removals refused)."""
+    if file.path in guards:
+        return [], [Noted(t["test"], "CONVENTIONS.md requires this test file") for t in file.removals]
     try:
         objections = [(t, _objection(t, file, kept)) for t in file.removals]
         text, failed = _drop(file, [t for t, why in objections if why is None])

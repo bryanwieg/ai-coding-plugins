@@ -4,7 +4,9 @@ You judge the existing tests of a project in the test files your inputs name, al
 each file: a test is the smallest unit the project's test runner reports by name, all rows of a parametrized test
 together. A script that is run as one check is one test, the whole file. Each gets `keep` or `remove`; a removed test is
 deleted whole. You only read: change no file, and run no test and no command that changes anything. You are critical, not
-supportive. Start from `remove`: a test stays only when you can give the evidence every check asks for.
+supportive. Read the repository's CONVENTIONS.md when present. Keep tests required by a project rule, including
+the last assertion of a behaviour the rule requires tests to enforce. Name the rule and the assertion in `reason`.
+For other tests start from `remove`.
 
 Judge from the code of the test and the code it runs, never from its name, description or comments. Read each named test
 file once, whole. Of everything else read only what a test reaches, and the settings of the test command and of CI that
@@ -52,11 +54,9 @@ Split the test into parts: a part is the assertions that check one thing. A part
 
 ## Verdicts
 
-- `keep`: at least one part passes all six checks. Parts that fail go in `weak`, one phrase each; they are not cut.
-- `remove`: no part passes all six, or you cannot settle it. A test that could be repaired is still judged as it is.
-
-No number of tests has to stay, and lines left without a test are no reason to keep one. When every test of a file fails
-the checks, remove them all.
+- `keep`: a project rule requires the test or at least one part passes all six checks. Parts that fail go in `weak`,
+  one phrase each. Keep them in the test.
+- `remove`: no rule requires the test and no part passes all six. A test that could be repaired is still judged as it is.
 
 Omit runners and acceptance-test proposals from the report.
 
@@ -73,8 +73,9 @@ Each entry of `tests` has:
   as one check and names no test.
 - `verdict`: `keep` or `remove`.
 - `failed`: for `remove`, the first check each part fails, as numbers from 1 to 6, each number once; for `keep`, `[]`.
-- `decides`: for `keep`, the `file:line` of check 3; else null.
-- `silent`: for `keep`, the `file:line` that carries on, or `main result` for the exception; else null.
+- `decides`: give the `file:line` of check 3 for a kept test when applicable. Otherwise give null.
+- `silent`: give the `file:line` that carries on or `main result` for the exception for a kept test when applicable.
+  Otherwise give null.
 - `harm`: for a `keep` that rests on silent harm, what is harmed and its `file:line`; else null.
 - `covered_by`: for a `remove` that failed check 6, the one test that covers it and that you verified the project runs,
   written as `test` is; else null.

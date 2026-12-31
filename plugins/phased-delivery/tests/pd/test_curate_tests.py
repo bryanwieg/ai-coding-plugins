@@ -44,18 +44,25 @@ def test_run_deletes_failing_tests_of_every_language_and_lists_what_it_left(repo
     sh_keep = '\ntest_save_keeps() {\n  save one && save two && grep -q one notes\n}\n'
     py_drop = '\n\ndef test_banner():\n    assert "Notes" in banner()\n'
     py_keep = '\n\ndef test_save_keeps():\n    assert save("two") == ["one", "two"]\n    assert save("three")\n'
+    path = "plugin/tests/test_guard.py"
+    top = Path(repo.top)
+    (top / "plugin").mkdir()
+    guard = "def test_rule():\n    assert enforced()\n"
+    rule = "| guard | enforce the rule | prevent regression | test (`tests/test_guard.py`) |\n"
     steps = [judged(**{
+        path: [entry(path + "::test_rule")],
         "notes_test.go": [entry("notes_test.go::TestSaveKeeps", "keep"), entry("notes_test.go::TestBanner")],
         "tests/notes.sh": [entry("tests/notes.sh::test_banner", first=1, last=3),
                            entry("tests/notes.sh::test_save_keeps", first=4, last=7)],
         "tests/test_notes.py": [entry("tests/test_notes.py::test_banner"),
                                 entry("tests/test_notes.py::test_save_keeps", "keep", weak=["second"])]})]
 
-    curate(repo, {"notes_test.go": go_keep + go_drop, "tests/notes.sh": sh_drop + sh_keep,
-                  "tests/test_extra.py": "def test_extra():\n    assert extra()\n",
-                  "tests/test_notes.py": "import notes" + py_drop + py_keep}, steps)
+    output = curate(repo, {"CONVENTIONS.md": rule, path: guard, "notes_test.go": go_keep + go_drop,
+                           "tests/notes.sh": sh_drop + sh_keep, "tests/test_extra.py": "def test_extra():\n    assert extra()\n",
+                           "tests/test_notes.py": "import notes" + py_drop + py_keep}, steps)
 
-    top = Path(repo.top)
+    assert (top / path).read_text() == guard
+    assert "CONVENTIONS.md" in output
     assert (top / "notes_test.go").read_text() == go_keep
     assert (top / "tests/test_notes.py").read_bytes() == ("import notes\n" + py_keep).encode()
     assert (top / "tests/notes.sh").read_text() == sh_keep

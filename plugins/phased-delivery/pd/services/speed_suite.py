@@ -22,8 +22,8 @@ from pd.rules.phase_tests import drop_test
 from pd.services.calls import call, record_charged, route
 from pd.services.case_count import collected_tests, matches_removal, suite_results
 from pd.services.curate_tests import curate, replace_curated_file
-from pd.services.run_context import (MODELS_TABLE, SUITE_LIMIT, Halt, claim, gated, guarded, mark_left, phase_number,
-                                     phase_record, plan_rel, run_suite, suite_result, utc)
+from pd.services.run_context import (MODELS_TABLE, SUITE_LIMIT, Halt, claim, execute_suite, gated, guarded, mark_left,
+                                     phase_number, phase_record, plan_rel, suite_result, utc)
 
 KIND = "suite-speeder"
 
@@ -191,11 +191,7 @@ def _mismatched_sources(ctx, attempt, sources):
 
 def _same_source(git, tree, path):
     snapshot = git.output("rev-parse", f"{tree}:{path.relative_to(git.top)}").strip()
-    return snapshot == _source_hash(git, path)
-
-
-def _source_hash(git, path):
-    return git.output("hash-object", "--no-filters", "--", str(path)).strip()
+    return snapshot == git.source_hash(path)
 
 
 def _checked_trial(ctx, attempt, collected):
@@ -329,12 +325,16 @@ def _definitions(source):
 
 
 def _trial(ctx, command):
-    with _undo_writes(ctx):
-        result = run_suite(ctx, "edits", command)
+    with _baseline(ctx) as baseline:
+        try:
+            result = execute_suite(ctx, "edits", command)
+        finally:
+            guarded(baseline.restore)
     path = _phase_path(ctx)
     phase = load_json(path)
     record = phase["record"]
     _save_document(path, {**phase, "record": {**record, "suite": [*record.get("suite", []), result[0]]}})
+    mark_left(ctx)
     return result
 
 
@@ -440,7 +440,7 @@ def _verified_entries(verified, paths):
         if kind != "file":
             raise ValueError(f"the verified test path is not a regular file: {path}")
         mode = "100755" if verified.modes[path] & stat.S_IXUSR else "100644"
-        source = _source_hash(verified.git, Path(verified.top, path))
+        source = verified.git.source_hash(Path(verified.top, path))
         entries[path] = (f"{mode} {source} 0",)
     return entries
 

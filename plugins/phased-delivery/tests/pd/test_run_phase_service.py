@@ -13,7 +13,7 @@ from pd.effects.models import CallResult
 from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
 from pd.rules.driver import Action
-from pd.services import calls, curate_tests, run_phase
+from pd.services import calls, curate_tests, run_context, run_phase, speed_suite
 from pd.services.run_context import context
 
 START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
@@ -230,7 +230,8 @@ ASSERTION_SOURCE = "EXPECTED = 2\n\ndef test_total():\n    assert sum([1, 1]) >=
 
 def speed_up_phase(tmp_path, monkeypatch, *, timeouts):
     def speeder(top, _folder):
-        (top / FIXTURE_TEST).write_text(SCOPED_SOURCE)
+        ending = "\r\n" if b"\r\n" in (top / FIXTURE_TEST).read_bytes() else "\n"
+        (top / FIXTURE_TEST).write_text(SCOPED_SOURCE, newline=ending)
         (top / ASSERTION_TEST).write_text(ASSERTION_SOURCE.replace("EXPECTED = 2", "EXPECTED = 1"))
         files = [{"path": FIXTURE_TEST, "change": "reuse the fixture"},
                  {"path": ASSERTION_TEST, "change": "rewrite the expected value"}]
@@ -272,6 +273,12 @@ def simulate_suite_timeouts(ctx, monkeypatch, timeouts):
 
 def test_phase_accepts_a_faster_suite_with_its_original_assertions(tmp_path, monkeypatch):
     ctx, top, phase = speed_up_phase(tmp_path, monkeypatch, timeouts=1)
+    git(top, "config", "core.autocrlf", "true")
+    git(top, "config", "commit.cleanup", "whitespace")
+    ctx.settings["trailers"] = ["Trial: accepted   "]
+    (top / FIXTURE_TEST).unlink()
+    git(top, "restore", FIXTURE_TEST)
+    assert git(top, "status", "--porcelain", "--", FIXTURE_TEST) == ""
     run_phase.run(ctx)
     speed_up = json.loads((phase / "phase.json").read_text())["record"]["speed_ups"][0]
     first = json.loads((phase / "01.1.json").read_text())["record"]["attempts"][0]["commit"]
@@ -282,6 +289,9 @@ def test_phase_accepts_a_faster_suite_with_its_original_assertions(tmp_path, mon
     assert command == [*shlex.split(SUITE), "--numprocesses=1"]
     blob = subprocess.check_output(["git", "-C", str(top), "cat-file", "blob", f"{first}^:{FIXTURE_TEST}"])
     assert blob == SCOPED_SOURCE.encode()
+    assert (top / FIXTURE_TEST).read_bytes() == SCOPED_SOURCE.replace("\n", "\r\n").encode()
+    message = subprocess.check_output(["git", "-C", str(top), "log", "-1", "--format=%B", first + "^"])
+    assert b"Trial: accepted\n" in message
     assert [item["change"] for item in speed_up["unapplied"]] == [ASSERTION_TEST]
     assert (top / ASSERTION_TEST).read_bytes() == ASSERTION_SOURCE.encode()
 
@@ -305,3 +315,21 @@ def test_phase_rolls_back_a_speed_up_when_the_curated_suite_still_times_out(tmp_
     assert git(top, "rev-parse", "HEAD") == head
     assert build.read_bytes() == original_build
     assert (top / FIXTURE_TEST).read_bytes() == FIXTURE_SOURCE.encode()
+
+
+def test_trial_keeps_result_on_claim_failure_but_discards_trial_writes(tmp_path, monkeypatch):
+    ctx, top, phase = speed_up_phase(tmp_path, monkeypatch, timeouts=0)
+    path = phase / "phase.json"
+    original = json.loads(path.read_text())
+
+    def fail(_ctx):
+        raise run_context.Halt("build-error", "claim failed")
+
+    monkeypatch.setattr(run_context, "mark_left", fail)
+    monkeypatch.setattr(speed_suite, "mark_left", fail)
+    with pytest.raises(run_context.Halt, match="claim failed"):
+        speed_suite._trial(ctx, f"echo '{{}}' > {path.relative_to(top)} && touch trial-output")
+    saved = json.loads(path.read_text())
+    assert saved["record"].pop("suite")[0]["exit"] == 0
+    assert saved == original
+    assert not (top / "trial-output").exists()

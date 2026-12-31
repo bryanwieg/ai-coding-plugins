@@ -9,8 +9,8 @@ Usage:
 sketch prints the lowest and highest score a sketch allows; locate the files
 that mention each term; score checks a form and prints its mode; rescore
 scores a written plan (see skills/plan-in-phases/mode-guide.md). Prints one
-JSON line per problem, then a summary line. In a Codex session that skips hooks
-of this plugin, sketch also says so on stderr. Exit 0 with no error, 1 with an
+JSON line per problem, then a summary line. In Codex, sketch warns on stderr when
+the app server cannot confirm hook status. Exit 0 with no error, 1 with an
 error, 2 for a usage error or an unreadable file.
 """
 

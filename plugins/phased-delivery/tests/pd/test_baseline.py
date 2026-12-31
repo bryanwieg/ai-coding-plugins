@@ -28,7 +28,7 @@ def files(folder):
 
 
 def state(top):
-    return files(top), git(top, "ls-files", "-s"), git(top, "status", "--porcelain")
+    return files(top), git(top, "ls-files", "-v", "-s"), git(top, "status", "--porcelain")
 
 
 def test_restore_puts_back_bytes_modes_links_and_index(tmp_path):
@@ -48,9 +48,15 @@ def test_restore_puts_back_bytes_modes_links_and_index(tmp_path):
     git(top, "rm", "-q", "gone.txt")
     (top / "mode.txt").write_text("unchanged")
     (top / "mode.txt").chmod(0o644)
+    git(top, "update-index", "--assume-unchanged", "back.txt")
     before = state(top)
     baseline = Baseline(Git(str(top), Runner()), str(tmp_path / "plan"), [])
 
+    git(top, "update-index", "--no-assume-unchanged", "back.txt")
+    git(top, "update-index", "--skip-worktree", "link")
+    assert set(baseline.changed()) == {"back.txt", "link"}
+    baseline.restore(["link"])
+    assert baseline.changed() == ["back.txt"]
     write(top, {"a.txt": "call\n", "back.txt": "base\n", "gone.txt": "again\n", "made/file.txt": "made\n"})
     git(top, "add", "a.txt", "gone.txt", "made/file.txt")
     git(top, "mv", "data.bin", "moved.bin")

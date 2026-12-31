@@ -13,6 +13,7 @@ ABSENT = ("absent",)
 FOLDER = ("dir",)
 EXECUTE_BITS = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
 INTENT = "intent-to-add"  # marks an index entry of `git add -N`, which ls-files shows as a staged empty file
+FLAGS = ("--skip-worktree", "--assume-unchanged")
 FAILURES = (OSError, RuntimeError, ValueError)
 
 
@@ -201,10 +202,14 @@ class Baseline:
         intent = [p for p in differ if INTENT in self.index.get(p, ())]
         for path in differ:
             if path not in intent:
-                lines += [f"{entry}\t{path}" for entry in self.index.get(path, ())]
+                lines += [f"{entry}\t{path}" for entry in self.index.get(path, ()) if entry not in FLAGS]
         self.git.output("update-index", "-z", "--index-info", stdin="".join(line + "\0" for line in lines))
         if intent:
             self.git.output("--literal-pathspecs", "add", "-N", "-f", "--", *intent)
+        for flag in FLAGS:
+            flagged = [p for p in differ if flag in self.index.get(p, ())]
+            if flagged:
+                self.git.output("update-index", flag, "-z", "--stdin", stdin="".join(p + "\0" for p in flagged))
 
 
 def tree_state(git: Git) -> dict[str, str]:
@@ -220,12 +225,17 @@ def tree_state(git: Git) -> dict[str, str]:
 
 
 def _index(git: Git) -> dict[str, tuple]:
-    """Each path of the index to its entries, `<mode> <object> <stage>` as ls-files shows them."""
+    """Each path of the index to its entries, `<mode> <object> <stage>` followed by any flags."""
     found = {}
-    for line in git.output("ls-files", "-s", "-z").split("\0"):
+    for line in git.output("ls-files", "-v", "-s", "-z").split("\0"):
         if line:
-            entry, path = line.split("\t", 1)
+            tag, entry = line[0], line[2:]
+            entry, path = entry.split("\t", 1)
             found[path] = (*found.get(path, ()), entry)
+            if tag.upper() == "S":
+                found[path] += ("--skip-worktree",)
+            if tag.islower():
+                found[path] += ("--assume-unchanged",)
     for path in git.output("diff-files", "--name-only", "-z", "--diff-filter=A").split("\0"):
         if path in found:
             found[path] = (*found[path], INTENT)
