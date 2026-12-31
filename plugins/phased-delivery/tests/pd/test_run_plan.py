@@ -110,11 +110,16 @@ def test_plan_listed_internal_contract_dropped(repo):
     planned = PLANNED["plan.json"]
     phases = [{**planned["phases"][0], "provides": [*planned["phases"][0]["provides"], HELPER]},
               *planned["phases"][1:]]
-    steps = [{"structured": {"plan": {**planned, "phases": phases}, "reader_answers": []}}, helper_draft(),
-             outline(P1)]
+    docs_only = {"id": "D2", "text": "Docs stay short.", "reason": "r", "phases": ["02"]}
+    drafted = {**planned, "phases": phases, "decisions": [*planned["decisions"], docs_only]}
+    last = outline(P1)
+    last["structured"]["phase"] = {**last["structured"]["phase"], "how": "In memory, as D2 allows."}
+    steps = [{"structured": {"plan": drafted, "reader_answers": []}}, helper_draft(), last]
     result = plan(repo, steps, "--size", "quick")
     assert result.returncode == 0, result.stderr
     assert "unused_helper" not in (repo / "plan" / "plan.json").read_text()
+    phase = json.loads((repo / "plan" / P1 / "phase.json").read_text())
+    assert phase["brief"]["how"] == 'In memory, as the decision "Docs stay short." allows.'
     record = planning(repo)
     assert [{k: d[k] for k in ("phase", "name")} for d in record["dropped"]] == [{"phase": "01", "name": "unused_helper"}]
     assert record["dropped"][0]["at"] and record["halt"] is None
@@ -172,55 +177,34 @@ def test_stale_outline_is_one_whose_own_plan_entries_differ_from_what_its_run_sa
 
 
 def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
-    finding = {"type": "load-fact-wrong", "when": "build", "phase": "01", "stage": None, "files": ["spec.md"],
-               "evidence": "spec.md quotes the old label.", "recommendation": "List spec.md in phase 01."}
-    revised = json.loads(json.dumps(PLANNED["plan.json"]))
-    revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
-    steps = [LEVEL1, REVIEW, outline(P1), {"structured": {"findings": [finding]}},
-             {"structured": {"plan": {**PLANNED["plan.json"]}, "reader_answers": []}},  # forgets the file: gated
-             {"structured": {"plan": revised, "reader_answers": []}}, outline_with_spec(), REVIEW]
-    result = plan(repo, steps)
-    assert result.returncode == 0, result.stderr
-    runs = planning(repo)["runs"]
-    assert [(x["layer"], x["result"]) for x in runs] == [
-        ("plan", "accepted"), ("architecture", "accepted"), ("outline", "accepted"), ("outline-review", "accepted"),
-        ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"), ("outline-review", "accepted")]
-    assert runs[3]["findings"][0]["when"] == "plan"
-    calls = prompts(repo)
-    assert "spec.md quotes the old label." in calls[4] and "spec.md quotes the old label." in calls[6]
-    notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"].get("notes", [])
-    assert not any("spec.md" in n for n in notes), notes
-
-
-def test_a_plan_revise_asks_only_the_readers_without_a_standing_answer(repo):
     (repo / "tests").mkdir()
     (repo / "tests" / "test_views.py").write_text("from app.views import login\n")
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "reader")
     # a slip the driver corrects: only an affected answer names a file
     answer = {"id": "r1", "verdict": "not_affected", "reason": "r", "command": "", "file": "tests/test_views.py"}
-    finding = {"type": "load-fact-wrong", "when": "plan", "phase": "01", "stage": None, "files": ["spec.md"],
+    finding = {"type": "load-fact-wrong", "when": "build", "phase": "01", "stage": None, "files": ["spec.md"],
                "evidence": "spec.md quotes the old label.", "recommendation": "List spec.md in phase 01."}
     revised = json.loads(json.dumps(PLANNED["plan.json"]))
     revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
+    # only the first plan is asked about the reader: its answer stands through the revises
     steps = [{"structured": {"plan": PLANNED["plan.json"]}}, {"structured": {"reader_answers": [answer]}}, REVIEW,
-             outline(P1), {"structured": {"findings": [finding]}}, {"structured": {"plan": revised}},
-             outline_with_spec(), REVIEW]
+             outline(P1), {"structured": {"findings": [finding]}},
+             {"structured": {"plan": {**PLANNED["plan.json"]}}},  # forgets the file: gated
+             {"structured": {"plan": revised}}, outline_with_spec(), REVIEW]
     result = plan(repo, steps)
     assert result.returncode == 0, result.stderr
+    runs = planning(repo)["runs"]
+    assert [(x["layer"], x["result"]) for x in runs] == [
+        ("plan", "drafted"), ("plan", "accepted"), ("architecture", "accepted"), ("outline", "accepted"),
+        ("outline-review", "accepted"), ("plan", "failed"), ("plan", "accepted"), ("outline", "accepted"),
+        ("outline-review", "accepted")]
+    assert runs[4]["findings"][0]["when"] == "plan"
+    calls = prompts(repo)
+    assert "spec.md quotes the old label." in calls[5] and "spec.md quotes the old label." in calls[7]
     assert json.loads((repo / "plan" / "plan.json").read_text())["reader_answers"] == [{**answer, "file": ""}]
-
-
-def test_outline_prose_citing_another_phases_decision_gets_its_text(repo):
-    planned = PLANNED["plan.json"]
-    other = {"id": "D2", "text": "Docs stay short.", "reason": "r", "phases": ["02"]}
-    draft = outline(P1)
-    draft["structured"]["phase"] = {**draft["structured"]["phase"], "how": "In memory, as D2 allows."}
-    drafted = {"structured": {"plan": {**planned, "decisions": [*planned["decisions"], other]}, "reader_answers": []}}
-    result = plan(repo, [drafted, draft], "--size", "quick")
-    assert result.returncode == 0, result.stderr
-    phase = json.loads((repo / "plan" / P1 / "phase.json").read_text())
-    assert phase["brief"]["how"] == 'In memory, as the decision "Docs stay short." allows.'
+    notes = json.loads((repo / "plan" / P1 / "phase.json").read_text())["brief"].get("notes", [])
+    assert not any("spec.md" in n for n in notes), notes
 
 
 def outline_with_spec():
