@@ -91,7 +91,9 @@ Rework of built code is planned by revising the built stage's brief in
 place, not by a cleanup stage: a committed stage whose brief has a higher
 `revision` than it was built at is reopened and rebuilt against the new
 brief as a fix. Raise the revision of every built stage the change affects,
-after bringing its brief in line with the change. Add a stage file only for
+after bringing its brief in line with the change. In a brief you reopen,
+point each citation of code that a built stage changed at its lines as they
+are now. Add a stage file only for
 work that belongs to no existing stage, numbered after the phase's existing
 ones.
 

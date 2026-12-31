@@ -60,7 +60,7 @@ def context(args, runner, clock, measurer) -> SimpleNamespace:
     tools = RunTools(os.path.join(plan_dir, "models-available.json"), args.table or MODELS_TABLE, work, clock)
     return SimpleNamespace(
         args=args, plan_dir=plan_dir, pdir=pdir, top=top, work=work, settings=args.build,
-        instructions=f"- Project instructions: {named}", runner=runner, clock=clock, git=git,
+        instructions=f"- Project instructions: {named} (the complete list; do not search for others)", runner=runner, clock=clock, git=git,
         gate=Gate(top, pdir, git, runner, measurer), models=Models(runner, clock, top),
         tools=tools, routing=Routing(plan_dir, pdir, args.table, args.allow_fable, work, tools), planning=planning())
 
