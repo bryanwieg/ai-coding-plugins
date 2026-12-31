@@ -3,7 +3,7 @@ from typing import NamedTuple
 
 from pd.rules.driver import Action
 from pd.rules.gate import TRIES
-from pd.rules.halts import NEXT
+from pd.rules.halts import PLAN_NEXT
 from pd.rules.plan import brief_items, is_curator_phase
 from pd.rules.plan_entries import is_check, last_run, layer_session, rejected_paths, review_layer, stale_keys
 from pd.rules.revise_gate import FITS, first_verdicts
@@ -13,29 +13,6 @@ KINDS = ("plan", "architecture", "revise", "check", "outline", "outline-review",
 REVIEW_KINDS = ("architecture", "outline-review")
 FAILED = {"plan": "plan-failed", "architecture": "plan-failed", "outline": "outline-failed",
           "outline-review": "outline-failed"}
-
-# What the session does about each plan halt before rerunning the driver.
-PLAN_NEXT = {
-    **NEXT,
-    "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
-                 "in the spec or the design, then rerun; the layer that asked is called again.",
-    "plan-failed": "plan.json, or its revise after the architecture review, did not pass its gate in three tries "
-                   "and one step-up try, or the reviewer's check of the fresh revise still held a verdict `not "
-                   "resolved` or `upheld` or a new finding: read the problems, or the findings with the reviewer's "
-                   "verdicts, in the detail, settle their cause with the user in the spec or the design, then rerun.",
-    "outline-failed": "A phase's outline, or its revise after the outline review, did not pass its gate in three "
-                      "tries and one step-up try, or the reviewer's check of the fresh revise still held a verdict "
-                      "`not resolved` or `upheld` or a new finding: read the problems, or the findings with the "
-                      "reviewer's verdicts, in the detail, settle their cause with the user in the spec, the design "
-                      "or plan.json, then rerun.",
-    "spec-format": "Fix the items or sections of the spec that the detail names, then rerun.",
-    "spec-verdicts": "For each item listed for the session, change the spec as the verdict says, or dispute the "
-                     "verdict once with an indented line `Dispute: \"copied words\"` in the item, quoting the user's "
-                     "words or a rule. For each item listed for the user, ask the user and put the answer in the "
-                     "spec. Then rerun.",
-    "spec-review-failed": "The spec reviewer's answer failed its check three times: read the problems in the detail, "
-                          "fix their cause, then rerun.",
-}
 
 
 class PlanState(NamedTuple):
@@ -322,7 +299,7 @@ def _after_call(state, last, run):
     layer, phase, gated = last["layer"], last["phase"], last.get("problems")
     problems = gated or [_try_problem(last)]
     if layer == "outline" and gated and not last.get("review"):
-        # a depends problem is fixed in plan.json, which the outline call cannot edit
+        # a depends or small-phase problem is fixed in plan.json, which the outline call cannot edit
         return _retry(state, run, _first_home(state, problems), last)
     return _retry(state, run, (layer, phase, problems), last)
 
@@ -334,12 +311,11 @@ def _after_files(state, last, run):
     not revised yet, and it keeps the plan findings moved into the phase."""
     phase = last["phase"]
     key = _tries_key("outline", phase, "files")
-    tries = run["tries"].get(key, 0) + 1
+    run = _counted(run, key, last["findings"])
     paths = ", ".join(sorted(set(chain.from_iterable(f["files"] for f in last["findings"]))))
-    if tries >= TRIES:
-        detail = f"{_key('outline', phase)} asked for unlisted files {tries} times: {paths}"
+    if run["tries"][key] >= TRIES:
+        detail = f"{_key('outline', phase)} asked for unlisted files {TRIES} times: {paths}"
         return _halt(FAILED["outline"], detail, "outline", phase)
-    run = {**run, "tries": {**run["tries"], key: tries}}
     if not last.get("listed"):
         return _revise(state, None, last["findings"], run, {})
     asked = _moved(state, phase) + last["findings"]
@@ -358,11 +334,22 @@ def _after_review(state, last, run):
     build = [f for f in findings if f["when"] == "build"]
     # an outline review's build findings go into its phase's notes; the architecture review's to the outlines
     extra = {"notes": build} if build and last["kind"] == "outline-review" else {}
-    if replan := [f for f in findings if f["when"] == "plan"]:  # a file no phase lists: plan.json first
-        return _revise(state, None, replan, run, extra)
+    if replan := [f for f in findings if f["when"] == "plan"]:  # its fix is in plan.json: that first
+        return _replanned(state, last, replan, run, extra)
     if now:
         return _revise(state, last["phase"], now, run, {**extra, **_answerable(now)})
     return _forward(state, run, extra)
+
+
+def _replanned(state, last, findings, run, extra):
+    """The plan revise of a review's plan findings; it may bring the review back, so the third such review halts."""
+    layer, phase = last["layer"], last["phase"]
+    key = _tries_key(layer, phase, "replan")
+    run = _counted(run, key, findings)
+    if run["tries"][key] >= TRIES:
+        held = "; ".join(f["evidence"] for f in findings)
+        return _halt(FAILED[layer], f"{_key(layer, phase)} asked for a plan.json change {TRIES} times: {held}", layer, phase)
+    return _revise(state, None, findings, run, extra)
 
 
 def _after_verdicts(state, last, run):
@@ -478,7 +465,7 @@ def _home(state, p):
     if p["kind"] == "registry":  # the later stage provider; an existing entry has no outline to fix
         providers = sorted(n for n, stages in state.phases.items() if p["where"] in _provided(stages))
         return _outline_of(plan, providers[-1] if providers else None)
-    if p["kind"] == "depends":
+    if p["kind"] in ("depends", "small-phase"):
         return "plan", None
     return _outline_of(plan, next((ph["phase"] for ph in plan["phases"] if p["file"].startswith(ph["dir"] + "/")),
                                   None))

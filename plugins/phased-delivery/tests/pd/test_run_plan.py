@@ -482,3 +482,14 @@ def test_spec_items_are_judged_until_kept_or_twice_refused_and_cut_items_are_rep
     trimmed = [line.split(": ", 1) for line in third.stdout.splitlines() if line.startswith("Spec item ")]
     assert [(head.split()[2:], rest.split("; reason: ")) for head, rest in trimmed] == [
         (["D4", "cut"], [d4, "reason for D4"])]
+
+
+def test_third_plan_finding_of_a_phases_review_halts():
+    def after(tried):
+        last = {"kind": "outline-review", "layer": "outline-review", "phase": "01", "result": "accepted",
+                "findings": [finding("plan", "drop budgets.save")],
+                "run": {"tries": {"outline-review 01 replan": tried}}}
+        act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}, 0.0))
+        return act.kind, act.args["layer"], act.args.get("reason"), "drop budgets.save" in act.args.get("detail", "")
+    assert after(1) == ("revise", "plan", None, False)
+    assert after(2) == ("halt", "outline-review", "outline-failed", True)

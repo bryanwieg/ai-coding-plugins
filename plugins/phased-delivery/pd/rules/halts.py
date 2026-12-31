@@ -70,3 +70,26 @@ suite-slow: The suite speed-up failed. Read its cause in phase.json's record.spe
 """
 _ENTRIES = (e.split(": ", 1) for e in _NEXT_TEXT.strip().split("\n\n"))
 NEXT: dict[str, str] = {k: " ".join(v.split()) for k, v in _ENTRIES}
+
+# What the session does about each plan halt before rerunning the driver.
+PLAN_NEXT = {
+    **NEXT,
+    "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
+                 "in the spec or the design, then rerun; the layer that asked is called again.",
+    "plan-failed": "plan.json, or its revise after the architecture review, did not pass its gate in three tries "
+                   "and one step-up try, or the reviewer's check of the fresh revise still held a verdict `not "
+                   "resolved` or `upheld` or a new finding: read the problems, or the findings with the reviewer's "
+                   "verdicts, in the detail, settle their cause with the user in the spec or the design, then rerun.",
+    "outline-failed": "A phase's outline, or its revise after the outline review, did not pass its gate in three "
+                      "tries and one step-up try, three outline reviews asked for a plan.json change, or the "
+                      "reviewer's check of the fresh revise still held a verdict `not resolved` or `upheld` or a new "
+                      "finding: read the problems, or the findings with the reviewer's verdicts, in the detail, "
+                      "settle their cause with the user in the spec, the design or plan.json, then rerun.",
+    "spec-format": "Fix the items or sections of the spec that the detail names, then rerun.",
+    "spec-verdicts": "For each item listed for the session, change the spec as the verdict says, or dispute the "
+                     "verdict once with an indented line `Dispute: \"copied words\"` in the item, quoting the user's "
+                     "words or a rule. For each item listed for the user, ask the user and put the answer in the "
+                     "spec. Then rerun.",
+    "spec-review-failed": "The spec reviewer's answer failed its check three times: read the problems in the detail, "
+                          "fix their cause, then rerun.",
+}
