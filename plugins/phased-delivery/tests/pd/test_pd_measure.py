@@ -106,6 +106,12 @@ def test_measure_cases(tmp_path, base, change, extra, high, kinds, expected):
     assert measure.is_high(result) == high
 
 
+def test_a_stage_cannot_raise_its_own_limits(tmp_path):
+    change = {"src/t.py": function("tally", 30), HELPERS: json.dumps({"limits": {"statements": 99}})}
+    found = measured(tmp_path, {}, change, {})["findings"]
+    assert [x["limit"] for x in found if x["metric"] == "statements"] == [25]
+
+
 def test_declared_helpers_and_contracts_may_be_imported(tmp_path):
     committed(tmp_path, STORE)
     write(tmp_path, {"src/app.py": APP})

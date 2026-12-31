@@ -52,7 +52,7 @@ def make_ctx(tmp_path, monkeypatch, script):
     log = SimpleNamespace(calls=[], rejected=[], tried=[], finished=[])
     ctx.gate = SimpleNamespace(
         measurer=SimpleNamespace(plan_existing=lambda d: [], stage_scope=lambda b, e: {"allow": [], "contract_paths": [], "provided": []},
-                                 measure=lambda *a: NO_MEASURE, removed_tests=lambda top, base, paths: [],
+                                 measure=lambda *a: NO_MEASURE, change_settings=lambda *a: {}, removed_tests=lambda top, base, paths: [],
                                  changed_tests=lambda top, base, paths: []),
         can_try=lambda sid, model, effort: (log.tried.append(model) or model != "m2", ""),
         reject=lambda sid, why: log.rejected.append(sid),

@@ -12,10 +12,11 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 from pd.data.files import load_json
 from pd.data.plan import STAGE_FILE, is_test
-from pd.data.settings import load_settings
+from pd.data.settings import SETTINGS_FILE, load_settings
 from pd.rules.load import is_code
 
 from . import go_counts, lint, python_items, text
@@ -436,13 +437,30 @@ def plan_existing(plan_dir):
     return contracts
 
 
+def settings_at(top, base, plan_dir):
+    """load_settings() with the registry as the commit base holds it."""
+    held = git(top, "ls-tree", "--name-only", base, "--", SETTINGS_FILE)
+    with tempfile.TemporaryDirectory(prefix="pd-settings-") as folder:
+        if held:
+            copy = os.path.join(folder, SETTINGS_FILE)
+            os.mkdir(os.path.dirname(copy))
+            with open(copy, "w", encoding="utf-8") as f:
+                f.write(git(top, "show", f"{base}:{SETTINGS_FILE}"))
+        return load_settings(folder, plan_dir)
+
+
+def change_settings(top, base, plan_dir):
+    """The settings a change since base is measured under: its own edit of the registry cannot raise its limits."""
+    return {**load_settings(top, plan_dir), "limits": settings_at(top, base, plan_dir)["limits"]}
+
+
 def measure_stage(top, base, plan_dir, preexisting, brief, existing):
     """measure() of the stage's brief files, less the preexisting paths and the plan directory's; in a scaffold
     stage without the unreferenced, unused-parameter and unused-default findings; under fail_level medium each medium finding is high."""
     plan_rel = os.path.relpath(os.path.realpath(plan_dir), top)
     paths = [f["path"] for f in brief["files"]
              if f["path"] not in preexisting and not (f["path"] + "/").startswith(plan_rel + "/")]
-    settings = load_settings(top, plan_dir)
+    settings = change_settings(top, base, plan_dir)
     result = measure(top, base, paths, settings, stage_scope(brief, existing))
     # a scaffold stage's mock bodies ignore their parameters and wait for callers; the phase review, measured
     # separately, still finds any mock left at the phase's end
