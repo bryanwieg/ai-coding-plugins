@@ -204,7 +204,7 @@ class Gate:
         if parent is None:
             return self.git.commit(paths, message)
         tree = working_tree(self.git, paths, base=parent)
-        return self.git.output("commit-tree", tree, "-p", parent, "-m", message).strip()
+        return self.git.prepare_commit(tree, parent, message)
 
     def spend(self) -> float:
         """In dollars, of the premium calls only."""
