@@ -41,6 +41,10 @@ Split the test into parts: a part is the assertions that check one thing.
    fewer assertions about other behaviours stays. A unit test stays beside a behaviour test only as a decision
    table or for a path no fixed input at the entry point reaches.
 
+Before cutting a part or removing a test, check which assertion would still fail if the required
+caller-visible behaviour broke. If the change would remove its last assertion, keep that part or
+specify an exact replacement in `cut`. Apply this exception to the verdicts below.
+
 ## Verdicts
 
 - `keep`: every part passes all four checks.

@@ -3,6 +3,7 @@ import itertools
 import re
 
 from pd.data.plan import is_test
+from pd.data.records import stage_status
 from pd.measure.python_items import defs
 from pd.rules.case_limit import added_cases, case_refusal
 
@@ -69,6 +70,26 @@ def refused_cases(role: str, brief: dict, added: dict[str, int]) -> str:
         return case_refusal(role, 0, added)
     listed = {t["test"].strip("`") for t in brief["tests"] if t["action"] == "writes"}
     return case_refusal("an unlisted test", 0, {sel: n for sel, n in added.items() if sel not in listed})
+
+
+def brief_files(s: dict) -> list[str]:
+    return [f["path"] for f in s["brief"]["files"]]
+
+
+def allowed_paths(stages: dict, sid: str, record: dict, origin: str | None) -> set[str]:
+    allowed = {*brief_files(stages[sid]), *record["preexisting"]}
+    if origin == "stage-repair":
+        return allowed
+    return allowed.union(*(brief_files(s) for s in stages.values() if not s["record"].get("commit")))
+
+
+def commit_paths(stage: dict, changed: list[str], record: dict, tests: list[str]) -> list[str]:
+    now = set(changed) - set(record["preexisting"])
+    return [p for p in brief_files(stage) + tests if p in now]
+
+
+def requires_edits(stage: dict) -> bool:
+    return not stage["brief"].get("session_only") and stage_status(stage) != "reopened"
 
 
 def barred(kind: str | None, changed: list[str], refused: str) -> str:

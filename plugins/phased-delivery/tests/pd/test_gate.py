@@ -149,6 +149,14 @@ def counting_call(repo, tmp_path, monkeypatch, check):
     return tmp_path / "call/checks.json"
 
 
+def test_passing_check_without_an_edit_does_not_accept_stage(repo):
+    edit_brief(repo, "01.1", checks=["test -f src/a.txt"])
+    git(repo, "commit", "-qam", "already passing check")
+    assert bc(repo, "start", PHASE).returncode == 0
+    attempt = record(repo, "01.1")
+    assert attempt.returncode == 1 and json.loads(attempt.stdout)["why"] == "no changed files for the stage"
+
+
 def record_reruns_stale_checks(repo, tmp_path, monkeypatch):
     ran, fail = tmp_path / "ran", tmp_path / "fail"
     result = counting_call(repo, tmp_path, monkeypatch, f"echo run >> {ran} && test ! -f {fail}")
