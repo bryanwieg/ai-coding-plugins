@@ -268,6 +268,11 @@ def _needs_review(planning, phase):
     return last_run(runs, "outline", phase, True) > last_run(runs, "outline-review", phase, True)
 
 
+def _keeps(stages):
+    """Whether a stage's outline keeps a routing candidate: another call than its author's judges the reason."""
+    return any(x["answer"] == "keep" for s in stages.values() for x in s["brief"].get("answers", []))
+
+
 def _forward(state, run, extra):
     full, planning = state.size == "full", state.planning
     if state.plan is None:
@@ -286,7 +291,7 @@ def _forward(state, run, extra):
             return step
         if n not in state.phases or _result(planning, "outline", n) != "accepted" or moved or _stale(state, n):
             return _call(state, "outline", n, run, {**extra, "findings": _kept(planning, n) + moved})
-        if full and (_done(planning, "outline-review", n) is None or _needs_review(planning, n)):
+        if (full or _keeps(state.phases[n])) and (_done(planning, "outline-review", n) is None or _needs_review(planning, n)):
             return _call(state, "outline-review", n, run, extra)
     return Action("finish", None, {"step": "check", "run": run, **extra})
 

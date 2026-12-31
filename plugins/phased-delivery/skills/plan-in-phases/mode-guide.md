@@ -15,7 +15,7 @@ unrelated web app to show form, not content.
 | Mode | What happens |
 | --- | --- |
 | direct | No plan file. Make the change in context: read the code first, run the tests after. |
-| quick | `plan.json`, one work phase folder and the final docs phase folder, which holds no stage file, checked and rendered by `plan-check.py`; no review subagent. Re-score when it is written (below). |
+| quick | `plan.json`, one work phase folder and the final docs phase folder, which holds no stage file, checked and rendered by `plan-check.py`; no plan review, and an outline review only when a stage answers a routing candidate with `keep`. Re-score when it is written (below). |
 | full | The full process in SKILL.md. |
 
 ## The steps

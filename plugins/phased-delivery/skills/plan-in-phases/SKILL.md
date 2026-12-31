@@ -37,8 +37,9 @@ prints, unless the user asked for a particular one:
   out bigger, re-score as mode-guide.md says.
 - **quick:** grill, then run the driver below with `--size quick`: it plans
   `plan.json` with one work phase and adds the final docs phase, with `size`
-  set to `quick` and the score in its evidence. Its checks stand in for a review
-  of the plan and hold it to one work phase of at most 3 stages and to at
+  set to `quick` and the score in its evidence. No review reads the plan; the outline
+  reviewer reads an outline that answers a routing candidate with `keep`. The
+  plan's checks hold it to one work phase of at most 3 stages and to at
   most 8 decisions, which `plan_limits` does not raise.
   When `plan.json` passes, run `scripts/plan-mode.py rescore` on the plan
   (mode-guide.md, "Re-scoring"): on full, rerun the driver with `--size

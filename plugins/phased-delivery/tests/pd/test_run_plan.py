@@ -493,3 +493,10 @@ def test_third_plan_finding_of_a_phases_review_halts():
         return act.kind, act.args["layer"], act.args.get("reason"), "drop budgets.save" in act.args.get("detail", "")
     assert after(1) == ("revise", "plan", None, False)
     assert after(2) == ("halt", "outline-review", "outline-failed", True)
+
+
+def test_quick_run_reviews_an_outline_that_keeps_a_candidate():
+    stages = {"01.1": {"brief": {"answers": [{"candidate": "top-step", "answer": "keep"}]}}}
+    plan = {"phases": PLANNED["plan.json"]["phases"][:1]}
+    act = next_plan_action(PlanState(plan, {"01": stages}, {"runs": REVIEWED}, None, "quick", {}, 0.0))
+    assert act.kind == "outline-review"

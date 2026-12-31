@@ -97,7 +97,8 @@ What each field takes from the research:
 The draft step does the research. The items step and a retry continue the
 same session: use what you already read, and open only what the items or the
 Problems lines name. On Findings, open what each finding cites first. On a
-quick run no reviewer reads the outline after you.
+quick run a reviewer reads the outline after you only when an answer in it
+is `keep`.
 
 ## Output
 
