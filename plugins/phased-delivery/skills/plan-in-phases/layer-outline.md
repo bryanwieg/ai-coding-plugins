@@ -92,7 +92,7 @@ What each field takes from the research:
 - `load`: each `where` is a range you read, not a line a search returned.
 - An `answers` entry of `keep`: its `reason` is exactly one of `one
   contract`, `atomic change` or `security boundary`, and the code you opened
-  shows it.
+  meets its definition in keep-reasons.md; when none is met, split.
 
 The draft step does the research. The items step and a retry continue the
 same session: use what you already read, and open only what the items or the
