@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pd.data.files import load_json, save_json
 from pd.data.plan import is_test
-from pd.effects.baseline import Baseline, tree_state
+from pd.effects.baseline import EXECUTE_BITS, Baseline, tree_state
 from pd.effects.snapshots import pending_worktree, working_tree
 from pd.effects.system import Git, Runner
 from pd.measure.named_tests import altered_test_files
@@ -166,9 +166,8 @@ def _restore_revealed(ctx, attempt, inspected):
 
 
 def _mode_edits(before, after, paths):
-    executable = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
     return [{"file": p, "why": "the executable mode changed"} for p in paths
-            if (before.modes.get(p, 0) ^ after.modes.get(p, 0)) & executable]
+            if (before.modes.get(p, 0) ^ after.modes.get(p, 0)) & EXECUTE_BITS]
 
 
 def _unstage(ctx, attempt, paths):

@@ -46,6 +46,8 @@ def test_restore_puts_back_bytes_modes_links_and_index(tmp_path):
     git(top, "add", "a.txt")
     write(top, {"a.txt": "user\n", "back.txt": "dirty\n", "new/untracked.txt": "mine\n"})
     git(top, "rm", "-q", "gone.txt")
+    (top / "mode.txt").write_text("unchanged")
+    (top / "mode.txt").chmod(0o644)
     before = state(top)
     baseline = Baseline(Git(str(top), Runner()), str(tmp_path / "plan"), [])
 
@@ -58,6 +60,9 @@ def test_restore_puts_back_bytes_modes_links_and_index(tmp_path):
     (top / "link").write_text("a file\n")
     (top / "new" / "untracked.txt").unlink()
 
+    for mode in (0o654, 0o645):
+        (top / "mode.txt").chmod(mode)
+        assert "mode.txt" in baseline.changed()
     assert "back.txt" in baseline.changed()
     baseline.restore()
     baseline.close()
