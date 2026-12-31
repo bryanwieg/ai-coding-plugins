@@ -11,9 +11,10 @@ from pd.rules.load import MIDPOINTS, band, modules, needs
 from pd.rules.mode import QUICK_PHASES, QUICK_STAGES
 from pd.rules.plan import derived_depends, with_docs_phase
 from pd.rules.plan_driver import PlanState, next_plan_action, unlisted_problems
-from pd.rules.plan_entries import NOTE
+from pd.rules.items import without_unused_files
+from pd.rules.plan_entries import NOTE, last_run
 from pd.rules.split import run_tool
-from pd.rules.stage_checks import PLAN_IDS
+from pd.rules.stage_checks import with_decision_texts
 from pd.rules.tiers import PLAN_NEEDS
 from pd.services.calls import reroute, route
 from pd.services.inputs import conventions_line
@@ -24,7 +25,7 @@ from pd.services.plan_revise import (amend_run, answer_lines, answered, call_arg
 from pd.services.plan_sessions import (changed_input, phase_stages, plan_hashes, read_json, read_planning,
                                        resumable, staged_docs_phase, stamp_runs, with_docs_folder)
 from pd.services.planner_call import LAYER_ROLES, planner_call, unless_final
-from pd.services.readers import plan_readers
+from pd.services.readers import plan_readers, standing_answers
 from pd.services.run_context import Halt, gated, plan_rel, say, utc
 from pd.services.run_phase import configured, end_final, load_json, save_json, set_halt
 from pd.services.spec_review import reviewed_spec
@@ -178,9 +179,7 @@ def _judged(ctx, found, problems):
 def _plan_steps(ctx, call, res):
     findings, out = call.get("findings") or [], res["output"]
     answers = out.get("reader_answers", [])
-    readers = _write_plan(ctx, out["plan"], answers)
-    answered = {x["id"] for x in answers}
-    asked = [r for r in readers if r["id"] not in answered]
+    asked = _write_plan(ctx, out["plan"], answers)
     if not asked:
         return _judged(ctx, _found(res), _plan_errors(ctx, findings))
     items, pair = items_call(ctx, call, asked, res["folder"])
@@ -325,17 +324,20 @@ def _errors(checked):
     return [p for p in checked.problems if p["level"] == "error"]
 
 
-def _write_plan(ctx, drafted, answers):
+def _write_plan(ctx, drafted, given):
+    """The readers without an answer."""
     held = read_json(ctx.plan_dir, "plan.json") or {}
-    written = {**_sized(drafted, ctx.args.size), "readers": held.get("readers", []), "reader_answers": answers, "format": 3}
-    readers = plan_readers(ctx.top, ctx.git.tracked(), written)
+    readers = plan_readers(ctx.top, ctx.git.tracked(), {**drafted, "readers": held.get("readers", [])})
+    answers = standing_answers(held, readers, without_unused_files(given))
+    written = {**_sized(drafted, ctx.args.size), "reader_answers": answers, "format": 3}
     affected = [a for a in answers if a["verdict"] == "affected"]
     plan = with_docs_phase(_with_readers(written, readers, affected), staged_docs_phase(ctx.plan_dir, held))
     save_json(os.path.join(ctx.plan_dir, "plan.json"), with_docs_folder(ctx.plan_dir, plan))
     doc = read_planning(ctx.plan_dir)
     counts = {"total": len(readers), "affected": len({a["id"] for a in affected} & {r["id"] for r in readers})}
     _save_planning(ctx, {**doc, "readers": {**doc.get("readers", {}), "plan": counts}})
-    return readers
+    answered = {a["id"] for a in answers}
+    return [r for r in readers if r["id"] not in answered]
 
 
 def _sized(plan, size):
@@ -366,6 +368,7 @@ def _with_files(ph, added):
 
 def _write_outline(ctx, phase, out):
     """The last try's stages are deleted."""
+    out = with_decision_texts(out, _foreign_decisions(ctx, phase))
     d = os.path.join(ctx.plan_dir, _entry(ctx, phase)["dir"])
     os.makedirs(d, exist_ok=True)
     for name in stage_names(d):
@@ -374,6 +377,12 @@ def _write_outline(ctx, phase, out):
     for s in out["stages"]:
         save_json(os.path.join(d, f"{s['id']}.json"), {"brief": s["brief"], "record": {}})
     _set_depends(ctx, phase)
+
+
+def _foreign_decisions(ctx, phase):
+    """The texts by id of the decisions phase's file does not define."""
+    return {d["id"]: d["text"] for d in read_json(ctx.plan_dir, "plan.json")["decisions"]
+            if not {"all", phase} & set(d["phases"])}
 
 
 def _outline_check(ctx, phase):
@@ -444,19 +453,16 @@ def _renote(ctx, phase):
 def _noted(ctx, phase, brief):
     """brief with the build findings for phase of each review's last accepted non-check run as build notes, replacing
     those it held, so every write of phase.json keeps them."""
-    reviews = {(r["layer"], r["phase"]): r for r in read_planning(ctx.plan_dir)["runs"]
-               if r["layer"] in REVIEWS and r["result"] == "accepted" and r.get("step") != "check"}
+    runs = read_planning(ctx.plan_dir)["runs"]
+    reviewed = dict.fromkeys((r["layer"], r["phase"]) for r in runs if r["layer"] in REVIEWS)
+    last = [at for layer, of in reviewed if (at := last_run(runs, layer, of, True)) >= 0]
     kept = [n for n in brief.get("notes", []) if not n.startswith(NOTE)]
     decisions = {d["id"]: d["text"] for d in read_json(ctx.plan_dir, "plan.json")["decisions"]}
-    for run in reviews.values():
-        kept += [_standalone(f"{NOTE}{f['stage'] or f['phase']}: {f['evidence']} {f['recommendation']}", decisions)
-                 for f in run.get("findings") or [] if f["when"] == "build" and f.get("phase") == phase]
+    for at in last:
+        found = [f"{NOTE}{f['stage'] or f['phase']}: {f['evidence']} {f['recommendation']}"
+                 for f in runs[at].get("findings") or [] if f["when"] == "build" and f.get("phase") == phase]
+        kept += with_decision_texts(found, decisions, prose=True)
     return {**brief, "notes": kept}
-
-
-def _standalone(note, decisions):
-    """A phase file stands alone, without decision ids."""
-    return PLAN_IDS.sub(lambda m: f"the decision \"{decisions[m[0]]}\"" if m[0] in decisions else m[0], note)
 
 
 def _save_planning(ctx, doc):

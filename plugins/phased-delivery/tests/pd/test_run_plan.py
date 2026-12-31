@@ -192,6 +192,37 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     assert not any("spec.md" in n for n in notes), notes
 
 
+def test_a_plan_revise_asks_only_the_readers_without_a_standing_answer(repo):
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_views.py").write_text("from app.views import login\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "reader")
+    # a slip the driver corrects: only an affected answer names a file
+    answer = {"id": "r1", "verdict": "not_affected", "reason": "r", "command": "", "file": "tests/test_views.py"}
+    finding = {"type": "load-fact-wrong", "when": "plan", "phase": "01", "stage": None, "files": ["spec.md"],
+               "evidence": "spec.md quotes the old label.", "recommendation": "List spec.md in phase 01."}
+    revised = json.loads(json.dumps(PLANNED["plan.json"]))
+    revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
+    steps = [{"structured": {"plan": PLANNED["plan.json"]}}, {"structured": {"reader_answers": [answer]}}, REVIEW,
+             outline(P1), {"structured": {"findings": [finding]}}, {"structured": {"plan": revised}},
+             outline_with_spec(), REVIEW]
+    result = plan(repo, steps)
+    assert result.returncode == 0, result.stderr
+    assert json.loads((repo / "plan" / "plan.json").read_text())["reader_answers"] == [{**answer, "file": ""}]
+
+
+def test_outline_prose_citing_another_phases_decision_gets_its_text(repo):
+    planned = PLANNED["plan.json"]
+    other = {"id": "D2", "text": "Docs stay short.", "reason": "r", "phases": ["02"]}
+    draft = outline(P1)
+    draft["structured"]["phase"] = {**draft["structured"]["phase"], "how": "In memory, as D2 allows."}
+    drafted = {"structured": {"plan": {**planned, "decisions": [*planned["decisions"], other]}, "reader_answers": []}}
+    result = plan(repo, [drafted, draft], "--size", "quick")
+    assert result.returncode == 0, result.stderr
+    phase = json.loads((repo / "plan" / P1 / "phase.json").read_text())
+    assert phase["brief"]["how"] == 'In memory, as the decision "Docs stay short." allows.'
+
+
 def outline_with_spec():
     draft = outline(P1)
     stage = draft["structured"]["stages"][0]["brief"]
