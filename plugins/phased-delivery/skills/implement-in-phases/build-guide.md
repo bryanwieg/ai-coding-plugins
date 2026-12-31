@@ -438,7 +438,8 @@ parallel. For each:
 7. **Commit.** Only the stage's changed files, with the subject `NN.n
    <title>`, or `NN.n fix: <title>` once the stage has a commit, and the trailers `stage-stats.sh` reads (Stage, Plan, Needs
    (the needs the attempt was routed with, recorded by `build-check.py
-   record --routed`), Tool, Model, Effort, Attempt, Tokens, Cost, Tool-Calls, Seconds,
+   record --routed`), Tool, Model, Effort, Fix-Reason (on a fix: the review findings it fixes, the
+   restore of a failed rebuild, or the brief's new revision), Attempt, Tokens, Cost, Tool-Calls, Seconds,
    Beyond-Pack, Test-Runs, Output-Tokens and Model-Seconds (`unknown`
    when not recorded), Plan (which
    `stage-stats.sh` uses to match a fix to the stage of its own plan), and an

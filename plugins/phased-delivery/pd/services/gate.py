@@ -169,9 +169,9 @@ class Gate:
         s = _stage_of(stages, sid)
         self._save_stage(sid, _with_attempts(s, _replaced(s, [_open_attempt(s, sid)], result="rejected", why=why)))
 
-    def commit(self, sid: str, suffix: str, trailers: list[str]) -> str:
-        """The new commit; Declined without an accepted, uncommitted attempt, or without changed files unless the stage
-        is session-only or reopened."""
+    def commit(self, sid: str, suffix: str, trailers: list[str], reason: str = "") -> str:
+        """The new commit, a fix's with its reason, by default the brief's new revision; Declined without an accepted,
+        uncommitted attempt, or without changed files unless the stage is session-only or reopened."""
         pj, stages = self._started()
         s = _stage_of(stages, sid)
         x = _open_attempt(s, sid)
@@ -182,8 +182,10 @@ class Gate:
                    and y["result"] in ("accepted", "failed", "stopped", "rejected") and not y["commit"]]
         told = [{**y, "why": y["why"] or "repaired after its stage review"} for y in earlier]
         needs = self._needs(x, s, pj["record"]["start_commit"])
+        revised = f"brief revised to revision {x['revision']}"
         lines = [f"{'Fixes-Stage' if x['fix'] else 'Stage'}: {sid}", f"Plan: {os.path.relpath(self.pdir, self.top)}",
                  f"Needs: {needs}", f"Tool: {x['tool']}", f"Model: {x['model']}", f"Effort: {x['effort']}",
+                 *([f"Fix-Reason: {' '.join(reason.split()) or revised}"] if x["fix"] else []),
                  f"Attempt: {len(earlier) + 1}", *render.usage_trailers(x),
                  *map(render.earlier_line, told), *trailers]
         subject = f"{sid} {'fix: ' if x['fix'] else ''}{s['brief']['title']}" + (f" {suffix}" if suffix else "")

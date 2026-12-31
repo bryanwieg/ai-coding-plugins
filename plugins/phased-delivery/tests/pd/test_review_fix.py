@@ -56,7 +56,7 @@ def make_ctx(tmp_path, monkeypatch, script):
                                  changed_tests=lambda top, base, paths: []),
         can_try=lambda sid, model, effort: (log.tried.append(model) or model != "m2", ""),
         reject=lambda sid, why: log.rejected.append(sid),
-        commit=lambda sid, suffix, trailers: git(top, "commit", "-q", "--allow-empty", "-am", sid) or "abc123",
+        commit=lambda sid, suffix, trailers, reason: git(top, "commit", "-q", "--allow-empty", "-am", sid) or "abc123",
         finish=lambda stopped, trailers: log.finished.append((stopped, trailers)))
     monkeypatch.setattr(ctx.git, "changed_since", lambda base: [])
     ctx.routing = SimpleNamespace(route=lambda role, needs, asked, tool: {

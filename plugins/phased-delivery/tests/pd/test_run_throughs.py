@@ -362,6 +362,7 @@ def test_a_finished_phase_with_a_revised_stage_is_rebuilt_across_a_halt(tmp_path
                 f"{first}..HEAD").splitlines()
     fixed = [x.split() for x in fixes if len(x.split()) == 2]  # the commits with a Fixes-Stage trailer
     assert [sid for _, sid in fixed] == ["01.1"]
+    assert "Fix-Reason: brief revised to revision 2" in git(repo, "log", "--format=%b", f"{first}..HEAD")
     assert "01.1 fix: Write one" in git(repo, "log", "--format=%s", f"{first}..HEAD").splitlines()
     assert read(repo, "phase.json")["record"]["built"] == fixed[0][0]
     assert (repo / PHASE / "review-1.json").is_file()
@@ -491,6 +492,7 @@ def test_a_phase_finding_is_fixed_by_the_stage_that_lists_its_file(tmp_path):
     assert [f["stage"] for f in read(repo, "review.json")["findings"]] == ["01.1"]
     assert [x for x in call_labels(repo.parent / "work") if x.startswith(("fix-", "revise"))] == ["fix-01.1"]
     assert [x["status"] for x in read(repo, "phase.json")["record"]["findings"]] == ["fixed"]
+    assert "Fix-Reason: review finding: fix " in git(repo, "log", "--format=%b")
     built(result)
 
 

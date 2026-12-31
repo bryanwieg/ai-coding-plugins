@@ -350,7 +350,7 @@ def _fix_try(ctx, fix):
     decision = reason.get("decision") and review.phase_decision(reason["decision"], read_plan(ctx.plan_dir).plan["decisions"], sid)
     why = (stopped or (res["edited"] and f"edited {', '.join(res['protected'])}")
            or {"accepted": "", "error": res["stderr"]}.get(logged["result"], json.dumps(logged))
-           or _commit(ctx, sid))
+           or _commit(ctx, sid, fix.found))
     keep_handoff(ctx, res, bool(why))
     if not why:
         return "", fix._replace(high=[], pair=pair, patch=None)
@@ -378,13 +378,14 @@ def _fix_lines(fix):
             *([failed_patch_line(fix.patch)] if fix.patch else [])]
 
 
-def _commit(ctx, sid):
+def _commit(ctx, sid, found):
     """'' when the fix is committed, else why not."""
     failed = pending_suite(ctx)
     if failed:
         return failed
+    reason = "; ".join(review.describe(f, "review finding") for f in found)
     try:
-        sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"])
+        sha = gated("commit", ctx.gate.commit, sid, ctx.settings["subject_suffix"], ctx.settings["trailers"], reason)
     except Halt as h:
         if isinstance(h.__cause__, Declined):
             return "the fix changed none of the stage's files"
