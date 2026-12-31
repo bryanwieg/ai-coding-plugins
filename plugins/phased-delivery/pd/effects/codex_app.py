@@ -38,22 +38,20 @@ def app_server_answer(method: str, params: dict | None = None) -> dict | None:
 
 
 def hooks_warning() -> str | None:
-    """What to tell the user when this command runs in a Codex session that skips hooks of this plugin; None when it
-    runs them all, and in a Claude session, as Claude asks for no approval of a plugin's hooks."""
+    """Report what a separate app server sees. The active session can have different trust settings."""
     if "CODEX_THREAD_ID" not in os.environ:
         return None
     answer = app_server_answer("hooks/list", {"cwds": [os.getcwd()]})
     try:
         hooks = [h for entry in answer["data"] for h in entry["hooks"]
                  if (h.get("pluginId") or "").startswith("phased-delivery@")]
-        skipped = [h["eventName"] for h in hooks
-                   if not h["enabled"] or h["trustStatus"] not in ("trusted", "managed")]
+        problems = [f"{h['eventName']} disabled" if not h["enabled"] else f"{h['eventName']} trust={h['trustStatus']}"
+                    for h in hooks if not h["enabled"] or h["trustStatus"] not in ("trusted", "managed")]
     except (KeyError, TypeError, AttributeError):
-        return ("WARNING: could not check whether Codex runs the phased-delivery hooks. Tell the user to open /hooks "
-                "in Codex and see that each is trusted.")
-    if hooks and not skipped:
-        return None
-    what = f"skips {len(skipped)} of the {len(hooks)} phased-delivery hooks ({', '.join(skipped)})" if hooks else \
-        "has no phased-delivery hooks"
-    fix = "open /hooks in Codex, then trust and enable them" if hooks else "install and enable the plugin in Codex"
-    return f"WARNING: Codex {what}, so checks of edits, turns or commits are missing. Tell the user now to {fix}."
+        what = "could not check phased-delivery hook status"
+    else:
+        if hooks and not problems:
+            return None
+        what = ", ".join(problems) if hooks else "no phased-delivery hooks listed"
+    return (f"WARNING: separate Codex app server: {what}. "
+            "Check /hooks in the active session to verify which hooks are enabled and trusted.")

@@ -15,9 +15,9 @@ def test_sketch_warns_of_hooks_codex_skips(tmp_path, monkeypatch, capsys):
     trusted = {"eventName": "stop", "enabled": True, "trustStatus": "trusted"}
     changed = {"eventName": "postToolUse", "enabled": True, "trustStatus": "modified"}
     assert warned([trusted]) == ""
-    assert "skips 1 of the 2 phased-delivery hooks (postToolUse)" in warned([trusted, changed])
-    assert "skips 1 of the 1" in warned([{**trusted, "enabled": False}])
-    assert "has no phased-delivery hooks" in warned([])
+    assert "separate Codex app server: postToolUse trust=modified" in warned([trusted, changed])
+    assert "stop disabled" in warned([{**trusted, "enabled": False}])
+    assert "no phased-delivery hooks listed" in warned([])
     monkeypatch.setattr("pd.effects.codex_app.app_server_answer", lambda method, params: None)
     plan_mode.main(["sketch", str(sketch)])
     assert "could not check" in capsys.readouterr().err

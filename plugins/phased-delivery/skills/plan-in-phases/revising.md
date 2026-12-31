@@ -11,6 +11,13 @@ stage files. Every revision edits the `brief` parts of the JSON and reruns
 now is and renders `plan.md` and each `phase.md`. Never edit the rendered
 files, and never write a `record`; the build scripts own those.
 
+For a phase run that printed `plugin: repo at <commit>`, use
+`<plan dir>/runs/<phase folder name>/plugin-<commit>/scripts/plan-check.py`
+for that revision. Use the commit the driver printed. If the
+snapshot is missing, stop and report the missing checker. Never edit a
+record to satisfy a different version of the schema.
+For other runs use the installed checker.
+
 The implementer prepares the next phase before building it (see
 implement-in-phases), rechecking that phase's open assumptions against the
 code as it now is. When a review or implementation finds work the plan does
