@@ -16,7 +16,7 @@ from pd.render.plan import render_phase, render_plan_md
 from pd.rules.case_limit import phase_limit
 from pd.rules.citations import WHERE, norm
 from pd.rules.items import LETTERS, item_problems, older_items, stage_items
-from pd.rules.layers import layer_problems, outline_phase_problems, plan_only_problems
+from pd.rules.layers import layer_problems, outline_files, outline_phase_problems, plan_only_problems
 from pd.rules.plan import brief_items, flatten, is_curator_phase
 from pd.rules.plan_checks import plan_problems, plan_size_problems, write_limit_problems
 from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems
@@ -165,6 +165,10 @@ def _plan_checked(plan_dir, plan, opts):
     found = (plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], build.get("suite", ""))
              + write_limit_problems(plan, stages, opts["scope"], phase_limit(build))
              + plan_size_problems(plan, stages, opts["scope"], loaded["plan_limits"]))
+    if opts["layered"] and (outline or opts["gate"]):
+        for ph, _, own in phases:
+            if own and ph["kind"] == "work" and opts["scope"] in (None, ph["phase"]):
+                found += outline_files(ph, own)
     planned = _with_quotes(plan, found, ctx["docs"]) + _plan_code(plan) + unlisted_types(plan, stages, git)
     staged = itertools.chain.from_iterable(_stage_checked(sid, s, ctx) for sid, s in stages.items())
     phased = [phase_problems(f"{ph['dir']}/phase.json", pj["brief"], _foreign(ctx, ph["phase"])) for ph, pj, _ in phases if pj]

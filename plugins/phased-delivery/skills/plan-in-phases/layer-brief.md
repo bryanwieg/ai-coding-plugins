@@ -75,6 +75,9 @@ output you have not seen yet.
 2. Open each `load` citation and the definition of each contract in `uses`;
    for one a `Not built yet` stage provides, its `provides` entry is the
    definition.
+   Check which contracts the behaviour and each project rule require across module boundaries.
+   If one is missing from the outline and the plan's `existing`, name it and its defining file in
+   a question under Output before writing the brief.
    Where the code no longer says what the outline recorded, correct `load`.
 3. Read what the stage's own `kind` and `load` in the `- Stage outline:` line
    name: each `pattern`, `relies_on` and `retires` citation. For each unit
@@ -104,7 +107,8 @@ and `load` name as it is now, then write
 the whole brief in this field order: `revision`, `title`, `kind`, `order`,
 `provides`, `uses`, `goal`, `context`, `behaviour`,
 `external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`;
-the items step returns `item_answers`. The driver copies `files` from the outline, and `kind` when
+omit the stored `files`, `answers` and `item_answers` from `brief`.
+The items step returns `item_answers` at the top level. The driver copies `files` from the outline, and `kind` when
 it is left out.
 
 **Kept unchanged:** `revision`, `title`, `kind`, `order`, `provides`,

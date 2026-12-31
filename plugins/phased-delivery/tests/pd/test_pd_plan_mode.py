@@ -71,6 +71,11 @@ def test_rescore_counts_no_deleted_lines_or_new_names():
     assert [(p["kind"], p["lines"], p["changes"]) for p in parts] == [("removal", "under 30", []),
                                                                      ("internal", "under 30", [])]
     assert score(parts, [], [])[:2] == ("direct", 2)
+    split = {"01.1": {"brief": {"title": "a", "kind": "skeleton", "files": [edit], "provides": []}},
+             "01.2": {"brief": {"title": "b", "kind": "internals", "files": [{**edit, "lines": "30-150"}],
+                                 "provides": []}}}
+    [combined] = plan_parts([split], texts)
+    assert combined["lines"] == "30-150" and edit["lines"] == "under 30"
     # a contract the user uses is an interface, but `user` and `disk` are no files of its reach
     def rescored(kind, name):
         provided = {"kind": kind, "name": name, "used_by": ["user", "disk", "run.sh"]}
@@ -80,3 +85,7 @@ def test_rescore_counts_no_deleted_lines_or_new_names():
     assert rescored("cli", "--dry") == rescored("function", "Firewall.check") == ("interface", {"run.sh"})
     # a name no edited file holds is new, whatever will use it
     assert rescored("cli", "--dry-run") == rescored("function", "recheck") == ("internal", set())
+    edit["path"] = "worker.py"
+    texts["worker.py"] = "def work(deadline):\n    return deadline\n"
+    assert rescored("function", "deadline") == ("internal", set())
+    assert rescored("function", "work") == ("interface", {"run.sh"})

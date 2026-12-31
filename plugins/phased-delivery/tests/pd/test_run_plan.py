@@ -178,7 +178,7 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     revised["phases"][0]["files"].append({"path": "spec.md", "action": "edit", "lines": "under 30"})
     steps = [LEVEL1, REVIEW, outline(P1), {"structured": {"findings": [finding]}},
              {"structured": {"plan": {**PLANNED["plan.json"]}, "reader_answers": []}},  # forgets the file: gated
-             {"structured": {"plan": revised, "reader_answers": []}}, outline(P1), REVIEW]
+             {"structured": {"plan": revised, "reader_answers": []}}, outline_with_spec(), REVIEW]
     result = plan(repo, steps)
     assert result.returncode == 0, result.stderr
     runs = planning(repo)["runs"]
@@ -192,13 +192,20 @@ def test_finding_naming_an_unlisted_file_goes_to_a_plan_revise(repo):
     assert not any("spec.md" in n for n in notes), notes
 
 
+def outline_with_spec():
+    draft = outline(P1)
+    stage = draft["structured"]["stages"][0]["brief"]
+    stage["files"] = [*stage["files"], {"path": "spec.md", "action": "edit", "role": "update", "lines": "under 30"}]
+    return draft
+
+
 def request(action):
     return {"structured": {"files_request": [{"path": "spec.md", "action": action, "lines": "under 30",
                                               "why": "spec.md quotes the old label."}]}}
 
 
 def test_files_request_is_listed_by_the_driver_without_a_plan_call(repo):
-    steps = [LEVEL1, REVIEW, request("edit"), outline(P1), REVIEW]
+    steps = [LEVEL1, REVIEW, request("edit"), outline_with_spec(), REVIEW]
     result = plan(repo, steps)
     assert result.returncode == 0, result.stderr
     runs = planning(repo)["runs"]

@@ -109,6 +109,9 @@ with its options, a recommendation and why. A revise for the outline review's
 `id`, in the format of revise-answers.md. The driver writes the files; edit
 no file.
 
+Give every file in the phase to at least one stage. Omit `comments_only` and `kind_note`
+from outline briefs.
+
 When the phase needs a file its `files` in plan.json do not list, return
 `files_request` instead of `phase` and `stages`: each `{"path", "action",
 "lines", "why"}`, the path, how the phase changes it (`create`, `edit` or

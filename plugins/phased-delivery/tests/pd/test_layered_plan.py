@@ -77,6 +77,14 @@ def test_outline_stages_check_and_render(tmp_path):
     assert P1 + "phase.md" in summary["rendered"]
     assert phase_md(tmp_path).count("Brief: written at prepare") == 2
 
+    files = changed(layered, outlined)
+    listed = files["plan.json"]["phases"][0]["files"]
+    omitted = listed[0]["path"]
+    files["plan.json"]["phases"][0]["files"] = [
+        *[f for f in listed if f["path"] != omitted], {**listed[0], "path": "extra.md"}]
+    _, rows, _ = run(tmp_path, files, "--outline-phase", "01")
+    assert {r["msg"].split(":")[0] for r in rows if r["kind"] == "files"} == {omitted, "extra.md"}
+
 
 def test_spec_numbers_wait_for_briefs(tmp_path):
     (tmp_path / "rules.md").write_text("Users must log in.\n\n| Measured | Limit |\n|---|---|\n| Tries | 17 |\n")
