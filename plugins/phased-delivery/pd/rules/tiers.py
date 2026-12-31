@@ -40,10 +40,11 @@ def _cheapest(rows, needs):
     return min(met, key=lambda r: r["cost"]) if met else _top_row(rows)
 
 
-def _paced(rows, pick, fast):
+def _paced(rows, pick, fast, why):
     """The cheapest fast row in place of a step-0 pick while the week has room."""
     quick = [r for r in _standard(rows) if r["fast"]] if fast and pick["step"] == 0 else []
-    return min(quick, key=lambda r: r["cost"], default=pick)
+    chosen = min(quick, key=lambda r: r["cost"], default=pick)
+    return chosen, why if chosen is pick else f"{why}, fast pick {pick_name(chosen)}"
 
 
 def _up(rows, row):
@@ -122,8 +123,8 @@ def build(rows: list[dict], needs: dict, request: dict, fast: bool, key: str = "
     premium = premium_pick(rows, needs) if request["up"] >= 2 and request["premium_cap_usd"] > 0 else None
     if stepped is None and premium is not None:
         return premium, f"up {request['up']} past the top standard row: the premium step"
-    pick = _paced(rows, stepped or _top_row(rows), fast and net >= 0)  # a pick stepped down is not moved back
-    return pick, f"{'pinned' if pin else 'needs met'} at {pick_name(base)}, {steps}"
+    why = f"{'pinned' if pin else 'needs met'} at {pick_name(base)}, {steps}"
+    return _paced(rows, stepped or _top_row(rows), fast and net >= 0, why)
 
 
 def passed(rows: list[dict], needs: dict | None, request: dict, fast: bool) -> tuple[dict, str]:
@@ -177,7 +178,7 @@ def brief(rows: list[dict], needs: dict, request: dict, fast: bool) -> tuple[dic
     del request  # a brief call takes no retry step: its stage is work a step-1 model can build
     base = _cheapest(rows, needs)
     if base["step"] == 0:
-        return _paced(rows, base, fast), f"brief: the build pick at step 0, {pick_name(base)}"
+        return _paced(rows, base, fast, f"brief: the build pick at step 0, {pick_name(base)}")
     low = [r for r in _standard(rows) if r["step"] <= 1]
     pick = max(low, key=_rank) if low else min(_standard(rows), key=_rank)
     return pick, f"brief: the build pick {pick_name(base)} is above step 0, so {pick_name(pick)}"

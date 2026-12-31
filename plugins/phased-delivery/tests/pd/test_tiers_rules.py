@@ -38,3 +38,6 @@ def test_step_down_to_step_0_is_not_paced():
     picks = [tiers.choose(ROWS, "build", given, asking, True)[0] for given, asking in (
         (needs(1, 0, 1), asked(down=1)), (needs(0, 0, 1), asked(down=1)), (needs(0, 0, 1), asked()))]
     assert [(p["model"], p["effort"]) for p in picks] == [("haiku", "high"), ("haiku", "high"), ("sonnet", "medium")]
+    for role in ("build", "brief"):
+        pick, why = tiers.choose(ROWS, role, needs(0, 0, 1), asked(), True)
+        assert "haiku high" in why and f"fast pick {tiers.pick_name(pick)}" in why

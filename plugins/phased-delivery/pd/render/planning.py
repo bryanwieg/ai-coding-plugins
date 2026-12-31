@@ -161,6 +161,8 @@ def _revise_line(runs, i):
     try that failed its gate went to no check, so its line says `gate failed` and gives no verdict word."""
     x = runs[i]
     rev = x["revise"]
+    if x.get("result") == "questions":
+        return f"{_where(x)} revise ({rev['session']}, {rev['why']}): asked questions"
     review = rev.get("review")
     failed = x.get("result") == "failed"
     verdicts = {}

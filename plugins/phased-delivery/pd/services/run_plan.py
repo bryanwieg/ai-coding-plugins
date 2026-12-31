@@ -116,7 +116,7 @@ def _step(ctx, a, pair):
     if res["result"] == "files":
         return _requested(ctx, phase, res)
     if res["result"] != "accepted":
-        return found
+        return answered(ctx, a, after, res, found)
     if layer in REVIEWS:
         stored = reviewed(ctx, a, out)
         if layer == "outline-review":
