@@ -14,12 +14,12 @@
                             "structure", "leftover", "reuse"]},
           "severity": {"enum": ["blocking", "should-fix"]},
           "stage": {"type": "string", "pattern": "^(\\d\\d\\.\\d+|phase)$"},
-          "file": {"type": "string"},
+          "file": {"type": "string", "description": "Free text: the path of the file the finding is in, for the fixer and the driver"},
           "line": {"type": "integer", "minimum": 0},
-          "evidence": {"type": "string"},
+          "evidence": {"type": "string", "description": "Free text: prose or a quote of what the review saw, for the fixer and the user"},
           "action": {"enum": ["remove", "fix", "plan-gap", "question", "note", "mismeasured"]},
-          "fix_paths": {"type": "array", "items": {"type": "string"}},
-          "removes": {"type": "array", "items": {"type": "string"}},
+          "fix_paths": {"type": "array", "items": {"type": "string", "description": "Free text: the path of a file the fix needs, which the driver matches to a stage"}},
+          "removes": {"type": "array", "items": {"type": "string", "description": "Free text: the name or path of what the fix removes, for the fixer and reviewers"}},
           "size": {"enum": ["local", "stage"]},
           "kind": {"enum": ["limit", "growth", "split", "dense", "boundary", "pattern", "orphan", "unreferenced",
                             "residue", "duplicate", "forbidden", "existing", "lint", "comment"]},
@@ -28,7 +28,7 @@
           "carried_id": {"type": "string", "pattern": "^\\d\\d\\.\\d+:r\\d+:\\d+$"},
           "waived": {"type": "object", "additionalProperties": false, "required": ["decision", "why"],
                      "properties": {"decision": {"type": "string", "pattern": "^D\\d+$"},
-                                    "why": {"type": "string", "description": "Free text: the stopped fixer's why"}}}
+                                    "why": {"type": "string", "description": "Free text: the stopped fixer's why, for people who read the review file"}}}
         }
       }
     },
@@ -37,11 +37,11 @@
       "items": {"type": "object", "additionalProperties": false,
                 "required": ["file", "verdict", "requirement", "closest_file", "finding"],
                 "properties": {
-                  "file": {"type": "string", "description": "Free text: the new code file's path"},
+                  "file": {"type": "string", "description": "Free text: the new code file's path, which the driver matches to the new code files"},
                   "verdict": {"enum": ["needed", "merge"]},
                   "requirement": {"type": ["string", "null"],
                                   "description": "Free text: the requirement that needs the file, for the user to read"},
-                  "closest_file": {"type": ["string", "null"], "description": "Free text: the closest existing file's path"},
+                  "closest_file": {"type": ["string", "null"], "description": "Free text: the closest existing file's path, which the driver checks is another existing file"},
                   "finding": {"type": ["integer", "null"], "minimum": 0}}}
     },
     "stage_answers": {"type": "array", "items": {"type": "object", "additionalProperties": false,
