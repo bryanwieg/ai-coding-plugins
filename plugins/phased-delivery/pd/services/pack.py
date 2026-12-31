@@ -101,8 +101,8 @@ def _merged(spans):
 
 
 def _changes_since(git, args, cap):
-    """args are git diff's: options, base, -- and paths. The command itself when the diff is over the cap; ValueError
-    when git fails."""
+    """args are git diff's: options, base, -- and paths. The command without options when the diff is over the cap;
+    ValueError when git fails."""
     split = args.index("--")
     try:
         diff = git.patch(args[split - 1], args[split + 1:], tuple(args[:split - 1]))
@@ -110,4 +110,4 @@ def _changes_since(git, args, cap):
             diff = git.patch(args[split - 1], args[split + 1:])
     except RuntimeError as e:
         raise ValueError(str(e)) from e
-    return diff.rstrip("\n") if len(diff) <= cap else "over the cap; run: " + " ".join(["git", "diff", *args])
+    return diff.rstrip("\n") if len(diff) <= cap else "over the cap; run: " + " ".join(["git", "diff", *args[split - 1:]])
