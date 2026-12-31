@@ -150,6 +150,8 @@ def repo(tmp_path, monkeypatch):
 
 
 def pytest_configure(config):
+    if config.option.collectonly:
+        return
     # Inside a build call the driver sets these for the builder; a stub call would see the prefix
     # as the user's and log nothing, so the suite runs as it does outside one.
     for name in ("CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_BUILD_COMMANDS"):
