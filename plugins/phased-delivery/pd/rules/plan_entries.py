@@ -11,7 +11,7 @@ DOCS = ("spec", "design")  # entry_hashes' keys of the documents
 def plan_slice(plan: dict, phase: str) -> dict:
     return {"goal": plan["goal"], "why": plan["why"], "phase": next(p for p in plan["phases"] if p["phase"] == phase),
             "decisions": [d for d in plan["decisions"] if _in_slice(d, phase)],
-            "outcomes": [o for o in plan["outcomes"] if o["phase"] == phase], "existing": plan["existing"],
+            "outcomes": [o for o in plan["outcomes"] if o.get("phase") == phase], "existing": plan["existing"],
             "other_phases": [_other(p) for p in plan["phases"] if p["phase"] != phase]}
 
 
