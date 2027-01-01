@@ -1,6 +1,7 @@
 import json
 import os
 from collections import Counter
+from typing import TypedDict
 
 from pd.data.files import load_json, save_json
 from pd.render.inputs import slice_line
@@ -14,10 +15,21 @@ from pd.services.run_context import Halt, phase_number, phase_record, read_stage
 LAYER = "brief-review"
 
 
-def review_briefs(ctx, action) -> dict:
+class OpenItem(TypedDict):
+    id: str
+    text: str
+    reason: str | None  # None: the review left the item unanswered
+
+
+class BriefReviewOutcome(TypedDict):
+    findings: list[dict]
+    needs_prepare: list[OpenItem]
+    deferred: list[OpenItem]
+
+
+def review_briefs(ctx, action) -> BriefReviewOutcome:
     """Reuses a recorded review and writes settled items to phase.json.
-    Findings and items needing prepare are withheld after prepare receives the review.
-    An unanswered item's reason is None."""
+    Findings and items needing prepare are withheld after prepare receives the review."""
     from pd.services.plan_sessions import read_planning  # not at the top: plan_sessions imports run_phase
     phase = phase_number(ctx)
     runs = read_planning(ctx.plan_dir)["runs"]
