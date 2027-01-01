@@ -1,6 +1,8 @@
 import ast
 import itertools
 
+from pd.data.files import validate
+from pd.data.plan import call_schema
 from pd.measure.python_items import defs
 from pd.rules.gate import TEST_DEF
 
@@ -32,10 +34,8 @@ def writer_problems(report: dict, outcomes: list[str], assertions: dict[str, lis
 
 
 def _valid_skip_reason(reason: str) -> bool:
-    prefix = "no value: "
-    if reason.startswith(prefix):
-        return bool(reason[len(prefix):].strip())
-    return reason in ("later phase", "loud", "below the limit: rank b", "below the limit: rank c", "no deciding code")
+    skipped = call_schema("test-writer")["properties"]["skipped"]
+    return not validate(reason, skipped["items"]["properties"]["why"])
 
 
 def reviewer_verdicts(report: dict, tests: list[str]) -> dict[str, dict]:

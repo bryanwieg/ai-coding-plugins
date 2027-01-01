@@ -17,7 +17,7 @@ from pd.rules.citations import WHERE, norm
 from pd.rules.items import LETTERS, item_problems, matched_rules, older_items, stage_items
 from pd.rules.layers import layer_problems, outline_files, outline_phase_problems, plan_only_problems
 from pd.rules.plan import brief_items, flatten, is_curator_phase
-from pd.rules.plan_checks import plan_problems, plan_size_problems, write_limit_problems
+from pd.rules.plan_checks import plan_folder_problems, plan_problems, plan_size_problems, write_limit_problems
 from pd.rules.pushback import answer_problems, held_evidence, pick_mix, pushback_problems
 from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_messages, revision_problems,
                                    spec_number_problems, stage_problems, standalone_problems, strings)
@@ -96,7 +96,8 @@ def check_plan(plan_dir: str, repo: str, docs: dict[str, str | None]) -> Checked
     params = list(itertools.chain.from_iterable(
         params_problems("plan.json", ph["phase"], ph, repo, settings["limits"]["params"]) for ph in plan["phases"]))
     own = (plan_only_problems(plan_problems(plan, {}, _present(repo, plan, {}), None, ""))
-           + plan_size_problems(plan, {}, None, settings["plan_limits"]))
+           + plan_size_problems(plan, {}, None, settings["plan_limits"])
+           + plan_folder_problems(plan, {}, _folder(plan_dir, repo)))
     contracts = layer_problems(plan, {}) if fmt == LAYERED else []
     readers = item_problems("plan.json", "readers", plan.get("readers", []), plan.get("reader_answers", []),
                             {"files": None, "checks": []})
@@ -163,7 +164,8 @@ def _plan_checked(plan_dir, plan, opts):
     build = _build(plan_dir)
     found = (plan_problems(plan, stages, _present(repo, plan, stages), opts["scope"], build.get("suite", ""))
              + write_limit_problems(plan, stages, opts["scope"], phase_limit(build))
-             + plan_size_problems(plan, stages, opts["scope"], loaded["plan_limits"]))
+             + plan_size_problems(plan, stages, opts["scope"], loaded["plan_limits"])
+             + plan_folder_problems(plan, stages, _folder(plan_dir, repo)))
     if opts["layered"] and (outline or opts["gate"]):
         for ph, _, own in phases:
             if own and ph["kind"] == "work" and opts["scope"] in (None, ph["phase"]):
@@ -237,6 +239,10 @@ def _plan_settings(repo, plan_dir):
     except ValueError as e:
         found = problem(os.path.relpath(str(e).split(": ")[0], repo), "-", "settings", str(e))
         return {"limits": LIMITS, "plan_limits": PLAN_LIMITS, "rules": []}, [found]
+
+
+def _folder(plan_dir, repo):
+    return os.path.relpath(os.path.realpath(plan_dir), os.path.realpath(repo))
 
 
 def _present(repo, plan, stages):

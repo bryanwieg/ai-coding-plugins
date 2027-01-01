@@ -3,7 +3,7 @@ import itertools
 import os
 
 from pd.data.plan import is_test, read_plan_files
-from pd.render.pack import fit_pack
+from pd.render.pack import fit_pack, render_pack
 from pd.render.plan import bullets
 from pd.rules.citations import UNIT_MAX, WHERE
 from pd.services.pack_sections import built_before, design_sections, plan_changes, sections
@@ -15,8 +15,8 @@ PACK_CAP = 80000
 
 def pack(plan_dir: str, sids: list[str], repo: str, base: str, review: tuple[str, ...] | None = None) -> str:
     """The context pack of those stages; ValueError for a stage not in the plan or a failing git. For a phase review,
-    review names the sections it leaves out (helpers, headroom, definitions), and its changes show whole functions when they fit."""
-    omit, cap = review or (), PACK_CAP
+    review names the sections it leaves out (helpers, headroom, definitions), and its changes show whole functions when the pack fits with them."""
+    omit = review or ()
     plan, phases = read_plan_files(plan_dir)
     stages = dict(itertools.chain.from_iterable(found.items() for _, _, found in phases))
     unknown = [sid for sid in sids if sid not in stages]
@@ -29,17 +29,22 @@ def pack(plan_dir: str, sids: list[str], repo: str, base: str, review: tuple[str
     git = Git(repo, Runner())
     found = {**{c: relocated(git, base, *c, paths) for c in cites}, **_test_helpers(repo, files)}
     cited = {WHERE.fullmatch(w.strip().strip("`")).group(1) for w, _ in cites}
-    option = ["--function-context"] if review is not None else []
-    changes = _changes_since(git, [*option, base, "--", *sorted(set(paths) | cited)], cap)
     extra = sections(plan_dir, git, base, files)
     design, missing = design_sections(repo, plan.get("docs", {}), _context(briefs, "design"))
     not_found = bullets([f"`{c[0]}` (shows `{c[1]}`)" for c, e in found.items() if e is None] + missing, str)
     keys = dict.fromkeys(e[::4] for e in found.values() if e)
     shown = list(itertools.chain.from_iterable(_file_blocks(k, found) for k in keys))
-    parts = {**extra, "not_found": not_found, "design": design, "changes": [f"Changes since {base}:", changes or "none"],
+    parts = {**extra, "not_found": not_found, "design": design,
              "plan_changes": plan_changes(git, phases, briefs),
              "built": [] if review is not None else built_before(git, stages, sids), **dict.fromkeys(omit)}
-    return fit_pack(parts, shown, [], None if "definitions" in omit else extra["definitions"], cap)
+    definitions = None if "definitions" in omit else extra["definitions"]
+    changed = sorted(set(paths) | cited)
+    if review is not None:
+        whole = _with_changes(parts, base, _diff(git, base, changed, ("--function-context",)))
+        text = render_pack(whole, shown, [], definitions)
+        if len(text) <= PACK_CAP:
+            return text
+    return fit_pack(_with_changes(parts, base, _capped_diff(git, base, changed)), shown, [], definitions, PACK_CAP)
 
 
 def _context(briefs, key):
@@ -100,14 +105,19 @@ def _merged(spans):
     return runs
 
 
-def _changes_since(git, args, cap):
-    """args are git diff's: options, base, -- and paths. The command without options when the diff is over the cap;
-    ValueError when git fails."""
-    split = args.index("--")
+def _with_changes(parts, base, diff):
+    return {**parts, "changes": [f"Changes since {base}:", diff or "none"]}
+
+
+def _capped_diff(git, base, paths):
+    """The command that shows the diff when it is over the cap."""
+    diff = _diff(git, base, paths)
+    return diff if len(diff) <= PACK_CAP else "over the cap; run: " + " ".join(["git", "diff", base, "--", *paths])
+
+
+def _diff(git, base, paths, options=()):
+    """ValueError when git fails."""
     try:
-        diff = git.patch(args[split - 1], args[split + 1:], tuple(args[:split - 1]))
-        if len(diff) > cap and "--function-context" in args[:split - 1]:
-            diff = git.patch(args[split - 1], args[split + 1:])
+        return git.patch(base, paths, options).rstrip("\n")
     except RuntimeError as e:
         raise ValueError(str(e)) from e
-    return diff.rstrip("\n") if len(diff) <= cap else "over the cap; run: " + " ".join(["git", "diff", *args[split - 1:]])

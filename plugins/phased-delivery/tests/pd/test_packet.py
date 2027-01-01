@@ -82,12 +82,13 @@ def test_pack_holds_test_helpers(tmp_path):
     assert "test_one" not in excerpts and "def long" not in excerpts and "test_bad" not in excerpts
 
 
-def test_review_pack_keeps_diff_when_whole_function_exceeds_cap(tmp_path):
-    source = "def login():\n" + "    # padding\n" * 7000 + "    return render()\n"
+@pytest.mark.parametrize("padding", [7000, 5300], ids=["diff over the cap", "other sections over the cap"])
+def test_review_pack_keeps_diff_when_whole_function_exceeds_cap(tmp_path, padding):
+    source = "def login():\n" + "    # padding\n" * padding + "    return render()\n"
     _, base = planned(tmp_path, changed(), {"app/views.py": source}, valid=False)
     (tmp_path / "app/views.py").write_text(source.replace("render()", "updated()"))
     text = packed(tmp_path, base, ("01.1", "01.2"), review=())
-    assert "+    return updated()" in text and len(text) <= 80000
+    assert "+    return updated()" in text and len(text) <= 80000 and "omitted (over the cap)" not in text
     (tmp_path / "app/views.py").write_text(source.replace("padding", "changed"))
     assert f"over the cap; run: git diff {base} -- " in packed(tmp_path, base, ("01.1", "01.2"), review=())
 

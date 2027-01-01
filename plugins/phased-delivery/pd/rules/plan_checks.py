@@ -1,5 +1,6 @@
 import collections
 import itertools
+import posixpath
 import re
 
 from pd.data.plan import is_test
@@ -63,6 +64,16 @@ def plan_size_problems(plan: dict, stages: dict, scope: str | None, limits: dict
     over = [problem(file, where, "size-limit", f"{count} {SIZE_LABELS[key]}, over the limit of {limits[key]}")
             for file, where, key, count in counts if count > limits[key]]
     return over + _quick_decisions(plan)
+
+
+def plan_folder_problems(plan: dict, stages: dict, folder: str) -> list[dict]:
+    """folder is the plan folder's path from the repository's top; a built stage is not checked."""
+    listed = [(F, ph["phase"], f["path"]) for ph in plan["phases"] for f in ph.get("files", [])]
+    listed += [(stages[sid]["file"], sid, f["path"]) for sid, f in brief_items(stages, "files")
+               if stage_status(stages[sid]) != "done"]
+    return [problem(file, where, "files", f"{path} is in the plan folder, whose files only the drivers and the session "
+                                          "write: leave it out of files")
+            for file, where, path in listed if posixpath.normpath(path).startswith(f"{folder}/")]
 
 
 def _quick_decisions(plan):
