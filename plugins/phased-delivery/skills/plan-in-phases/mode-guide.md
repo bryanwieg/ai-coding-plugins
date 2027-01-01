@@ -172,10 +172,9 @@ The mode holds only while the estimate is true.
   the plan needs more than one work phase or more than 5 stages. The final
   docs phase is left out: it has no stages and does not count as a
   phase. Count a file shared by a skeleton or interfaces stage and its
-  internals stages once, using the larger of its line estimate in the first
-  and the sum of its line estimates in the internals stages. Score changes to
-  existing interfaces separately. Count all stages toward the three-stage
-  limit. For functions and classes in parseable Python files the script
+  internals stages once, using the largest of its line estimates in these
+  stages. Score changes to existing interfaces separately. Count all stages
+  toward the limit of 5. For functions and classes in parseable Python files the script
   checks the names a module or class defines or assigns. Elsewhere it matches whole names. If it says full,
   continue as a full plan. If it says direct, stop planning and make the
   change directly.
