@@ -1,4 +1,4 @@
-"""Estimate how much planning a change needs: direct, quick or full.
+"""Estimate how much planning a change needs: light, quick or full.
 
 Usage:
   python3 -m pd.cli.plan_mode sketch SKETCH.json [--repo DIR]

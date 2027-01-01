@@ -11,10 +11,10 @@ SIZE = {"under 30": 1, "30-150": 2, "over 150": 5}
 UNSURE = "unsure"  # sketch only: a line count the request does not show
 NOT_FILES = {"user", "disk"}  # used_by words for users that are no file, so they add no file to a part's reach
 REACHES = {"interface", "architecture", "data"}
-DIRECT_MAX, QUICK_MAX = 4, 15
+LIGHT_MAX, QUICK_MAX = 4, 15
 QUICK_PHASES, QUICK_STAGES = 1, 5  # a quick plan's work phases and stages per phase; more is full
 QUICK_DECISIONS = 8
-MODES = ["direct", "quick", "full"]
+MODES = ["light", "quick", "full"]
 MAX_TERMS, MAX_FILES_PER_TERM = 5, 10
 GO_DEFINES = r"^(?:func\s+(?:\([^)]*\)\s*)?|type\s+|var\s+){0}\b|^\s+{0}\s+(?:struct|interface|func)\b"
 
@@ -55,7 +55,7 @@ def score(parts: list[dict], open_questions: list, unresolved: list) -> tuple[st
 
 
 def mode_of(total: float) -> str:
-    if total <= DIRECT_MAX:
+    if total <= LIGHT_MAX:
         return MODES[0]
     return MODES[1] if total <= QUICK_MAX else MODES[2]
 

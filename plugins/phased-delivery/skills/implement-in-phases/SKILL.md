@@ -36,6 +36,11 @@ works this way is in
 
 ## Before the first phase
 
+A light plan, written by `plan-mode.py light`, is built with the same driver
+command on its `01-light` folder. It has no specification, design or docs
+phase to read or check, and its halts are answered as for any plan; work that
+needs a second stage is planned again as quick with plan-in-phases.
+
 1. Read the project instructions, specification, design and every `phase.md`.
 2. Check that all phase folders exist with complete stage briefs. If not, stop
    and complete the plan with plan-in-phases first; implementation never fills

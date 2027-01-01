@@ -1,6 +1,6 @@
 ---
 name: plan-in-phases
-description: "Turn an approved specification and design into a complete phased implementation plan: JSON checked by a script and rendered to one self-contained phase.md per phase, each outlined into stages, whose briefs the build driver writes at prepare for a fresh agent to build without deciding anything other stages, code or the user see. Planning only; writes no code. Use whenever the user asks to plan, break down, phase, stage or sequence a feature, migration, rewrite or other multi-step change (\"plan this\", \"break this into phases\", \"write the implementation plan\", \"how should we build this in stages\"), or to review, fix or rework an existing phased plan or revise a phase after implementation finds gaps. Use proactively, without being asked, before writing code for any change that may touch several files, a shared contract or the architecture: its first step is a capped estimate (at most 5 files read) that sends changes it scores as direct straight back to direct work, so starting it costs little. Not for one-file edits that change no contract, and not for building the plan; that is implement-in-phases."
+description: "Turn an approved specification and design into a complete phased implementation plan: JSON checked by a script and rendered to one self-contained phase.md per phase, each outlined into stages, whose briefs the build driver writes at prepare for a fresh agent to build without deciding anything other stages, code or the user see. Planning only; writes no code. Use whenever the user asks to plan, break down, phase, stage or sequence a feature, migration, rewrite or other multi-step change (\"plan this\", \"break this into phases\", \"write the implementation plan\", \"how should we build this in stages\"), or to review, fix or rework an existing phased plan or revise a phase after implementation finds gaps. Use proactively, without being asked, before writing code for any change, one-file and documentation-only changes included: its first step is a capped estimate (at most 5 files read) that sends a change it scores as light to a one-command form, so starting it costs little. Not for building the plan; that is implement-in-phases."
 ---
 
 # Plan in phases
@@ -12,8 +12,8 @@ Anyone implementing the plan, agent or person, must use the
 implement-in-phases skill; every rendered `phase.md` says so in its header.
 
 The user approves the specification and the design. First estimate how much
-planning the change needs (below); a change that needs no plan leaves this
-skill there. Before planning, grill the user on them (see [grill.md](grill.md)); that is the time to ask.
+planning the change needs (below); a light change needs neither document, only
+a short form. Before planning a quick or full plan, grill the user on them (see [grill.md](grill.md)); that is the time to ask.
 After it, settle every remaining decision with the context at hand and write
 it down. Ask the user again only when planning, review or implementation
 shows the specification or design is wrong, incomplete or contradictory, or
@@ -32,9 +32,14 @@ Its limits are fixed so that it stays an estimate; do not read more to
 improve it. Follow the mode it
 prints, unless the user asked for a particular one:
 
-- **direct:** do not plan. Leave this skill and make the change in context:
-  read the code it touches, make it, run the tests. When the work turns
-  out bigger, re-score as mode-guide.md says.
+- **light:** no grill, specification or plan driver.
+  1. Take a new plan folder, one without `plan.json`, and write
+     `models-available.json`, `models.md` and `build.json` there ("Write the
+     models and build.json", below).
+  2. Write the light form (mode-guide.md, "The light form") and run
+     `scripts/plan-mode.py light FORM.json <plan dir> --repo .`.
+  3. Build the phase folder it prints with
+     [implement-in-phases](../implement-in-phases/SKILL.md).
 - **quick:** grill, then run the driver below with `--size quick`: it plans
   `plan.json` with one work phase and adds the final docs phase, with `size`
   set to `quick` and the score in its evidence. No review reads the plan; the outline
@@ -43,7 +48,7 @@ prints, unless the user asked for a particular one:
   most 8 decisions, which `plan_limits` does not raise.
   When `plan.json` passes, run `scripts/plan-mode.py rescore` on the plan
   (mode-guide.md, "Re-scoring"): on full, rerun the driver with `--size
-  full`; on direct, stop planning and make the change.
+  full`; on light, follow mode-guide.md, "Re-scoring".
 - **full:** everything below, with `size` set to `full`.
 
 Without Python, judge the mode from the tables in mode-guide.md by hand,
