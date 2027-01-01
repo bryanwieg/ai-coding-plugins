@@ -128,7 +128,7 @@ def _after_prepare(state, last, run):
     if not last["fresh"] and last.get("plan_check"):
         return _halt("revise-failed", last["plan_check"], "prepare")
     if last.get("plan_check"):  # revised first: the missing briefs and the brief review follow the revise
-        return _prepare_revise("none", _prepare_reason(state.phase["brief"], last["plan_check"]), run)
+        return _prepare_revise("none", _prepare_reason(state.phase["brief"]), run)
     outline = _first_outline(state)
     if outline:
         return _brief(outline, run, last, {"up": 0}, [])
@@ -136,21 +136,34 @@ def _after_prepare(state, last, run):
 
 
 def _after_brief_review(state, last, run):
-    found = last["findings"]
-    if found:
+    found, needed = last["findings"], last["needs_prepare"]
+    if found or needed:
         head = f"brief-review: phase {min(state.stages).split('.')[0]}"
-        return _prepare_revise("\n".join([head, *map(_brief_finding_line, found)]), "brief-review findings", run)
+        lines = [head, *map(_brief_finding_line, found), *map(_needed_line, needed),
+                 *map(_deferred_line, last["deferred"])]
+        why = "brief-review findings" if found else "open items of the brief review"
+        return _prepare_revise("\n".join(lines), why, run)
     if prepared(state.phase["record"].get("runs", [])):
         return _stages(state, run)
-    why = _prepare_reason(state.phase["brief"], None)
-    if why is None:
-        return _stages(state, run, say="prepare: skipped (nothing unresolved)")
-    return _prepare_revise("none", why, run)
+    return _stages(state, run, say="prepare: skipped (nothing unresolved)")
 
 
 def _brief_finding_line(f):
     text = f"{f['type']} {', '.join(f['stages'])}: {f['evidence']} Recommendation: {f['recommendation']}"
-    return "  - " + " ".join(text.split())  # one line per finding
+    return _problem_line(text)
+
+
+def _needed_line(item):
+    said = "unanswered" if item["reason"] is None else f"change: {item['reason']}"
+    return _problem_line(f"{item['id']} {item['text']}: {said}")
+
+
+def _deferred_line(item):
+    return _problem_line(f"{item['id']} {item['text']}: stays open for the phase review: {item['reason']}")
+
+
+def _problem_line(text):
+    return "  - " + " ".join(text.split())  # one line per finding or item
 
 
 def _prepare_revise(problem, why, run):
@@ -187,12 +200,12 @@ def _after_brief(state, last, run):
     return _brief(sid, run, last, tried, [*shown, *(p for p in problems if p not in shown)])
 
 
-def _prepare_reason(brief, plan_failed):
+def _prepare_reason(brief):
     if any(a["status"] == "open" for a in brief["assumptions"]):
         return "an open assumption"
     if any("at build:" in n for n in brief["notes"]):
         return "a build-time review note"
-    return "plan-check failed" if plan_failed else None
+    return "plan-check failed"
 
 
 def _after_revise(state, last, run):

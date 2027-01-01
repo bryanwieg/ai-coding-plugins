@@ -177,7 +177,9 @@ findings and keeps the decision and the fixer's why in the review file.
 
 A problem `brief-review: phase NN` comes from one review that read all the
 phase's briefs together, before the phase is built. Each line under it is one
-finding: `<type> <stage ids>: <evidence> Recommendation: <recommendation>`.
+finding or one open item of the phase.
+
+A finding is `<type> <stage ids>: <evidence> Recommendation: <recommendation>`.
 The type is `contradiction`, two briefs that cannot both be built, or
 `missing-contract`, behaviour that needs something of another module which no
 contract lists.
@@ -185,6 +187,16 @@ contract lists.
 Correct the stage briefs, including their `provides` and `uses`. Escalate a
 finding that only `plan.json` can settle, such as a name that `existing` would
 have to list.
+
+An item is `<id> <text>: <answer>`, an `A` id for an assumption and an `N` id
+for a note. The answer is one of:
+
+- `change: <reason>`: change the briefs as the reason says, then settle the
+  item.
+- `unanswered`: settle the item.
+- `stays open for the phase review: <reason>`: leave an assumption `open` and a
+  note with its `at build:`. This overrides the rules above that settle every
+  such item.
 
 ## A stage-review problem
 

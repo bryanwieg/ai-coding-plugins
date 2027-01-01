@@ -33,9 +33,11 @@ def did(kind, sid=None, run=None, **outcome):
 STEPS = [
     ("resume_after_halt: an attempted phase resumes its build", state(last=did("prepare", step="start")),
      ("build", "01.2", {"fix": False, "up": 0, "down": 0, "shelve": True})),
-    ("prepare_only_when_unresolved: an open assumption",
-     state({"01.1": stage()}, did("brief-review", findings=[]), assumptions=[{"status": "open"}]),
-     ("revise", None, {})),
+    ("prepare_only_when_unresolved: an unanswered open assumption",
+     state({"01.1": stage()}, did("brief-review", findings=[], deferred=[],
+                                  needs_prepare=[{"id": "A1", "text": "t", "reason": None}]),
+           assumptions=[{"status": "open"}]),
+     ("revise", None, {"problem": "brief-review: phase 01\n  - A1 t: unanswered"})),
     ("measured twice on a size kind: practice", state({"01.1": DONE, "01.2": stage(
         attempts=[att("failed", measured=[HIGH])] * 2)}, did("commit", "01.1")),
      ("revise", "01.2", {"practice": True, "premium": False, "listed": LISTED})),
