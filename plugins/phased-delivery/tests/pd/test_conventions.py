@@ -5,11 +5,12 @@ import sys
 
 import pytest
 
+from pd.data.plan import SCHEMAS, schema
 from pd.rules import routing as rules
 from pd.services import models
 from pd.services.tools import RunTools
 from test_routing_service import AVAILABLE, TABLE, plan
-from test_run_throughs import (BUILD, BUILD_ONE, HAPPY, PHASE, PLAN_DIR, PLUGIN, REVIEW, REVISED_NOTHING,
+from test_run_throughs import (BRIEF_REVIEW, BUILD, BUILD_ONE, HAPPY, PHASE, PLAN_DIR, PLUGIN, REVIEW, REVISED_NOTHING,
                                STAGE_REVIEW, STAGES, build_report, drive, git, make_repo, read, revise_report, stage,
                                subjects)
 
@@ -47,7 +48,8 @@ def test_a_stage_failing_the_measure_twice_goes_to_the_reviser(tmp_path):
     needed = {"file": "src/two.py", "verdict": "needed", "requirement": "O1", "closest_file": "src/base.txt",
               "finding": None}
     review = {"structured": {**REVIEW["structured"], "new_files": [needed]}}
-    result = drive(repo, [REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, big, big, revised, small, STAGE_REVIEW, review],
+    result = drive(repo, [BRIEF_REVIEW, REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, big, big,
+                          revised, small, STAGE_REVIEW, review],
                    table=PLUGIN / "models.json")
     record = read(repo, "phase.json")["record"]
     assert (result.returncode, record.get("halt")) == (0, None), result.stdout + result.stderr
@@ -94,3 +96,26 @@ def test_premium_only_on_the_second_step_up_within_its_cap_and_counted(routing, 
     routing.charge(premium, 2.0, "02.1")
     record = models.read_week(models.fable_path())
     assert rules.spent(record) == pytest.approx(2.0 * rules.percent_per_usd(record))
+
+
+def _schema_nodes(node, path):
+    if isinstance(node, dict):
+        yield path, node
+    children = node.items() if isinstance(node, dict) else enumerate(node) if isinstance(node, list) else ()
+    for key, child in children:
+        yield from _schema_nodes(child, f"{path}.{key}")
+
+
+def _lacks_reason(node):
+    kind = node.get("type")
+    kinds = kind if isinstance(kind, list) else [kind]
+    typed = {"enum", "pattern", "const"} & node.keys()
+    return "string" in kinds and not typed and not node.get("description", "").startswith("Free text:")
+
+
+def test_every_free_string_has_its_reason():
+    """Guard for `free-strings-justified`."""
+    missing = []
+    for name in SCHEMAS:
+        missing += [f"{name}: {path}" for path, node in _schema_nodes(schema(name), "$") if _lacks_reason(node)]
+    assert not missing, "\n".join(missing)

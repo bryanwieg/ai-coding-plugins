@@ -124,7 +124,10 @@ measurer's findings.
   an earlier call left changed and uncommitted, could be yours or the call's:
   the driver then makes no call and halts. Do not edit while a call, a check
   or the suite runs: the driver cannot tell such an edit from theirs.
-- That halt, a baseline that cannot be taken, compared or put back, and a
+- A file git ignores by itself, such as `.env`, is watched by its size and
+  modification time, and a call that changed or deleted one halts. A folder
+  ignored whole, such as a cache, is not watched.
+- Those halts, a baseline that cannot be taken, compared or put back, and a
   call that moved `HEAD` are final `build-error` halts: the run ends in any
   step, and the driver restores, commits and records nothing
   after it but the halt. After a failed restore the detail names the folder
@@ -202,13 +205,15 @@ driver then prepares it:
    `models-stale`;
 2. skips the prepare, printing `prepare: skipped (nothing unresolved)`
    (the report's `Prepare: skipped (nothing unresolved)`), unless the
-   phase has an open assumption, a notes line with `at build:`, or
-   `plan-check.py --phase N` fails. A citation's line numbers are only
+   phase has an open assumption, a notes line with `at build:`, a finding
+   of the brief review below, or `plan-check.py --phase N` fails. A
+   citation's line numbers are only
    hints: plan-check finds it by its shows words, so code that moved
    since planning does not fail it, and only words found nowhere do;
 3. otherwise gives [revise-guide.md](revise-guide.md) to a headless reviser at the
    `prepare` pick (`route --tool <tool> --role prepare`, one ladder step below the build pick for
-   the highest of each need across the phase's stages), with "none" as the problem and the
+   the highest of each need across the phase's stages), with "none" or the
+   brief review's findings as the problem and the
    context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report whose `result` is `escalate`, or none, halts
    `escalated`; a revised plan that fails `plan-check.py` halts
@@ -232,13 +237,27 @@ reads `brief NN.n: role brief, up N, <pair>: <why>`.
 Each call is given the stage's outline, the plan and the code as it is now,
 and its answer is gated with `plan-check.py`; a failed gate gives its
 problems to the next try, up to three tries in a run. A call that answers
+with `files_request` uses a try: the driver lists the files in the stage and
+its phase, or puts both back when the phase check then fails, and the next
+try is a new session given the outline as it then is. A call that answers
 with questions writes `questions.json` and halts `brief-questions`; a stage
 without a brief that passes after three tries halts `brief-failed`. Each
 halt's `next` says to settle the cause with the user in the specification,
 the design or the stage's outline and rerun, and the rerun writes the brief
 again.
 
-On a rerun before any stage has an attempt it then only runs `plan-check.py`.
+Once every brief is written and `plan-check.py` passes, and before the
+prepare reviser and the first build, one `brief-review` call (role `pass`)
+reads all the phase's briefs together, also when the phase has one stage. Its
+findings go to the prepare reviser as a `brief-review: phase NN` problem; a
+review without findings adds no call. When `plan-check.py` fails at the first
+prepare, the reviser runs first, with "none", and the review's findings go to a
+second prepare. A recorded review is not repeated: a rerun only gives the
+reviser the findings no prepare run has had. A review call without an accepted
+answer halts `build-error`, and the rerun makes it again.
+
+On a rerun before any stage has an attempt the driver runs `plan-check.py`,
+writes any brief still missing and takes the review step.
 
 ## Build each stage
 
@@ -509,7 +528,7 @@ What each role picks:
 | Role | Used for | Pick |
 | --- | --- | --- |
 | `build`, `fix` | stage builds and review fixes | The cheapest standard row whose ratings meet all three needs; when none does, the top standard row. |
-| `pass` | the stage review and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
+| `pass` | the stage, outline and brief reviews and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
 | `phase-review` | the phase review | The cheapest standard row that meets the highest of each need across the phase's stages, never below the `pass` needs; when none does, the top standard row. Never a premium row. |
 | `review` | the planning reviews of the architecture and the spec | The cheapest standard row rated comprehension 2, context 2 and thinking 5 (step 2 high). |
 | `top` | the premium reviser | The highest-rated premium row when `--premium-cap-usd` is above 0, else the tool's top standard row. |

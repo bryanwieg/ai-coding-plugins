@@ -13,7 +13,8 @@ SCHEMAS = {"plan": "plan-in-phases/plan.schema.json", "phase": "plan-in-phases/p
            "mode": "plan-in-phases/mode.schema.json", "planner": "plan-in-phases/planner.schema.json",
            "report": "implement-in-phases/report.schema.json"}
 OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
-LAYERS = ("plan", "outline", "brief", "architecture", "outline-review", "spec-review")  # the planning calls' outputs
+LAYERS = ("plan", "outline", "brief", "architecture", "outline-review", "spec-review",
+          "brief-review")  # the planning calls' outputs
 # each planning layer's answers part, beside its draft part in one schema for every step of a session
 ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
 # the stored draft's fields the driver writes: a brief's files and answers come from the outline
@@ -148,11 +149,13 @@ def layer_schema(layer: str) -> dict:
     root = {"type": "object", "additionalProperties": False, "definitions": defs}
     if layer == "spec-review":
         return {**root, "required": ["spec_verdicts"], "properties": _ref("spec_verdicts")}
+    if layer == "brief-review":
+        return {**root, "required": ["brief_findings"], "properties": _ref("brief_findings")}
     if layer in ("architecture", "outline-review"):
         findings = {"$ref": "#/definitions/findings"} if layer == "architecture" else _outline_findings()
         return {**root, "required": ["findings"], "properties": {"findings": findings, **_ref(OPTIONAL["review"])}}
     # the API refuses a top-level anyOf, so "the answer or questions" is checked by planner_call's verdict
-    request = {"files_request": {"$ref": "#/definitions/files_request"}} if layer == "outline" else {}
+    request = {"files_request": {"$ref": "#/definitions/files_request"}} if layer in ("outline", "brief") else {}
     revise = _ref(OPTIONAL["draft"]) if layer in ("plan", "outline") else {}
     return {**root, "properties": {**_answers()[layer], **request, **revise,
                                    "questions": {"$ref": "#/definitions/questions"}}}

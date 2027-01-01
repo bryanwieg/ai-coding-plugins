@@ -76,7 +76,7 @@ def make_ctx(tmp_path, monkeypatch, assumptions, two, script):
     ctx.routing = SimpleNamespace(stale=lambda: None, charge=lambda *a: None, route=lambda
                                   role, needs, asked, tool: {"name": "M", "tool": tool,
                                                         "model": f"{'c' if tool == 'codex' else 'm'}{asked.get('up', 0)}", "effort": "high",
-                                                       "cap_usd": 3.0, "premium": False})
+                                                       "cap_usd": 3.0, "premium": False, "why": "w"})
     ctx.planning = SimpleNamespace(check_phase=lambda *a: (0, []), render_plan=ctx.planning.render_plan,
                                    relocate=ctx.planning.relocate)
     monkeypatch.setattr(calls, "call_inputs", inputs)
@@ -108,6 +108,10 @@ def structured(pair, report):
     return {**base, "result": word, "reason": reason, "done_when": []}
 
 
+def briefs_agree(*_):
+    return {"brief_findings": []}
+
+
 def writes(path, text, report="Result: done"):
     def step(top, _folder):
         (top / path).parent.mkdir(parents=True, exist_ok=True)
@@ -132,7 +136,7 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
         return 1, ""
 
     # the refused call's rerun stops though its checks pass; the reviser revises, and the retry builds it
-    script = [writes("src/one.txt", "bad\n"), brief_edit, refused,
+    script = [briefs_agree, writes("src/one.txt", "bad\n"), brief_edit, refused,
               writes("src/one.txt", "one\n", "Result: stopped: the brief is unclear"),
               lambda top, folder: "Result: revised", writes("src/one.txt", "one\n"),
               lambda top, folder: "Verdict: ready"]
@@ -144,14 +148,14 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(calls, "choose_tool", choose)
     assert run_phase.run(ctx) == 10
     work = Path(ctx.work)
-    failed, rejected, stopped = (work / f"0{n}-build-01.1" / "failed.patch" for n in (1, 2, 3))
+    failed, rejected, stopped = (work / f"0{n}-build-01.1" / "failed.patch" for n in (2, 3, 4))
     assert "new file mode" in failed.read_text() and "+bad" in failed.read_text()  # an untracked file
     assert "+one" in rejected.read_text() and "+one" in stopped.read_text()
     # each build builds its inputs once, for routing its pair and for its call
     assert [x[2] for x in extras if x[0] == "build"] == [[], [failed_patch_line(str(failed))],
                                                          [failed_patch_line(str(rejected))],
                                                          [failed_patch_line(str(stopped))]]
-    assert not list(work.glob("*.rejected-1/failed.patch")) and (work / "03-build-01.1.rejected-1").is_dir()
+    assert not list(work.glob("*.rejected-1/failed.patch")) and (work / "04-build-01.1.rejected-1").is_dir()
     assert git(top, "log", "-1", "--format=%s").strip() == "01.1 Write one"
     record = json.loads((phase / "phase.json").read_text())["record"]
     moved, = [run for run in record["runs"] if run["result"] == "moved"]
@@ -241,7 +245,8 @@ def speed_up_phase(tmp_path, monkeypatch, *, timeouts):
         return "Verdict: ready"
 
     review = {"verdict": "ready", "findings": [], "stage_answers": [], "handoff": [], "process": None}
-    script = [speeder, writes("src/one.txt", "one\n"), ready, writes("src/two.txt", "two\n"), ready, lambda *_: review]
+    script = [briefs_agree, speeder, writes("src/one.txt", "one\n"), ready, writes("src/two.txt", "two\n"), ready,
+              lambda *_: review]
     two = stage("Write two", "after 01.1", "src/two.txt", "test -f src/two.txt")
     ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [], two, script)
     ctx.settings["suite"] = SUITE

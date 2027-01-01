@@ -1,9 +1,10 @@
 import os
 from pathlib import Path
 
+import pytest
 from test_run_throughs import git
 
-from pd.effects.baseline import Baseline
+from pd.effects.baseline import Baseline, BaselineError
 from pd.effects.system import Git, Runner
 
 
@@ -38,7 +39,8 @@ def test_restore_puts_back_bytes_modes_links_and_index(tmp_path):
     (top / "tool.sh").chmod(0o755)
     (top / "data.bin").write_bytes(b"\x00\xff\x01")
     (top / "link").symlink_to("a.txt")
-    write(top, {"a.txt": "base\n", "back.txt": "base\n", "gone.txt": "gone\n"})
+    write(top, {"a.txt": "base\n", "back.txt": "base\n", "gone.txt": "gone\n", ".gitignore": ".env\ncache/\n",
+                ".env": "KEY=1\n", "cache/run": "1\n"})
     git(top, "init", "-q")
     git(top, "add", "-A")
     git(top, "commit", "-q", "-m", "base")
@@ -71,5 +73,11 @@ def test_restore_puts_back_bytes_modes_links_and_index(tmp_path):
         assert "mode.txt" in baseline.changed()
     assert "back.txt" in baseline.changed()
     baseline.restore()
-    baseline.close()
     assert state(top) == before
+
+    write(top, {"cache/run": "22\n"})  # a folder ignored whole is not watched
+    assert baseline.changed() == []
+    write(top, {".env": "KEY=changed\n"})
+    with pytest.raises(BaselineError) as raised:
+        baseline.changed()
+    assert raised.value.paths == [".env"]

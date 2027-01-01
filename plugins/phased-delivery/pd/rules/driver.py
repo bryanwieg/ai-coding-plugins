@@ -6,7 +6,7 @@ from pd.data.records import in_review_rebuild, rebuild_failure, stage_status
 from pd.rules import halts
 from pd.rules.gate import FAILED, TRIES
 
-KINDS = ("prepare", "brief", "build", "gate", "commit", "review", "fix", "revise", "tests", "curate",
+KINDS = ("prepare", "brief", "brief-review", "build", "gate", "commit", "review", "fix", "revise", "tests", "curate",
          "finish", "halt", "stage-review", "recover-rebuild", "suite")
 
 
@@ -43,7 +43,7 @@ PRACTICE_CAUSES = ("Causes to check: the brief's line counts leave no room for i
 NO_RESULT = "the reviser's report has no result line"
 _PRED = re.compile(r"(?:after|parallel with) (\d\d\.\d+)")
 _STEP = {**dict.fromkeys(("build", "gate", "commit", "stage-review", "recover-rebuild", "suite"), "build"),
-         "brief": "prepare",
+         "brief": "prepare", "brief-review": "prepare",
          **{k: k for k in ("prepare", "tests", "review", "fix", "curate", "finish")}}
 
 
@@ -127,15 +127,34 @@ def _after_prepare(state, last, run):
         return _halt("models-stale", last["models_stale"], "prepare")
     if not last["fresh"] and last.get("plan_check"):
         return _halt("revise-failed", last["plan_check"], "prepare")
-    outline = None if last.get("plan_check") else _first_outline(state)
-    if outline:  # briefs are written just in time, before the prepare review and any build
+    if last.get("plan_check"):  # revised first: the missing briefs and the brief review follow the revise
+        return _prepare_revise("none", _prepare_reason(state.phase["brief"], last["plan_check"]), run)
+    outline = _first_outline(state)
+    if outline:
         return _brief(outline, run, last, {"up": 0}, [])
-    if not last["fresh"]:
+    return Action("brief-review", None, {"run": run})
+
+
+def _after_brief_review(state, last, run):
+    found = last["findings"]
+    if found:
+        head = f"brief-review: phase {min(state.stages).split('.')[0]}"
+        return _prepare_revise("\n".join([head, *map(_brief_finding_line, found)]), "brief-review findings", run)
+    if prepared(state.phase["record"].get("runs", [])):
         return _stages(state, run)
-    why = _prepare_reason(state.phase["brief"], last.get("plan_check"))
+    why = _prepare_reason(state.phase["brief"], None)
     if why is None:
         return _stages(state, run, say="prepare: skipped (nothing unresolved)")
-    return Action("revise", None, {"what": "prepare", "problem": "none", "say": f"prepare: {why}", "run": run})
+    return _prepare_revise("none", why, run)
+
+
+def _brief_finding_line(f):
+    text = f"{f['type']} {', '.join(f['stages'])}: {f['evidence']} Recommendation: {f['recommendation']}"
+    return "  - " + " ".join(text.split())  # one line per finding
+
+
+def _prepare_revise(problem, why, run):
+    return Action("revise", None, {"what": "prepare", "problem": problem, "say": f"prepare: {why}", "run": run})
 
 
 def _first_outline(state):
@@ -192,14 +211,9 @@ def _after_revise(state, last, run):
         return _stages(state, _count(run, "practiced" if practice else "revised", sid))
     if sid and last.get("unchanged"):
         return _halt(last["unchanged"], last["why"], step, sid)
-    return _stages(state, run) if sid else _briefs_then_stages(state, run)  # unchanged without a halt goes on
-
-
-def _briefs_then_stages(state, run):
-    """After the prepare review: the briefs still outlines first, since a failed plan-check skipped them."""
-    outline = _first_outline(state)
-    # fresh False: the prepare review is not run a second time
-    return _brief(outline, run, {"fresh": False}, {"up": 0}, []) if outline else _stages(state, run)
+    if sid:  # unchanged without a halt goes on
+        return _stages(state, run)
+    return _after_prepare(state, {"step": "check", "fresh": False}, run)
 
 
 def _count(run, key, sid):
@@ -427,7 +441,8 @@ def _after_finish(_state, last, run):
     return Action("finish", None, {"step": "finish" if last["step"] == "settle" else "report", "run": run})
 
 
-_AFTER = {"prepare": _after_prepare, "brief": _after_brief, "revise": _after_revise, "build": _after_build,
+_AFTER = {"prepare": _after_prepare, "brief": _after_brief, "brief-review": _after_brief_review,
+          "revise": _after_revise, "build": _after_build,
           "gate": _after_gate, "commit": _after_commit, "review": _after_review, "fix": _after_fix,
           "tests": _after_tests, "curate": _after_curate, "finish": _after_finish,
           "stage-review": _after_stage_review, "recover-rebuild": _after_commit, "suite": _after_suite}

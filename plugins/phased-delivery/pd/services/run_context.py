@@ -1,7 +1,9 @@
 import functools
+import json
 import os
 import sys
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 
 from pd.data.files import load_json, save_json, validate
@@ -194,6 +196,47 @@ def plan_check(ctx) -> str | None:
     """The phase check's lines when it fails, else None."""
     code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, phase_number(ctx))
     return "\n".join(out) if code else None
+
+
+def phase_errors(ctx) -> list[dict]:
+    """The phase check's errors as problems."""
+    code, out = ctx.planning.check_phase(ctx.plan_dir, ctx.top, phase_number(ctx))
+    if code != 1:  # 2: the plan could not be read, its lines plain text
+        return [{"file": "", "where": "plan-check", "msg": x} for x in out] if code else []
+    return [x for x in map(json.loads, out[:-1]) if x["level"] == "error"]
+
+
+def list_files(plan_dir: str, phase: str, asked: list[dict], check: Callable[[], list[dict]],
+               stage_file: str | None = None) -> list[dict]:
+    """Adds the files of a files_request to phase in plan.json, and to the stage file when given. Returns check()'s
+    problems with them listed; with any, both files are put back."""
+    path = os.path.join(plan_dir, "plan.json")
+    held = {p: load_json(p) for p in (path, stage_file) if p}
+    save_json(path, {**held[path], "phases": [_with_asked(ph, asked, ("path", "action", "lines"))
+                                              if ph["phase"] == phase else ph for ph in held[path]["phases"]]})
+    if stage_file:
+        named = [{**x, "role": x["why"]} for x in asked]
+        brief = _with_asked(held[stage_file]["brief"], named, ("path", "action", "role", "lines"))
+        save_json(stage_file, {**held[stage_file], "brief": brief})
+    problems = check()
+    for p, doc in held.items() if problems else ():
+        save_json(p, doc)
+    return problems
+
+
+def list_for_brief(ctx, sid: str, asked: list[dict]) -> list[dict]:
+    """The problems of a brief's files_request, for its next try: each path, listed or not, then why it was not."""
+    path = os.path.join(ctx.pdir, f"{sid}.json")
+    errors = list_files(ctx.plan_dir, phase_number(ctx), asked, lambda: phase_errors(ctx), path)
+    now = "not listed, for the errors that follow" if errors else "now in the stage's files"
+    return [{"file": x["path"], "where": sid, "kind": "files-request", "msg": f"asked to {x['action']} it: {now}. "
+             f"Reason given: {x['why']}"} for x in asked] + errors
+
+
+def _with_asked(entry, asked, keys):
+    have = {f["path"] for f in entry.get("files", [])}
+    new = {x["path"]: {k: x[k] for k in keys} for x in asked if x["path"] not in have}
+    return {**entry, "files": [*entry.get("files", []), *new.values()]}
 
 
 def phase_number(ctx) -> str:
