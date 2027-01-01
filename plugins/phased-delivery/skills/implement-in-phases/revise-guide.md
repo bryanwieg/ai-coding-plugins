@@ -8,7 +8,7 @@ this file.
 Inputs:
 
 - Phase folder: `<plan>/NN-name`
-- Problem: `<the failed stage and what failed, the review finding, or "none" before the phase is built>`
+- Problem: `<the failed stage and what failed, the review finding, or "none" or "brief-review: phase NN" before the phase is built>`
 - Failed try's diff: `<path of the diff of the build a stage review discarded>`; the line appears only for a `stage-review:` problem
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
@@ -170,6 +170,19 @@ what the decision settles, false otherwise. With `none`, and on every other
 problem, set it null. A report of `unchanged` with `decision_confirmed`
 true does not stop the run with `practice-unresolved`: the driver notes the
 findings and keeps the decision and the fixer's why in the review file.
+
+## A brief-review problem
+
+A problem `brief-review: phase NN` comes from one review that read all the
+phase's briefs together, before the phase is built. Each line under it is one
+finding: `<type> <stage ids>: <evidence> Recommendation: <recommendation>`.
+The type is `contradiction`, two briefs that cannot both be built, or
+`missing-contract`, behaviour that needs something of another module which no
+contract lists.
+
+Correct the stage briefs, including their `provides` and `uses`. Escalate a
+finding that only `plan.json` can settle, such as a name that `existing` would
+have to list.
 
 ## A stage-review problem
 

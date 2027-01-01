@@ -34,7 +34,7 @@ STEPS = [
     ("resume_after_halt: an attempted phase resumes its build", state(last=did("prepare", step="start")),
      ("build", "01.2", {"fix": False, "up": 0, "down": 0, "shelve": True})),
     ("prepare_only_when_unresolved: an open assumption",
-     state({"01.1": stage()}, did("prepare", step="check", fresh=True), assumptions=[{"status": "open"}]),
+     state({"01.1": stage()}, did("brief-review", findings=[]), assumptions=[{"status": "open"}]),
      ("revise", None, {})),
     ("measured twice on a size kind: practice", state({"01.1": DONE, "01.2": stage(
         attempts=[att("failed", measured=[HIGH])] * 2)}, did("commit", "01.1")),

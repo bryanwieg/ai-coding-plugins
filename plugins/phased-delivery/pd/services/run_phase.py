@@ -16,6 +16,7 @@ from pd.rules.plan_entries import rejected_paths
 from pd.rules.review import entry_key
 from pd.rules.small_brief import driver_brief, is_small
 from pd.rules.split import run_tool
+from pd.services.brief_review import review_briefs
 from pd.services.calls import (call, keep_handoff, keep_patch, premium_pair, prepare_needs, record_charged, reroute,
                                route, stage_pair)
 from pd.services.carried import clear_rebuild, recover_rebuild
@@ -493,4 +494,4 @@ def _save_halt(ctx, halt, render=True):
 
 STEPS = {"prepare": _prepare, "brief": _brief, "revise": _revise, "build": _build, "gate": _gate, "commit": _commit,
          "tests": test_step, "curate": curate_step, "stage-review": _stage_review, "recover-rebuild": recover_rebuild,
-         "suite": suite_step}
+         "suite": suite_step, "brief-review": review_briefs}

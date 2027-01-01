@@ -7,7 +7,7 @@ import sys
 import time
 
 
-from test_run_throughs import BUILD_ONE, HAPPY, PLAN_DIR, REVISED_NOTHING, drive, make_repo
+from test_run_throughs import BRIEF_REVIEW, BUILD_ONE, HAPPY, PLAN_DIR, REVISED_NOTHING, drive, make_repo
 
 PLUGIN = Path(__file__).resolve().parents[2]
 # the value lines of assess-run.py's sheets of the demo phase: not built, halted in its first build, built
@@ -33,15 +33,24 @@ SHEETS = (
         ("- 01.1: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
          "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; not clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
-        "- Calls: claude-code 2, codex 0",
+        "- Boundary rejections: 0",
+        "- Calls: claude-code 3, codex 0",
         "- Description: Demo",
+        "- Driver briefs: 0 of 2",
+        "- First-try failures by brief writer's pick: unknown: 1 of 1",
         "- From <time> to <time>",
+        "- Item verdicts: none",
+        "- Layer brief-review: 1 calls (draft 1), tokens 1125, cache read 1000, cost $0.01, <seconds>",
         "- Phases built: 0 of 1",
+        "- Picks as built: claude-code: unknown: 1",
+        "- Picks as planned: none",
         "- Premium weekly percent, phase 01: 0.00 of its share 4.08",
         "- Premium weekly percent, plan: 0.00 of its share 4.08",
         "- Sessions: 1, subagent files: 0",
         "- Size: full",
         "- Stages committed: 0 of 2",
+        ("- brief-review 01: pass claude-code gpt-9-sol high, 1125 tokens, 1000 cache read, $0.01, <seconds>, "
+         "accepted, 0 findings"),
         "Attempts by result: error 1",
         "Clean first builds by highest need: 0 0 of 1",
         "Clean first builds by routed name: model-c high 0 of 1",
@@ -65,15 +74,24 @@ SHEETS = (
         ("- 01.2: dims reasoning 0, span 0, modules 0, context_lines 0, thinking 0, change_lines 0; "
          "needs comprehension:0,context:0,thinking:0; gpt-9-sol high; clean; "
          "first turn unknown; inputs unknown; context.md read: unknown"),
-        "- Calls: claude-code 7, codex 0",
+        "- Boundary rejections: 0",
+        "- Calls: claude-code 8, codex 0",
         "- Description: Demo",
+        "- Driver briefs: 0 of 2",
+        "- First-try failures by brief writer's pick: unknown: 1 of 2",
         "- From <time> to <time>",
+        "- Item verdicts: none",
+        "- Layer brief-review: 1 calls (draft 1), tokens 1125, cache read 1000, cost $0.01, <seconds>",
         "- Phases built: 1 of 1",
+        "- Picks as built: claude-code: unknown: 2",
+        "- Picks as planned: none",
         "- Premium weekly percent, phase 01: 0.00 of its share 4.08",
         "- Premium weekly percent, plan: 0.00 of its share 4.08",
         "- Sessions: 1, subagent files: 0",
         "- Size: full",
         "- Stages committed: 2 of 2",
+        ("- brief-review 01: pass claude-code gpt-9-sol high, 1125 tokens, 1000 cache read, $0.01, <seconds>, "
+         "accepted, 0 findings"),
         "Attempts by result: accepted 2, error 1",
         "Clean first builds by highest need: 0 1 of 2",
         "Clean first builds by routed name: model-c high 1 of 2",
@@ -104,7 +122,8 @@ def plain(text):
     text = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z", "<time>", text)
     text = re.sub(r"[0-9a-f]{40}", "<commit>", text)
     text = re.sub(r"built at [0-9a-f]{7}", "built at <short>", text)
-    return re.sub(r"\b(elapsed|checks|wait) \d+m \d+s", r"\1 <span>", text)
+    text = re.sub(r"\b(elapsed|checks|wait) \d+m \d+s", r"\1 <span>", text)
+    return re.sub(r"\bseconds \d+|\b\d+s(?=, accepted)", "<seconds>", text)
 
 
 def at(t, ms):
@@ -163,9 +182,9 @@ def test_matches_assess_run(tmp_path):
         assert (new.returncode, new.stderr, values(plain(new.stdout))) == (0, "", expected)
 
     same(SHEETS[0])
-    assert drive(repo, [REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
+    assert drive(repo, [BRIEF_REVIEW, REVISED_NOTHING, {**BUILD_ONE, "exit": 3}]).returncode == 10
     same(SHEETS[1])
-    result = drive(repo, HAPPY[1:])
+    result = drive(repo, HAPPY[2:])
     assert result.returncode == 0, result.stdout + result.stderr
     same(SHEETS[2])
     invalid = pd_assess(*args, "--repo", tmp_path)

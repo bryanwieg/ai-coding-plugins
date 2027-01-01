@@ -205,13 +205,15 @@ driver then prepares it:
    `models-stale`;
 2. skips the prepare, printing `prepare: skipped (nothing unresolved)`
    (the report's `Prepare: skipped (nothing unresolved)`), unless the
-   phase has an open assumption, a notes line with `at build:`, or
-   `plan-check.py --phase N` fails. A citation's line numbers are only
+   phase has an open assumption, a notes line with `at build:`, a finding
+   of the brief review below, or `plan-check.py --phase N` fails. A
+   citation's line numbers are only
    hints: plan-check finds it by its shows words, so code that moved
    since planning does not fail it, and only words found nowhere do;
 3. otherwise gives [revise-guide.md](revise-guide.md) to a headless reviser at the
    `prepare` pick (`route --tool <tool> --role prepare`, one ladder step below the build pick for
-   the highest of each need across the phase's stages), with "none" as the problem and the
+   the highest of each need across the phase's stages), with "none" or the
+   brief review's findings as the problem and the
    context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report whose `result` is `escalate`, or none, halts
    `escalated`; a revised plan that fails `plan-check.py` halts
@@ -244,7 +246,18 @@ halt's `next` says to settle the cause with the user in the specification,
 the design or the stage's outline and rerun, and the rerun writes the brief
 again.
 
-On a rerun before any stage has an attempt it then only runs `plan-check.py`.
+Once every brief is written and `plan-check.py` passes, and before the
+prepare reviser and the first build, one `brief-review` call (role `pass`)
+reads all the phase's briefs together, also when the phase has one stage. Its
+findings go to the prepare reviser as a `brief-review: phase NN` problem; a
+review without findings adds no call. When `plan-check.py` fails at the first
+prepare, the reviser runs first, with "none", and the review's findings go to a
+second prepare. A recorded review is not repeated: a rerun only gives the
+reviser the findings no prepare run has had. A review call without an accepted
+answer halts `build-error`, and the rerun makes it again.
+
+On a rerun before any stage has an attempt the driver runs `plan-check.py`,
+writes any brief still missing and takes the review step.
 
 ## Build each stage
 
