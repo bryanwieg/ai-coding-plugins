@@ -19,7 +19,8 @@ from pd.services.run_context import Halt, guarded, say, utc
 # no tool that writes: only the driver writes the plan JSON
 PLANNING_TOOLS = ("Read", "Grep", "Glob")
 LAYER_ROLES = {"plan": "plan", "outline": "outline", "brief": "brief", "architecture": "review",
-               "outline-review": "pass", "spec-review": "review"}
+               "outline-review": "pass", "spec-review": "review",
+               "brief-review": "pass"}
 # the call folder's file naming its exchange's session id, the draft's, which every later step's run records
 EXCHANGE = "exchange"
 EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
