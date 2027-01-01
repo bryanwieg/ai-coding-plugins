@@ -6,6 +6,8 @@ Usage:
   case-gate.py prompt
   case-gate.py edit
   case-gate.py stop
+  case-gate.py start
+  case-gate.py remind
 
 check   judges the change from the merge base of --base and --head (by default
         HEAD) to --head, in the repository holding --repo (by default the
@@ -24,7 +26,10 @@ edit    PostToolUse: the high findings in the files just changed.
 stop    Stop: sends the turn back once for the high findings of the whole
         change, else tells the user what is left.
 
-prompt, edit and stop exit 0, or 1 with one line on stderr on an error.
+start   SessionStart: how to start planned work, and the unfinished plans.
+remind  UserPromptSubmit: the planning reminder for a prompt asking for a change.
+
+All but check and hook exit 0, or 1 with one line on stderr on an error.
 """
 
 import argparse
@@ -34,6 +39,7 @@ import sys
 from pd.effects.system import Git, Runner
 from pd.services.commit_preview import NOT_JUDGED, hook_decision
 from pd.services.direct_work import change_refusals, edit_answer, mark_prompt, stop_answer
+from pd.services.reminders import prompt_answer, start_answer
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -104,7 +110,8 @@ def cmd_answer(a: argparse.Namespace) -> int:
     return 0
 
 
-ANSWERS = {"prompt": lambda event, _: mark_prompt(event), "edit": edit_answer, "stop": stop_answer}
+ANSWERS = {"prompt": lambda event, _: mark_prompt(event), "edit": edit_answer, "stop": stop_answer,
+           "start": start_answer, "remind": lambda event, _: prompt_answer(event)}
 COMMANDS = {"check": cmd_check, "hook": cmd_hook, **dict.fromkeys(ANSWERS, cmd_answer)}
 
 

@@ -12,7 +12,7 @@ from pd.rules.assess import clean, first_build, headings_read, load_body, rates_
 from pd.rules.load import needs
 from pd.rules.routing import START_RATES, new_week, percent_per_usd
 from pd.services.load import by_driver, dimensions
-from pd.services.models import fable_path, load_week, read_week, save_week
+from pd.services.models import fable_path, is_premium, load_week, read_week, save_week
 
 FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -132,4 +132,4 @@ def _call_facts(folder):
     init = next((e for e in entries if e.get("type") == "system" and e.get("subtype") == "init"), {})
     costs = [e.get("total_cost_usd") or 0 for e in entries if e.get("type") == "result"]
     return {"readings": [windows_of(e) for e in entries if e.get("type") == "rate_limit_event"],
-            "cost": costs[-1] if costs else 0, "fable": "fable" in str(init.get("model", "")).lower()}
+            "cost": costs[-1] if costs else 0, "premium": is_premium(str(init.get("model", "")))}

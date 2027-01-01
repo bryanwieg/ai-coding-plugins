@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 import pytest
 
-HOOK = Path(__file__).resolve().parents[1] / "hooks" / "prompt-reminder.sh"
+GATE = Path(__file__).resolve().parents[1] / "scripts" / "case-gate.py"
 
 PROMPTS = [
     ("a prompt asking for a change", {"prompt": "please refactor the parser"}, True),
@@ -17,7 +18,8 @@ PROMPTS = [
 
 @pytest.mark.parametrize("given, reminds", [row[1:] for row in PROMPTS], ids=[row[0] for row in PROMPTS])
 def test_reminder_follows_the_prompt(given, reminds):
-    done = subprocess.run(["sh", str(HOOK)], input=json.dumps(given), check=True, capture_output=True, text=True)
+    done = subprocess.run([sys.executable, str(GATE), "remind"], input=json.dumps(given), check=True, capture_output=True,
+                          text=True)
     if not reminds:
         assert done.stdout == ""
         return

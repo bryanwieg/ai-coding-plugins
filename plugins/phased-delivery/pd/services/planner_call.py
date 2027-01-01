@@ -4,7 +4,7 @@ import sys
 from functools import partial
 
 from pd.data.files import load_json, save_json, validate
-from pd.data.plan import ANSWERS, OPTIONAL, call_schema, layer_schema
+from pd.data.plan import ANSWERS, OPTIONAL, call_schema, layer_schema, without_owned
 from pd.effects import codex
 from pd.effects.baseline import Baseline
 from pd.effects.commands import write
@@ -64,7 +64,8 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     if session and not refusal:
         write(os.path.join(kept, EXCHANGE), session)
     moved = {"label": label, "refusal": refusal} if refusal else {}
-    return {"exit": result.exit, "result": verdict, "output": result.structured, "tokens": result.tokens,
+    output = without_owned(ask["layer"], result.structured) if isinstance(result.structured, dict) else None
+    return {"exit": result.exit, "result": verdict, "output": output, "tokens": result.tokens,
             "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
             "outside": outside, "denied": result.denied, "session_id": session, "own_session": result.session_id,
             "folder": kept, **moved}

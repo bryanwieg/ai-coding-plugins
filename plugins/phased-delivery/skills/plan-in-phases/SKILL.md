@@ -282,7 +282,7 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   one step-up try (counting the `plan.json` revises its `depends` problems
   sent back; its file requests, whose plan revise failing its gate halts
   `plan-failed`, halt it after three), or its revise after the outline review
-  did, or the reviewer check of the fresh revise still held a verdict `not
+  did, or three outline reviews of the phase asked for a `plan.json` change, or the reviewer check of the fresh revise still held a verdict `not
   resolved` or `upheld` or a new finding: the detail names each such finding
   id with its verdict and reason, and each new finding's id with its
   evidence. Read the problems or findings, settle their cause with the user

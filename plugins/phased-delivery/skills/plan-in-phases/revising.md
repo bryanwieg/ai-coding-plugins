@@ -49,7 +49,18 @@ not cover or a decision that does not hold:
    limit the repository checks to the phase about to be built) and fix
    every error.
 7. When the change touches architecture or a contract other phases use,
-   review the affected phases again before building on them.
+   review the affected phases again before building on them. A rerun of
+   `run-plan.py` does not review a `phase.json` or stage file edited by hand:
+   it reviews a phase only after its own outline call.
+   - **No stage of the phase has a `record` with a commit or an attempt:**
+     make the change in the spec, the design or the phase's own `plan.json`
+     entries, and rerun `run-plan.py --size full`. When the phase's `plan.json`
+     entries changed, it outlines the phase again and reviews it. The new
+     outline replaces the phase's stage files, hand edits included.
+   - **Any stage has one:** never rerun `run-plan.py` for the phase, as the new
+     outline would delete its records. Give a new agent
+     [outline-reviewer.md](outline-reviewer.md), the plan folder, the phase
+     number and the spec, and settle each finding it returns before building.
 8. Never widen a stage to absorb the fix, or rewrite the plan to excuse
    unplanned edits. A split (step 4) narrows stages; it does not widen
    one.

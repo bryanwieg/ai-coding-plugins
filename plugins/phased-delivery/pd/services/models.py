@@ -238,8 +238,17 @@ def offered_rows(available_path: str, table_path: str, tool: str) -> list[dict]:
 
 def names_row(entry: dict, row: dict) -> bool:
     """Whether the tool's entry names the row's model, by its match or else its id, at an effort it lists."""
-    name, model = normalize(entry.get("match") or entry["id"]), normalize(row["model"])
-    return (name == model or model in name.split("-")) and row["effort"] in efforts_of(entry)
+    return _names_model(entry.get("match") or entry["id"], row) and row["effort"] in efforts_of(entry)
+
+
+def _names_model(given, row):
+    name, model = normalize(given), normalize(row["model"])
+    return name == model or model in name.split("-")
+
+
+def is_premium(model: str) -> bool:
+    """Whether a tool's model id names a premium row of the plugin's own table."""
+    return any(row["premium"] and _names_model(model, row) for row in load_models(MODELS_TABLE)["candidates"])
 
 
 def week_reading(streams: list[str]) -> tuple[float | None, float | None]:

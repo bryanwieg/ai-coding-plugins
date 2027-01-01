@@ -16,6 +16,8 @@ OUTLINE = ["revision", "title", "order", "files", "provides", "uses"]
 LAYERS = ("plan", "outline", "brief", "architecture", "outline-review", "spec-review")  # the planning calls' outputs
 # each planning layer's answers part, beside its draft part in one schema for every step of a session
 ANSWERS = {"plan": "reader_answers", "outline": "answers", "brief": "item_answers"}
+# the stored draft's fields the driver writes: a brief's files and answers come from the outline
+OWNED = {"plan": (ANSWERS["plan"],), "brief": ("files", "answers", ANSWERS["brief"])}
 # the optional parts only a revise after a review (draft) or a reviewer check (review) fills
 OPTIONAL = {"draft": "finding_answers", "review": "verdicts"}
 REPORT_KINDS = ("build", "fix", "prepare", "revise", "conformance", "structure", "test-writer", "test-reviewer",
@@ -147,13 +149,21 @@ def layer_schema(layer: str) -> dict:
     if layer == "spec-review":
         return {**root, "required": ["spec_verdicts"], "properties": _ref("spec_verdicts")}
     if layer in ("architecture", "outline-review"):
-        return {**root, "required": ["findings"],
-                "properties": {"findings": {"$ref": "#/definitions/findings"}, **_ref(OPTIONAL["review"])}}
+        findings = {"$ref": "#/definitions/findings"} if layer == "architecture" else _outline_findings()
+        return {**root, "required": ["findings"], "properties": {"findings": findings, **_ref(OPTIONAL["review"])}}
     # the API refuses a top-level anyOf, so "the answer or questions" is checked by planner_call's verdict
     request = {"files_request": {"$ref": "#/definitions/files_request"}} if layer == "outline" else {}
     revise = _ref(OPTIONAL["draft"]) if layer in ("plan", "outline") else {}
     return {**root, "properties": {**_answers()[layer], **request, **revise,
                                    "questions": {"$ref": "#/definitions/questions"}}}
+
+
+def _outline_findings():
+    """An outline reviewer may also mark a finding plan; the architecture review's now findings already go there."""
+    findings = schema("planner")["definitions"]["findings"]
+    item = findings["items"]
+    when = {"enum": [*item["properties"]["when"]["enum"], "plan"]}
+    return {**findings, "items": {**item, "properties": {**item["properties"], "when": when}}}
 
 
 def _ref(name):
@@ -187,9 +197,9 @@ def _answers():
     answer = stage["properties"]["answers"]["items"]
     staged = {**answer, "required": ["stage", *answer["required"]],
               "properties": {"stage": item["properties"]["id"], **answer["properties"]}}
-    return {"plan": {"plan": _without(plan, (ANSWERS["plan"],)),
+    return {"plan": {"plan": _unrequired(plan, OWNED["plan"]),
                      ANSWERS["plan"]: plan["properties"][ANSWERS["plan"]]},
-            "brief": {"brief": _without(stage, ("files", "answers", ANSWERS["brief"])),
+            "brief": {"brief": _unrequired(stage, OWNED["brief"]),
                       ANSWERS["brief"]: _item_verdicts(stage["properties"][ANSWERS["brief"]])},
             "outline": {"phase": schema("phase")["properties"]["brief"],
                         "stages": {"type": "array", "minItems": 1, "items": item},
@@ -203,10 +213,16 @@ def _item_verdicts(answers):
     return {**answers, "items": {**item, "properties": {**item["properties"], "verdict": verdict}}}
 
 
-def _without(doc, keys):
-    """A schema less keys: a brief's files, which the driver copies from the outline, or a draft's answers part."""
-    return {**doc, "required": [k for k in doc["required"] if k not in keys],
-            "properties": {k: v for k, v in doc["properties"].items() if k not in keys}}
+def _unrequired(doc, keys):
+    """A schema that takes keys but asks for none: an answer copied from the stored file holds them."""
+    return {**doc, "required": [k for k in doc["required"] if k not in keys]}
+
+
+def without_owned(layer: str, out: dict) -> dict:
+    """A planning call's output with the OWNED fields taken out of its draft."""
+    if layer not in OWNED or not isinstance(out.get(layer), dict):
+        return out
+    return {**out, layer: {k: v for k, v in out[layer].items() if k not in OWNED[layer]}}
 
 
 def _outline_brief(stage):
