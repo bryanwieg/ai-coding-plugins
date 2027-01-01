@@ -206,6 +206,8 @@ ERRORS = [
             ["login"])})), (), {"phase", "kind", "depends"}, False),
     ("written test unrun", lambda f: (sixth_listed(f), set_("01.2", checks=["python -m pytest -q tests/test_limit.py::test_other"])(f)),
      (), {"tests"}, False),
+    ("plan's own file listed", append("01.2", "files", {
+        "path": f"plan/{P1}phase.json", "action": "edit", "role": "r", "lines": "under 30"}), (), {"files"}, True),
     ("phase uses an undeclared phase", deps([], ["check_rate"]), (), {"depends"}, False),
 ]
 

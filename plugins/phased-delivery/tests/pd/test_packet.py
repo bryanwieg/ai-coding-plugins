@@ -83,7 +83,7 @@ def test_pack_holds_test_helpers(tmp_path):
 
 
 @pytest.mark.parametrize("padding", [7000, 5300], ids=["diff over the cap", "other sections over the cap"])
-def test_review_pack_shows_whole_functions_only_when_all_of_it_fits(tmp_path, padding):
+def test_review_pack_keeps_diff_when_whole_function_exceeds_cap(tmp_path, padding):
     source = "def login():\n" + "    # padding\n" * padding + "    return render()\n"
     _, base = planned(tmp_path, changed(), {"app/views.py": source}, valid=False)
     (tmp_path / "app/views.py").write_text(source.replace("render()", "updated()"))
