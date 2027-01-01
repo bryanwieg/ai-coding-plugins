@@ -104,8 +104,9 @@ def _decision_note(x):
 
 def _stage_row(sid, s, show_picks):
     b = s["brief"]
+    goal = " ".join(b.get("goal", "-").split()).replace("|", "\\|")
     pick = f" {_pick_text(s.get('picks', {}))} |" if show_picks else ""
-    return (f"| {sid} | {b.get('goal', '-')} | {_needs_cell(s)} |{pick} {b['order']} | {stage_status(s)} | "
+    return (f"| {sid} | {goal} | {_needs_cell(s)} |{pick} {b['order']} | {stage_status(s)} | "
             f"{b.get('kind', '-')} |")
 
 

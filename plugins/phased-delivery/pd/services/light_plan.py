@@ -153,7 +153,7 @@ def _form_field(found, form):
         return FORM_FIELDS[head]
     if head in form:
         return f"/{field}"
-    if found["kind"] == "checks":  # the stage's checks come from build.json's test_command
+    if found["kind"] in ("checks", "checks-none"):  # the stage's checks come from build.json's test_command
         return "build.json"
     named = [i for i, f in enumerate(form["files"]) if f["path"] in found["msg"]]
     # a path may be part of another: the longest one named is the file meant
