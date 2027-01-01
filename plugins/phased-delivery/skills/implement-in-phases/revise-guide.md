@@ -90,6 +90,10 @@ keeps it one phase of at most 5 stages and adds no contract that existing
 code, the user or disk uses; if not, escalate: the plan must become a full
 plan first.
 
+A light plan (`size.verdict` `light`) holds one stage: never add or split one.
+When the work needs a second stage, escalate: it must be planned again as a
+quick plan.
+
 ## Built stages
 
 Rework of built code is planned by revising the built stage's brief in

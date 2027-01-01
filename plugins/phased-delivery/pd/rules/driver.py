@@ -12,7 +12,8 @@ KINDS = ("prepare", "brief", "brief-review", "build", "gate", "commit", "review"
 
 class State(NamedTuple):
     """phase: phase.json (brief and record); stages: {stage id: stage file}; last: the previous action's outcome,
-    None at the start of a run; settings: build.json and the practice settings; now: the UTC time, ISO 8601.
+    None at the start of a run; settings: build.json, the practice settings and the plan's size; now: the UTC time,
+    ISO 8601.
 
     last is the previous action's args with its kind and stage, updated by what carrying it out found (a halt
     the effects raised goes in as halt: {reason, detail, step?, stage?}); args["run"] carries the run's own
@@ -125,13 +126,16 @@ def _after_prepare(state, last, run):
                                                                               "run": run})
     if last.get("models_stale"):
         return _halt("models-stale", last["models_stale"], "prepare")
-    if not last["fresh"] and last.get("plan_check"):
+    light = state.settings["size"] == "light"  # its driver-made brief gets no brief review and no prepare reviser
+    if last.get("plan_check") and (light or not last["fresh"]):
         return _halt("revise-failed", last["plan_check"], "prepare")
     if last.get("plan_check"):
         return _prepare_revise("none", "plan-check failed", run)
     outline = _first_outline(state)
     if outline:
         return _brief(outline, run, last, {"up": 0}, [])
+    if light:
+        return _stages(state, run)
     return Action("brief-review", None, {"run": run})
 
 
@@ -366,12 +370,19 @@ def _after_gate(state, last, run):
         then = _failed(sid, run, "builder-stopped", why, _high(last["attempt"])) if stopped else None
         return Action("gate", sid, {"op": "reject", "why": why, "then": then, "run": run}) if accepted else then
     if accepted:
-        return Action("stage-review", sid, {"op": "review", "run": run})
+        return _accepted(state, sid, run)
     if last["code"] == 6:  # an earlier stage broke a check: the reviser reopens it, sparing this stage's ladder
         return _failed(sid, run, "revise-capped", state.stages[sid]["record"]["attempts"][-1]["why"], [])
     if last["code"] == 3 and not last["down"]:  # the revision's first budget stop: the reviser may split the stage
         return _failed(sid, run, None, "its build reached its budget", [])
     return _tried_again(state, run, last["attempt"])
+
+
+def _accepted(state, sid, run):
+    """A light plan's accepted stage gets no stage review."""
+    if state.settings["size"] == "light":
+        return _after_stage_review(state, {"stage": sid, "verdict": "commit"}, run)
+    return Action("stage-review", sid, {"op": "review", "run": run})
 
 
 def _tried_again(state, run, attempt):

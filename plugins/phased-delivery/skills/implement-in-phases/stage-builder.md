@@ -251,8 +251,8 @@ rules above hold where they do not say otherwise.
   parametrized rows included. The gate fails a case of any other test with
   `adds <n> test cases, an unlisted test may add 0: <path::name (count), ...>`. It also fails a build that adds a case
   when the phase's new cases, those of its earlier commits included, are then more than the phase may add:
-  `adds <n> test cases, <phase folder> may add 2: <path::name (count), ...>`. The limit is 2, or 1 when `test_limit` in
-  the plan's `build.json` is 1. Removing a case the phase added frees its place. A fix adds none.
+  `adds <n> test cases, <phase folder> may add <limit>: <path::name (count), ...>`. The limit is `test_limit` of the plan's
+  `build.json` or 2, the lower. Removing a case the phase added frees its place. A fix adds none.
 - When a listed test fails because non-test code is wrong, leave that code as it is and stop and report the
   test, its failure and the code. Do not change the code to make the test pass, and do not weaken the test.
 - A test the brief's `unrun_tests` lists with reason `passes_after_integration` is written here and run by the

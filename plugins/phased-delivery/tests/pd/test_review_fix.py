@@ -38,7 +38,8 @@ def make_ctx(tmp_path, monkeypatch, script):
         brief = {"files": [{"path": f"{name}.py"}], "checks": ["true"], "provides": [], "kind": "internals",
                  "order": "first"}
         (phase / f"01.{n}.json").write_text(json.dumps({"brief": brief, "record": {}}))
-    (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}], "existing": []}))
+    (top / "plan" / "plan.json").write_text(json.dumps(
+        {"size": {"verdict": "quick"}, "phases": [{"phase": "01", "dir": "01-x"}], "existing": []}))
     git(top, "add", "-A")
     git(top, "commit", "-q", "-m", "start")
     record = {"preexisting": [], "start_commit": git(top, "rev-parse", "HEAD")}

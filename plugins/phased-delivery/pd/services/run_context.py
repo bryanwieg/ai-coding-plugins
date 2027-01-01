@@ -58,10 +58,11 @@ def context(args, runner, clock, measurer) -> SimpleNamespace:
         raise RuntimeError(f"git rev-parse --show-toplevel: {(found.err + found.out).strip()}")
     top = found.out.strip()
     git = Git(top, runner)
+    size = load_json(os.path.join(plan_dir, "plan.json"))["size"]["verdict"]
     named = ", ".join(f"`{os.path.join(top, p)}`" for p in args.build["instructions"]) or "none"
     tools = RunTools(os.path.join(plan_dir, "models-available.json"), args.table or MODELS_TABLE, work, clock)
     return SimpleNamespace(
-        args=args, plan_dir=plan_dir, pdir=pdir, top=top, work=work, settings=args.build,
+        args=args, plan_dir=plan_dir, pdir=pdir, top=top, work=work, settings={**args.build, "size": size},
         instructions=f"- Project instructions: {named} (the complete list; do not search for others)", runner=runner, clock=clock, git=git,
         gate=Gate(top, pdir, git, runner, measurer), models=Models(runner, clock, top),
         tools=tools, routing=Routing(plan_dir, pdir, args.table, args.allow_fable, work, tools), planning=planning())

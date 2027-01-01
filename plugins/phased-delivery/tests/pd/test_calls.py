@@ -50,7 +50,7 @@ def make_ctx(tmp_path, monkeypatch, script):
     git(top, "config", "user.email", "t@example.com")
     git(top, "config", "user.name", "t")
     (top / "a.txt").write_text("a\n")
-    (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"dir": "01-x"}]}))
+    (top / "plan" / "plan.json").write_text(json.dumps({"size": {"verdict": "quick"}, "phases": [{"dir": "01-x"}]}))
     (phase / "phase.json").write_text(json.dumps({"brief": {}, "record": {"preexisting": []}}))
     (phase / "01.1.json").write_text(json.dumps({"brief": {"goal": "g"}, "record": {}}))
     git(top, "add", "-A")
@@ -172,7 +172,7 @@ def test_revise_clears_the_driver_mark_of_a_changed_brief(tmp_path, monkeypatch)
     ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [revise])
     for name in ("01.1", "01.2"):
         (phase / f"{name}.json").write_text(json.dumps({"brief": {"goal": "g"}, "record": {"brief_by": "driver"}}))
-    (top / "plan" / "plan.json").write_text(json.dumps({"phases": [{"phase": "01", "dir": "01-x"}]}))
+    (top / "plan" / "plan.json").write_text(json.dumps({"size": {"verdict": "quick"}, "phases": [{"phase": "01", "dir": "01-x"}]}))
     git(top, "commit", "-q", "-am", "driven")
     calls.call(ctx, ask(kind="revise", label="revise-01", sid=None, keep_briefs=False), PAIR)
     records = [json.loads((phase / f"{n}.json").read_text())["record"] for n in ("01.1", "01.2")]
