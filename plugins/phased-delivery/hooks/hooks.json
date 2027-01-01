@@ -1,5 +1,5 @@
 {
-  "description": "Remind the agent to use plan-in-phases and implement-in-phases, list unfinished phased plans in the repository, report high findings after an edit and at the end of a turn, and refuse a git commit with a high finding or with more new test cases than the branch may add",
+  "description": "Remind the agent to use plan-in-phases and implement-in-phases, list unfinished phased plans in the repository, report high findings after an edit and at the end of a turn, and refuse a git commit with a high finding or with more new test cases than the branch may add, and refuse edits and commits while the user's .sandbox/block-session-edits is present",
   "hooks": {
     "SessionStart": [
       {
@@ -36,6 +36,16 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/case-gate.py\" hook",
             "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/case-gate.py\" hook",
+            "timeout": 10
           }
         ]
       }
