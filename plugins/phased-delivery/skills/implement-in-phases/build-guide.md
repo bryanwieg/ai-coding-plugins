@@ -528,7 +528,7 @@ What each role picks:
 | Role | Used for | Pick |
 | --- | --- | --- |
 | `build`, `fix` | stage builds and review fixes | The cheapest standard row whose ratings meet all three needs; when none does, the top standard row. |
-| `pass` | the stage review and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
+| `pass` | the stage, outline and brief reviews and the audit | As `build` with needs comprehension 1, context 1 and thinking 3 (step 1 high). |
 | `phase-review` | the phase review | The cheapest standard row that meets the highest of each need across the phase's stages, never below the `pass` needs; when none does, the top standard row. Never a premium row. |
 | `review` | the planning reviews of the architecture and the spec | The cheapest standard row rated comprehension 2, context 2 and thinking 5 (step 2 high). |
 | `top` | the premium reviser | The highest-rated premium row when `--premium-cap-usd` is above 0, else the tool's top standard row. |

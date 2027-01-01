@@ -127,10 +127,10 @@ def _after_prepare(state, last, run):
         return _halt("models-stale", last["models_stale"], "prepare")
     if not last["fresh"] and last.get("plan_check"):
         return _halt("revise-failed", last["plan_check"], "prepare")
-    if last.get("plan_check"):  # revised first: the briefs still outlines and their review follow the revise
+    if last.get("plan_check"):  # revised first: the missing briefs and the brief review follow the revise
         return _prepare_revise("none", _prepare_reason(state.phase["brief"], last["plan_check"]), run)
     outline = _first_outline(state)
-    if outline:  # briefs are written just in time, before their review and any build
+    if outline:
         return _brief(outline, run, last, {"up": 0}, [])
     return Action("brief-review", None, {"run": run})
 

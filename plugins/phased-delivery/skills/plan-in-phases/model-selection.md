@@ -187,7 +187,7 @@ the matching need; no need is capped.
 - **`fix`**: review fixes, routed as a build of the fix's stage. A fix's
   change lines are 15 per `local` finding, plus the stage's change lines
   once when any finding is not `local`.
-- **`pass`**: stage reviews and audits, routed as a build with
+- **`pass`**: stage, outline and brief reviews and audits, routed as a build with
   comprehension and context needs 1 and thinking 3 (step 1 high).
 - **`review`**: the planning reviews of the architecture and the spec: the
   cheapest standard row rated comprehension 2, context 2 and thinking 5
