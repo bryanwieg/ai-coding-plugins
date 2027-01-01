@@ -14,6 +14,7 @@ import pytest
 
 from conftest import GIT_ENV, fake_env, refused_for_usage
 from pd.cli import plan_check, run_phase, select_models
+from pd.data.plan import OUTLINE
 from pd.effects.system import Clock
 from pd.services import run_context
 from test_gate import strict_problems
@@ -542,3 +543,57 @@ def test_a_suite_over_its_limit_on_the_writers_tests_leaves_them_uncommitted_and
     halted = drive(repo, [*HAPPY[:6], writer])
     assert halt(repo)[0] == "suite-slow", halted.stdout + halted.stderr
     assert git(repo, "status", "--porcelain", "--untracked-files=all", "tests") == "?? tests/test_new.py\n"
+
+
+# nothing unresolved, so only a brief-review finding can ask for a prepare revise
+SETTLED = {"01-demo/phase.json": {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}}
+CLASH = {"type": "contradiction", "stages": ["01.1", "01.2"], "evidence": "one writes what two forbids",
+         "recommendation": "let two allow it"}
+CLASHES = {"structured": {"brief_findings": [CLASH]}}
+CLASH_PROBLEM = ["- Problem: brief-review: phase 01",
+                 "  - contradiction 01.1, 01.2: one writes what two forbids Recommendation: let two allow it"]
+
+
+def problem_lines(inputs):
+    lines = inputs.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("- Problem:"))
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("- ")), len(lines))
+    return [line for line in lines[start:end] if line]
+
+
+def test_one_review_reads_every_stage_of_the_phase_once_all_are_briefed(tmp_path):
+    repo = make_repo(tmp_path, more=SETTLED)
+    one = {"kind": "format", "name": "one", "shape": "src/one.txt's text", "used_by": ["disk"]}
+    for sid, s in STAGES.items():  # outlines, which the driver briefs itself
+        load = {"pattern": {"where": "src/base.txt:1", "shows": "base"}, "choices": [], "relies_on": [],
+                "semantics": [], "after_run": False, "retires": []}
+        outline = {"brief": {**{k: s["brief"][k] for k in [*OUTLINE, "kind"]},
+                             "kind": "internals", "load": load, "answers": [], "tests": [],
+                             "provides": [one] if sid == "01.1" else []},
+                   "record": {}}
+        (repo / PHASE / f"{sid}.json").write_text(json.dumps(outline))
+    layered = {**PLAN, "format": 3, "outcomes": [{**PLAN["outcomes"][0], "phase": "01"}],
+               "phases": [{**PLAN["phases"][0], "kind": "work", "provides": [one],  # the plan and phase that take outlines
+                           "files": [{k: f[k] for k in ("path", "action", "lines")}
+                                     for x in STAGES.values() for f in x["brief"]["files"]]},
+                          {"phase": "02", "dir": "02-docs", "name": "Docs", "kind": "docs", "depends_on": ["01"]}]}
+    (repo / PLAN_DIR / "plan.json").write_text(json.dumps(layered))
+    (repo / PLAN_DIR / "02-docs").mkdir()
+    (repo / PLAN_DIR / "02-docs/phase.json").write_text(json.dumps(PHASE_JSON))
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "outlines")
+    briefed = f"grep -l '\"goal\"' {PHASE}/01.1.json {PHASE}/01.2.json > ../briefed.txt || true"
+    drive(repo, [{**CLASHES, "run": [briefed]}, REVISED_NOTHING, BUILD_ONE])
+    work = tmp_path / "work"
+    assert (tmp_path / "briefed.txt").read_text().splitlines() == [f"{PHASE}/01.1.json", f"{PHASE}/01.2.json"]
+    named, = [x for x in call_inputs(work, "brief-review-01")[0].splitlines() if x.startswith("- Stage files:")]
+    assert [Path(p).name for p in named.split("`")[1::2]] == ["01.1.json", "01.2.json"]
+
+
+def test_a_rerun_sends_the_recorded_findings_to_the_revise_without_a_second_review(tmp_path):
+    repo = make_repo(tmp_path, more=SETTLED)
+    drive(repo, [CLASHES, {"exit": 1}])
+    drive(repo, [REVISED_NOTHING, *HAPPY[2:]])
+    work = tmp_path / "work"
+    assert call_labels(work)[:4] == ["brief-review-01", "prepare", "prepare", "build-01.1"]
+    assert problem_lines(call_inputs(work, "prepare")[1]) == CLASH_PROBLEM
