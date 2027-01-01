@@ -56,7 +56,7 @@ Report only these, each with evidence.
 | Type | Report it when | Not this |
 | --- | --- | --- |
 | `contradiction` | two briefs, or a brief and a decision, cannot both be built as written: a builder following one breaks the other, or work one brief expects of another stage is in no brief | a difference in wording, or a detail only one stage sees |
-| `missing-contract` | a stage needs a name, interface or format from another stage or module that no `provides` and no `existing` entry gives it | a private helper inside one stage |
+| `missing-contract` | a stage needs a name, interface or format from another stage or module that neither its own `uses` and `provides` nor `existing` lists, also when another stage provides it | a private helper inside one stage |
 
 A mistake inside one brief that no other brief or decision touches is not a
 finding.
