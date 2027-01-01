@@ -328,9 +328,8 @@ def _drafted(ctx, job, res):
         save_json(job["path"], job["outline"])
         return _brief(ctx, job["action"], choice)
     job = {**job, "pair": {**pair, "split": choice["split"]}}
-    listed = with_cover(items, draft.get("checks", []))
-    ask = {**job["ask"], "inputs": ["- Layer: brief", "- Step: items", *_bullets("- Items:", listed)], "step": "items",
-           "after": res["folder"]}
+    ask = {**job["ask"], "step": "items", "after": res["folder"], "inputs": [
+        "- Layer: brief", "- Step: items", *_bullets("- Items:", with_cover(items, draft.get("checks", [])))]}
     step = planner.planner_call(ctx, ask, job["pair"])
     if step["result"] == "moved":
         return _restarted(ctx, job, step)
@@ -339,7 +338,8 @@ def _drafted(ctx, job, res):
     ended = _ended(ctx, ask, step)
     if ended:
         # a file request changed the outline, which only a new session is given again
-        return {**ended, "folder": None if step["result"] == "files" else job["folder"], "pair": job["pair"]}
+        resumed = step if pair["tool"] == "codex" and step["own_session"] else job  # Codex ran it on the draft's thread
+        return {**ended, "folder": None if step["result"] == "files" else resumed["folder"], "pair": job["pair"]}
     given, job = step["output"], {**job, "folder": step["folder"]}
     problems = _write_brief(ctx, job, {**given.get("brief", draft), "item_answers": given["item_answers"]})
     return _brief_gated(ctx, job, problems or phase_errors(ctx))
