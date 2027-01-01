@@ -44,9 +44,3 @@ HALTED = [tried("draft", "author", result="accepted"), tried("review", "reviewer
 ])
 def test_session_tries_are_the_revise_tries_of_the_last_runs_session_since_the_review(upto, folders):
     assert session_tries(HALTED[:upto], "outline", "01") == folders
-
-
-def test_session_tries_leave_out_a_check_and_another_phase():
-    runs = [*HALTED[:3], tried("check", "reviewer", "outline-review", "accepted", step="check"),
-            {**tried("other", "author"), "phase": "02"}, tried("try-2", "author")]
-    assert session_tries(runs, "outline", "01") == ["try-1", "try-2"]

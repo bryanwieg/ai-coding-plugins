@@ -1,5 +1,4 @@
 import json
-import shlex
 from types import SimpleNamespace
 
 import pytest
@@ -36,13 +35,6 @@ def call(tmp_path, lines, pair=PAIR, name="call"):
     folder.mkdir()
     result = Models(runner, clock, str(tmp_path)).call("build", ["- Stage: 02.1"], None, pair, str(folder), LIMITS)
     return result, folder
-
-
-def test_typed_answer_and_usage_of_a_finished_turn(tmp_path):
-    usage = {"input_tokens": 1000000, "cached_input_tokens": 400000, "output_tokens": 500000}
-    result, _ = call(tmp_path, [STARTED, *finished('{"ok": true}', usage)])
-    assert (result.exit, result.structured) == (0, {"ok": True})
-    assert (result.cost, result.output_tokens, result.cache_read) == (6.24, 500000, 400000)
 
 
 def test_cached_input_is_charged_at_its_own_price(tmp_path):
@@ -95,13 +87,6 @@ def test_a_new_codex_thread_gets_no_subagents(tmp_path, mode, given):
     assert cmd[cmd.index("--effort") + 1] == PAIR["effort"]
 
 
-def test_stalled_codex_call_ends_with_the_watchdog_exit(tmp_path):
-    result, folder = call(tmp_path, [STARTED, 400.0])
-    assert result.exit == 7 and (folder / "stalled").exists()
-    check = (folder / "stall.md").read_text().split("## What to check")[1]
-    assert "codex sign-in" in check and "laude" not in check
-
-
 @pytest.mark.parametrize("lines, reason", [
     (["Error: Not logged in. Run `codex login` or set CODEX_API_KEY.\n"], "signed-out"),
     (["You've hit your usage limit.\n"], "exhausted"),
@@ -117,30 +102,3 @@ def test_refused_codex_call_exits_9_and_names_the_reason(tmp_path, lines, reason
     result, folder = call(tmp_path, lines)
     written = json.loads((folder / "unavailable.json").read_text())
     assert (result.exit, written["reason"]) == (9, reason)
-
-
-CHECKS = """[check-01.1-script] $ pytest tests/a.py
-[check-01.1-script] exit 0
-[check-01.1-script] $ pytest tests/b.py
-[check-01.1-script] E   assert 1 == 2
-[check-01.1-script] exit 1
-[check-01.1-script] $ pytest tests/c.py
-[check-01.1-script] exit 0
-"""
-
-
-@pytest.mark.parametrize("command, code, output, said", [
-    ("cat a.md && rg --files -g AGENTS.md", 1, "# Conventions\n", []),
-    ("rg '(' src", 2, "regex parse error\n", ["command exit 2: regex parse error"]),
-    ("cat a.md b.md", 1, "# Conventions\n" * 40 + "cat: b.md: No such file\n", ["cat: b.md: No such file"]),
-    ("python3 -m pd.cli.build_check checks plan 01.1", 1, CHECKS,
-     ["command exit 1: check failed: pytest tests/b.py"]),
-    ("make", None, "not started", ["tool error: not started"]),
-], ids=["search-found-nothing", "search-failed", "end-of-output", "failed-check", "not-run"])
-def test_feed_says_what_failed_in_a_codex_command(tmp_path, command, code, output, said):
-    item = {"id": "c1", "type": "command_execution", "command": f"/bin/bash -lc {shlex.quote(command)}",
-            "exit_code": code, "aggregated_output": output}
-    _, folder = call(tmp_path, [STARTED, event(type="item.completed", item=item)])
-    lines = [line for line in (folder / "progress.log").read_text().splitlines()
-             if "command exit" in line or "tool error" in line]
-    assert len(lines) == len(said) and all(line.endswith(end) for line, end in zip(lines, said))

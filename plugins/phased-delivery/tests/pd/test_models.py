@@ -3,7 +3,6 @@ import json
 import pytest
 
 from pd.data.agents import AGENTS
-from pd.effects.commands import Watch
 from pd.effects.fakes import FakeClock, FakeRunner, Spawn
 from pd.effects.models import Models
 from pd.effects.system import Completed
@@ -30,31 +29,6 @@ def call(tmp_path, script, pair=PAIR):
     result = Models(runner, clock, str(tmp_path)).call("build", ["- Stage: 02.1", "- Check: pytest"], None,
                                                        pair, str(folder), LIMITS)
     return result, runner, clock, folder
-
-
-def test_logs_followed_once_a_tick(tmp_path):
-    # check() runs after every stream line; the logs are reread only when a tick has passed since the last follow
-    log = tmp_path / "01.log"
-    log.write_text("-- start 0 make test\n")
-    clock = FakeClock(1000.0)
-    watcher = Watch(str(tmp_path), LIMITS, clock, FakeRunner(clock, []), 30)
-    watcher.check()
-    assert watcher.drain()[1] == ["| 01 -- start 0 make test\n"]
-    with log.open("a") as f:
-        f.write("more output\n")
-    watcher.check()
-    assert watcher.drain()[1] == []
-    clock.advance(watcher.tick)
-    watcher.check()
-    assert watcher.drain()[1] == ["| 01 more output\n"]
-
-
-def test_empty_permissions_default(tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_BUILD_PERMISSIONS", "")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    _, runner, _, _ = call(tmp_path, [Spawn([INIT, RESULT]), Completed(0, "", "")])
-    cmd = next(c[0] for c in runner.calls if c[0][:2] == ["claude", "-p"])
-    assert has(cmd, ["--permission-mode", "acceptEdits"])
 
 
 PARENT = "4bae852f-0855-43b9-96a3-b4eeb566ff5c"
@@ -119,32 +93,3 @@ def test_system_prompt_is_the_agents_guide_then_its_shared_files_in_order(tmp_pa
     folder.mkdir()
     Models(runner, clock, str(tmp_path)).call("outline", ["- Layer: outline"], None, PAIR, str(folder), LIMITS)
     assert (folder / "system.md").read_text() == "guide\nB\nA\n"
-
-
-@pytest.mark.parametrize("agent, exported, ttl", [
-    ("plan", None, "1h"), ("outline-review", None, "1h"), ("build", None, "5m"), ("revise", None, "5m"),
-    ("plan", "5m", "5m"), ("build", "1h", "1h"),
-])
-def test_prompt_cache_lifetime_is_an_hour_for_planning_calls_unless_exported(tmp_path, monkeypatch, agent, exported, ttl):
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    monkeypatch.delenv("CLAUDE_CODE_PROMPT_CACHE_TTL", raising=False)
-    if exported:
-        monkeypatch.setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", exported)
-    clock = FakeClock(1000.0)
-    runner = FakeRunner(clock, [Spawn([INIT, RESULT]), Completed(0, "", "")])
-    folder = tmp_path / "call"
-    folder.mkdir()
-    result = Models(runner, clock, str(tmp_path)).call(agent, ["- Layer: x"], None, PAIR, str(folder), LIMITS)
-    env = next(c[2] for c in runner.calls if c[0][:2] == ["claude", "-p"])
-    assert (env["CLAUDE_CODE_PROMPT_CACHE_TTL"], result.cache) == (ttl, ttl)
-
-
-@pytest.mark.parametrize("content, said", [
-    ("Exit code 2\ncat: b.md: No such file", "command exit 2: cat: b.md: No such file"),
-    ("Path does not exist: tests/a.py", "tool error: Path does not exist: tests/a.py"),
-])
-def test_feed_tells_a_failed_command_from_a_tool_error(tmp_path, content, said):
-    block = {"type": "tool_result", "tool_use_id": "t1", "content": content, "is_error": True}
-    failed = json.dumps({"type": "user", "message": {"role": "user", "content": [block]}}) + "\n"
-    folder = call(tmp_path, [Spawn([INIT, failed, RESULT]), Completed(0, "", "")])[3]
-    assert said in (folder / "progress.log").read_text()

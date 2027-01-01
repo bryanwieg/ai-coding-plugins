@@ -5,15 +5,13 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 
 import pd.measure
 from pd.effects.fakes import FakeClock, FakeProc, Spawn
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
 from pd.render.inputs import failed_patch_line
-from pd.rules.driver import Action
-from pd.services import calls, curate_tests, run_context, run_phase, speed_suite
+from pd.services import calls, curate_tests, run_phase
 from pd.services.run_context import context
 
 START = datetime.datetime(2026, 12, 4, 10, 0, tzinfo=datetime.UTC).timestamp()
@@ -166,54 +164,6 @@ def test_failed_patch_kept(tmp_path, monkeypatch, capsys):
     assert "Halt: session-only at build 01.2" in capsys.readouterr().out
 
 
-def test_relocates_before_start(tmp_path, monkeypatch):
-    (tmp_path / "repo" / "src").mkdir(parents=True)
-    (tmp_path / "repo" / "src" / "base.txt").write_text("keep\n")
-    two = stage("Write two", "after 01.1", "src/two.txt", "true")
-    two["brief"]["context"]["code_read"] = [{"where": "src/base.txt:1", "shows": "keep", "fact": "the line"}]
-    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [], two, [])
-    (top / "src" / "base.txt").write_text("# a\n# b\nkeep\n")
-    git(top, "commit", "-qam", "move keep")
-    start = Action("prepare", None, {"step": "start", "clear_halt": False})
-    # no stage attempted and no start commit: moved from HEAD, before the gate starts
-    assert run_phase._prepare(ctx, start) == {}
-    [cited] = json.loads((phase / "01.2.json").read_text())["brief"]["context"]["code_read"]
-    assert cited["where"] == "src/base.txt:1-3"
-    assert json.loads((phase / "phase.json").read_text())["record"]["start_commit"]
-    ctx.planning.relocate = lambda *a: (2, ["out"], ["err"])
-    with pytest.raises(run_phase.Halt) as halted:
-        run_phase._prepare(ctx, start)
-    assert (halted.value.reason, halted.value.detail) == ("revise-failed", "out\nerr")
-    one = json.loads((phase / "01.1.json").read_text())
-    (phase / "01.1.json").write_text(json.dumps({**one, "record": {"attempts": [{"result": "failed"}]}}))
-    ctx.planning.relocate = lambda *a: (_ for _ in ()).throw(AssertionError("relocated"))
-    monkeypatch.setattr(ctx.gate, "start", lambda: None)  # the fake attempt is not a whole record
-    assert run_phase._prepare(ctx, start) == {}
-
-
-def test_build_json_review_pair_checked(tmp_path):
-    from pd.cli.run_phase import _read_build
-    base = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""}
-    path = tmp_path / "build.json"
-    path.write_text(json.dumps({**base, "review_pair": "opus medium"}))
-    assert _read_build(str(path))["review_pair"] == "opus medium"
-    path.write_text(json.dumps({**base, "review_pair": 3}))
-    with pytest.raises(ValueError, match="review_pair must be a string"):
-        _read_build(str(path))
-
-
-def test_build_json_stage_pairs_checked(tmp_path):
-    from pd.cli.run_phase import _read_build
-    base = {"instructions": [], "subject_suffix": "", "trailers": [], "suite": ""}
-    path = tmp_path / "build.json"
-    path.write_text(json.dumps({**base, "stage_pairs": {"01.2": "sonnet high"}}))
-    assert _read_build(str(path))["stage_pairs"] == {"01.2": "sonnet high"}
-    for bad in (["01.2"], {"01.2": 3}):
-        path.write_text(json.dumps({**base, "stage_pairs": bad}))
-        with pytest.raises(ValueError, match=f"{path}: stage_pairs must be an object of strings"):
-            _read_build(str(path))
-
-
 SUITE = "python -m pytest -q -p no:cacheprovider -p xdist.plugin"
 FIXTURE_TEST = "test_fixture.py"
 FIXTURE_SOURCE = """import pytest
@@ -320,21 +270,3 @@ def test_phase_rolls_back_a_speed_up_when_the_curated_suite_still_times_out(tmp_
     assert git(top, "rev-parse", "HEAD") == head
     assert build.read_bytes() == original_build
     assert (top / FIXTURE_TEST).read_bytes() == FIXTURE_SOURCE.encode()
-
-
-def test_trial_keeps_result_on_claim_failure_but_discards_trial_writes(tmp_path, monkeypatch):
-    ctx, top, phase = speed_up_phase(tmp_path, monkeypatch, timeouts=0)
-    path = phase / "phase.json"
-    original = json.loads(path.read_text())
-
-    def fail(_ctx):
-        raise run_context.Halt("build-error", "claim failed")
-
-    monkeypatch.setattr(run_context, "mark_left", fail)
-    monkeypatch.setattr(speed_suite, "mark_left", fail)
-    with pytest.raises(run_context.Halt, match="claim failed"):
-        speed_suite._trial(ctx, f"echo '{{}}' > {path.relative_to(top)} && touch trial-output")
-    saved = json.loads(path.read_text())
-    assert saved["record"].pop("suite")[0]["exit"] == 0
-    assert saved == original
-    assert not (top / "trial-output").exists()

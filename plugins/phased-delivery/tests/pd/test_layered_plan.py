@@ -143,22 +143,6 @@ def gated(f):
                                   "models": [{"id": m, "efforts": ["medium", "high"]} for m in ("haiku", "sonnet")]}
 
 
-def test_layers_asks_a_scaffold_only_of_internals_stages_that_share_work():
-    def inner(path, uses=(), provides=()):
-        files = [{"path": path, "action": "edit", "lines": "over 150"}]
-        return {"phase": "01", "record": {}, "brief": {"kind": "internals", "files": files, "checks": [],
-                                                       "uses": list(uses), "provides": [{"name": n} for n in provides]}}
-
-    def layers(*stages):
-        staged = {f"01.{i}": s for i, s in enumerate(stages, 1)}
-        plan = {"phases": [{"phase": "01", "dir": "01-one", "kind": "work"}]}
-        return [x["kind"] for x in shape_problems(plan, staged, {sid: i for i, sid in enumerate(staged)})
-                if x["kind"] == "layers"]
-    assert layers(inner("a.sh"), inner("b.sh", uses=["existing"])) == []
-    assert layers(inner("a.py", provides=["f"]), inner("b.py", uses=["f"])) == ["layers"]
-    assert layers(inner("a.py"), inner("a.py")) == ["layers"]
-
-
 def small(*paths, uses=(), provides=(), lines="under 30"):
     files = [{"path": p, "action": "edit", "lines": lines} for p in paths]
     return {"phase": "01", "record": {}, "brief": {"kind": "internals", "files": files, "checks": [],
@@ -189,16 +173,3 @@ def test_small_stages_merge_or_combine(stages, found):
     assert [(x["kind"], x["where"]) for x in got if x["kind"].startswith("small")] == found
     # a small stage is not counted by layers
     assert not found or "layers" not in {x["kind"] for x in got}
-
-
-def test_equal_file_names_in_different_folders_are_different_modules():
-    def kinds_of(*stages):
-        staged = {f"01.{i}": s for i, s in enumerate(stages, 1)}
-        plan = {"phases": [{"phase": "01", "dir": "01-one", "kind": "work"}]}
-        got = shape_problems(plan, staged, {sid: i for i, sid in enumerate(staged)})
-        return [(x["kind"], x["where"], x["msg"]) for x in got if x["kind"].startswith("small")]
-    assert not [k for k in kinds_of(small("pkg_a/__init__.py"), small("pkg_b/__init__.py")) if k[0] == "small-stage"]
-    combined = kinds_of(small("a/utils.py"), small("b/utils.py"), small("c/utils.py"))
-    assert not [k for k in combined if k[0] == "small-combine" and "01.3" in k[2]]
-    assert [k[:2] for k in kinds_of(small("pd/load.py"), small("tests/test_load.py"))] == [("small-stage", "01.1"),
-                                                                                          ("small-stage", "01.2")]

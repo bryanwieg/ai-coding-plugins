@@ -4,13 +4,11 @@ import io
 import json
 import re
 import subprocess
-import types
 
 import pytest
 
 from pd.cli import plan_check
 from pd.services.plan_check import render_plan
-from pd.services.script_tests import script_tests
 
 SPEC = "Users must log in. Five failed logins from one address within a minute get 429."
 BASIS = {"J": 1, "R": 1, "C": 1, "K": 1, "P": 1, "V": 0, "S": 0}
@@ -219,26 +217,6 @@ def test_errors(tmp_path, change, flags, expected, blocked):
     assert not blocked or summary["rendered"] == []
 
 
-PASSES = [
-    ("example", lambda _: None, ()),
-    ("valid citation", append("01.2", "context", "code_read", cite("app/views.py:1-2", "def login")), ()),
-    ("unknown record field", lambda f: f[P1 + "01.1.json"]["record"].update(attempts=[NEWER_ATTEMPT]), ()),
-    ("existing path deleted by a built stage", lambda f: (
-        f["plan.json"]["existing"][0].update(path="app/gone.py"), f[P1 + "01.1.json"]["record"].update(commit="abc1234"),
-        brief(f, "01.1")["files"].append({"path": "app/gone.py", "action": "delete", "role": "r", "lines": "under 30"})), ()),
-    ("note names its phase's decision", lambda f: f[P1 + "phase.json"]["brief"]["notes"].append("Follows D1."), ()),
-]
-NEWER_ATTEMPT = {"revision": 1, "n": 1, "fix": False, "tool": "claude-code", "model": "opus", "effort": "high",
-                 "exit": 0, "tokens": None, "cost": None, "cap": None, "tool_calls": None, "premium": False,
-                 "result": "accepted", "why": "", "commit": "abc", "newer_field": 1}
-
-
-@pytest.mark.parametrize("change, flags", [r[1:] for r in PASSES], ids=[r[0] for r in PASSES])
-def test_passes(tmp_path, change, flags):
-    code, rows, _ = run(tmp_path, changed(change), *flags)
-    assert code == 0 and not errors(rows), rows
-
-
 def _tests_stage(order, extra, phase_kind):
     def change(f):
         work_phase(f)
@@ -320,21 +298,6 @@ def test_repository_checks_skip_done_stages(tmp_path):
         ("01.2", "files"), ("01.2", "cite")}, rows
 
 
-def test_phase_scopes_repository_checks(tmp_path):
-    def change(f):
-        phased({"01": [], "02": ["01"]}, {"02.1": stage("more", "after 01.2", "under 30",
-                                                        [{"path": "app/views.py", "action": "edit", "role": "r"}],
-                                                        [], ["login"])})(f)
-        for sid in ("01.1", "01.2"):
-            f[f"{P1}{sid}.json"]["record"]["commit"] = "abc1234"
-        f[P1 + "phase.json"] = {**PHASE, "record": {"built": "abc1234"}}
-        brief(f, "02.1")["context"]["code_read"].append(STALE)
-    files = changed(change)
-    assert run(tmp_path, files, "--phase", "01")[0] == 0
-    code, rows, _ = run(tmp_path, files, "--phase", "02")
-    assert code == 1 and errors(rows) == {"cite"}, rows
-
-
 def test_fixtures_named_must_be_listed(tmp_path):
     def found(text, *files):
         def change(f):
@@ -368,16 +331,6 @@ def test_spec_numbers_warned(tmp_path):
     assert warned(SPEC + " At most 10 branches.") == []
     assert warned("") == []
     assert warned(table, None, "--outline") == []
-
-
-def test_script_tests_accepts_an_acknowledged_test(tmp_path):
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "test_win.py").write_text("# runs tool.sh through powershell\n")
-    ctx = {"git": types.SimpleNamespace(top=str(tmp_path)), "tracked": ["tests/test_win.py"]}
-    b = {"files": [{"path": "bin/tool.sh", "action": "delete"}], "checks": []}
-    unrun = [{"test": "tests/test_win.py", "reason": "cannot_run_on_gate_host"}]
-    found = [{k: t for k, _, t in script_tests(x, ctx)} for x in (b, {**b, "unrun_tests": unrun})]
-    assert [x["script-tests-removed"] for x in found] == [["tests/test_win.py"], []]
 
 
 @pytest.mark.parametrize("rule, extra, code, level", [

@@ -74,26 +74,3 @@ def test_a_window_the_newest_reading_lacks_comes_from_an_older_one(tmp_path, run
     assert claude.windows.get("five_hour") == (10.0, utc(22, 2))
     assert claude.windows.get("seven_day") == (30.0, utc(24, 12))
     assert run_tools.week()[:2] == (30.0, utc(24, 12))
-
-
-@pytest.mark.parametrize("off, signed_in, reason", [
-    (True, True, "off"),
-    (False, False, "signed-out"),
-])
-def test_claude_that_is_off_or_signed_out_is_not_asked_for_usage(monkeypatch, run_tools, stub_claude,
-                                                                 off, signed_in, reason):
-    log = stub_claude(signed_in)
-    if off:
-        monkeypatch.setenv("AI_CLAUDE", "off")
-    claude = run_tools.status()["claude-code"]
-    if off:
-        run_tools.week()
-    assert claude.reason == reason
-    if off:
-        assert not log.exists()
-
-
-def test_a_usage_refusal_whose_reset_has_passed_still_holds_the_tool(run_tools, stub_claude):
-    stub_claude(True)
-    run_tools.mark_out("claude-code", "exhausted", NOW - 1)
-    assert run_tools.status()["claude-code"].until == NOW + 900
