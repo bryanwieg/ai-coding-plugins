@@ -315,7 +315,10 @@ def _item_found(sid, s, ctx):
         return [problem(s["file"], sid, "item-answers", f"stage {sid}: item_answers is required in a layered plan's "
                                                         "brief; answer each listed item by its id")]
     dims = dimensions(b, ctx["git"], s["base"] or "HEAD", by_driver(s))
-    items = draft_items(ctx["plan_dir"], b, s["record"].get("items", []), dims, ctx["rules"])
+    listed = s["record"].get("items", [])
+    items = draft_items(ctx["plan_dir"], b, listed, dims, ctx["rules"])
+    if not any(i["kind"] == "proves" for i in listed):  # the brief was accepted before its tests were items
+        items = [i for i in items if i["kind"] != "proves"]
     scope = {"files": [f["path"] for f in b["files"]], "checks": b["checks"]}
     return item_problems(s["file"], sid, items, b["item_answers"], scope)
 
