@@ -22,6 +22,17 @@
           "properties": {"path": {"type": "string", "description": "Free text: the path of a file the part changes, for the script that sizes the change"}, "action": {"enum": ["create", "edit", "delete"]}}}},
         "lines": {"enum": ["under 30", "30-150", "over 150", "unsure"]},
         "changes": {"type": "array", "items": {"type": "string", "description": "Free text: prose on one change of the part, for the planner"}},
-        "existing_data": {"type": "boolean"}}}
+        "existing_data": {"type": "boolean"}}},
+    "light": {"type": "object", "additionalProperties": false,
+      "required": ["change", "files", "done_when"],
+      "properties": {
+        "change": {"type": "string", "pattern": "^[\\s\\S]{1,250}(?![\\s\\S])", "description": "Free text: prose of the whole change in 1 to 250 characters, for the builder; its first line is the commit subject"},
+        "files": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
+          "required": ["path", "action", "role", "lines"],
+          "properties": {"path": {"type": "string", "description": "Free text: the path of a file the change touches, for the builder"}, "action": {"enum": ["create", "edit", "delete"]},
+            "role": {"type": "string", "description": "Free text: prose on what changes in the file, for the builder"},
+            "lines": {"enum": ["under 30", "30-150", "over 150"]}}}},
+        "done_when": {"type": "array", "minItems": 1, "items": {"type": "string", "description": "Free text: a prose condition of completion, for the builder and reviewers"}},
+        "test": {"type": "string", "description": "Free text: prose on the one behaviour to test, approved by the user"}}}
   }
 }

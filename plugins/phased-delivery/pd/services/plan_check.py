@@ -159,6 +159,7 @@ def _plan_checked(plan_dir, plan, opts):
     stages = flatten(phases)
     loaded, settings = _plan_settings(repo, plan_dir)
     ctx = {**opts, "plan_dir": plan_dir, "decisions": plan["decisions"], **loaded,
+           "light": plan["size"]["verdict"] == "light",
            "docs": {k: norm(v) for k, v in opts["raw"].items()}, "bases": phase_bases(git, phases),
            "tracked": git.tracked(), "planned": {f["path"] for _, f in brief_items(stages, "files")}}
     build = _build(plan_dir)
@@ -354,8 +355,10 @@ def _repo_problems(sid, s, ctx):
                                          "deletes the test), to checks (a command naming it runs it) or to unrun_tests "
                                          "with its reason: names_another_file or cannot_run_on_gate_host")
              for kind, what, missed in script_tests(b, ctx) if missed]
+    # a light plan's checks come from the check rules alone; where none matches, only the measures gate the stage
+    unruled = ctx["light"] and not matched_rules(b, ctx["rules"])
     return (cites + scoped + tests + _unrun_rules(sid, s, ctx["rules"]) + _unlisted_fixtures(sid, s, ctx)
-            + over_limit_problems(sid, s, ctx["git"]) + ([] if ctx["gate"] else checks_none_problems(sid, s)))
+            + over_limit_problems(sid, s, ctx["git"]) + ([] if ctx["gate"] or unruled else checks_none_problems(sid, s)))
 
 
 def _unrun_rules(sid, s, rules):

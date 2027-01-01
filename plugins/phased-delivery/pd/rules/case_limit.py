@@ -27,7 +27,7 @@ def _by_name(selectors):
 def phase_limit(build: dict) -> int:
     """The test_limit of build.json's keys; LIMIT when it is absent, invalid or larger."""
     limit = build.get("test_limit")
-    return min(limit, LIMIT) if type(limit) is int and limit > 0 else LIMIT
+    return min(limit, LIMIT) if type(limit) is int and limit >= 0 else LIMIT
 
 
 def case_refusal(scope: str, allowed: int, cases: dict[str, int]) -> str:

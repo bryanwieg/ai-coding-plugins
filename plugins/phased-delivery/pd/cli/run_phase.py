@@ -78,8 +78,8 @@ def _read_build(path):
     if not isinstance(pins, dict) or not all(isinstance(v, str) for v in pins.values()):
         raise ValueError(f"{path}: stage_pairs must be an object of strings")
     limit = build.get("test_limit", 2)
-    if type(limit) is not int or limit < 1:
-        raise ValueError(f"{path}: test_limit must be an integer above 0")
+    if type(limit) is not int or limit < 0:
+        raise ValueError(f"{path}: test_limit must be an integer, 0 or above")
     return build
 
 
