@@ -80,8 +80,8 @@ again after the fixes and halts while it still fails.
   does), except a stage of kind `tests`, which adds exactly the tests its brief lists, each present and not
   weakened; an existing test the phase changed still checks what it checked,
   for the new behaviour, and was not weakened or deleted to pass.
-- **Open items:** check each `Open` assumption and each `at build:` note
-  against the built code and report what does not hold.
+- **Assumptions:** the phase's assumptions, and its notes still marked
+  `at build:`, hold in the built code. Nobody has checked the `Open` ones yet.
 - **Rules:** project rules and limits are kept, and the diff breaks no entry of the file named by `- Conventions:`.
 
 ## What counts as a finding
