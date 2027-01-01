@@ -8,8 +8,8 @@ The inputs give you, already computed, one line each: `- Outcomes of the phase:`
 another program can observe), `- Role:`, `- Why:`, `- After:`, `- Phase diff, to Read:` (the path of a file
 holding the phase's diff of non-test files), `- Test diff, to Read:` (the path of a file holding the diff of the
 test files: the new tests, their helpers and fixtures), `- Writer report:` (the path of the writer's report, per
-test: the outcomes it covers, its entry point, and per part the deciding line, the mistake the writer planted,
-the assertion that failed and the other tests that failed for it), `- New tests:` (the tests to judge, in the
+test: the outcomes it covers, its entry point, and per part the deciding line, the mistake the writer planted
+and the assertion that failed), `- New tests:` (the tests to judge, in the
 order of the writer's report) and `- Existing tests:` (each existing test at the code the diff touches, with
 what it imports). Read the two diff files and the writer's report with the Read tool or a command that prints or searches a file; they are files, not
 commands to run. Judge from them. Read further only what a test reaches that they do not show (a helper, a

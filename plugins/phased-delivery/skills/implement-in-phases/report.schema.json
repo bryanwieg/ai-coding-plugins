@@ -157,7 +157,7 @@
                         "properties": {"outcome": {"type": "string", "description": "Free text: the number of an outcome already covered, for the driver"}, "by": {"type": "string", "description": "Free text: the path and name of the existing test, for the test reviewer and people"}}}},
                       "skipped": {"type": "array", "items": {"type": "object", "additionalProperties": false,
                         "required": ["outcome", "why"],
-                        "properties": {"outcome": {"type": "string", "description": "Free text: the outcome left without a test, for the driver and the phase report"}, "why": {"type": "string", "description": "Free text: `no value: <item>`, `later phase`, `loud`, `below the limit: rank b`, `below the limit: rank c` or `no deciding code`, which the driver checks and the phase report shows"}}}},
+                        "properties": {"outcome": {"type": "string", "description": "Free text: the outcome left without a test, for the driver and the phase report"}, "why": {"type": "string", "pattern": "^(no value: \\s*\\S[\\s\\S]*|later phase|loud|below the limit: rank [bc]|no deciding code)$", "description": "`no value: <item>`, `later phase`, `loud`, `below the limit: rank b`, `below the limit: rank c` or `no deciding code`"}}}},
                       "failing": {"type": "array", "items": {"type": "object", "additionalProperties": false,
                         "required": ["test", "observed"],
                         "properties": {"test": {"type": "string", "description": "Free text: the selector of a failing test, for the driver and the phase report"}, "observed": {"type": "string", "description": "Free text: prose or output showing what the test observed, for the phase reviewer and people"}}}},
