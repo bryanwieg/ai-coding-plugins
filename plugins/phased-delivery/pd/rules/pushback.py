@@ -2,7 +2,7 @@ import collections
 import itertools
 
 from pd.data.plan import is_outline
-from pd.rules.load import NEEDS, brief_concerns, needs, span_items
+from pd.rules.load import NEEDS, brief_concerns, needs, relied_on, span_items
 from pd.rules.plan import stage_status
 from pd.rules.stage_checks import problem
 
@@ -58,6 +58,14 @@ def candidates(dims: dict) -> list[str]:
 
 def held_evidence(name: str, step: int) -> str:
     return f"routing candidate {name} holds at model step {step}: split the stage, or keep it with reason {KEEP_NAMES}"
+
+
+def worst_case(brief: dict, dims: dict) -> tuple[dict, dict]:
+    """brief and dims with each relied-on module of an outline (no checks field) counted uncovered: no check covers it
+    yet. checks is an empty tuple, since `checks == []` would say the brief has none."""
+    if brief.get("checks") is not None:
+        return brief, dims
+    return {**brief, "checks": ()}, {**dims, "span": dims["span"] + len(relied_on(brief))}
 
 
 def routed(brief: dict, dims: dict, step: int) -> dict:
