@@ -137,6 +137,7 @@ def _evidence(ctx):
     suite = review_suite(ctx) if ctx.settings["suite"] else "Suite: none"
     stages, record = read_stages(ctx), phase_record(ctx)
     unchecked = [sid for sid, s in stages.items() if not s["brief"]["checks"]]
+    unreviewed = stages if ctx.settings["size"] == "light" else []
     tested = _path(ctx, "tests")
     failing = []
     if os.path.isfile(tested):
@@ -147,6 +148,7 @@ def _evidence(ctx):
     mine, unmeasured = structure_measured(ctx, stages, record, plan_rel(ctx))
     listed = [finding_line(f) for f in mine]
     return ["- Stages with no check commands, which only this review checks: " + (", ".join(unchecked) or "none"),
+            "- Stages with no stage review, which only this review looks inside: " + (", ".join(unreviewed) or "none"),
             f"- {suite}", *told, *changed_tests_lines(ctx, record["start_commit"]),
             *writer_files_lines(ctx, record),
             *nested("New code files", _new_files(ctx), str), "- Measured findings:" + ("" if listed else " none"), *listed,

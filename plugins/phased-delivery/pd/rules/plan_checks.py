@@ -40,7 +40,7 @@ def plan_problems(plan: dict, stages: dict, present: set[str], scope: str | None
                  + _listed_tests(sid, s))
         per_stage += (_uses(sid, s, names) + (files if todo else [])
                       + _budget(sid, s, suite) + _order(sid, stages, pos) + _tests(sid, s, written))
-    kinds = _kinds(plan, stages, pos) if plan["size"]["verdict"] != "quick" else _quick(plan, stages)
+    kinds = _sized(plan, stages, pos)
     return (_numbering(plan) + _decisions(plan) + _registry(plan, names) + _existing_paths(plan, present, stages)
             + _plan_shapes(plan) + _contracts(stages, contracts, pos) + per_stage + _stage_depends(plan, stages, contracts)
             + _phase_depends(plan, stages, contracts) + kinds + _tests_stages(plan, stages, pos)
@@ -88,6 +88,22 @@ def _new_code_files(files):
     return len({f["path"] for f in files if f["action"] == "create" and is_code(f["path"])})
 
 
+def _sized(plan, stages, pos):
+    verdict = plan["size"]["verdict"]
+    if verdict == "light":
+        return _light(plan, stages)
+    return _quick(plan, stages) if verdict == "quick" else _kinds(plan, stages, pos)
+
+
+def _light(plan, stages):
+    found = []
+    if [ph["kind"] for ph in plan["phases"]] != ["work"]:
+        found.append(problem(F, "phases", "phase", "a light plan has exactly one phase, of kind work, and no docs phase"))
+    if len(stages) != 1:
+        found.append(problem(F, "phases", "stages", f"a light plan has exactly one stage, got {len(stages)}"))
+    return found
+
+
 def _quick(plan, stages):
     work = [ph for ph in plan["phases"] if ph["kind"] != "docs"]
     found = [problem(F, "phases", "phase", f"a quick plan has at most {QUICK_PHASES} work phase, got {len(work)}: "
@@ -110,7 +126,8 @@ def _numbering(plan):
     if nums != [f"{i:02d}" for i in range(1, len(nums) + 1)]:
         found.append(problem(F, "phases", "id", f"phases must be numbered 01..{len(nums):02d} in build order, "
                                                 f"got {nums}"))
-    if [ph["kind"] == "docs" for ph in plan["phases"]] != [False] * (len(nums) - 1) + [True]:
+    docs_last = [False] * (len(nums) - 1) + [True]
+    if plan["size"]["verdict"] != "light" and [ph["kind"] == "docs" for ph in plan["phases"]] != docs_last:
         found.append(problem(F, "phases", "phase", "the last phase, and no other, must have kind docs"))
     return found + [problem(F, ph["phase"], "id", f"dir {ph['dir']} does not start with {ph['phase']}-")
                     for ph in plan["phases"] if not ph["dir"].startswith(ph["phase"] + "-")]

@@ -22,9 +22,9 @@ To start a skill yourself in Claude Code, type `/phased-delivery:<skill>`.
 To make phased delivery the rule in a project, add this to its `CLAUDE.md` (Claude Code) or `AGENTS.md` (Codex):
 
 ```
-Plan any change that touches several files, a shared contract or the
-architecture with the plan-in-phases skill before writing code, and build
-phased plans only with the implement-in-phases skill.
+Plan any change, one-file changes included, with the plan-in-phases skill
+before writing code, and build phased plans only with the
+implement-in-phases skill.
 ```
 
 ## Install

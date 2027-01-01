@@ -11,6 +11,7 @@ Inputs:
 - Project instructions: `<paths, such as CLAUDE.md or AGENTS.md>`
 - Conventions: `<path of the repository's CONVENTIONS.md>`; the line appears only when that file exists
 - Stages with no check commands, which only this review checks: `<stage ids or "none">`
+- Stages with no stage review, which only this review looks inside: `<stage ids or "none">`
 - Suite: `passed in <N>s`, `failed, exit <N>` with the last 60 lines of its output, or `none` (the result of build.json's suite for the built phase)
 - Tests the phase changed or removed: one nested bullet per existing test, `file::name (changed)` or `file::name (removed)`, or `none`
 - Files the phase's test writer changed: one nested bullet per file of the test writer's own commit, or `none`; every other change to a test is a stage's
@@ -30,8 +31,10 @@ builders' reports, and none of your own assumptions about the codebase: open
 the files.
 
 Each stage's own review has looked for mistakes inside that stage. Do not
-search inside a stage for them again; report one you meet. A stage listed as
-having no check commands is the exception: check its "Done when" items yourself.
+search inside a stage for them again; report one you meet. The stages listed as
+having no stage review are the exception: look for mistakes inside them and
+check their "Done when" items. Also check the "Done when" items of a stage listed
+as having no check commands.
 
 Report only the finding types listed under "What counts as a finding", each
 with evidence; anything else is not a finding, however true. Do not report

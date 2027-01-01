@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 
 from conftest import GIT_ENV, fake_env, refused_for_usage
-from pd.cli import plan_check, run_phase, select_models
+from pd.cli import plan_check, plan_mode, run_phase, select_models
 from pd.effects.system import Clock
 from pd.services import run_context
 from test_gate import strict_problems
@@ -128,9 +128,9 @@ def make_repo(tmp_path, stages=STAGES, plan=PLAN, more=None):
     return r
 
 
-def drive(repo, steps, table=TABLE):
+def drive(repo, steps, table=TABLE, phase=PHASE):
     env = {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}
-    args = [str(x) for x in (PHASE, "--repo", repo, "--table", table, "--work", repo.parent / "work")]
+    args = [str(x) for x in (phase, "--repo", repo, "--table", table, "--work", repo.parent / "work")]
     out, err = io.StringIO(), io.StringIO()
     with (mock.patch.dict(os.environ, env), contextlib.chdir(repo), contextlib.redirect_stdout(out),
           contextlib.redirect_stderr(err)):
@@ -627,3 +627,45 @@ def test_a_changed_or_twice_answered_item_goes_to_prepare(tmp_path):
     problem = re.search(r"^- Problem: .*\n((?:  - .*\n?)*)", told, re.MULTILINE)[1]
     assert read(repo, "phase.json")["brief"]["notes"] == ["at build: two"]
     assert sorted(problem.splitlines()) == ["  - A1 one: change: read", "  - N1 at build: two: unanswered"]
+
+
+LIGHT_FORM = {"change": "Add src/one.txt.\nIt holds one line.", "done_when": ["it holds one"],
+              "files": [{"path": "src/one.txt", "action": "create", "role": "holds one", "lines": "under 30"}]}
+NO_TEST_WRITTEN = {"structured": {"tests": [], "covered": [], "skipped": [{"outcome": "O1", "why": "loud"}],
+                                  "failing": [], "conventions": [], "process": None}}
+
+
+def light_repo(tmp_path, form):
+    r = tmp_path / "repo"
+    plan = r / PLAN_DIR
+    plan.mkdir(parents=True)
+    (r / "base.txt").write_text("base\n")
+    (plan / "build.json").write_text(json.dumps({**BUILD, "suite": "true"}))
+    (plan / "models-available.json").write_text(json.dumps(AVAILABLE))
+    (tmp_path / "form.json").write_text(json.dumps(form))
+    git(r, "init", "-q")
+    git(r, "add", ".")
+    git(r, "commit", "-q", "-m", "base")
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert select_models.main([str(plan / "models-available.json"), "--table", str(TABLE),
+                                   "--out", str(plan / "models.md")]) == 0
+        assert plan_mode.main(["light", str(tmp_path / "form.json"), str(plan), "--repo", str(r)]) == 0
+    git(r, "add", ".")
+    git(r, "commit", "-q", "-m", "plan")
+    return r
+
+
+@pytest.mark.parametrize("approved,limit,writer,labels", [
+    ({}, 0, [], ["build-01.1", "review"]),
+    ({"test": "one is written"}, 1, [NO_TEST_WRITTEN], ["build-01.1", "test-writer", "review"]),
+])
+def test_a_light_plan_is_built_with_the_test_allowance_of_its_form(tmp_path, approved, limit, writer, labels):
+    repo = light_repo(tmp_path, {**LIGHT_FORM, **approved})
+    built(drive(repo, [BUILD_ONE, *writer, REVIEW], phase=PLAN_DIR + "/01-light"))
+    assert call_labels(tmp_path / "work") == labels
+    assert json.loads((repo / PLAN_DIR / "build.json").read_text())["test_limit"] == limit
+    sent = [x for text in call_inputs(tmp_path / "work", "test-writer") for x in text.splitlines()]
+    assert [x for x in sent if x.startswith("- Test limit:")] == ["- Test limit: 1"] * limit
+    observed = [x.split(": ", 1)[1].split(" Check: ")[0] for x in sent if x.startswith("  - O1 ")]
+    assert observed == ["one is written"][:limit]
+    assert subjects(repo)[1] == "01.1 Add src/one.txt."

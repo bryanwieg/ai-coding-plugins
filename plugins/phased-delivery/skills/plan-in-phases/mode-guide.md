@@ -14,7 +14,7 @@ unrelated web app to show form, not content.
 
 | Mode | What happens |
 | --- | --- |
-| direct | No plan file. Make the change in context: read the code first, run the tests after. |
+| light | One work phase with one stage, written from the light form (below) with no model call and built by implement-in-phases. |
 | quick | `plan.json`, one work phase folder and the final docs phase folder, which holds no stage file, checked and rendered by `plan-check.py`; no plan review, and an outline review only when a stage answers a routing candidate with `keep`. Re-score when it is written (below). |
 | full | The full process in SKILL.md. |
 
@@ -62,7 +62,7 @@ CONVENTIONS, AGENTS and CLAUDE
 files, and anything under a `docs` or `doc` folder) describe names rather
 than use them, so they never count, and a part that edits only such files
 scores 0. A removal has reach 1: what still names the removed thing is
-fixed with it. Direct
+fixed with it. Light
 up to 4, quick up to 15, full above. A data part that changes existing
 data is always full; anything unresolved makes it at least quick.
 
@@ -157,6 +157,29 @@ people outside the repository use (a config key in their own files, a CLI
 option in their scripts, a public API) raises one: keep the old form, or
 break it?
 
+## The light form
+
+When the mode is light, write `FORM.json` (mode.schema.json `light`) and run
+`plan-mode.py light FORM.json <plan dir> --repo .`. No model reads the request
+again: the builder gets what the form says, so leave nothing out.
+
+- `change`: the whole change, in 1 to 250 characters. Its first line is the
+  commit subject.
+- `files`: every file the change creates, edits or deletes, tests it breaks
+  included, each as `path`, `action` (`create`, `edit` or `delete`), `role`
+  (what changes in that file) and `lines` (`under 30`, `30-150` or
+  `over 150`).
+- `done_when`: one or more conditions that show the change is complete.
+- `test`: optional, the one behaviour to test. Set it only when the user
+  approved that test; without it the change adds no test case.
+
+The command prints one JSON line per problem, `where` naming the form field or
+`build.json`: correct it and run again. Exit 2 prints a message on stderr
+instead. When a check rule matches a file, `build.json` needs `test_command`,
+the command that the rule's test paths are appended to. A change the command
+refuses as too large for one stage, or one the build shows to need a second
+stage, is planned again as quick.
+
 ## Re-scoring
 
 The mode holds only while the estimate is true.
@@ -176,8 +199,9 @@ The mode holds only while the estimate is true.
   stages. Score changes to existing interfaces separately. Count all stages
   toward the limit of 5. For functions and classes in parseable Python files the script
   checks the names a module or class defines or assigns. Elsewhere it matches whole names. If it says full,
-  continue as a full plan. If it says direct, stop planning and make the
-  change directly.
-- **Direct work:** when the work finds a user of something it changes that
-  the estimate missed, or a part of another kind, stop, update the form and
+  continue as a full plan. If it says light and the plan has one stage, stop
+  and write the light form in a new plan folder; with more stages, build the
+  quick plan as it is.
+- **Light:** when writing the form finds a user of something the change
+  alters that the estimate missed, or a part of another kind, stop, update the form and
   score again. Move up when it says so.

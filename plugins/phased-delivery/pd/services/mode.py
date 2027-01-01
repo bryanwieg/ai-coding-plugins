@@ -14,7 +14,7 @@ DOC_DIRS = {"docs", "doc"}
 
 
 def schema_problems(data: dict, part: str) -> list[dict]:
-    """part is a definition of mode.schema.json: terms or form."""
+    """part is a definition of mode.schema.json."""
     rooted = {"$ref": f"#/definitions/{part}", "definitions": schema("mode")["definitions"]}
     return [_problem(w, "schema", m) for w, m in validate(data, rooted)]
 

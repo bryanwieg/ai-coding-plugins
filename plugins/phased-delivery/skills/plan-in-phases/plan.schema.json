@@ -16,7 +16,7 @@
     "format": {"type": "integer"},
     "description": {"type": "string", "description": "Free text: prose describing the planned change, for planners, reviewers and the user"}, "goal": {"type": "string", "description": "Free text: prose on what the change achieves, for builders and reviewers"}, "why": {"type": "string", "description": "Free text: prose on why the change is made, for builders and reviewers"},
     "size": {"type": "object", "additionalProperties": false, "required": ["verdict", "evidence"],
-      "properties": {"verdict": {"enum": ["full", "quick"]}, "evidence": {"type": "array", "items": {"type": "string", "description": "Free text: a fact behind the size verdict, for plan reviewers and the user"}}}},
+      "properties": {"verdict": {"enum": ["full", "quick", "light"]}, "evidence": {"type": "array", "items": {"type": "string", "description": "Free text: a fact behind the size verdict, for plan reviewers and the user"}}}},
     "outcomes": {"type": "array", "minItems": 1, "items": {"type": "object", "additionalProperties": false,
       "required": ["id", "title", "observable", "how_to_check", "sources"],
       "properties": {"id": {"type": "string", "pattern": "^O\\d+$"}, "title": {"type": "string", "description": "Free text: the outcome's short name, for reviewers and the user"},

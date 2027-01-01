@@ -23,9 +23,9 @@ from the repository root, or `""` for none. `build.json` may also hold
 stage, where that stage's builds and fixes start the ladder instead of the
 needs' pick (a premium pin applies only while the premium cap has room, else
 the ladder starts at the top standard row); a `stage_pairs` that is not an object of strings is a
-`build.json` error. `build.json` may also hold `test_limit`, an integer above 0:
+`build.json` error. `build.json` may also hold `test_limit`, an integer of 0 or above:
 the most new test cases a phase may have, one allowance that its `tests` stages
-and its test step share (default 2, and 2 for any higher value); and `test_command`,
+and its test step share (default 2, and 2 for any higher value; 0 allows none); and `test_command`,
 a string: a command run through `sh -c` from the repository root, with the new
 tests' `file::name` ids appended, each shell-quoted (such as
 `cd app && python -m pytest -q -p no:cacheprovider`); unset, no new test is run; and `test_review`, a boolean (default true): false
@@ -197,6 +197,12 @@ from the plugin fixes committed since; once a stage has an attempt, a rerun adds
 stage files and the plan's, so files the user added or edited between runs
 are never restored. A brief changed without a higher revision halts
 `brief-changed`; any other refusal halts `revise-failed`.
+
+A light plan (`size.verdict` `light` in `plan.json`) has one stage and no brief
+review, stage review or prepare reviser. A `plan-check.py` that fails before the
+build halts `revise-failed`, and a build the gate accepts is committed. A failed
+build is retried and revised as below, and the suite, test step and phase review
+run as for any plan.
 
 On a phase with no prepare run recorded and no stage attempted, the
 driver then prepares it:
@@ -731,7 +737,8 @@ Then the driver makes one review call, `review`, on the `phase-review` pick,
 with [phase-reviewer.md](phase-reviewer.md) and the phase's diff from
 `start_commit` (every stage and fix commit, `git diff --function-context`, so
 each change shows its whole function, or the ordinary diff when whole functions exceed the pack cap). Its inputs also hold the preexisting
-edits, the stages that have no check commands, the suite's result, the tests
+edits, the stages that have no check commands, the stages with no stage review
+(a light plan's stage), the suite's result, the tests
 the phase changed or removed, its new code files, the measured findings of the
 phase's files and the files not measured, the carried findings (each stage's
 `stage_review_findings`, with what was tried), the phase's decisions, its
