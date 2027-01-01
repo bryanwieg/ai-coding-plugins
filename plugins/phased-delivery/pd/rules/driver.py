@@ -128,7 +128,7 @@ def _after_prepare(state, last, run):
     if not last["fresh"] and last.get("plan_check"):
         return _halt("revise-failed", last["plan_check"], "prepare")
     if last.get("plan_check"):  # revised first: the missing briefs and the brief review follow the revise
-        return _prepare_revise("none", _prepare_reason(state.phase["brief"]), run)
+        return _prepare_revise("none", "plan-check failed", run)
     outline = _first_outline(state)
     if outline:
         return _brief(outline, run, last, {"up": 0}, [])
@@ -198,14 +198,6 @@ def _after_brief(state, last, run):
     resume = {"after": last["folder"], "pair": last["pair"]} if last.get("folder") else {}
     tried = {"up": last["up"], "tries": tries + 1, **resume}
     return _brief(sid, run, last, tried, [*shown, *(p for p in problems if p not in shown)])
-
-
-def _prepare_reason(brief):
-    if any(a["status"] == "open" for a in brief["assumptions"]):
-        return "an open assumption"
-    if any("at build:" in n for n in brief["notes"]):
-        return "a build-time review note"
-    return "plan-check failed"
 
 
 def _after_revise(state, last, run):
