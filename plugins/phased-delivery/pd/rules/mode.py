@@ -2,7 +2,6 @@ import re
 import symtable
 from itertools import chain
 
-from pd.rules.load import MIDPOINTS, band
 from pd.rules.plan import brief_items, stage_lines
 from pd.rules.stage_shape import is_scaffold
 
@@ -148,7 +147,7 @@ def plan_parts(phases: list[dict], texts: dict[str, str]) -> list[dict]:
 def _phase_parts(stages, texts):
     scaffold = {sid: s for sid, s in stages.items() if is_scaffold(s["brief"].get("kind"))}
     shared = {f["path"]: dict(f) for _, f in brief_items(scaffold, "files") if f["action"] != "delete"}
-    parts, folded = {}, {}
+    parts = {}
     for sid, stage in stages.items():
         b = stage["brief"]
         if sid in scaffold:
@@ -156,16 +155,13 @@ def _phase_parts(stages, texts):
         part = _stage_part(sid, b, texts)
         if "internals" in b.get("kind", "").split("+") and part["kind"] == "internal":
             edits = [f for f in b["files"] if f["path"] in shared and f["action"] == "edit"]
-            for f in edits:
-                folded[f["path"]] = folded.get(f["path"], 0) + MIDPOINTS[f["lines"]]
+            for f in edits:  # not added up: the sum of two buckets says more than either estimate does
+                shared[f["path"]]["lines"] = max(shared[f["path"]]["lines"], f["lines"], key=SIZE.get)
             other = [f for f in b["files"] if f not in edits]
             if not other:
                 continue
             part = _stage_part(sid, {**b, "files": other}, texts)
         parts[sid] = part
-    for path, lines in folded.items():  # the internals stages' edits add up; the scaffold's are among them
-        summed = list(MIDPOINTS)[band(lines, 30, 151)]
-        shared[path]["lines"] = max(shared[path]["lines"], summed, key=SIZE.get)
     for sid, stage in scaffold.items():
         b = stage["brief"]
         files = [shared.get(f["path"], f) for f in b["files"]]

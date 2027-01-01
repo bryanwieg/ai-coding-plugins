@@ -869,11 +869,11 @@ against `HEAD`:
 - a deleted file or a changed `CONVENTIONS.md` is refused;
 - `.py` and `.go` files are compared with comments and docstrings left out;
   changed code is refused, and so is a changed comment a tool acts on;
-- `.md`, `.rst` and `.txt` files need no check;
-- for any other file, `build.json`'s `suite` runs on the edits, when it is not
+- for any other file, documents included, `build.json`'s `suite` runs on the edits, when it is not
   `""`, and then one read-only `curator-check` call
   ([curator-check.md](../curate-repository/curator-check.md)) must find each
-  such file `text-only`.
+  such file `text-only`. In a document an agent follows, an instruction that
+  was dropped or changed while it still holds is not `text-only`.
 
 Edits that pass are committed alone, with `Phase:`, `Model:` and `Effort:`
 trailers and `build.json`'s; with no edit there is no commit. The step is then

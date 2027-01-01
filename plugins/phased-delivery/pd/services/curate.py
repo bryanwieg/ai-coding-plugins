@@ -33,7 +33,7 @@ def _curated(ctx):
         _unchecked(ctx, paths, [])
     return {"commit": _commit(ctx, paths, res["pair"]) if paths else None,
             "folder": os.path.relpath(res["folder"], ctx.plan_dir), "files": paths,
-            "by_script": [p for p in paths if p not in unchecked and not p.endswith(DOCS)], "by_reader": unchecked,
+            "by_script": [p for p in paths if p not in unchecked], "by_reader": unchecked,
             "suite": suite, "approvals": res["report"]["approvals"], "suggestions": res["report"]["suggestions"]}
 
 
@@ -52,7 +52,8 @@ def _called(ctx, kind, paths, limits):
 
 
 def _unchecked(ctx, paths, protected):
-    """The paths the script does not check for their language; a Halt names each path changed as no curator may."""
+    """The paths the script does not check: documents and other languages. A Halt names each path changed as no curator
+    may."""
     present = [p for p in paths if os.path.lexists(os.path.join(ctx.top, p))]
     code, unchecked = code_changes(ctx.top, "HEAD", present)
     faults = {"code changed": code, "deleted": [p for p in paths if p not in present],
@@ -60,7 +61,7 @@ def _unchecked(ctx, paths, protected):
     refused = [f"{fault}: {', '.join(found)}" for fault, found in faults.items() if found]
     if refused:
         raise Halt("curate-failed", "; ".join(refused))
-    return unchecked
+    return [p for p in present if p in unchecked or p.endswith(DOCS)]
 
 
 def _read(ctx, paths):

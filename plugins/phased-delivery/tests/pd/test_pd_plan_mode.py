@@ -77,7 +77,7 @@ def test_rescore_counts_no_deleted_lines_or_new_names():
     [combined] = plan_parts([split], texts)
     assert combined["lines"] == "30-150" and edit["lines"] == "under 30"
     second = {**split["01.2"]["brief"], "kind": "internals+integration"}
-    assert score(plan_parts([{**split, "01.3": {"brief": second}}], texts), [], [])[:2] == ("quick", 5)
+    assert score(plan_parts([{**split, "01.3": {"brief": second}}], texts), [], [])[:2] == ("direct", 2)
     # a contract the user uses is an interface, but `user` and `disk` are no files of its reach
     def rescored(kind, name):
         provided = {"kind": kind, "name": name, "used_by": ["user", "disk", "run.sh"]}

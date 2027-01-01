@@ -391,12 +391,14 @@ def test_a_finished_phase_with_every_stage_done_is_only_reported(tmp_path):
 
 CALC = "# adds one\ndef up(x):\n    return x + 1\n"
 TOOL = "# runs it\necho one\n"
+GUIDE = "Check every assumption.\n"
 
 
 def curated(tmp_path, edits, *more):
     (tmp_path / "repo" / "src").mkdir(parents=True)
     (tmp_path / "repo" / "src/calc.py").write_text(CALC)
     (tmp_path / "repo" / "src/tool.sh").write_text(TOOL)
+    (tmp_path / "repo" / "src/guide.md").write_text(GUIDE)
     repo = make_repo(tmp_path, stages={})
     base = git(repo, "rev-parse", "HEAD").strip()
     report = {"result": "done", "reason": None, "files": [{"path": p, "change": "text"} for p in edits],
@@ -427,6 +429,16 @@ def test_a_curator_edit_that_changes_code_is_undone_and_halts_the_phase(tmp_path
     assert result.returncode == 10, result.stdout + result.stderr
     assert halt(repo) == ("curate-failed", None)
     assert (repo / "src/calc.py").read_text() == CALC
+    assert commits == []
+
+
+def test_a_curator_edit_that_drops_an_instruction_of_a_guide_is_undone_and_halts_the_phase(tmp_path):
+    reader = {"result": "code-changed", "reason": None, "process": None,
+              "checked": [{"path": "src/guide.md", "verdict": "code-changed", "why": "checks fewer assumptions"}]}
+    repo, result, commits = curated(tmp_path, {"src/guide.md": "Check the open assumptions.\n"}, {"structured": reader})
+    assert result.returncode == 10, result.stdout + result.stderr
+    assert halt(repo) == ("curate-failed", None)
+    assert (repo / "src/guide.md").read_text() == GUIDE
     assert commits == []
 
 
