@@ -27,6 +27,10 @@ before writing code, and build phased plans only with the
 implement-in-phases skill.
 ```
 
+To have the session's direct edits and commits refused in a project, create `.sandbox/block-session-edits` in it;
+delete the file to allow them again. This holds only where the agent cannot write to `.sandbox/`, as in a sandbox that
+mounts it read-only.
+
 ## Install
 
 The plugin can use Claude and Codex together. For that, install both CLIs and sign in to each (`claude auth login`,

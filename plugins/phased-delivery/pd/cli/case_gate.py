@@ -18,8 +18,11 @@ check   judges the change from the merge base of --base and --head (by default
 The others read a hook event as JSON on stdin and print their answer as JSON,
 or nothing when there is none:
 
-hook    PreToolUse for Bash: the denial of a git commit that check would
+hook    PreToolUse for Bash and the edit tools: the denial of a git commit that check would
         refuse, or a warning when there is no branch to compare it with.
+        Where .sandbox/block-session-edits is present, every commit is denied,
+        as are Edit, Write, NotebookEdit and apply_patch on a repository file
+        outside .ai-scratchpad/; an edit that cannot be judged is denied.
         Exit 0.
 prompt  UserPromptSubmit: records the start of the turn and prints nothing.
 edit    PostToolUse: the high findings in the files just changed.
@@ -40,6 +43,7 @@ from pd.effects.system import Git, Runner
 from pd.services.commit_preview import NOT_JUDGED, hook_decision
 from pd.services.direct_work import change_refusals, edit_answer, mark_prompt, stop_answer
 from pd.services.reminders import prompt_answer, start_answer
+from pd.services.session_edits import edit_decision
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -92,7 +96,8 @@ def cmd_hook(_: argparse.Namespace) -> int:
     except (ValueError, RecursionError) as error:
         print(f"case-gate.py: the hook event on stdin is unreadable, so nothing was checked: {error}", file=sys.stderr)
         return 0
-    answer = hook_decision(event, Git(event["cwd"], Runner()))
+    git = Git(event["cwd"], Runner())
+    answer = hook_decision(event, git) or edit_decision(event, git)
     if answer:
         print(json.dumps(answer))
     return 0

@@ -13,6 +13,7 @@ from typing import NamedTuple
 from pd.effects.shell import Command, Word, executable_index, parse_commands
 from pd.effects.system import Completed, Git, Runner
 from pd.services.direct_work import SETTING, NoTarget, change_refusals, target_commit
+from pd.services.session_edits import REFUSAL, blocked, denial
 
 DEADLINE = 90  # seconds the whole decision may take; the hook's own timeout must be longer
 NOT_JUDGED = "test cases not counted or findings not measured"
@@ -68,8 +69,8 @@ class _Asked(NamedTuple):
 
 
 def hook_decision(event: dict, git: Git) -> dict | None:
-    """The answer to a PreToolUse Bash event, git the repository at its cwd: the denial of a commit over the branch
-    allowance, with a high finding, or not countable or measurable, a warning for one with no branch to compare with,
+    """The answer to a PreToolUse Bash event, git the repository at its cwd: the denial of a commit where the user's switch
+    is on, over the branch allowance, with a high finding, or not countable or measurable, a warning for one with no branch to compare with,
     else None."""
     given = event.get("tool_input")
     text = given.get("command") if isinstance(given, dict) else None
@@ -88,12 +89,7 @@ def hook_decision(event: dict, git: Git) -> dict | None:
     except Exception as error:  # noqa: BLE001 -- an error that left the hook would let the commit run
         # a command that cannot be read is taken to commit when it says so
         lines = [f"{NOT_JUDGED}: {error}"] if found or "commit" in text else []
-    return _denial("\n".join(lines)) if lines else None
-
-
-def _denial(reason: str) -> dict:
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                   "permissionDecisionReason": reason}}
+    return denial("\n".join(lines)) if lines else None
 
 
 @contextmanager
@@ -196,6 +192,8 @@ def _refusals(commands: list[Command], git: Git) -> list[str]:
     if top is None:
         raise RuntimeError(f"{asked.folder} is in no git repository")
     repo = Git(top, runner)
+    if blocked(repo):
+        return [REFUSAL]
     staged = [*map(_asked, adds)]
     if any(Git(add.folder, runner).toplevel() != top for add in staged):
         raise _unclear("git add before the commit is for another repository")
