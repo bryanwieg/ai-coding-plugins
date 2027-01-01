@@ -126,7 +126,7 @@ def _after_prepare(state, last, run):
                                                                               "run": run})
     if last.get("models_stale"):
         return _halt("models-stale", last["models_stale"], "prepare")
-    light = state.settings["size"] == "light"  # its driver-made brief gets no brief review and no prepare reviser
+    light = state.settings["size"] == "light"
     if last.get("plan_check") and (light or not last["fresh"]):
         return _halt("revise-failed", last["plan_check"], "prepare")
     if last.get("plan_check"):
@@ -379,7 +379,6 @@ def _after_gate(state, last, run):
 
 
 def _accepted(state, sid, run):
-    """A light plan's accepted stage gets no stage review."""
     if state.settings["size"] == "light":
         return _after_stage_review(state, {"stage": sid, "verdict": "commit"}, run)
     return Action("stage-review", sid, {"op": "review", "run": run})

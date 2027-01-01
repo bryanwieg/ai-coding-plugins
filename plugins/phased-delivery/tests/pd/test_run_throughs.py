@@ -636,7 +636,6 @@ NO_TEST_WRITTEN = {"structured": {"tests": [], "covered": [], "skipped": [{"outc
 
 
 def light_repo(tmp_path, form):
-    """A repository whose plan folder holds the light plan the command writes from the form."""
     r = tmp_path / "repo"
     plan = r / PLAN_DIR
     plan.mkdir(parents=True)

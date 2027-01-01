@@ -146,7 +146,6 @@ def _by_field(errors, form):
 
 
 def _form_field(found, form):
-    """The form field, or build.json, that a plan-check error of the generated plan comes from."""
     field = found["where"].partition("/")[2]
     head = field.split("/")[0]
     if head in FORM_FIELDS:
