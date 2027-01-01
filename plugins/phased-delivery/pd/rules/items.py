@@ -14,7 +14,7 @@ import fnmatch
 import itertools
 
 from pd.rules.load import check_covers, needs, relied_on
-from pd.rules.pushback import KEEP_NAMES, KEEP_REASONS, held_evidence, routed
+from pd.rules.pushback import KEEP_NAMES, KEEP_REASONS, held_evidence, routed, worst_case
 from pd.rules.stage_checks import problem
 from pd.rules.tiers import build_step
 
@@ -37,15 +37,11 @@ def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) ->
 
 
 def _routed(rows, brief, dims):
-    """routed's {facts, held} with the model step and relied modules; an outline (no checks field) counts each relied-on
-    module uncovered, its checks an empty tuple: no check covers, yet the `no checks` flag (checks == []) is off.
-    No rows (no standard row offered) route at step 0, so only t and r items are listed."""
-    relied = relied_on(brief)
-    outline = brief.get("checks") is None
-    listed = {**brief, "checks": ()} if outline else brief
-    span = {**dims, "span": dims["span"] + len(relied)} if outline else dims
+    """routed's {facts, held} with the model step and relied modules, an outline at its worst case. No rows (no
+    standard row offered) route at step 0, so only t and r items are listed."""
+    listed, span = worst_case(brief, dims)
     step = build_step(rows, needs(span)) if rows else 0
-    return {**routed(listed, span, step), "step": step, "relied": relied}
+    return {**routed(listed, span, step), "step": step, "relied": relied_on(brief)}
 
 
 def _fact_file(key, got):

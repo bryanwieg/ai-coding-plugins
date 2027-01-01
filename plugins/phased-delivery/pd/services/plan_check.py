@@ -1,5 +1,4 @@
 import collections
-import fnmatch
 import itertools
 import json
 import os
@@ -8,14 +7,14 @@ from typing import NamedTuple
 
 from pd.data.files import load_json
 from pd.data.plan import is_outline, load_checked, outline_schema, read_plan_files, schema, stage_names
-from pd.data.records import stage_status
+from pd.data.records import by_driver, stage_status
 from pd.data.settings import PLAN_LIMITS, load_settings
 from pd.effects.system import Git, Runner
 from pd.measure import LIMITS
 from pd.render.plan import render_phase, render_plan_md
 from pd.rules.case_limit import phase_limit
 from pd.rules.citations import WHERE, norm
-from pd.rules.items import LETTERS, item_problems, older_items, stage_items
+from pd.rules.items import LETTERS, item_problems, matched_rules, older_items, stage_items
 from pd.rules.layers import layer_problems, outline_files, outline_phase_problems, plan_only_problems
 from pd.rules.plan import brief_items, flatten, is_curator_phase
 from pd.rules.plan_checks import plan_problems, plan_size_problems, write_limit_problems
@@ -24,7 +23,7 @@ from pd.rules.stage_checks import (CODEY, phase_problems, problem, quote_message
                                    spec_number_problems, stage_problems, standalone_problems, strings)
 from pd.rules.stage_shape import checks_none_problems
 from pd.rules.tiers import stage_tiers
-from pd.services.load import by_driver, dimensions
+from pd.services.load import dimensions
 from pd.services.models import MODELS_TABLE, load_available, offered_rows
 from pd.services.script_tests import script_tests
 from pd.services.sources import over_limit_problems, params_problems, relocated, unlisted_types
@@ -352,14 +351,9 @@ def _repo_problems(sid, s, ctx):
 
 def _unrun_rules(sid, s, rules):
     b = s["brief"]
-    paths = [f["path"] for f in b["files"] if f["action"] != "delete"]
     unrun = [r for r in rules if not any(r["tests"] in cmd for cmd in b["checks"])]
-    found = []
-    for r in unrun:
-        matched = [p for p in paths if fnmatch.fnmatch(p, r["files"])]
-        found += [problem(s["file"], sid, "checks", f"{p} matches check rule {r['files']}; a check must run "
-                                                    f"{r['tests']}") for p in matched]
-    return found
+    return [problem(s["file"], sid, "checks", f"{p} matches check rule {r['files']}; a check must run {r['tests']}")
+            for r, p in matched_rules(b, unrun)]
 
 
 def _unlisted_fixtures(sid, s, ctx):

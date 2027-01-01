@@ -56,6 +56,10 @@ def pinned_start(record: dict, stages) -> str | None:
     return record.get("start_commit") if any(s["record"].get("attempts") for s in stages) else None
 
 
+def by_driver(stage: dict) -> bool:
+    return stage.get("record", {}).get("brief_by") == "driver"
+
+
 def stage_status(stage: dict) -> str:
     """planned, in progress, done, or reopened when the brief's revision is above the committed build's."""
     rec = stage["record"]

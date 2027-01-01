@@ -14,7 +14,7 @@ from pd.render.assess import calls, planning_calls, record_sections, sheet
 from pd.render.planning import run_line
 from pd.rules.pushback import pick_name
 from pd.rules.stamps import seconds_of
-from pd.services.assess_load import load_lines
+from pd.services.assess_load import load_lines, repaired_findings
 from pd.services.models import MODELS_TABLE, offered_rows
 from pd.services.review_fix import NAMES, REVIEW_FILE
 from pd.services.run_plan import REVIEWS
@@ -70,7 +70,8 @@ def _recorded_phase(plan_dir, entry):
     reviews = {key: files.load_json(os.path.join(pdir, n)) for key, n in NAMES.items()
                if os.path.isfile(os.path.join(pdir, n))}
     return RecordedPhase(entry["phase"], entry["name"], entry["dir"], pj["record"], pj["brief"].get("notes", []),
-                         stages, reviews, _shelved(pdir))
+                         stages, reviews, _shelved(pdir),
+                         repaired_findings(os.path.join(plan_dir, "runs", entry["dir"]), stages))
 
 
 def _shelved(pdir):

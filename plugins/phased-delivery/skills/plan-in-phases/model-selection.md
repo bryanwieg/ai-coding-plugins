@@ -92,7 +92,8 @@ are different modules. The contracts are the names in
   the cited path without its last extension, counted once however many
   `relies_on` citations name it. A check covers a file when it names the
   path or a test file of the same module (`test_auth.py` and
-  `auth_test.go` both test `auth`).
+  `auth_test.go` both test `auth`). An outline has no checks yet: its needs
+  lines and candidates count every relied-on module, its Pick none.
 
 Example: `app/ratelimit` is created and its test counts as the same
 module; the `under 30` edit of `app/views/login.py` is not a module, nor

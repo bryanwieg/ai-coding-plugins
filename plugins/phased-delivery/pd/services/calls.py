@@ -21,12 +21,13 @@ from pd.rules.load import needs
 from pd.rules.split import choice_line, moved_line, run_tool
 from pd.rules.tiers import fits_phase_review, highest, pinned_row
 from pd.data.plan import call_schema
+from pd.data.records import by_driver
 from pd.render.call_report import report_text
 from pd.render.feed import feed_label
 from pd.render.inputs import prompt_inputs
 from pd.services.gate import RUNS
 from pd.services.inputs import call_inputs
-from pd.services.load import by_driver, dimensions
+from pd.services.load import dimensions
 from pd.services.models import prompt_tokens, stage_load
 from pd.services.split import choose_tool, pin_tool, tool_rows
 from pd.services.run_context import (REVISERS, Halt, claim, gated, guarded, last_line, mark_left, phase_number,

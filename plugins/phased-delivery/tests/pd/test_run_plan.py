@@ -328,48 +328,42 @@ def test_revise_after_a_review_that_ends_in_error_is_tried_again():
     assert again.args["run"]["tries"] == {"outline-review 01 draft": 1} and again.args["retry"]
 
 
-def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
-    """Its first try asks for a file at the items step: the driver lists it, and the next try drafts again."""
-    check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
-    write(repo, changed(layered, outlined))
-    # driver_briefs off: 01.2 is small, and the steps run out at its brief call
-    (repo / "plan" / "build.json").write_text(json.dumps(
-        {**BUILD, "check_rules": [{"files": "app/*.py", "tests": "tests/test_limit.py"}], "driver_briefs": False}))
-    git(repo, "add", ".")
-    git(repo, "commit", "-q", "-m", "plan")
-    draft = {k: v for k, v in PLANNED[P1 + "01.1.json"]["brief"].items() if k not in ("files", "item_answers")}
-
-    def answer(command):
-        return {"structured": {"item_answers": [{"id": "t1", "verdict": "in_checks", "reason": "r", "file": "",
-                                                 "command": command}]}}
-    drafted = {"structured": {"brief": {**draft, "load": LOAD}}}
-    steps = [drafted, request("edit"), drafted, answer(""), answer(check)]
-    args = [str(x) for x in (repo / "plan" / P1, "--repo", repo, "--table", TABLE, "--work", repo.parent / "work")]
-    with (mock.patch.dict(os.environ, {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}), contextlib.chdir(repo),
-          contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
-        run_phase.main(args)  # halts at 01.2's brief, the steps used up
-    assert [r["result"] for r in planning(repo)["runs"][:5]] == ["drafted", "files", "drafted", "failed", "accepted"]
-    assert "spec.md" in [f["path"] for f in json.loads((repo / "plan/plan.json").read_text())["phases"][0]["files"]]
-    stage = json.loads((repo / "plan" / P1 / "01.1.json").read_text())
-    assert "spec.md" in [f["path"] for f in stage["brief"]["files"]]
-    assert stage["brief"]["goal"] == draft["goal"] and stage["brief"]["item_answers"][0]["command"] == check
+def brief_draft():
+    return {k: v for k, v in PLANNED[P1 + "01.1.json"]["brief"].items() if k not in ("files", "item_answers")}
 
 
-def brief_run(repo, build):
+def check_answer(command):
+    return {"structured": {"item_answers": [{"id": "t1", "verdict": "in_checks", "reason": "r", "file": "",
+                                             "command": command}]}}
+
+
+def brief_run(repo, build, steps=None):
     """The fake claude holds 01.1's brief answers only: the steps run out at 01.2's brief call, when it makes one."""
     write(repo, changed(layered, outlined))
     (repo / "plan" / "build.json").write_text(json.dumps({**BUILD, **build}))
     git(repo, "add", ".")
     git(repo, "commit", "-q", "-m", "plan")
     check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
-    draft = {k: v for k, v in PLANNED[P1 + "01.1.json"]["brief"].items() if k not in ("files", "item_answers")}
-    answer = {"structured": {"item_answers": [{"id": "t1", "verdict": "in_checks", "reason": "r", "file": "",
-                                               "command": check}]}}
-    steps = [{"structured": {"brief": {**draft, "load": LOAD}}}, answer]
+    steps = steps or [{"structured": {"brief": {**brief_draft(), "load": LOAD}}}, check_answer(check)]
     args = [str(x) for x in (repo / "plan" / P1, "--repo", repo, "--table", TABLE, "--work", repo.parent / "work")]
     with (mock.patch.dict(os.environ, {**fake_env(repo, steps), "PYTHONPATH": str(PLUGIN)}), contextlib.chdir(repo),
           contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
         run_phase.main(args)
+
+
+def test_brief_retry_answering_its_items_alone_keeps_the_failed_brief(repo):
+    """Its first try asks for a file at the items step: the driver lists it, and the next try drafts again."""
+    check = PLANNED[P1 + "01.1.json"]["brief"]["checks"][0]
+    draft = brief_draft()
+    drafted = {"structured": {"brief": {**draft, "load": LOAD}}}
+    # driver_briefs off: 01.2 is small, and the steps run out at its brief call
+    brief_run(repo, {"check_rules": RULES, "driver_briefs": False},
+              [drafted, request("edit"), drafted, check_answer(""), check_answer(check)])
+    assert [r["result"] for r in planning(repo)["runs"][:5]] == ["drafted", "files", "drafted", "failed", "accepted"]
+    assert "spec.md" in [f["path"] for f in json.loads((repo / "plan/plan.json").read_text())["phases"][0]["files"]]
+    stage = json.loads((repo / "plan" / P1 / "01.1.json").read_text())
+    assert "spec.md" in [f["path"] for f in stage["brief"]["files"]]
+    assert stage["brief"]["goal"] == draft["goal"] and stage["brief"]["item_answers"][0]["command"] == check
 
 
 RULES = [{"files": "app/*.py", "tests": "tests/test_limit.py"}]

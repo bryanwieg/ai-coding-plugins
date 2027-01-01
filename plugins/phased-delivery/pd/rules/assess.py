@@ -19,7 +19,8 @@ def first_build(s: dict) -> dict | None:
 
 def clean(s: dict) -> bool:
     first = first_build(s)
-    return first is not None and first["result"] == "accepted" and not any(a["fix"] for a in _attempts(s))
+    reworked = any(a["fix"] or a.get("origin") == "stage-repair" for a in _attempts(s))
+    return first is not None and first["result"] == "accepted" and not reworked
 
 
 def headings_read(text: str, reads: list[tuple]) -> list[str]:

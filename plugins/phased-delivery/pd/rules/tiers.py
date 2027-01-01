@@ -1,5 +1,5 @@
 from pd.rules.load import NEEDS, needs
-from pd.rules.pushback import pick_name, routed
+from pd.rules.pushback import pick_name, routed, worst_case
 
 WEEK = 7 * 86400
 FAST_ROOM = 40  # the weekly percent left that the fast row needs at the week's start, falling to 0 at its end
@@ -15,7 +15,7 @@ def meets(row: dict, needs: dict) -> bool:
 
 
 def ladder(rows: list[dict]) -> list[int]:
-    return sorted({r["step"] for r in rows if not r["premium"]})
+    return sorted({r["step"] for r in _standard(rows)})
 
 
 def _standard(rows):
@@ -235,8 +235,10 @@ def _tiered(rows, s):
     picks = {tool: choose(offers, "build", level, STILL, False)[0] for tool, offers in rows.items()}
     brief_picks = {tool: choose(offers, "brief", level, STILL, False)[0] for tool, offers in rows.items()}
     # Equal needs route to step 0 on both tools or on neither, and only that decides the facts and candidates.
-    step = next(iter(picks.values()))["step"]
-    return {**s, "picks": picks, "brief_picks": brief_picks, "step": step, **routed(s["brief"], s["dims"], step)}
+    # The picks are estimates; the facts and candidates are those the brief call will list.
+    listed, dims = worst_case(s["brief"], s["dims"])
+    step = build_step(next(iter(rows.values())), needs(dims))
+    return {**s, "dims": dims, "picks": picks, "brief_picks": brief_picks, "step": step, **routed(listed, dims, step)}
 
 
 def week_left(resets_at: float, now: float) -> float:

@@ -7,7 +7,7 @@ import time
 
 from pd.data import files
 from pd.data.plan import STAGE_FILE, is_outline, is_test, load_checked, outline_schema, schema
-from pd.data.records import add_attempt, add_run, pin_revision, pinned_start, stage_status
+from pd.data.records import add_attempt, add_run, by_driver, pin_revision, pinned_start, stage_status
 from pd.effects.snapshots import working_tree
 from pd.measure.similar import similar_functions
 from pd.render import gate as render
@@ -19,7 +19,7 @@ from pd.rules.review import carried_findings, unruled
 from pd.rules.stage_checks import problem, revision_problems
 from pd.services.branch_cases import open_charges
 from pd.services.case_count import count_cases
-from pd.services.load import by_driver, dimensions
+from pd.services.load import dimensions
 from pd.services.plan_check import LAYERED, render_plan
 from pd.services.review_report import review_problems
 
