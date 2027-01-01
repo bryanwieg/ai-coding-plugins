@@ -13,17 +13,20 @@ LAYER = "brief-review"
 
 
 def review_briefs(ctx, action) -> dict:
-    """{findings}: those no prepare revise has had yet. The phase's briefs are reviewed once; a later call reads the
-    recorded review."""
+    """{findings, needs_prepare, deferred}. findings are those no prepare revise has had yet. The other two hold
+    {id, text, reason} rows of open items, reason None for an unanswered one. The phase's briefs are reviewed once; a
+    later call reads the recorded review."""
     from pd.services.plan_sessions import read_planning  # not at the top: plan_sessions imports run_phase
     phase = phase_number(ctx)
     runs = read_planning(ctx.plan_dir)["runs"]
     index = last_run(runs, LAYER, phase, True)
     if index < 0:
-        return {"findings": _review(ctx, phase)}
-    review = runs[index]
-    later = [x for x in phase_record(ctx).get("runs", []) if (x.get("started") or "") >= review["ended"]]
-    return {"findings": [] if prepared(later) else review["findings"]}
+        findings = _review(ctx, phase)
+    else:
+        review = runs[index]
+        later = [x for x in phase_record(ctx).get("runs", []) if (x.get("started") or "") >= review["ended"]]
+        findings = [] if prepared(later) else review["findings"]
+    return {"findings": findings, "needs_prepare": [], "deferred": []}
 
 
 def _review(ctx, phase):
@@ -33,7 +36,7 @@ def _review(ctx, phase):
         raise Halt("build-error", f"the {LAYER} call ended {res['result']}{why}; see {res['folder']}").at("prepare", None)
     from pd.services.plan_revise import amend_run  # not at the top: plan_revise imports run_phase
     findings = res["output"]["brief_findings"]
-    amend_run(ctx.plan_dir, {"findings": findings})
+    amend_run(ctx.plan_dir, {"findings": findings, "open_item_answers": []})
     return findings
 
 

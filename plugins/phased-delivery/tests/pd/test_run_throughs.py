@@ -96,7 +96,7 @@ def stage_review(*ids):
 
 
 REVIEW, STAGE_REVIEW = review_step(), stage_review("d1")
-BRIEF_REVIEW = {"structured": {"brief_findings": []}}
+BRIEF_REVIEW = {"structured": {"brief_findings": [], "open_item_answers": []}}
 HAPPY = [BRIEF_REVIEW, REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, BUILD_TWO, STAGE_REVIEW, REVIEW]
 
 
@@ -555,7 +555,7 @@ def test_a_suite_over_its_limit_on_the_writers_tests_leaves_them_uncommitted_and
 SETTLED = {"01-demo/phase.json": {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}}
 CLASH = {"type": "contradiction", "stages": ["01.1", "01.2"], "evidence": "one writes what two forbids",
          "recommendation": "let two allow it"}
-CLASHES = {"structured": {"brief_findings": [CLASH]}}
+CLASHES = {"structured": {"brief_findings": [CLASH], "open_item_answers": []}}
 CLASH_PROBLEM = ["- Problem: brief-review: phase 01",
                  "  - contradiction 01.1, 01.2: one writes what two forbids Recommendation: let two allow it"]
 
