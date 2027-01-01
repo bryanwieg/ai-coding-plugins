@@ -6,6 +6,7 @@ import signal
 from datetime import datetime
 from typing import NamedTuple
 
+from pd.effects.shell import executable_index, parse_commands
 from pd.effects.system import STOP_GRACE, Clock, Runner
 from pd.rules.watchdog import CallState, current, hung, stall_text, verdict, watch
 
@@ -17,6 +18,27 @@ CHECKED = re.compile(r"\[check-\S+-script\] (?:\$ (.*)|exit (\d+))")  # a check'
 def write(path: str, text: str) -> None:
     with open(path, "w") as f:
         f.write(text)
+
+
+def unrunnable(runner: Runner, top: str, checks: list[str]) -> list[str]:
+    """Why the gate's shell cannot start the first program of each check; a program given by its path may not be
+    built yet, and a check that sets PATH finds its own, so neither is judged."""
+    return list(filter(None, (_cannot_start(runner, top, check) for check in checks)))
+
+
+def _cannot_start(runner, top, check):
+    words = next((c.words for c in parse_commands(check, top)), [])
+    at = executable_index(words)
+    if at == len(words) or not words[at].known or any(w.text.startswith("PATH=") for w in words[:at]):
+        return None
+    program = words[at].text
+    if "/" in program:
+        return None
+    if runner.run(["sh", "-c", 'command -v "$1"', "sh", program], top).code:
+        return f"`{program}` is not found"
+    if [w.text for w in words[at + 1:at + 3]] == ["-m", "pytest"] and runner.run([program, "-c", "import pytest"], top).code:
+        return f"`{program}` has no pytest"
+    return None
 
 
 def short(text, n: int = 300) -> str:
