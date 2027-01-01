@@ -1,4 +1,6 @@
+import json
 import os
+from collections import Counter
 
 from pd.data.files import load_json
 from pd.render.inputs import slice_line
@@ -30,14 +32,34 @@ def review_briefs(ctx, action) -> dict:
 
 
 def _review(ctx, phase):
-    res = _call(ctx, {"layer": LAYER, "phase": phase, "inputs": _inputs(ctx, phase)})
+    items = _open_items(load_json(os.path.join(ctx.pdir, "phase.json"))["brief"])
+    res = _call(ctx, {"layer": LAYER, "phase": phase, "inputs": _inputs(ctx, phase, items)})
     if res["result"] != "accepted":
         why = rejected_paths(res["outside"], res["denied"])
         raise Halt("build-error", f"the {LAYER} call ended {res['result']}{why}; see {res['folder']}").at("prepare", None)
     from pd.services.plan_revise import amend_run  # not at the top: plan_revise imports run_phase
     findings = res["output"]["brief_findings"]
-    amend_run(ctx.plan_dir, {"findings": findings, "open_item_answers": []})
+    answers = _answered(items, res["output"]["open_item_answers"])
+    amend_run(ctx.plan_dir, {"findings": findings, "open_item_answers": answers})
     return findings
+
+
+def _open_items(brief):
+    assumed = [a["text"] for a in brief["assumptions"] if a["status"] == "open"]
+    noted = [n for n in brief["notes"] if "at build:" in n]
+    return [*_with_ids("A", assumed), *_with_ids("N", noted)]
+
+
+def _with_ids(letter, texts):
+    return [{"id": f"{letter}{n}", "text": text} for n, text in enumerate(texts, 1)]
+
+
+def _answered(items, rows):
+    """A row counts only when its id is listed and no other row has it."""
+    listed = {x["id"]: x["text"] for x in items}
+    counts = Counter(r["id"] for r in rows)
+    return [{"id": r["id"], "text": listed[r["id"]], "verdict": r["verdict"], "reason": r["reason"]}
+            for r in rows if r["id"] in listed and counts[r["id"]] == 1]
 
 
 def _call(ctx, ask):
@@ -51,8 +73,9 @@ def _call(ctx, ask):
     return res
 
 
-def _inputs(ctx, phase):
+def _inputs(ctx, phase, items):
     plan = load_json(os.path.join(ctx.plan_dir, "plan.json"))
     files = ", ".join(f"`{os.path.join(ctx.pdir, sid)}.json`" for sid in read_stages(ctx))
+    opened = [f"- Open items: {json.dumps(items)}"] if items else []
     return [f"- Layer: {LAYER}", f"- Phase: {phase}", f"- Plan folder: `{ctx.plan_dir}`", slice_line(plan, phase),
-            f"- Stage files: {files}", *conventions_line(ctx.top)]
+            f"- Stage files: {files}", *opened, *conventions_line(ctx.top)]
