@@ -18,9 +18,9 @@ from pd.rules.pushback import KEEP_NAMES, KEEP_REASONS, held_evidence, routed, w
 from pd.rules.stage_checks import problem
 from pd.rules.tiers import build_step
 
-LETTERS = {"kept": "k", "check": "t", "candidate": "c", "reader": "r"}
+LETTERS = {"kept": "k", "check": "t", "candidate": "c", "reader": "r", "proves": "p"}
 VERDICTS = {"kept": ("covered_by_check", "kept"), "check": ("in_checks",),
-            "candidate": ("fact dropped", "keep"), "reader": ("affected", "not_affected")}
+            "candidate": ("fact dropped", "keep"), "reader": ("affected", "not_affected"), "proves": ("covers", "narrower")}
 COMMANDED = {"covered_by_check", "in_checks"}  # the verdicts that name a checks command
 RELIES = "relies_on "
 # rule names the older plugin stored in items that the current one cannot produce, by item kind
@@ -33,7 +33,10 @@ def stage_items(rows: list[dict], brief: dict, dims: dict, rules: list[dict]) ->
     kept = [{"evidence": f"raises {f['need']}: {f['text']}", "rule": f["key"], "file": _fact_file(f["key"], got)}
             for f in got["facts"] if f["declared"]]
     held = [{"evidence": held_evidence(name, got["step"]), "rule": name, "file": ""} for name in got["held"]]
-    return (_numbered("kept", kept) + _numbered("check", _check_entries(brief, rules)) + _numbered("candidate", held))
+    proves = [{"evidence": f"{t['test']} proves: {t['proves']}", "rule": t["test"], "file": ""}
+              for t in brief.get("tests", []) if t["action"] == "writes"]
+    return (_numbered("kept", kept) + _numbered("check", _check_entries(brief, rules)) + _numbered("candidate", held)
+            + _numbered("proves", proves))
 
 
 def _routed(rows, brief, dims):
@@ -83,6 +86,8 @@ def _typed(item, answer, scope):
                                   f"{', '.join(allowed)}"))]
     if item["kind"] == "candidate" and answer["verdict"] == "keep" and answer["reason"] not in KEEP_REASONS:
         return [("item-verdict", f"item {item['id']}: keep takes reason {KEEP_NAMES}, not {answer['reason']!r}")]
+    if answer["verdict"] == "narrower":
+        return [("item-verdict", f"item {item['id']}: the behaviour checks less than {item['evidence']}; widen it")]
     return _command(item, answer, scope["checks"]) + _file(item, answer, scope["files"])
 
 

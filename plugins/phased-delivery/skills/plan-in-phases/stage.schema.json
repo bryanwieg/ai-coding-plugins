@@ -79,7 +79,7 @@
           "required": ["id", "verdict", "reason", "command", "file"],
           "properties": {"id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},
             "verdict": {"enum": ["covered_by_check", "kept", "in_checks", "pattern found", "fact dropped", "keep",
-                                 "affected", "not_affected"]},
+                                 "affected", "not_affected", "covers", "narrower"]},
             "reason": {"type": "string", "pattern": "\\S"}, "command": {"type": "string", "description": "Free text: the command that supports the verdict, for plan checks and reviewers"},
             "file": {"type": "string", "description": "Free text: the path of the file the answer concerns, for plan checks and reviewers"}}}},
         "session_only": {"type": "boolean"},
@@ -163,13 +163,13 @@
         "items": {"type": "array", "items": {"type": "object", "additionalProperties": false,
           "required": ["id", "kind", "evidence", "rule", "file"],
           "properties": {"id": {"type": "string", "pattern": "^[a-z]+[0-9]+$"},
-            "kind": {"enum": ["kept", "check", "candidate", "reader"]}, "evidence": {"type": "string", "description": "Free text: prose or a quote that raised the item, for the agent that answers it"},
+            "kind": {"enum": ["kept", "check", "candidate", "reader", "proves"]}, "evidence": {"type": "string", "description": "Free text: prose or a quote that raised the item, for the agent that answers it"},
             "rule": {"type": "string", "description": "Free text: the rule or fact that raised the item, for the agent that answers it"}, "file": {"type": "string", "description": "Free text: the path of the file the item concerns, for the agent that answers it"}, "phase": {"type": "string", "description": "Free text: the number of the phase the item concerns, for the driver"},
             "answer": {"type": "object", "additionalProperties": false,
               "required": ["verdict", "reason", "command", "file", "model", "effort"],
               "properties": {
                 "verdict": {"enum": ["covered_by_check", "kept", "in_checks", "pattern found", "fact dropped", "keep",
-                                     "affected", "not_affected"]},
+                                     "affected", "not_affected", "covers", "narrower"]},
                 "reason": {"type": "string", "pattern": "\\S"}, "command": {"type": "string", "description": "Free text: the command that supports the verdict, for reviewers"},
                 "file": {"type": "string", "description": "Free text: the path of the file the answer concerns, for reviewers"}, "model": {"type": "string", "description": "Free text: the name of the model that answered, for the statistics"}, "effort": {"type": "string", "description": "Free text: the effort of the call that answered, for the statistics"}}}}}}}}
   }

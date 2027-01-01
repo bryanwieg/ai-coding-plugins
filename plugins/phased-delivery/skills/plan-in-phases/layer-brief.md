@@ -83,7 +83,10 @@ output you have not seen yet.
    name: each `pattern`, `relies_on` and `retires` citation. For each unit
    the stage changes, find its references and read the call sites in files
    its `relies_on` does not already cite, at most 10 per unit.
-4. For `checks`, open the test file and find each test by name before you
+4. Search the test files for each output text, stored value and rule the stage
+   changes. A test whose expected value the change makes wrong belongs in the
+   stage's `files`: request it with `files_request` when it is not there.
+5. For `checks`, open the test file and find each test by name before you
    name it in a command.
 
 What each field takes from the research:
@@ -137,8 +140,11 @@ contract or structure change; stop and ask under Output.
   A stage whose kind includes `internals` and that creates or edits a load-carrying file of
   30 lines or more needs a check that runs code it changes. Documentation and comments-only
   changes carry no load. When no existing test covers the change, give a command that
-  calls the new code and fails on a wrong result. Reserve `[]` for other stages that
-  have no check.
+  calls the new code and fails on a wrong result. Build its input as an existing test
+  of the same module or a caller does, cited in `code_read`, so the code accepts it, and let it depend on
+  nothing of the machine: no sign-in, user setting or network. A check that words are
+  gone from a document also checks that each rule name the text must keep is there.
+  Reserve `[]` for other stages that have no check.
   A `tests` stage's checks run the tests its entries list that pass at that
   stage, and the phase's `integration` stage's checks run each test it lists
   in `unrun_tests` with reason `passes_after_integration`.
@@ -195,6 +201,9 @@ non-empty `reason`. The verdict follows the item's kind (the letter of its
   the code meets, or `fact dropped` carried out in
   `load`. Never answer `split`: the stage structure is fixed, so a stage that
   wants a split goes to a question. No free-text keep.
+- `p` (a test the stage writes, with what it proves): `covers` when the brief's
+  `behaviour` items make the test check everything that text says, else
+  `narrower`, which fails the gate: widen `behaviour` in `brief` and answer `covers`.
 
 `command` is empty unless the verdict is `covered_by_check` or `in_checks`,
 and `file` is empty. Answer an item once: an item

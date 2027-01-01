@@ -64,7 +64,9 @@ code fix.
   `internals` and that creates or edits a load-carrying file of 30 lines or more
   needs a check that runs code it changes. Documentation and comments-only changes
   carry no load. Other stages may use an empty list when reading is the only way
-  to confirm their `done_when` items.
+  to confirm their `done_when` items. Run each check you add or change against the
+  code as it is: it may fail only because the stage's change is missing. Any other
+  failure is a fault of the check; correct it.
 - `load`: check the six `load` fields
   ([outline-format.md](../../shared-guidance/outline-format.md), `load`) against
   the brief and the code when either changed, and rewrite those that no
@@ -82,7 +84,7 @@ verified with where it was checked. A wrong assumption is a problem to
 revise for, like any other.
 
 For a quick plan (`plan.json`'s `size` says so), check that the revision
-keeps it one phase of at most 3 stages and adds no contract that existing
+keeps it one phase of at most 5 stages and adds no contract that existing
 code, the user or disk uses; if not, escalate: the plan must become a full
 plan first.
 

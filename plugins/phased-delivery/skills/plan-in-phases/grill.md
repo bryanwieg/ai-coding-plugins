@@ -16,7 +16,11 @@ on what the user means, not on what the documents happen to say.
 - Push on the weak spots: vague requirements, unstated edge cases and
   failure behavior, what is out of scope, how success is judged, what
   existing behavior and data must keep working, and anything the code shows
-  differs from the design.
+  differs from the design. When the change alters a stored format, settle what
+  happens to the records already written in the old one.
+- When a decision rests on an outside tool's behavior that only its
+  documentation shows, try it before the user approves the decision if one
+  command or one model call can show it; otherwise say that it is untried.
 - Ask for the smallest version of the change: the one with the fewest new
   parts that still gives every outcome the user needs. Record what is left out.
 - Do not ask about what the planner decides (file layout, stage split,

@@ -74,3 +74,7 @@ def test_pattern_found_does_not_answer_a_candidate_item():
     found = item_problems("f", "01.1", [item], [answer], {"files": [], "checks": []})
     assert [x["kind"] for x in found] == ["item-verdict"]
     assert found[0]["msg"].endswith("is not one of fact dropped, keep")
+    test = {**item, "id": "p1", "kind": "proves", "rule": "tests/test_a.py::test_x"}
+    for verdict, kinds in (("covers", []), ("narrower", ["item-verdict"])):
+        found = item_problems("f", "01.1", [test], [{**answer, "id": "p1", "verdict": verdict}], {"files": [], "checks": []})
+        assert [x["kind"] for x in found] == kinds
