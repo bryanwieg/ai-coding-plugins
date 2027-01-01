@@ -601,16 +601,17 @@ def test_settled_and_deferred_items_build_without_prepare(tmp_path):
     drive(repo, [reviewed, *HAPPY[2:]])
     brief = read(repo, "phase.json")["brief"]
     assert call_labels(repo.parent / "work")[:2] == ["brief-review-01", "build-01.1"]
-    assert [a["status"] for a in brief["assumptions"]] == ["verified", "open"]
-    assert ["at build:" in n for n in brief["notes"]] == [False, True]
-    assert brief["notes"][1] == "at build: four"
+    assert {a["text"]: a["status"] for a in brief["assumptions"]} == {"one": "verified", "two": "open"}
+    assert brief["notes"] == ["settled: three (brief review: read)", "at build: four"]
 
 
 def test_a_changed_or_twice_answered_item_goes_to_prepare(tmp_path):
     repo = make_repo(tmp_path, more=open_items(["one"], ["at build: two"]))
     reviewed = answers(("A1", "change"), ("N1", "settled"), ("N1", "settled"))
-    built(drive(repo, [reviewed, REVISED_NOTHING, *HAPPY[2:]]))
+    drive(repo, [reviewed, REVISED_NOTHING, *HAPPY[2:]])
     work = repo.parent / "work"
-    told, = call_inputs(work, call_labels(work)[1])
+    assert call_labels(work)[:3] == ["brief-review-01", "prepare", "build-01.1"]
+    told, = call_inputs(work, "prepare")
+    problem = re.search(r"^- Problem: .*\n((?:  - .*\n?)*)", told, re.M)[1]
     assert read(repo, "phase.json")["brief"]["notes"] == ["at build: two"]
-    assert [line.split()[1] for line in told.splitlines() if line.startswith("  - ")] == ["A1", "N1"]
+    assert sorted(problem.splitlines()) == ["  - A1 one: change: read", "  - N1 at build: two: unanswered"]
