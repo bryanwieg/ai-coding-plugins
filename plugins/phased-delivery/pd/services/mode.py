@@ -9,7 +9,7 @@ MAX_OPENED = 5
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".plan"}
 MAX_BYTES = 1_000_000
 PHASE_MARK = "Implement with the implement-in-phases skill"
-DOC_NAMES = {"README", "CHANGELOG", "CONTRIBUTING", "HISTORY", "NEWS"}
+DOC_NAMES = {"README", "CHANGELOG", "CONTRIBUTING", "HISTORY", "NEWS", "CONVENTIONS", "AGENTS", "CLAUDE"}
 DOC_DIRS = {"docs", "doc"}
 
 

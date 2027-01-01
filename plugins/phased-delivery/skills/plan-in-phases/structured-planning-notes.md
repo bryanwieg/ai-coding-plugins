@@ -159,7 +159,7 @@ that reading:
   path to retire or switch over.
 - No trust boundary is added or changed.
 - Every assumption is verified now; none is open.
-- The work fits one phase of at most three stages.
+- The work fits one phase of at most five stages.
 
 If any item fails or cannot be shown, write a full plan. Being unable to list
 the users of something, or needing words like "probably" or "should be fine",
