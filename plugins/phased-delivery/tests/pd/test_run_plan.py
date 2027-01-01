@@ -138,6 +138,9 @@ def test_plan_json_size_follows_the_size_option(repo):
     assert sorted(p.name for p in docs.iterdir()) == ["phase.json", "phase.md"]
     size = written["size"]
     assert size == {"verdict": "quick", "evidence": ["a shared contract changes", "planned with --size quick"]}
+    keeping = {"01.1": {"brief": {"answers": [{"candidate": "top-step", "answer": "keep"}]}}}
+    act = next_plan_action(PlanState(work_only_draft, {"01": keeping}, {"runs": REVIEWED}, None, "quick", {}, 0.0))
+    assert act.kind == "outline-review"  # the one outline a quick run does review
     shutil.rmtree(docs)  # an older plan's docs phase that was never outlined has no folder
     result = plan(repo, [REVIEW] * 2)  # the rerun after a rescore: the reviews the quick run skipped
     assert result.returncode == 0, result.stderr
@@ -496,10 +499,3 @@ def test_third_plan_finding_of_a_phases_review_halts():
         return act.kind, act.args["layer"], act.args.get("reason"), "drop budgets.save" in act.args.get("detail", "")
     assert after(1) == ("revise", "plan", None, False)
     assert after(2) == ("halt", "outline-review", "outline-failed", True)
-
-
-def test_quick_run_reviews_an_outline_that_keeps_a_candidate():
-    stages = {"01.1": {"brief": {"answers": [{"candidate": "top-step", "answer": "keep"}]}}}
-    plan = {"phases": PLANNED["plan.json"]["phases"][:1]}
-    act = next_plan_action(PlanState(plan, {"01": stages}, {"runs": REVIEWED}, None, "quick", {}, 0.0))
-    assert act.kind == "outline-review"
