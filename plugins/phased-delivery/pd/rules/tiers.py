@@ -15,7 +15,7 @@ def meets(row: dict, needs: dict) -> bool:
 
 
 def ladder(rows: list[dict]) -> list[int]:
-    return sorted({r["step"] for r in rows if not r["premium"]})
+    return sorted({r["step"] for r in _standard(rows)})
 
 
 def _standard(rows):

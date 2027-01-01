@@ -2,9 +2,11 @@ from collections import Counter
 import itertools
 
 from pd.data.plan import RecordedPhase
+from pd.data.records import by_driver
 from pd.render.planning import driver_briefs_line, item_verdicts_line, planned_line, revise_lines, run_line
 from pd.render.report import calls_line, is_call
 from pd.render.stats import TITLE
+from pd.rules.pushback import pick_name
 from pd.rules.split import run_tool
 from pd.rules.stamps import seconds_of
 
@@ -34,7 +36,7 @@ def planning_calls(planning: dict | None, phases: list[RecordedPhase], picks: di
     built = [(sid, picks.get((run_tool(a), a["model"], a["effort"]), "unknown"), a)
              for sid, a in _first_builds(phases).items()]
     entries = itertools.chain.from_iterable(ph.stages.items() for ph in phases)
-    driven = {sid for sid, s in entries if s.get("record", {}).get("brief_by") == "driver"}
+    driven = {sid for sid, s in entries if by_driver(s)}
     layers = dict.fromkeys(x["layer"] for x in runs)
     return [*(f"- {run_line(x)}" for x in runs), *(f"- {line}" for line in revise_lines(runs)),
             *(_layer_line(layer, runs) for layer in layers),
@@ -127,10 +129,6 @@ def _span(total):
     return f"{total // 60}m {total % 60}s"
 
 
-def _who(x):
-    return f"{x['model']} {x['effort']}"
-
-
 def _plan_lines(plan, phases, planned):
     stages = list(itertools.chain.from_iterable(ph.stages.values() for ph in phases))
     lines = [f"- Description: {plan['description']}", f"- Size: {plan['size']['verdict']}",
@@ -215,7 +213,7 @@ def _failure_lines(phases):
         return []
     counts = Counter(a["result"] for _, a in tried)
     lines = ["Attempts by result: " + (", ".join(f"{r} {n}" for r, n in sorted(counts.items())) or "none")]
-    lines += [f"- {sid} revision {a['revision']} attempt {a['n']}{' fix' if a['fix'] else ''} ({_who(a)}): "
+    lines += [f"- {sid} revision {a['revision']} attempt {a['n']}{' fix' if a['fix'] else ''} ({pick_name(a)}): "
               f"{a['result']}: {a['why'] or 'unknown'}" for sid, a in tried if a["result"] != "accepted"]
     return lines + [f"- suite of phase {pid} at {s['when']} ({s['started']}): {end}" for pid, s, end in suites]
 
@@ -251,7 +249,7 @@ def _revision_lines(phases):
     lines, notes = [], 0
     for ph in phases:
         lines += [_revision_line(sid, s) for sid, s in ph.stages.items() if s["brief"]["revision"] > 1]
-        lines += [f"- {ph.id} {r['stage']} ({_who(r)}): {r['why'].removeprefix('Result: ') or 'unknown'}"
+        lines += [f"- {ph.id} {r['stage']} ({pick_name(r)}): {r['why'].removeprefix('Result: ') or 'unknown'}"
                   for r in ph.rec.get("runs", []) if r["stage"] in ("prepare", "revise")]
         notes += sum("at build:" in n for n in ph.notes)
     return lines + ([f"Build-time review notes: {notes}"] if notes else [])
@@ -296,7 +294,7 @@ def _finding_lines(phases):
 def _call_figures(x):
     tokens = "unknown" if x["tokens"] is None else f"{x['tokens']:.0f}"
     cost = "unknown" if x["cost"] is None else f"${x['cost']:.2f}"
-    return f"{_who(x)}, tokens {tokens}, cost {cost}, {_span(x['seconds'])}"
+    return f"{pick_name(x)}, tokens {tokens}, cost {cost}, {_span(x['seconds'])}"
 
 
 def _verdict_counts(v):
@@ -340,4 +338,4 @@ def _test_lines(phases):
 
 
 def _feedback_lines(phases):
-    return [f"- {where} {role} ({_who(x)}): {x['feedback']}" for role, where, x in calls(phases) if "feedback" in x]
+    return [f"- {where} {role} ({pick_name(x)}): {x['feedback']}" for role, where, x in calls(phases) if "feedback" in x]

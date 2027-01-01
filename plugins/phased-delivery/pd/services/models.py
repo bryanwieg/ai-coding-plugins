@@ -9,13 +9,15 @@ from typing import TYPE_CHECKING
 
 from pd.data.agents import AGENTS
 from pd.data.files import load_json, save_json
+from pd.data.records import by_driver
 from pd.effects import usage
 from pd.effects.system import Clock, Git
 from pd.render.feed import EFFORT_LETTERS, feed_label
 from pd.rules import routing as rules
 from pd.rules.load import needs
+from pd.rules.pushback import pick_name
 from pd.rules.tiers import PASS_NEEDS, choose, tier0_fast
-from pd.services.load import by_driver, dimensions
+from pd.services.load import dimensions
 
 if TYPE_CHECKING:
     from pd.services.tools import RunTools
@@ -275,7 +277,7 @@ def routed(pick: dict, why: str, asked: dict) -> dict:
     review_cap = rules.CAP_TOKENS["review"]
     cap_tokens = rules.build_cap(asked) if role == "build" else rules.CAP_TOKENS.get(role, review_cap)
     cap_usd = max(rules.MIN_CAP_USD, round(cap_tokens * pick["price_in"] / 1000000, 2))
-    return {"name": f"{pick['model']} {pick['effort']}", "tool": pick["tool"],
+    return {"name": pick_name(pick), "tool": pick["tool"],
             "model": pick["tool_model"], "effort": pick["effort"],
             "step": pick["step"], "premium": pick["premium"], "levels": pick["ratings"],
             "needs": PASS_NEEDS if role == "pass" else asked["needs"], "cap_tokens": cap_tokens,

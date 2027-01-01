@@ -44,10 +44,6 @@ def _kept(git, base, *args):
     return _KEPT[key]
 
 
-def by_driver(stage: dict) -> bool:
-    return stage.get("record", {}).get("brief_by") == "driver"
-
-
 def concerns(brief: dict, git: Git, base: str, by_driver: bool = False) -> list[str]:
     """The CONCERNS that hold for brief at base, in CONCERNS order: the brief's own, then untested when an edited
     non-test file has no test at base, or when a brief with loaded files has checks [] and the driver did not write it:

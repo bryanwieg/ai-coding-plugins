@@ -5,13 +5,14 @@ import re
 
 from pd.data.files import json_object, load_json
 from pd.data.plan import RecordedPhase
+from pd.data.records import by_driver
 from pd.effects.stream_reads import completed_uses, tool_reads
 from pd.effects.system import Git, Runner
 from pd.effects.usage import windows_of
 from pd.rules.assess import clean, first_build, headings_read, load_body, rates_learned
 from pd.rules.load import needs
 from pd.rules.routing import START_RATES, new_week, percent_per_usd
-from pd.services.load import by_driver, dimensions
+from pd.services.load import dimensions
 from pd.services.models import fable_path, is_premium, load_week, read_week, save_week
 
 FIRST_TURN = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")

@@ -4,6 +4,7 @@ import json
 import os
 
 from pd.data.plan import stage_names
+from pd.data.records import by_driver
 from pd.render.report import calls_line
 from pd.rules.plan_entries import is_check
 from pd.rules.spec_review import trimmed_items
@@ -72,7 +73,7 @@ def item_verdicts_line(stages: list[dict]) -> str:
 def driver_briefs_line(stages: list[dict]) -> str:
     """The Driver briefs line: the stage files whose brief the driver wrote, of those holding a full brief."""
     full = [s for s in stages if "goal" in s["brief"]]
-    driven = [s for s in full if s.get("record", {}).get("brief_by") == "driver"]
+    driven = [s for s in full if by_driver(s)]
     return f"Driver briefs: {len(driven)} of {len(full)}"
 
 
