@@ -737,7 +737,8 @@ Then the driver makes one review call, `review`, on the `phase-review` pick,
 with [phase-reviewer.md](phase-reviewer.md) and the phase's diff from
 `start_commit` (every stage and fix commit, `git diff --function-context`, so
 each change shows its whole function, or the ordinary diff when whole functions exceed the pack cap). Its inputs also hold the preexisting
-edits, the stages that have no check commands, the suite's result, the tests
+edits, the stages that have no check commands, the stages with no stage review
+(a light plan's stage), the suite's result, the tests
 the phase changed or removed, its new code files, the measured findings of the
 phase's files and the files not measured, the carried findings (each stage's
 `stage_review_findings`, with what was tried), the phase's decisions, its
