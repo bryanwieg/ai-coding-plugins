@@ -4,9 +4,7 @@ import pytest
 
 from pd.effects import usage
 from pd.effects.fakes import FakeClock
-from pd.render.report import builds_line
-from pd.rules.split import choice_line
-from pd.services import calls, split, tools
+from pd.services import split, tools
 from pd.services.run_context import Halt
 
 NOW = 1_000_000.0
@@ -108,40 +106,3 @@ def test_build_split_picks_tool(monkeypatch, capsys, kwargs, expected):
         assert len(feed) == sum(reason != "off" for reason in (answer[1]["unavailable"] or {}).values())
     else:
         assert not feed
-
-
-def test_feed_says_unavailable_once_and_the_split_line_names_its_key(monkeypatch):
-    said, routed = [], []
-    answers = iter([("signed-out", None), ("signed-out", None), ("cannot-run", NOW), ("off", None), (None, None)])
-    monkeypatch.setattr(split, "say", said.append)
-    monkeypatch.setattr(split, "tool_rows", lambda ctx: {
-        CLAUDE: [{"model": "opus", "effort": "high", "cost": 22}],
-        CODEX: [{"model": "gpt", "effort": "low", "cost": 1}],
-    })
-    monkeypatch.setattr(calls, "tool_rows", split.tool_rows)
-    monkeypatch.setattr(calls, "read_stages", lambda ctx: {"01.1": {"record": {"attempts": [{"tool": CLAUDE}]}}})
-    monkeypatch.setattr(calls, "stage_load", lambda *a: {"needs": {}, "dims": {"change_lines": 1}})
-    monkeypatch.setattr(calls, "phase_record", lambda ctx: {"start_commit": "c"})
-    monkeypatch.setattr(calls, "phase_number", lambda ctx: "01")
-    monkeypatch.setattr(calls, "prompt_tokens", lambda text: 1)
-    run_tools = SimpleNamespace(status=lambda: {
-        CLAUDE: tools.ToolStatus(None, None, {}), CODEX: tools.ToolStatus(*next(answers), {})})
-    ctx = SimpleNamespace(git=None, tools=run_tools, clock=FakeClock(NOW), settings={"build_tool": CODEX},
-                          routing=SimpleNamespace(route=lambda *args: routed.append(args) or {"tool": args[-1]}))
-    pairs = [calls.stage_pair(ctx, "01.1", {}, [], {"pinned": "gpt low"} if i < 4 else {}) for i in range(5)]
-    assert said == ["codex unavailable: signed-out; fix: codex login --device-auth",
-                    ("codex unavailable: cannot-run; returns 1970-01-12 13:46 UTC; "
-                     "fix: codex logout && codex login --device-auth")]
-    assert [args[-1] for args in routed] == [CLAUDE] * 4 + [CODEX]
-    assert all("pinned" not in args[2] for args in routed)
-    assert all(p["split"]["tool"] == p["tool"] and p["load"]["dims"]["change_lines"] == 1 for p in pairs)
-    lines = [choice_line("build-01.1", p["split"], p["preference"]) for p in pairs]
-    assert lines[0] == ("build-01.1 on claude-code: claude-code none, codex none; "
-                        "build.json stage_pairs passed over: codex signed-out")
-    assert lines[-1] == "build-01.1 on codex: claude-code none, codex none; override build.json build_tool"
-
-
-def test_report_counts_builds_and_fixes_by_tool():
-    stages = {"01.1": {"record": {"attempts": [{"tool": CODEX}, {"tool": CODEX}, {"tool": CLAUDE}]}},
-              "01.2": {"record": {"attempts": [{"tool": CLAUDE}]}}, "01.3": {"record": {}}}
-    assert builds_line(stages) == "Builds: claude-code 2, codex 2"

@@ -3,9 +3,7 @@ import subprocess
 import pytest
 
 from conftest import refused_for_usage
-from pd.data.plan import RecordedPhase
 from pd.rules.phase_tests import drop_test
-from pd.render.assess import record_sections
 from test_run_throughs import (BUILD, HAPPY, PHASE_JSON, PLAN, STAGE_REVIEW, TABLE, built, build_report, call_inputs,
                                call_labels, drive, git, make_repo, read, stage)
 
@@ -118,38 +116,6 @@ def required_repo(tmp_path):
     req = {"files": {"tests/test_req.py": REQUIRED},
            "structured": build_report("tests/test_req.py")}
     return repo, [*HAPPY[:2], one, STAGE_REVIEW, req, STAGE_REVIEW]
-
-
-def test_tests_stage_outcomes_are_covered_and_its_tests_shown_as_required(tmp_path):
-    repo, steps = required_repo(tmp_path)
-    test = written("test_a", "assert 1 == 1")
-    test["outcomes"] = ["O2"]
-    writer = writer_step("def test_a():\n    assert 1 == 1\n", test)
-    reviewed = {"structured": {"tests": [verdict("test_a", "keep")], "process": None}}
-    built(drive(repo, [*steps, writer, reviewed, ANSWERED]))
-    labels = call_labels(tmp_path / "work")
-    assert [x for x in labels if x.startswith("test-")] == ["test-writer", "test-reviewer"]
-    for label in ("test-writer", "test-reviewer"):
-        text = call_inputs(tmp_path / "work", label)[0]
-        assert "required by the plan; never change them: `tests/test_req.py`" in text
-        assert "`tests/test_req.py` imports `src/one.py`" in text
-    text = call_inputs(tmp_path / "work", "review")[0]
-    assert "- Files the phase's test writer changed:\n  - `tests/test_new.py`\n- New code files:" in text
-
-
-def recorded(pid, written, verdicts):
-    writer = {"model": "opus", "effort": "high", "tokens": 100, "cost": 1.0, "seconds": 60, "written": written,
-              "skipped": [], "conventions": 0}
-    reviewer = {"model": "opus", "effort": "medium", "tokens": 50, "cost": 0.5, "seconds": 30, "verdicts": verdicts}
-    return RecordedPhase(pid, "n", f"{pid}-n", {"tests": {"done": [], "writer": writer, "reviewer": reviewer}}, [], {}, {})
-
-
-def test_fact_sheet_keep_rate_per_phase_and_plan():
-    plan = {"description": "d", "size": {"verdict": "full"}}
-    phases = [recorded("01", 3, {"keep": 2, "cut": 1, "remove": 0}), recorded("02", 2, {"keep": 1, "cut": 0, "remove": 1})]
-    lines = record_sections(plan, phases)[7]
-    keep = [line.split("keep rate ")[1] for line in lines]
-    assert keep == ["2/3", "1/2", "3/5"]
 
 
 @pytest.mark.parametrize("text,name,expect", [

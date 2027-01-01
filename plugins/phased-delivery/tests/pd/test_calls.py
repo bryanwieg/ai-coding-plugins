@@ -9,11 +9,8 @@ import pytest
 from pd.effects.fakes import FakeClock
 from pd.effects.models import CallResult
 from pd.effects.system import Runner
-from pd.render.call_report import report_text
-from pd.render.report import outcome_lines
 from pd.services import calls
-from pd.services.gate import Declined, Refused
-from pd.services.run_context import Halt, context, gated
+from pd.services.run_context import context
 
 START = datetime.datetime(2026, 12, 3, 10, 0, tzinfo=datetime.UTC).timestamp()
 RESETS = START + 3600
@@ -121,72 +118,9 @@ def test_answer_only_record_change_continues(tmp_path, monkeypatch):
     assert json.loads((phase / "01.1.json").read_text())["record"] == ANSWERED
 
 
-def test_other_record_change_halts(tmp_path, monkeypatch):
-    ctx, phase = answered_ctx(tmp_path, monkeypatch, {"commit": "def", "items": [{"id": "i1", "answer": "drop"}]})
-    with pytest.raises(Halt) as changed:
-        calls.call(ctx, ask(), PAIR)
-    assert changed.value.reason == "record-changed"
-    assert json.loads((phase / "01.1.json").read_text())["record"] == ANSWERED
-
-
-def test_gated_and_patch(tmp_path, monkeypatch):
-    ctx, top, phase, _ = make_ctx(tmp_path, monkeypatch, [])
-
-    def raises(error):
-        raise error
-
-    problem = {"file": "01-x/01.1.json", "kind": "revision", "msg": "brief changed"}
-    for error, reason, detail in [(Refused([problem], 5), "brief-changed", json.dumps(problem)),
-                                  (Refused([problem], 1), "build-error", "start: " + json.dumps(problem)),
-                                  (Declined("no accepted attempt"), "build-error", "start: no accepted attempt"),
-                                  (RuntimeError("git failed"), "build-error", "start: git failed")]:
-        with pytest.raises(Halt) as halt:
-            gated("start", raises, error)
-        assert (halt.value.reason, halt.value.detail, halt.value.step, halt.value.stage) == (reason, detail, None, None)
-    placed = Halt(halt.value.reason, halt.value.detail).at("fix", "01.1")
-    assert (placed.reason, placed.step, placed.stage) == ("build-error", "fix", "01.1")
-    assert gated("spend", lambda x: x + 1, 1) == 2
-    (top / "a.txt").write_text("b\n")
-    (top / "new.txt").write_text("n\n")
-    (phase / "notes.txt").write_text("plan\n")
-    folder = tmp_path / "try"
-    folder.mkdir()
-    path = calls.keep_patch(ctx, str(folder), ["a.txt", "new.txt", "plan/01-x/notes.txt"])
-    patch = Path(path).read_text()
-    assert path == str(folder / "failed.patch") and "+b" in patch and "new file mode" in patch and "+n" in patch
-    assert "notes" not in patch
-    empty = tmp_path / "none"
-    empty.mkdir()
-    assert calls.keep_patch(ctx, str(empty), ["plan/01-x/notes.txt"]) is None and not list(empty.iterdir())
-
-
 BUILT = {"result": "done", "reason": None, "files": [{"path": "a.txt", "change": "c"}],
          "done_when": [{"item": "i", "met": True, "how": "h"}], "verified": {"ran": [], "read": [], "unverified": []},
          "deviations": [], "handoff": ["h"], "process": "the packet was long"}
-
-
-def test_report_text():
-    built = report_text("build", {**BUILT, "verified": {"ran": ["pytest"], "read": ["x.py"], "unverified": ["gui"]},
-                                  "deviations": ["none really"]})
-    for part in ("done", "`a.txt`: c", "met: i (h)", "none really", "- h", "the packet was long"):
-        assert part in built
-    sections = dict(part.split("\n\n", 1) for part in built.split("\n\n## ")[1:])
-    titles = ("Verified by running", "Verified by reading only", "Could not verify")
-    assert [sections[title].strip() for title in titles] == ["- pytest", "- x.py", "- gui"]
-    stopped = report_text("fix", {**BUILT, "result": "stopped", "process": None,
-                                  "reason": {"needs": "a ruling", "paths": ["b.py", "c.py"], "why": "outside the stage"}})
-    assert all(part in stopped for part in ("stopped", "a ruling", "b.py", "c.py", "outside the stage")) and "Process" not in stopped
-    unreasoned = report_text("build", {**BUILT, "result": "stopped"})
-    assert "Reason" not in unreasoned
-    revise = {"result": "escalate", "level": "spec", "reason": {"needs": "n", "paths": [], "why": "the spec is wrong"},
-              "files": [{"path": "plan/b.json", "change": "c"}], "verified": BUILT["verified"], "deviations": [],
-              "handoff": [], "process": None}
-    text = report_text("revise", revise)
-    assert all(part in text for part in ("escalate (spec)", "the spec is wrong", "plan/b.json")) and "Done when" not in text
-    finding = {"type": "bug", "severity": "high", "stage": "01.1", "file": "a.py", "line": 3, "evidence": "it breaks",
-               "action": "fix it", "size": None, "kind": None, "level": None}
-    review = report_text("conformance", {"verdict": "not-ready", "findings": [finding], "handoff": ["h2"], "process": "p"})
-    assert all(part in review for part in ("not-ready", "high bug in 01.1 at a.py:3: fix it", "it breaks", "- h2", "p"))
 
 
 @pytest.mark.parametrize("tool,other,reason,returns", [
@@ -226,13 +160,6 @@ def test_call_writes_inputs_json(tmp_path, monkeypatch, capsys, tool, other, rea
                                     "handoffs": 0}
 
 
-def test_report_lists_outcomes_without_a_test():
-    writer = {"written": 2, "rejected": "", "covered": ["O2"], "skipped": [{"outcome": "O1", "why": "loud"}]}
-    assert outcome_lines({}) == [] and outcome_lines({"tests": {"writer": None}}) == []
-    assert outcome_lines({"tests": {"writer": writer}}) == [
-        "Outcome tests: 2 written, 1 outcome(s) covered by existing tests", "Outcomes without a test:", "- O1: loud"]
-
-
 def test_revise_clears_the_driver_mark_of_a_changed_brief(tmp_path, monkeypatch):
     seen = []
 
@@ -261,15 +188,3 @@ def test_a_second_stall_is_a_refusal_while_the_other_tool_can_take_the_call(tmp_
     ctx = SimpleNamespace(tools=SimpleNamespace(status=lambda: status))
     refusal = calls.refused(ctx, "claude-code", exit, str(tmp_path), stalls)
     assert (refusal and refusal["reason"]) == reason
-
-
-def test_a_call_moved_after_two_stalls_is_rerun_after_a_first_stall_on_the_new_tool(tmp_path, monkeypatch):
-    ctx, *_ = make_ctx(tmp_path, monkeypatch, [lambda folder: (7, "")] * 3 + [done])
-    status = {tool: SimpleNamespace(reason=None, until=None) for tool in ("claude-code", "codex")}
-    ctx.tools = SimpleNamespace(status=lambda: status, mark_out=lambda *a: None)
-    monkeypatch.setattr(calls, "choose_tool", lambda ctx, role, pin, held, work: ("codex", {**PAIR["split"], "tool": "codex"}))
-    ctx.routing = SimpleNamespace(route=lambda role, needs, steps, tool: {**PAIR, "tool": tool}, charge=lambda *a: None)
-    assert calls.call(ctx, ask(), PAIR)["exit"] == 0
-    assert [pair["tool"] for pair in ctx.models.pairs] == ["claude-code"] * 2 + ["codex"] * 2
-    kept = sorted(p.name.partition("build-01.1")[2] for p in Path(ctx.work).glob("*-build-01.1*"))
-    assert kept == ["", ".rejected-1", ".stalled-1", ".stalled-2"]

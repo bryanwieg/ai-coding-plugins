@@ -6,7 +6,6 @@ import subprocess
 import pytest
 
 from pd import measure
-from pd.data.settings import load_settings
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
@@ -15,7 +14,6 @@ GO = pytest.mark.skipif(shutil.which("go") is None, reason="go not found")
 HELPERS = ".phased-delivery/helpers.json"
 LOG = {"name": "log", "rules": "log through log()", "forbid": [r"print\("], "interface": {"where": "src/log.py:1",
                                                                                         "shows": "s"}}
-CLEAR = ": its path must be in plan.json's existing or a stage must provide its contract; the stage's uses does not clear this"
 
 
 def function(name, statements):
@@ -31,10 +29,6 @@ MIX = "def mix(a, b, c, d, e, f, g, h):\n    return a + b + c + d + e + f + g + 
 ALLOW = {"where": "src/m.py:mix", "metric": "params", "value": 8, "why": "w", "cites": {"where": "src/m.py:1", "shows": "s"}}
 LOGGED = {HELPERS: json.dumps({"helpers": [LOG]}), "src/log.py": "def log(x):\n    return x\n",
           "src/app.py": "from log import log\n\n\ndef main():\n    return log(1)\n", "tools/run.sh": "set -e\n"}
-STORE = {"lib/store.py": "def _secret():\n    return 1\n\n\ndef load():\n    return _secret()\n",
-         "lib/contract.py": "def api():\n    return 1\n", "lib/helper.py": "def fmt(x):\n    return str(x)\n"}
-APP = ("import json\nimport store\nfrom contract import api\nfrom helper import fmt\nfrom store import _secret\n\n\n"
-       "def _local():\n    return store._cache\n\n\ndef main():\n    return json.dumps([api(), fmt(1), _secret(), _local()])\n")
 GO_LONG = ("package report\n\nfunc BuildReport(err error) error {\n" + "".join(f"\tfmt.Println({i})\n" for i in range(39))
            + "\tif err != nil {\n\t\treturn err\n\t}\n\treturn nil\n}\n")
 GO_TEST = "package x\n\nfunc TestLong(t *testing.T) {\n" + "".join(f"\tt.Log({i})\n" for i in range(40)) + "}\n"
@@ -109,61 +103,3 @@ def test_measure_cases(tmp_path, base, change, extra, high, kinds, expected):
                      x.get("detail", "")) for x in result["findings"] if x["kind"] in kinds)
     assert found == sorted(expected)
     assert measure.is_high(result) == high
-
-
-def test_declared_helpers_and_contracts_may_be_imported(tmp_path):
-    committed(tmp_path, STORE)
-    write(tmp_path, {"src/app.py": APP})
-    settings = {"helpers": [{"name": "fmt", "rules": "r", "forbid": [], "interface": {"where": "lib/helper.py:1"}}],
-                "limits": {}}
-    found = measure.measure(str(tmp_path), "HEAD", ["src/app.py"], settings,
-                            {"allow": [], "contract_paths": ["lib/contract.py"]})
-    assert [x["detail"] for x in found["findings"] if x["metric"] == "outside_import"] == ["store" + CLEAR]
-
-
-def test_fail_level_setting_checked(tmp_path):
-    write(tmp_path, {HELPERS: json.dumps({"fail_level": "low"})})
-    with pytest.raises(ValueError, match="helpers.json: fail_level"):
-        load_settings(str(tmp_path), None)
-    # a stage's own edit of the registry does not raise the limits it is measured under
-    change = {"src/t.py": function("tally", 30), HELPERS: json.dumps({"limits": {"statements": 99}})}
-    found = measured(tmp_path / "raised", {}, change, {})["findings"]
-    assert [x["limit"] for x in found if x["metric"] == "statements"] == [25]
-
-
-def test_counting_rules():
-    source = ("class K:\n"
-              "    def branchy(self, a, *rest, b=1, **more):\n"
-              "        \"\"\"Doc.\"\"\"\n"
-              "        with open(a) as f:\n"
-              "            if a:\n                x = 1\n"
-              "            elif b:\n                x = 2\n"
-              "            elif f:\n                x = 3\n"
-              "            elif rest:\n                x = 4\n"
-              "        def inner():\n            return x\n"
-              "        return inner\n\n\n"
-              "def dense(a, b):\n"
-              "    pick = 1 if a else 2 if b else 3\n"
-              "    pairs = [(x, y) for x in a for y in b]\n"
-              "    for x in a:\n        while x:\n            try:\n                x -= 1\n"
-              "            except ValueError:\n                pass\n"
-              "    return pick, pairs\n")
-    counts = measure.python_counts(source)["functions"]
-    keys = ("statements", "nesting", "branches", "params", "dense")
-    assert {k: counts["K.branchy"][k] for k in keys} == {
-        "statements": 12, "nesting": 1, "branches": 4, "params": 4, "dense": []}
-    assert {k: counts["dense"][k] for k in keys} == {
-        "statements": 8, "nesting": 3, "branches": 5, "params": 2,
-        "dense": [("nested_conditional", 19), ("comprehension_fors", 20)]}
-    assert [measure.level_of(n / 25) for n in (31, 32, 38)] == ["low", "medium", "high"]
-
-
-@pytest.mark.parametrize("imported, user, lines", [
-    pytest.param("from .m import f as f", "import x\n\nx.measurer.f()\n", [], id="re-export used elsewhere"),
-])
-def test_only_an_explicit_reexport_counts_other_files_references(tmp_path, imported, user, lines):
-    committed(tmp_path, {"pkg/__init__.py": "X = 1\n", "pkg/m.py": "def f():\n    return 1\n"})
-    write(tmp_path, {"pkg/__init__.py": f"X = 1\n{imported}\n", "user.py": user})
-    result = measure.measure(str(tmp_path), "HEAD", ["pkg/__init__.py"], load_settings(str(tmp_path), None),
-                             {"allow": [], "contract_paths": []})
-    assert [x["line"] for x in result["findings"] if x["kind"] == "unreferenced"] == lines

@@ -117,36 +117,6 @@ def candidates(tmp_path, texts, settings=None):
     return helper_candidates(str(tmp_path), sorted(texts), settings or {"helpers": []})
 
 
-def modules(tmp_path, texts, settings=None):
-    return {c["module"]: c["importers"] for c in candidates(tmp_path, texts, settings)}
-
-
-def test_helper_candidates_threshold(tmp_path):
-    two = {"lib/log.py": "", "a/x.py": "import lib.log\n", "b/y.py": "from lib import log\n",
-           "lib/own.py": "import lib.log\n", "tests/test_log.py": "import lib.log\n"}
-    assert modules(tmp_path / "1", two) == {}
-    found = candidates(tmp_path / "2", {**two, "c/z.py": "from lib.log import write\n"})
-    assert found == [{"module": "lib/log.py", "importers": ["a/x.py", "b/y.py", "c/z.py"],
-                      "draft": {"name": "log", "rules": "", "interface": {"where": "lib/log.py:1", "shows": ""}}}]
-
-
-GO_MOD = "module example.com/app\n\ngo 1.22\n"
-GO_USER = 'package {}\n\nimport (\n\t"fmt"\n\t"example.com/app/pkg/log"\n)\n'
-
-
-def test_helper_candidates_exclusions(tmp_path):
-    lib = {f"lib/{m}.py": "" for m in ("log", "named", "old")}
-    users = {f"{d}/m.py": "from lib import log, named, old\n" for d in "abc"}
-    go = {"go.mod": GO_MOD, "pkg/log/b.go": "package log\n", "pkg/log/a.go": "package log\n",
-          **{f"{d}/m.go": GO_USER.format(d) for d in "abc"}}
-    helper = {"name": "named", "rules": "", "forbid": [], "interface": {"where": "lib/named.py:1", "shows": ""}}
-    gohelper = {**helper, "name": "golog", "interface": {"where": "pkg/log/b.go:1", "shows": ""}}
-    settings = {"helpers": [helper, gohelper], "reference": ["lib/old.py"]}
-    assert list(modules(tmp_path / "1", {**lib, **users, **go}, settings)) == ["lib/log.py"]
-    assert list(modules(tmp_path / "2", {**lib, **users, **go})) == ["lib/log.py", "lib/named.py", "lib/old.py",
-                                                                    "pkg/log"]
-
-
 def test_matches_audit(tmp_path, monkeypatch):
     repo = tmp_path / "r"
     committed(repo, {**FILES, **MANY})

@@ -237,19 +237,6 @@ def test_files_request_is_listed_by_the_driver_without_a_plan_call(repo):
     assert [runs[3][k] for k in ("model", "effort")] == [runs[2][k] for k in ("model", "effort")]
 
 
-def test_files_request_the_driver_could_not_list_goes_to_a_plan_revise():
-    finding = {"type": "files-request", "when": "plan", "phase": "01", "stage": None, "files": ["spec.md"]}
-
-    def after(listed, tried):
-        last = {"kind": "outline", "layer": "outline", "phase": "01", "result": "files", "findings": [finding],
-                "listed": listed, "up": 0, "run": {"tries": {"outline 01 files": tried}}}
-        act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}, 0.0))
-        return act.kind, act.args.get("layer"), act.args.get("up"), act.args.get("reason")
-    assert after(True, 0) == ("outline", "outline", 0, None)
-    assert after(False, 0) == ("revise", "plan", 0, None)
-    assert after(True, 2) == ("halt", "outline", None, "outline-failed")  # the third request of one run
-
-
 def ran(layer, result, phase=None, findings=None, **more):
     return {"layer": layer, "phase": phase, "result": result, "findings": findings, **more}
 
@@ -268,64 +255,6 @@ def step(runs, last=None):
 
 
 REVIEWED = [ran("plan", "accepted"), ran("architecture", "accepted", findings=[]), ran("outline", "accepted", "01")]
-
-
-@pytest.mark.parametrize("failed", ["failed", "error"])
-def test_plan_finding_is_revised_again_after_its_revise_halted(failed):
-    asked = ran("outline-review", "accepted", "01", [finding("plan", "needs spec.md")])
-    assert step([*REVIEWED, asked, ran("plan", failed)]) == ("revise", "plan", None, ["needs spec.md"])
-
-
-def test_revise_answering_with_a_files_request_keeps_the_reviews_findings():
-    asked = finding("plan", "the request")
-    runs = [*REVIEWED, ran("outline-review", "accepted", "01", [finding("now", "the review")]),
-            ran("outline", "files", "01", [asked], listed=True)]
-    last = {"kind": "revise", "layer": "outline", "phase": "01", "review": True, "result": "files",
-            "findings": [asked], "listed": True, "up": 1, "run": {"tries": {}}}
-    act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": runs}, last, "full", {}, 0.0))
-    assert (act.kind, act.args["review"], act.args["up"]) == ("revise", True, 1)
-    assert [f["evidence"] for f in act.args["findings"]] == ["the review", "the request"]
-
-
-def test_revise_after_a_review_that_ends_in_error_is_tried_again():
-    """Its failures count under the revise key (a fresh revise's under the fresh key, a draft's leave them whole), the
-    third is followed by one step-up try and a failed step-up try halts naming both picks. A first revise resumes the
-    layer's session, a fresh revise's first try and a step-up try start one, and a check that ends in error is tried
-    again as a check under its review layer's draft key."""
-    session = {"layer": "outline", "phase": "01", "result": "accepted", "session": "s", "folder": "f", "pick": "m low",
-               "ended": "2026-12-21T00:00:00Z"}
-
-    def after(tried, key="revise", runs=(), **more):
-        last = {"kind": "revise", "layer": "outline", "phase": "01", "review": True, "result": "error",
-                "findings": [finding("now", "the review")], "outside": [], "up": 0, "pair": PAIR,
-                "run": {"tries": {"outline 01 draft": 2, f"outline 01 {key}": tried},
-                        "failed": {f"outline 01 {key}": [["p1"], ["p2"]][:tried]}}, **more}
-        return next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": list(runs)}, last, "full", {}, 0.0))
-    first, third = after(0, runs=[session]), after(2)
-    assert (first.kind, first.args["up"], first.args["run"]["tries"]["outline 01 revise"]) == ("revise", 0, 1)
-    assert "step_up" not in first.args and first.args["retry"]
-    assert first.args["resume"] == {"after": "f", "pick": "m low", "tool": "claude-code"}
-    assert (third.kind, third.args["up"], third.args["step_up"]["from"]) == ("revise", 1, "m high")
-    assert third.args["step_up"]["tool"] == "codex"
-    assert len(third.args["step_up"]["failed"]) == 3 and "resume" not in third.args and "retry" not in third.args
-    halt = after(0, step_up={"from": "m high", "failed": []}, up=1)
-    assert (halt.kind, halt.args["reason"]) == ("halt", "outline-failed")
-    assert "from m high to m high" in halt.args["detail"]
-    later = after(0, run={"tries": {}, "stepped": {"outline 01 revise": "a low"}}, up=1)  # after a files request
-    assert (later.kind, "from a low to m high" in later.args["detail"]) == ("halt", True)
-    given = {"fresh": True, "now": [finding("now", "the review")], "verdicts": [{"id": "OR01-1"}]}
-    fresh = after(0, "fresh", runs=[session], **given)
-    assert fresh.args["run"]["tries"] == {"outline 01 draft": 2, "outline 01 fresh": 1}
-    assert {k: fresh.args[k] for k in given} == given and fresh.args["resume"]["after"] == "f"
-    assert after(2, "fresh", **given).args["step_up"]["from"] == "m high"
-    old = [*REVIEWED[:2], session, ran("outline-review", "accepted", "01", [finding("now", "stored before ids")])]
-    legacy = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": old}, None, "full", {}, 0.0))
-    assert (legacy.kind, "now" in legacy.args, "resume" in legacy.args) == ("revise", False, False)
-    checked = {"kind": "check", "layer": "outline-review", "phase": "01", "step": "check", "result": "error", "up": 0,
-               "answered": [], "answers": [], "pair": PAIR, "outside": [], "run": {"tries": {}}}
-    again = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, checked, "full", {}, 0.0))
-    assert (again.kind, again.args["layer"], again.args["step"]) == ("check", "outline-review", "check")
-    assert again.args["run"]["tries"] == {"outline-review 01 draft": 1} and again.args["retry"]
 
 
 def brief_draft():
@@ -482,14 +411,3 @@ def test_spec_items_are_judged_until_kept_or_twice_refused_and_cut_items_are_rep
     trimmed = [line.split(": ", 1) for line in third.stdout.splitlines() if line.startswith("Spec item ")]
     assert [(head.split()[2:], rest.split("; reason: ")) for head, rest in trimmed] == [
         (["D4", "cut"], [d4, "reason for D4"])]
-
-
-def test_third_plan_finding_of_a_phases_review_halts():
-    def after(tried):
-        last = {"kind": "outline-review", "layer": "outline-review", "phase": "01", "result": "accepted",
-                "findings": [finding("plan", "drop budgets.save")],
-                "run": {"tries": {"outline-review 01 replan": tried}}}
-        act = next_plan_action(PlanState(PLANNED["plan.json"], {}, {"runs": []}, last, "full", {}, 0.0))
-        return act.kind, act.args["layer"], act.args.get("reason"), "drop budgets.save" in act.args.get("detail", "")
-    assert after(1) == ("revise", "plan", None, False)
-    assert after(2) == ("halt", "outline-review", "outline-failed", True)

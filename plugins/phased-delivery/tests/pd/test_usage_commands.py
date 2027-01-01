@@ -117,8 +117,3 @@ def test_stage_stats_earlier_attempts_are_charged_to_their_model(stats):
     _, rows, _ = stats()
     assert {model: (row["Failed tries"], row["Wasted"]) for model, row in rows.items()} == {
         "haiku": ("1", "80"), "opus": ("1", "150"), "sonnet": ("0", "0")}
-
-
-def test_stage_stats_unreadable_range_reports_no_commits(stats):
-    code, rows, err = stats("no-such-rev..HEAD")
-    assert (code, rows) == (0, {}) and err

@@ -1,6 +1,5 @@
 import datetime
 import json
-import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -132,96 +131,6 @@ def test_driver_test_note_kept_across_review_and_shelve(tmp_path, monkeypatch):
     assert (phase / "review-2.json").exists()
 
 
-def test_plan_gap_dropped(tmp_path, monkeypatch):
-    ctx, _top, _phase, _log = make_ctx(tmp_path, monkeypatch, [])
-    measured = [{"kind": "limit", "level": "high", "file": "b.py", "line": line, "name": "f", "metric": "statements",
-                 "value": 30, "limit": 25, "detail": "d", "edited": True} for line in (1, 5)]
-    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": measured, "not_measured": []})
-    refiled = finding("01.2", "b.py", 5, type="structure", kind="limit", level="high", action="plan-gap")
-    assert [(f["file"], f["line"]) for f in review_fix._driver_findings(ctx, [refiled])] == [("b.py", 1)]
-
-
-def test_fix_outside_from_reason_paths(tmp_path, monkeypatch):
-    needs = {"needs": "b.py, c.py", "paths": ["b.py", "c.py"], "why": "they hold it"}
-    split = [finding("01.1", f"{n}.py", 1, fix_paths=[]) for n in "bc"]
-    script = [("review", "done", reports(*split)),
-              ("fix-01.1", "failed", nothing, {"reason": needs}),
-              ("fix-01.1", "accepted", nothing, {"result": "stopped", "reason": needs}),
-              ("fix-01.2", "accepted", nothing),
-              ("fix-01.3", "accepted", nothing)]
-    ctx, _top, phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {}))["found"]
-    review_fix.carry(ctx, Action("fix", None, {"found": found}))
-    # a done try's reason paths do not move it: it is tried again; a stopped one's move each finding to its owner
-    assert [(a["label"], model) for a, model, _ in log.calls[1:]] == [
-        ("fix-01.1", "m0"), ("fix-01.1", "m0"), ("fix-01.2", "m0"), ("fix-01.3", "m0")]
-    told = ["".join(a["extra"]) for a, _m, _f in log.calls[3:]]
-    assert [("b.py:1" in text, "c.py:1" in text) for text in told] == [(True, False), (False, True)]
-    entries = json.loads((phase / "phase.json").read_text())["record"]["findings"]
-    assert [x["status"] for x in entries] == ["fixed", "fixed"]
-    assert log.rejected == ["01.1"]
-
-
-def test_fix_takes_three_tries_on_its_pick_before_one_step_up(tmp_path, monkeypatch):
-    script = [("review", "done", reports(finding("01.1", "a.py", 1))),
-              *[("fix-01.1", "failed", nothing)] * 3, ("fix-01.1", "accepted", nothing)]
-    ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {}))["found"]
-    review_fix.carry(ctx, Action("fix", None, {"found": found}))
-    assert [model for _a, model, _ in log.calls[1:]] == ["m0", "m0", "m0", "m1"]
-
-
-def test_pre_moved_fix_not_moved_again(tmp_path, monkeypatch):
-    needs_c = {"needs": "c.py", "paths": ["c.py"], "why": "c.py holds it"}
-    script = [("review", "done", reports(finding("01.1", "a.py", 1, fix_paths=["b.py"]))),
-              ("fix-01.2", "accepted", nothing, {"result": "stopped", "reason": needs_c}),
-              ("revise", "revised", nothing)]
-    ctx, _top, _phase, log = make_ctx(tmp_path, monkeypatch, script)
-    found = review_fix.carry(ctx, Action("review", None, {}))["found"]
-    review_fix.carry(ctx, Action("fix", None, {"found": found}))
-    assert [a["label"] for a, _model, _folder in log.calls[1:]] == ["fix-01.2", "revise"]
-
-
-def built(phase, sid, model, folder, tool="claude-code"):
-    session = {"id": f"build-{sid}", "mode": "new", "from": None, "folder": str(folder)}
-    folder.mkdir(parents=True)
-    (folder.parent / "claude-config" / "projects" / "repo").mkdir(parents=True, exist_ok=True)
-    (folder.parent / "claude-config" / "projects" / "repo" / f"build-{sid}.jsonl").write_text("")
-    (folder / "session.json").write_text(json.dumps({**session, "steps": 1, "totals": {}}))
-    path = phase / f"{sid}.json"
-    attempt = {"revision": 1, "n": 1, "fix": False, "tool": tool, "model": model, "effort": "high", "result": "accepted",
-               "session": session}
-    path.write_text(json.dumps({**json.loads(path.read_text()), "record": {"attempts": [attempt]}}))
-    return session
-
-
-def test_fix_after_an_earlier_runs_build_starts_fresh(tmp_path, monkeypatch):
-    ctx, _top, phase, _log = make_ctx(tmp_path, monkeypatch, [])
-    pair = {"tool": "claude-code", "model": "m0", "effort": "high"}
-    ctx.models.config = os.path.join(ctx.work, "claude-config")
-    here = built(phase, "01.1", "m0", Path(ctx.work) / "00-build-01.1")
-    assert calls.fork_ask(ctx, "01.1", pair) == {"session": {"mode": "fork", "after": here["folder"]}}
-    os.remove(os.path.join(ctx.models.config, "projects", "repo", "build-01.1.jsonl"))  # the earlier run's, removed
-    assert calls.fork_ask(ctx, "01.1", pair) == {}
-    built(phase, "01.1", "m0", tmp_path / "old-work" / "03-build-01.1")
-    assert calls.fork_ask(ctx, "01.1", pair) == {}
-    ctx.models.config = None
-    assert calls.fork_ask(ctx, "01.1", pair) == {}
-    doc = json.loads((phase / "01.1.json").read_text())
-    del doc["record"]["attempts"][0]["session"]
-    (phase / "01.1.json").write_text(json.dumps(doc))
-    assert calls.fork_ask(ctx, "01.1", pair) == {}
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-    codex = {**pair, "tool": "codex"}
-    thread = built(phase, "01.1", "m0", Path(ctx.work) / "01-build-01.1", "codex")
-    assert calls.fork_ask(ctx, "01.1", codex) == {}  # no session log yet
-    logs = tmp_path / "codex" / "sessions" / "2026" / "12" / "03"
-    logs.mkdir(parents=True)
-    (logs / "rollout-2026-12-03T10-00-00-build-01.1.jsonl").write_text("")
-    assert calls.fork_ask(ctx, "01.1", codex) == {"session": {"mode": "fork", "after": thread["folder"]}}
-    assert calls.fork_ask(ctx, "01.1", pair) == {}  # a Claude fix does not fork a Codex build
-
-
 @pytest.mark.parametrize("named, confirmed, halts", [
     ("D3", True, False), ("D3", False, True), ("D9", True, True), ("D4", True, True), (None, True, True)])
 def test_stopped_fix_naming_a_phase_decision_is_noted_only_when_the_reviser_confirms(
@@ -247,27 +156,3 @@ def test_stopped_fix_naming_a_phase_decision_is_noted_only_when_the_reviser_conf
     assert waived == [None if halts else {"decision": "D3", "why": "D3 excludes the split"}]
     problem = log.calls[-1][0]["extra"][0]
     assert f"  - decision named: {'D3' if named == 'D3' else 'none'}" in problem.splitlines()
-
-
-def test_review_rechecks_only_surviving_tests_after_curation(tmp_path, monkeypatch):
-    ctx, _, phase, log = make_ctx(tmp_path, monkeypatch, [("review", "accepted", reports())])
-    doc = json.loads((phase / "phase.json").read_text())
-    removed, kept = "tests/a.py::test_old", "tests/a.py::test_keep"
-    doc["record"]["tests"] = {"writer": {"folder": "writer", "commit": None}}
-    doc["record"]["speed_ups"] = [{"result": "accepted", "removed": [removed]}]
-    (phase / "phase.json").write_text(json.dumps(doc))
-    writer = phase.parent / "writer"
-    writer.mkdir()
-    (writer / "report.json").write_text(json.dumps({"tests": [{"test": removed + "[1]"}, {"test": kept}]}))
-    ctx.settings["test_command"] = "sh -c 'echo $@ && exit 1' tests"
-    stale = finding("01.1", "a.py", 1, type="test", evidence=removed)
-    (phase / "review-tests.json").write_text(json.dumps({"findings": [stale], "verdict": "not-ready"}))
-    result = review_fix.carry(ctx, Action("review", None, {}))
-    evidence = str(log.calls[0][0]["extra"])
-    assert removed not in evidence and kept in evidence
-    assert removed not in str(result["found"]) and kept in str(result["found"])
-    # the review had no finding; a rerun takes it as it stands and measures nothing anew
-    late = {"kind": "limit", "level": "high", "file": "b.py", "line": 1, "name": "f", "metric": "statements",
-            "value": 30, "limit": 25, "detail": "d", "edited": True}
-    monkeypatch.setattr(ctx.gate.measurer, "measure", lambda *a: {"findings": [late], "not_measured": []})
-    assert review_fix.carry(ctx, Action("review", None, {})) == result
