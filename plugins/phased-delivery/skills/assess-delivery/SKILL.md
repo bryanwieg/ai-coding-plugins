@@ -38,7 +38,8 @@ Work by model. A section with nothing says `None.`; a value not recorded says
 `unknown`. In Review findings, a line whose status is `shelved` counts the
 findings of a review file that a review restart put aside (`review-N.json`,
 `review-structure-N.json`): the restart dropped their status, and the review
-that replaced the file has its own lines.
+that replaced the file has its own lines. A `stage review` line counts the
+findings that a repair fixed before the stage's commit.
 
 ## 2. Read behind the facts
 

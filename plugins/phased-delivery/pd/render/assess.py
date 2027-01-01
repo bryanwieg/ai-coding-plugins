@@ -273,9 +273,16 @@ def _shelved_counts(ph, key, review):
     return [f"- {ph.id} {key[0]} round {key[1]} {t}, {a}, shelved: {n}" for (t, a), n in sorted(counts.items())]
 
 
+def _repaired_counts(ph):
+    """'- 03 03.1 stage review type, action, fixed: N' lines of the findings repaired before their stage's commit."""
+    counts = Counter((sid, f["type"], f["action"]) for sid, f in ph.repaired)
+    return [f"- {ph.id} {sid} stage review {t}, {a}, fixed: {n}" for (sid, t, a), n in sorted(counts.items())]
+
+
 def _finding_lines(phases):
     lines = []
     for ph in phases:
+        lines += _repaired_counts(ph)
         for key, review in ph.shelved.items():
             lines += _shelved_counts(ph, key, review)
         for key, review in ph.reviews.items():

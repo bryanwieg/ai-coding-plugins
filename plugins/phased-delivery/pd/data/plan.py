@@ -55,7 +55,8 @@ class Plan:
 @dataclass(frozen=True)
 class RecordedPhase:
     """One phase of plan.json with its records as they are, unchecked; reviews keyed by (pass, round), and
-    shelved, the review files a review restart put aside, by (pass, round, the restart's number)."""
+    shelved, the review files a review restart put aside, by (pass, round, the restart's number); repaired, (stage id,
+    finding) of each stage review finding an accepted repair fixed."""
 
     id: str
     name: str
@@ -65,6 +66,7 @@ class RecordedPhase:
     stages: dict[str, dict]
     reviews: dict[tuple, dict]
     shelved: dict[tuple, dict] = field(default_factory=dict)
+    repaired: list[tuple[str, dict]] = field(default_factory=list)
 
 
 def is_test(path: str) -> bool:

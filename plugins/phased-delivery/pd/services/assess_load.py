@@ -3,7 +3,7 @@ import itertools
 import os
 import re
 
-from pd.data.files import json_object
+from pd.data.files import json_object, load_json
 from pd.data.plan import RecordedPhase
 from pd.effects.stream_reads import completed_uses, tool_reads
 from pd.effects.system import Git, Runner
@@ -69,6 +69,32 @@ def _numbered(run):
 def _first_folder(runs, sid):
     called = itertools.chain.from_iterable(map(_numbered, _subfolders(runs)))
     return next((p for _, label, p in called if label == f"build-{sid}"), None)
+
+
+def repaired_findings(runs: str, stages: dict[str, dict]) -> list[tuple[str, dict]]:
+    """(stage id, finding) of each stage review finding an accepted repair fixed. Only the call folders in runs hold
+    them: the stage record keeps the findings left open."""
+    called = list(itertools.chain.from_iterable(map(_numbered, _subfolders(runs))))
+    return [(sid, f) for sid, s in stages.items() for f in _repaired(sid, s, called)]
+
+
+def _repaired(sid, s, called):
+    """The stage's repair folders and its repair attempts are in the same order."""
+    results = iter([a["result"] for a in s["record"].get("attempts", []) if a.get("origin") == "stage-repair"])
+    reviewed, found = [], []
+    for _, label, folder in called:
+        if label == f"stage-review-{sid}":
+            reviewed = _report(folder).get("findings", reviewed)
+        elif label == f"stage-repair-{sid}" and next(results, None) == "accepted":
+            answers = _report(folder).get("finding_answers", [])
+            found += [reviewed[int(a["id"].split(":")[-1])] for a in answers if a["verdict"] == "fixed"]
+    return found
+
+
+def _report(folder):
+    """Empty for a call that gave no report."""
+    path = os.path.join(folder, "report.json")
+    return load_json(path) if os.path.isfile(path) else {}
 
 
 def _events(path):

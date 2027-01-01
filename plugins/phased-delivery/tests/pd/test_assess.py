@@ -228,6 +228,27 @@ def test_findings_of_a_review_file_a_restart_shelved_are_counted(tmp_path):
         "- 01 structure round 1 dense, none, unknown: 1"]
 
 
+def test_findings_a_stage_repair_fixed_are_counted_and_the_stage_is_not_clean(tmp_path):
+    """Only an accepted repair's fixed answers count: the first repair failed its gate."""
+    plan = tmp_path / "build-plan"
+    repair = {**tried("d"), "origin": "stage-repair"}
+    write_plan(plan, {"01.1": [tried("d"), {**repair, "result": "failed"}, {**repair, "n": 2}]})
+    found = [{"type": "not-done", "action": "fix"}, {"type": "reuse", "action": "fix"}]
+    answers = [{"id": "01.1:r1:0", "verdict": "fixed"}, {"id": "01.1:r1:1", "verdict": "disputed"}]
+    run = plan / "runs" / "01-a" / "20261201T000000Z"
+    for name, report in (("01-stage-review-01.1", {"findings": found[::-1]}),
+                         ("02-stage-repair-01.1", {"finding_answers": answers}),
+                         ("03-stage-review-01.1", {"findings": found}),
+                         ("04-stage-repair-01.1", {"finding_answers": answers})):
+        (run / name).mkdir(parents=True)
+        (run / name / "report.json").write_text(json.dumps(report))
+    sheet = pd_assess(plan, "--repo", tmp_path, "--transcripts", tmp_path / "none")
+    assert sheet.returncode == 0, sheet.stderr
+    assert [x for x in sheet.stdout.splitlines() if " stage review " in x] == [
+        "- 01 01.1 stage review not-done, fix, fixed: 1"]
+    assert "; not clean; " in sheet.stdout
+
+
 def codex_log(path, meta, turns, said_text=None, start=1000):
     """A Codex log: its session_meta, then per turn a turn_context and a token_usage_record of TURNS
     ((turn id, model, effort, input, cached, output))."""
