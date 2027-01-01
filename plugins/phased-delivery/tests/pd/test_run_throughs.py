@@ -612,6 +612,6 @@ def test_a_changed_or_twice_answered_item_goes_to_prepare(tmp_path):
     work = repo.parent / "work"
     assert call_labels(work)[:3] == ["brief-review-01", "prepare", "build-01.1"]
     told, = call_inputs(work, "prepare")
-    problem = re.search(r"^- Problem: .*\n((?:  - .*\n?)*)", told, re.M)[1]
+    problem = re.search(r"^- Problem: .*\n((?:  - .*\n?)*)", told, re.MULTILINE)[1]
     assert read(repo, "phase.json")["brief"]["notes"] == ["at build: two"]
     assert sorted(problem.splitlines()) == ["  - A1 one: change: read", "  - N1 at build: two: unanswered"]
