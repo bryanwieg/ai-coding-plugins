@@ -29,8 +29,9 @@ EMPTY_PLANNING = {"runs": [], "halt": None, "halts": [], "planned_picks": {}}
 def planner_call(ctx, ask: dict, pair: dict) -> dict:
     """Run ask's planning call ({layer, phase, stage, inputs, step, after, kept, resume}) at pair.
 
-    A call with no after folder starts a new session; one with it forks that folder's session, or continues it when
-    resume is true, with the same pair, schema, tools and guide. A retry with `kept` true may answer with the answers
+    A call with no after folder starts a new session; one with it continues that folder's session when resume is true
+    or the tool is codex (a forked Codex thread misses the prompt cache), and forks it otherwise, with the same pair,
+    schema, tools and guide. A retry with `kept` true may answer with the answers
     part alone, its caller keeping the draft. session_id is the exchange's: its draft's, or a new session's own;
     own_session is the step's own, None when it ended with none, which a retry must not resume.
 
@@ -44,7 +45,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     rejecting it, and its result `moved` comes with label (the call's label) and refusal (tool_refusal's answer)."""
     step = ask.get("step") or "draft"
     after = ask.get("after")
-    continued = "resume" if ask.get("resume") else "fork"
+    continued = "resume" if ask.get("resume") or pair["tool"] == "codex" else "fork"
     begun = {"mode": "new"} if after is None else {"mode": continued, "after": after}
     label = "-".join(str(x) for x in (ask["layer"], ask.get("stage") or ask.get("phase"), step != "draft" and step)
                      if x)

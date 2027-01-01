@@ -145,7 +145,7 @@ def answered(ctx, a: dict, after: str | None, res: dict, found: dict) -> dict:
     answers = res["output"].get(OPTIONAL["draft"]) or []
     opened = _opened(ctx.top, [*_earlier_tries(ctx, a), res["folder"], found["folder"]])
     unread = [p for p in _required(ctx, a["now"]) if _rel(ctx, p) not in opened and _creditable(ctx, p)]
-    tool = run_tool(read_planning(ctx.plan_dir)["runs"][-1])  # the draft's call, or its items fork on the same tool
+    tool = run_tool(read_planning(ctx.plan_dir)["runs"][-1])  # the draft's call, or its items step on the same tool
     problems = revise_problems(a["now"], answers, _changed(ctx, a), unread, tool)
     failed = {"gate": problems, "result": "failed"} if problems else {}
     amend_run(ctx.plan_dir, {"answers": answers, "revise": _revise_record(a, after), **failed})
