@@ -15,10 +15,9 @@ LAYER = "brief-review"
 
 
 def review_briefs(ctx, action) -> dict:
-    """{findings, needs_prepare, deferred}. findings are those no prepare revise has had yet. The other two hold
-    {id, text, reason} rows of open items, reason None for an unanswered one; needs_prepare too is empty once a prepare
-    revise followed the review. The phase's briefs are reviewed once; a later call reads the recorded review. Writes
-    the settled items to phase.json."""
+    """Reuses a recorded review and writes settled items to phase.json.
+    Findings and items needing prepare are withheld after prepare receives the review.
+    An unanswered item's reason is None."""
     from pd.services.plan_sessions import read_planning  # not at the top: plan_sessions imports run_phase
     phase = phase_number(ctx)
     runs = read_planning(ctx.plan_dir)["runs"]
@@ -59,7 +58,6 @@ def _with_ids(letter, texts):
 
 
 def _answered(items, rows):
-    """A row counts only when its id is listed and no other row has it."""
     listed = {x["id"]: x["text"] for x in items}
     counts = Counter(r["id"] for r in rows)
     return [{"id": r["id"], "text": listed[r["id"]], "verdict": r["verdict"], "reason": r["reason"]}
@@ -67,8 +65,6 @@ def _answered(items, rows):
 
 
 def _settle(path, answered):
-    """Writes the items answered settled to phase.json at path; returns the (needs_prepare, deferred) rows of the
-    others."""
     doc = load_json(path)
     brief = doc["brief"]
     rows = [(item, answered.get(item["text"], {})) for item in _open_items(brief)]

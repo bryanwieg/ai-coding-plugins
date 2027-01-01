@@ -75,11 +75,13 @@ code fix.
   ([model-selection.md](../plan-in-phases/model-selection.md), "The five
   dimensions", for what each field counts toward).
 
-Settle each `Review round <n>, at build:` line in the phase's `notes`: a
-plan review left it to this run. Fix the brief it names, then
-replace the line with what you changed, or why nothing needed changing.
+Leave items marked `stays open for the phase review` as they are.
 
-Check each open assumption of the phase against the code now: mark it
+Settle every other `Review round <n>, at build:` line in the phase's `notes`.
+Fix the brief it names, then replace the line with what changed or why
+nothing needed changing.
+
+Check each other open assumption of the phase against the code now: mark it
 verified with where it was checked. A wrong assumption is a problem to
 revise for, like any other.
 
@@ -194,9 +196,7 @@ for a note. The answer is one of:
 - `change: <reason>`: change the briefs as the reason says, then settle the
   item.
 - `unanswered`: settle the item.
-- `stays open for the phase review: <reason>`: leave an assumption `open` and a
-  note with its `at build:`. This overrides the rules above that settle every
-  such item.
+- `stays open for the phase review: <reason>`: the check needs the built code.
 
 ## A stage-review problem
 

@@ -78,9 +78,7 @@ Each finding has:
 - `recommendation`: which briefs to change and how; say so when only
   plan.json can settle it.
 
-`open_item_answers` has exactly one answer for each item of the Open items
-line and no answer with any other id; it is empty when there is no such line.
-Each answer has:
+`open_item_answers` has one answer per listed Open items ID. Each answer has:
 
 - `id`: the item's listed id;
 - `verdict`: `settled` when the code or the briefs you read show that the item

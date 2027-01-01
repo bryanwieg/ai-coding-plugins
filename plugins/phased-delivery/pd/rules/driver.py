@@ -120,14 +120,14 @@ def _after_prepare(state, last, run):
     if last["step"] == "start":
         attempted = any(s["record"].get("attempts") for s in state.stages.values())
         fresh = not attempted and not prepared(state.phase["record"].get("runs", []))
-        # fresh: the models table and the plan are checked for prepare; else the plan only, while nothing is tried
+        # Only a fresh check validates the models table.
         return _stages(state, run) if attempted else Action("prepare", None, {"step": "check", "fresh": fresh,
                                                                               "run": run})
     if last.get("models_stale"):
         return _halt("models-stale", last["models_stale"], "prepare")
     if not last["fresh"] and last.get("plan_check"):
         return _halt("revise-failed", last["plan_check"], "prepare")
-    if last.get("plan_check"):  # revised first: the missing briefs and the brief review follow the revise
+    if last.get("plan_check"):
         return _prepare_revise("none", "plan-check failed", run)
     outline = _first_outline(state)
     if outline:
@@ -163,7 +163,7 @@ def _deferred_line(item):
 
 
 def _problem_line(text):
-    return "  - " + " ".join(text.split())  # one line per finding or item
+    return "  - " + " ".join(text.split())
 
 
 def _prepare_revise(problem, why, run):
