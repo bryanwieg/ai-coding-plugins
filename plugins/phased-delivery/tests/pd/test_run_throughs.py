@@ -258,6 +258,13 @@ def test_a_reviser_cannot_change_the_plans_settings(tmp_path):
     assert settings.read_bytes() == before
 
 
+def test_a_check_the_gate_cannot_start_halts_before_its_build_is_paid(tmp_path):
+    repo = make_repo(tmp_path, {**STAGES, "01.1": stage("make one", "first", "src/one.txt", "no-such-runner -q")})
+    drive(repo, [BRIEF_REVIEW, REVISED_NOTHING])
+    assert halt(repo)[0] == "build-error"
+    assert not read(repo, "01.1.json")["record"].get("attempts")
+
+
 def test_attempt_adding_a_test_fails(tmp_path):
     repo = make_repo(tmp_path)
     finding = {**CONFORMANCE, "fix_paths": ["src/one.txt", "tests/test_one.py"]}

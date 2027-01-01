@@ -25,7 +25,7 @@ Add `--transcripts DIR` only when the Claude transcripts are not under
 under `$CODEX_HOME/sessions` (else `~/.codex/sessions`). Planning sessions
 come from the Claude transcripts and the Codex logs that name the plan; the
 driver's own `codex exec` logs are not counted. It prints the fact sheet on stdout. With `--fable-rates`
-it also relearns the Fable rates only: the premium weekly budget's percent
+it also relearns the premium model's rates only: the premium weekly budget's percent
 per dollar and weight, from the call folders of the plans beside this one
 (`--plans DIR` to read another folder's), kept outside any repository. It
 writes no observed levels and never makes a plan's `models.md` stale; only a

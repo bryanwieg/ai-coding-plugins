@@ -39,7 +39,7 @@ prints, unless the user asked for a particular one:
   `plan.json` with one work phase and adds the final docs phase, with `size`
   set to `quick` and the score in its evidence. No review reads the plan; the outline
   reviewer reads an outline that answers a routing candidate with `keep`. The
-  plan's checks hold it to one work phase of at most 3 stages and to at
+  plan's checks hold it to one work phase of at most 5 stages and to at
   most 8 decisions, which `plan_limits` does not raise.
   When `plan.json` passes, run `scripts/plan-mode.py rescore` on the plan
   (mode-guide.md, "Re-scoring"): on full, rerun the driver with `--size
@@ -222,7 +222,7 @@ python3 <plugin>/scripts/run-plan.py <plan dir> --spec <spec> [--design <design>
 
 `--spec` is required; `--repo` defaults to the current directory; `--size`
 defaults to `full`; `--table` names a models table other than the plugin's
-`models.json`; `--allow-fable` lifts the weekly Fable checks for the run;
+`models.json`; `--allow-fable` lifts the premium model's weekly checks for the run;
 `--work` sets the work folder (default `<plan dir>/runs/plan/<UTC time>`);
 `--report` prints the planning report from `planning.json` and plans
 nothing. The plan call copies the estimate's `plan-mode.py score` output
@@ -236,7 +236,7 @@ without `models-available.json` or `build.json`: fix what it names).
 On exit 10 read the halt in `planning.json` (the report prints it too):
 `step`, `reason`, `detail` and `next`. Do what `next` says, then rerun the
 same command; the rerun clears the halt and plans on from the files on
-disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get past a halt; `plan.json` changes only as an `outline-failed` halt's `next` allows, with the user.
+disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get past a halt; `plan.json` changes only as the `next` of an `outline-failed` halt, or of an outline's `questions` halt, allows, with the user.
 
 - **`spec-format`:** the detail names each item or section of the spec that is
   not in the format of "Write the specification". Correct it and
@@ -266,7 +266,9 @@ disk. Repeat until it exits 0. Never edit `phase.json` or a stage file to get pa
   spec's `The user's words` and record it as an item of `Decisions` marked
   `user` (or in the design when it changes the design), and rerun: the spec
   reviewer judges the new items, then the layer that asked is called again
-  from the plan on disk and the updated spec. An outline that needs a file its phase does not list asks no
+  from the plan on disk and the updated spec. An outline call cannot change
+  `plan.json`: when an answer to its question changes an entry there, change
+  that entry with the user before the rerun. An outline that needs a file its phase does not list asks no
   question: it returns a file request, the driver lists the file in that
   phase's files (a plan revise lists it only when the plan then fails its
   check), and that phase's outline is called again, with no halt and no

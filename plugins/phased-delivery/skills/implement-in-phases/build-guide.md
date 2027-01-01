@@ -397,7 +397,8 @@ parallel. For each:
      prepare, exit 7 or 10, does not count as the phase's prepare. This
      holds for every model call, not only builds;
    - error (a build exit other than 0, 7, 8 and 10; not a try of the
-     pair): halt `build-error`;
+     pair): halt `build-error`. The driver halts so before the build call too, when
+     the gate's shell cannot start a check's first program;
    - the builder's report has `result` `stopped`: the attempt is rejected
      and the stage revised, with `reason.why` as the problem. A builder that edited the plan or a
      `preexisting` path is rejected and the stage routed again.

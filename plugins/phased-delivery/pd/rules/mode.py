@@ -13,10 +13,11 @@ UNSURE = "unsure"  # sketch only: a line count the request does not show
 NOT_FILES = {"user", "disk"}  # used_by words for users that are no file, so they add no file to a part's reach
 REACHES = {"interface", "architecture", "data"}
 DIRECT_MAX, QUICK_MAX = 4, 15
-QUICK_PHASES, QUICK_STAGES = 1, 3  # a quick plan's work phases and stages per phase; more is full
+QUICK_PHASES, QUICK_STAGES = 1, 5  # a quick plan's work phases and stages per phase; more is full
 QUICK_DECISIONS = 8
 MODES = ["direct", "quick", "full"]
 MAX_TERMS, MAX_FILES_PER_TERM = 5, 10
+GO_DEFINES = r"^(?:func\s+(?:\([^)]*\)\s*)?|type\s+|var\s+){0}\b|^\s+{0}\s+(?:struct|interface|func)\b"
 
 
 def reach(n: int) -> float:
@@ -94,6 +95,10 @@ def _holds(texts, contract):
     word = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)")
     for path, text in texts.items():
         if not word.search(text):
+            continue
+        if member and path.endswith(".go"):
+            if re.search(GO_DEFINES.format(re.escape(name)), text, re.MULTILINE):
+                return True
             continue
         if not member or not path.endswith(".py"):
             return True

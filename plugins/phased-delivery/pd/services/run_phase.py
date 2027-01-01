@@ -5,6 +5,7 @@ import os
 from pd.data.files import load_json, save_json
 from pd.data.records import set_halt
 from pd.data.settings import load_settings
+from pd.effects.commands import unrunnable
 from pd.effects.sessions import close_config, open_config, sweep_configs
 from pd.render.inputs import failed_patch_line, outline_lines, prompt_inputs, slice_line, unbuilt_lines
 from pd.render.report import halt_lines, halted_line, report
@@ -422,6 +423,8 @@ def _build(ctx, action):
     # a ladder moved fewer steps than asked lands on a pair already tried, so can-try covers that too
     if not gated("can-try", ctx.gate.can_try, sid, pair["model"], pair["effort"])[0]:
         return {"tried_out": True}
+    if faults := unrunnable(ctx.runner, ctx.top, stage["brief"]["checks"]):
+        raise Halt("build-error", f"the gate cannot run stage {sid}'s checks: {'; '.join(faults)}").at("build", sid)
     say(f"stage {sid}: build")
     flags = {"fix": args["fix"], "fix_tests": [], "role": "builder"}  # no findings name a build's outside tests
     ask = {"label": f"build-{sid}", "kind": "build", "sid": sid, "extra": extra, "keep_briefs": True, "what": sid,

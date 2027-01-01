@@ -93,3 +93,7 @@ def test_rescore_counts_no_deleted_lines_or_new_names():
     assert rescored("function", "work") == ("interface", {"run.sh"})
     texts["worker.py"] = "try:\n    from fast import load\nexcept ImportError:\n    def load(): pass\nPoint = tuple\n"
     assert rescored("function", "load") == rescored("class", "Point") == ("interface", {"run.sh"})
+    edit["path"] = "worker.go"
+    texts["worker.go"] = "// run a brief job\nfunc (w *Worker) check() {\n\tload()\n}\n"
+    assert rescored("function", "brief") == rescored("function", "load") == ("internal", set())
+    assert rescored("function", "Worker.check") == ("interface", {"run.sh"})

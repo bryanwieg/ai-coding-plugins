@@ -57,7 +57,8 @@ highest of each: `unsure` lines span 1 to 5, and a part without paths
 spans reach 1 to what the search found, since its own files may be among
 them. Reach counts the files outside the
 part that contain the part's `changes` names; the script finds them.
-Documentation files (README, CHANGELOG, CONTRIBUTING, HISTORY and NEWS
+Documentation files (README, CHANGELOG, CONTRIBUTING, HISTORY, NEWS,
+CONVENTIONS, AGENTS and CLAUDE
 files, and anything under a `docs` or `doc` folder) describe names rather
 than use them, so they never count, and a part that edits only such files
 scores 0. A removal has reach 1: what still names the removed thing is
@@ -168,7 +169,7 @@ The mode holds only while the estimate is true.
   without documentation files and without the
   files the stage deletes (a stage of deletions alone is a `removal`); a
   `used_by` of `user` or `disk` is no file of the reach. Full whenever
-  the plan needs more than one work phase or more than 3 stages. The final
+  the plan needs more than one work phase or more than 5 stages. The final
   docs phase is left out: it has no stages and does not count as a
   phase. Count a file shared by a skeleton or interfaces stage and its
   internals stages once, using the larger of its line estimate in the first

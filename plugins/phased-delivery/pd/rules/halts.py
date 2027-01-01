@@ -75,7 +75,8 @@ NEXT: dict[str, str] = {k: " ".join(v.split()) for k, v in _ENTRIES}
 PLAN_NEXT = {
     **NEXT,
     "questions": "A planning call asked the questions in questions.json: answer them with the user, put the answers "
-                 "in the spec or the design, then rerun; the layer that asked is called again.",
+                 "in the spec or the design, then rerun; the layer that asked is called again. When an answer to an "
+                 "outline's question changes an entry of plan.json, change that entry with the user first.",
     "plan-failed": "plan.json, or its revise after the architecture review, did not pass its gate in three tries "
                    "and one step-up try, or the reviewer's check of the fresh revise still held a verdict `not "
                    "resolved` or `upheld` or a new finding: read the problems, or the findings with the reviewer's "

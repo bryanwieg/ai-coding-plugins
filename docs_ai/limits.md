@@ -12,3 +12,8 @@
 ## Assessment figures
 
 - Other work done in the same session inside the plan's time windows is counted as the plan's.
+
+## Building this plugin with itself
+
+- A phase runs on the plugin as committed when the phase began, so its review inputs, `phase.md` included, do not show
+  the phase's own changes to rendering.

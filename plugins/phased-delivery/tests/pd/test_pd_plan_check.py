@@ -396,6 +396,22 @@ def test_retired_item_rules_turn_item_errors_into_warnings(tmp_path, rule, extra
     assert got == code and found and {x["level"] for x in found} == {level}
 
 
+def test_a_brief_accepted_before_proves_items_still_passes(tmp_path):
+    from test_layered_plan import layered
+
+    def found(items):
+        def stored(f):
+            layered(f)
+            brief(f, "01.1")["tests"] = [{"test": "tests/test_a.py::test_x", "kind": "integration", "action": "writes",
+                                          "proves": "the sixth call is refused"}]
+            f[P1 + "01.1.json"]["record"]["items"] = items
+        rows = run(tmp_path, changed(stored))[1]
+        return [x["msg"].split(" (")[0] for x in rows if x["kind"] == "item-unanswered" and "item p" in x["msg"]]
+    assert found([]) == []
+    listed = {"id": "p1", "kind": "proves", "rule": "tests/test_a.py::test_x", "file": "", "evidence": "e"}
+    assert found([listed]) == ["item p1"]
+
+
 def test_plan_only_refuses_an_unbuilt_contract_over_the_input_limit(tmp_path):
     contract = {"kind": "function", "name": "f", "shape": "f(a, b, c, d, e, g) -> int", "used_by": []}
     listed = {"path": "app/f.py", "action": "create", "lines": "30-150"}
