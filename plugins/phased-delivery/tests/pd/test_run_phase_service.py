@@ -109,7 +109,7 @@ def structured(pair, report):
 
 
 def briefs_agree(*_):
-    return {"brief_findings": []}
+    return {"brief_findings": [], "open_item_answers": []}
 
 
 def writes(path, text, report="Result: done"):

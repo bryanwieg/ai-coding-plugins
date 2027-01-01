@@ -204,16 +204,14 @@ driver then prepares it:
 1. runs `select-models.py check <plan>/models.md`; a stale table halts
    `models-stale`;
 2. skips the prepare, printing `prepare: skipped (nothing unresolved)`
-   (the report's `Prepare: skipped (nothing unresolved)`), unless the
-   phase has an open assumption, a notes line with `at build:`, a finding
-   of the brief review below, or `plan-check.py --phase N` fails. A
-   citation's line numbers are only
-   hints: plan-check finds it by its shows words, so code that moved
-   since planning does not fail it, and only words found nowhere do;
+   (the report's `Prepare: skipped (nothing unresolved)`), unless
+   `plan-check.py --phase N` fails, or the brief review below has a finding
+   or leaves an open item for prepare. Plan-check locates citations by
+   their `shows` text, so moved code still passes when the text matches;
 3. otherwise gives [revise-guide.md](revise-guide.md) to a headless reviser at the
    `prepare` pick (`route --tool <tool> --role prepare`, one ladder step below the build pick for
    the highest of each need across the phase's stages), with "none" or the
-   brief review's findings as the problem and the
+   brief review's findings and open items as the problem and the
    context pack of every stage of the phase after its inputs, and records
    the run as `prepare` (records from before the rename say `revise`). A report whose `result` is `escalate`, or none, halts
    `escalated`; a revised plan that fails `plan-check.py` halts
@@ -221,8 +219,7 @@ driver then prepares it:
 
 Prepare also writes the briefs of the outline stages: a stage file that
 holds only an outline (plan-in-phases' `run-plan.py` writes no brief) gets
-its brief in build order, before the reviser's step above, from the driver
-or a brief call.
+its brief in build order from the driver or a brief call.
 On a stage's first try, when `driver_briefs` in `build.json` is not false
 and every file of its outline that carries load (any file but a
 documentation file or one marked `comments_only`) has `lines` `under 30`,
@@ -246,14 +243,17 @@ halt's `next` says to settle the cause with the user in the specification,
 the design or the stage's outline and rerun, and the rerun writes the brief
 again.
 
-Once every brief is written and `plan-check.py` passes, and before the
-prepare reviser and the first build, one `brief-review` call (role `pass`)
-reads all the phase's briefs together, also when the phase has one stage. Its
-findings go to the prepare reviser as a `brief-review: phase NN` problem; a
-review without findings adds no call. When `plan-check.py` fails at the first
-prepare, the reviser runs first, with "none", and the review's findings go to a
-second prepare. A recorded review is not repeated: a rerun only gives the
-reviser the findings no prepare run has had. A review call without an accepted
+Once every brief is written and `plan-check.py` passes, one `brief-review`
+call (role `pass`) reads all the phase's briefs together before the first
+build, even for a single stage. It answers each `open` assumption or note with
+`at build:`, as `settled`, `later` or `change`. The driver writes each
+`settled` answer to `phase.json`. Findings, items answered `change` and
+unanswered items go to the prepare reviser as a `brief-review: phase NN`
+problem, which also lists the `later` items: they stay open for the phase
+review. When the initial `plan-check.py` fails, the reviser runs before
+brief writing with "none" and the feed prints `prepare: plan-check failed`. A
+recorded review is not repeated: a rerun applies its answers and gives the
+reviser only what no prepare run has had. A review call without an accepted
 answer halts `build-error`, and the rerun makes it again.
 
 On a rerun before any stage has an attempt the driver runs `plan-check.py`,

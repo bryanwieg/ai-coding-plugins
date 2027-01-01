@@ -75,11 +75,13 @@ code fix.
   ([model-selection.md](../plan-in-phases/model-selection.md), "The five
   dimensions", for what each field counts toward).
 
-Settle each `Review round <n>, at build:` line in the phase's `notes`: a
-plan review left it to this run. Fix the brief it names, then
-replace the line with what you changed, or why nothing needed changing.
+Leave items marked `stays open for the phase review` as they are.
 
-Check each open assumption of the phase against the code now: mark it
+Settle every other `Review round <n>, at build:` line in the phase's `notes`.
+Fix the brief it names, then replace the line with what changed or why
+nothing needed changing.
+
+Check each other open assumption of the phase against the code now: mark it
 verified with where it was checked. A wrong assumption is a problem to
 revise for, like any other.
 
@@ -177,7 +179,9 @@ findings and keeps the decision and the fixer's why in the review file.
 
 A problem `brief-review: phase NN` comes from one review that read all the
 phase's briefs together, before the phase is built. Each line under it is one
-finding: `<type> <stage ids>: <evidence> Recommendation: <recommendation>`.
+finding or one open item of the phase.
+
+A finding is `<type> <stage ids>: <evidence> Recommendation: <recommendation>`.
 The type is `contradiction`, two briefs that cannot both be built, or
 `missing-contract`, behaviour that needs something of another module which no
 contract lists.
@@ -185,6 +189,14 @@ contract lists.
 Correct the stage briefs, including their `provides` and `uses`. Escalate a
 finding that only `plan.json` can settle, such as a name that `existing` would
 have to list.
+
+An item is `<id> <text>: <answer>`, an `A` id for an assumption and an `N` id
+for a note. The answer is one of:
+
+- `change: <reason>`: change the briefs as the reason says, then settle the
+  item.
+- `unanswered`: settle the item.
+- `stays open for the phase review: <reason>`: the check needs the built code.
 
 ## A stage-review problem
 

@@ -18,10 +18,9 @@ snapshot is missing, stop and report the missing checker. Never edit a
 record to satisfy a different version of the schema.
 For other runs use the installed checker.
 
-The implementer prepares the next phase before building it (see
-implement-in-phases), rechecking that phase's open assumptions against the
-code as it now is. When a review or implementation finds work the plan does
-not cover or a decision that does not hold:
+The brief review checks the next phase's open assumptions before building
+(see implement-in-phases). When a review or implementation finds work the
+plan does not cover or a decision that does not hold:
 
 1. Re-read the code as it is now, including what earlier stages built, before
    changing anything in the plan.

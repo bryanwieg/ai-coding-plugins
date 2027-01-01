@@ -96,7 +96,7 @@ def stage_review(*ids):
 
 
 REVIEW, STAGE_REVIEW = review_step(), stage_review("d1")
-BRIEF_REVIEW = {"structured": {"brief_findings": []}}
+BRIEF_REVIEW = {"structured": {"brief_findings": [], "open_item_answers": []}}
 HAPPY = [BRIEF_REVIEW, REVISED_NOTHING, BUILD_ONE, STAGE_REVIEW, BUILD_TWO, STAGE_REVIEW, REVIEW]
 
 
@@ -555,7 +555,7 @@ def test_a_suite_over_its_limit_on_the_writers_tests_leaves_them_uncommitted_and
 SETTLED = {"01-demo/phase.json": {**PHASE_JSON, "brief": {**PHASE_JSON["brief"], "assumptions": []}}}
 CLASH = {"type": "contradiction", "stages": ["01.1", "01.2"], "evidence": "one writes what two forbids",
          "recommendation": "let two allow it"}
-CLASHES = {"structured": {"brief_findings": [CLASH]}}
+CLASHES = {"structured": {"brief_findings": [CLASH], "open_item_answers": []}}
 CLASH_PROBLEM = ["- Problem: brief-review: phase 01",
                  "  - contradiction 01.1, 01.2: one writes what two forbids Recommendation: let two allow it"]
 
@@ -582,3 +582,36 @@ def test_a_rerun_sends_the_recorded_findings_to_the_revise_without_a_second_revi
     work = tmp_path / "work"
     assert call_labels(work)[:4] == ["brief-review-01", "prepare", "prepare", "build-01.1"]
     assert problem_lines(call_inputs(work, "prepare")[1]) == CLASH_PROBLEM
+
+
+def open_items(assumed, notes):
+    brief = {**PHASE_JSON["brief"], "notes": notes,
+             "assumptions": [{"status": "open", "text": t, "evidence": "e"} for t in assumed]}
+    return {"01-demo/phase.json": {**PHASE_JSON, "brief": brief}}
+
+
+def answers(*rows):
+    found = [{"id": i, "verdict": v, "reason": "read"} for i, v in rows]
+    return {"structured": {"brief_findings": [], "open_item_answers": found}}
+
+
+def test_settled_and_deferred_items_build_without_prepare(tmp_path):
+    repo = make_repo(tmp_path, more=open_items(["one", "two"], ["at build: three", "at build: four"]))
+    reviewed = answers(("A1", "settled"), ("A2", "later"), ("N1", "settled"), ("N2", "later"))
+    drive(repo, [reviewed, *HAPPY[2:]])
+    brief = read(repo, "phase.json")["brief"]
+    assert call_labels(repo.parent / "work")[:2] == ["brief-review-01", "build-01.1"]
+    assert {a["text"]: a["status"] for a in brief["assumptions"]} == {"one": "verified", "two": "open"}
+    assert brief["notes"] == ["settled: three (brief review: read)", "at build: four"]
+
+
+def test_a_changed_or_twice_answered_item_goes_to_prepare(tmp_path):
+    repo = make_repo(tmp_path, more=open_items(["one"], ["at build: two"]))
+    reviewed = answers(("A1", "change"), ("N1", "settled"), ("N1", "settled"))
+    drive(repo, [reviewed, REVISED_NOTHING, *HAPPY[2:]])
+    work = repo.parent / "work"
+    assert call_labels(work)[:3] == ["brief-review-01", "prepare", "build-01.1"]
+    told, = call_inputs(work, "prepare")
+    problem = re.search(r"^- Problem: .*\n((?:  - .*\n?)*)", told, re.MULTILINE)[1]
+    assert read(repo, "phase.json")["brief"]["notes"] == ["at build: two"]
+    assert sorted(problem.splitlines()) == ["  - A1 one: change: read", "  - N1 at build: two: unanswered"]

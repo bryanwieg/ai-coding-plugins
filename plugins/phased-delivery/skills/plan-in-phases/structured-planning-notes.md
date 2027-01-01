@@ -84,7 +84,7 @@ serious problem; rounds 2 to 5 cost 5.2M more for one `now` finding each,
 each fixed inside one stage's brief, while planning as a whole (about 40M)
 cost more than twice the build (17.6M). So a later round gets only the
 changed phases and their dependents, and from round 3 a fix confined to one
-brief is recorded in the phase's notes for prepare to check instead of
+brief is recorded in the phase's notes for the brief review instead of
 buying another round.
 
 The opening of plan-reviewer.md's directions:

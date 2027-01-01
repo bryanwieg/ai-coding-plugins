@@ -152,7 +152,8 @@ def layer_schema(layer: str) -> dict:
     if layer == "spec-review":
         return {**root, "required": ["spec_verdicts"], "properties": _ref("spec_verdicts")}
     if layer == "brief-review":
-        return {**root, "required": ["brief_findings"], "properties": _ref("brief_findings")}
+        answered = _ref("brief_findings") | _ref("open_item_answers")
+        return {**root, "required": list(answered), "properties": answered}
     if layer in ("architecture", "outline-review"):
         findings = {"$ref": "#/definitions/findings"} if layer == "architecture" else _outline_findings()
         return {**root, "required": ["findings"], "properties": {"findings": findings, **_ref(OPTIONAL["review"])}}
