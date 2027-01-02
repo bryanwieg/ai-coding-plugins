@@ -14,6 +14,7 @@ import pytest
 
 from conftest import GIT_ENV, fake_env, refused_for_usage
 from pd.cli import plan_check, plan_mode, run_phase, select_models
+from pd.effects.sessions import try_lock
 from pd.effects.system import Clock
 from pd.services import run_context
 from test_gate import strict_problems
@@ -669,3 +670,14 @@ def test_a_light_plan_is_built_with_the_test_allowance_of_its_form(tmp_path, app
     observed = [x.split(": ", 1)[1].split(" Check: ")[0] for x in sent if x.startswith("  - O1 ")]
     assert observed == ["one is written"][:limit]
     assert subjects(repo)[1] == "01.1 Add src/one.txt."
+
+
+def test_a_build_is_refused_while_another_holds_the_working_tree(tmp_path):
+    repo = make_repo(tmp_path)
+    before = (repo / PHASE / "phase.json").read_text()
+    with try_lock(str(repo / ".git" / "phased-delivery.lock")):
+        result = drive(repo, HAPPY)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert f"another build is running on the working tree {repo.resolve()}" in result.stderr
+    assert calls(repo) == 0
+    assert (repo / PHASE / "phase.json").read_text() == before
