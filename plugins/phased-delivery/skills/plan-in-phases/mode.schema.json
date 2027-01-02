@@ -33,6 +33,7 @@
             "role": {"type": "string", "description": "Free text: prose on what changes in the file, for the builder"},
             "lines": {"enum": ["under 30", "30-150", "over 150"]}}}},
         "done_when": {"type": "array", "minItems": 1, "items": {"type": "string", "description": "Free text: a prose condition of completion, for the builder and reviewers"}},
-        "test": {"type": "string", "description": "Free text: prose on the one behaviour to test, approved by the user"}}}
+        "test": {"type": "string", "description": "Free text: prose on the one behaviour to test, approved by the user"},
+        "test_name": {"type": "string", "pattern": "^.+::.+(?![\\s\\S])", "description": "Free text: the path::name the new test will have, for the builder and the gate; only when test is set and every file is a test file"}}}
   }
 }

@@ -172,6 +172,9 @@ again: the builder gets what the form says, so leave nothing out.
 - `done_when`: one or more conditions that show the change is complete.
 - `test`: optional, the one behaviour to test. Set it only when the user
   approved that test; without it the change adds no test case.
+- `test_name`: required when `test` is set and every listed file is a test
+  file, and not allowed otherwise. It is the `path::name` the new test will
+  have, its path one of `files`; the stage's builder then writes that test.
 
 The command prints one JSON line per problem, `where` naming the form field or
 `build.json`: correct it and run again. Exit 2 prints a message on stderr
