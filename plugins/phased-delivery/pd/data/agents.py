@@ -23,7 +23,7 @@ _STAGE_BUILDER = os.path.join(_BUILDING, "stage-builder.md")
 _REVISE_GUIDE = os.path.join(_BUILDING, "revise-guide.md")
 
 AGENTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "plan": (os.path.join(_PLANNING, "layer-plan.md"), (_PLAN_FORMAT, _REVISE_ANSWERS, _READING)),
+    "plan": (os.path.join(_PLANNING, "layer-plan.md"), (_PLAN_FORMAT, _REVISE_ANSWERS, _READING, _READ_LIMIT)),
     "architecture": (os.path.join(_PLANNING, "architecture-reviewer.md"), (_PLAN_FORMAT, _REVISE_ANSWERS, _READING)),
     "outline": (os.path.join(_PLANNING, "layer-outline.md"),
                 (_OUTLINE_FORMAT, _KEEP_REASONS, _REVISE_ANSWERS, _READING, _READ_LIMIT)),

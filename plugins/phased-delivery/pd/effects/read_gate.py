@@ -4,6 +4,7 @@ import json
 import math
 import os
 import shlex
+from collections.abc import Sequence
 from itertools import chain
 
 from pd.effects.codex_app import app_server_answer
@@ -16,16 +17,15 @@ ROWS = 60  # blocks a refusal lists of one file
 CLOSERS = (")", "]", "}", "{")
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                       "scripts", "read-gate.py")
-HOOK_COMMAND = shlex.join(["python3", SCRIPT])
-
-
-def refusal(top: str, event: dict) -> str | None:
+def refusal(top: str, event: dict, exempt: Sequence[str] = ()) -> str | None:
     """Why the PreToolUse event's call is refused, with each refused file's blocks as `first-last: line`; None when it
-    may run. top is the repository."""
+    may run. top is the repository; a read of a file in exempt, absolute paths, runs at any length."""
+    whole = {os.path.realpath(path) for path in exempt}
     wide = {}
     asked = chain.from_iterable(span(top, *read) for read in asked_spans(top, event))
     for path, first, last in dict.fromkeys(asked):
-        if not _fits(os.path.join(top, path), first, last):
+        full = os.path.join(top, path)
+        if os.path.realpath(full) not in whole and not _fits(full, first, last):
             wide.setdefault(path, []).append(f"{first}-{last}")
     if not wide:
         return None
@@ -101,14 +101,18 @@ def _shown(blocks):
     return [(a, b) for a, b, d in blocks if d < cut or d == depths[0]][:ROWS]
 
 
-def claude_hooks() -> dict:
-    return {"PreToolUse": [{"matcher": "Read", "hooks": [{"type": "command", "command": HOOK_COMMAND}]}]}
+def _hook_command(exempt):
+    return shlex.join(["python3", SCRIPT, *exempt])
 
 
-def codex_flags(repo: str) -> list[str] | None:
+def claude_hooks(exempt: Sequence[str] = ()) -> dict:
+    return {"PreToolUse": [{"matcher": "Read", "hooks": [{"type": "command", "command": _hook_command(exempt)}]}]}
+
+
+def codex_flags(repo: str, exempt: Sequence[str] = ()) -> list[str] | None:
     """The `-c` options giving codex the hook and trust in it alone; None without a usable `hooks/list` answer."""
     # a JSON string is also a TOML string, as long as it keeps non-ASCII characters unescaped
-    command = json.dumps(HOOK_COMMAND, ensure_ascii=False)
+    command = json.dumps(_hook_command(exempt), ensure_ascii=False)
     hook = ["-c", f'hooks.PreToolUse=[{{matcher="Bash",hooks=[{{type="command",command={command}}}]}}]']
     answer = app_server_answer("hooks/list", {"cwds": [repo]}, hook)
     try:

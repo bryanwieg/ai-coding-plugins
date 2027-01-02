@@ -1,7 +1,9 @@
 """The PreToolUse hook on Read and Bash: reads the event on stdin and prints a `deny` answer for a refused read.
 
 Usage:
-  python3 scripts/read-gate.py
+  python3 scripts/read-gate.py [EXEMPT_DOCUMENT...]
+
+A read of an EXEMPT_DOCUMENT, an absolute path, may run at any length.
 
 Always exit 0.
 """
@@ -21,7 +23,7 @@ def main(argv: list[str]) -> int:
     except (KeyError, OSError, RecursionError, TypeError, ValueError) as error:
         print(f"read-gate.py: the hook event on stdin is unusable, so nothing was checked: {error}", file=sys.stderr)
         return 0
-    why = top and refusal(top, event)
+    why = top and refusal(top, event, argv)
     if why:
         print(json.dumps(denial(why)))
     return 0

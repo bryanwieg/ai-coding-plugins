@@ -53,7 +53,8 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
     job = {"ask": ask, "step": step, "label": label, "folder": folder,
            "exchange": None if after is None else _exchange(after),
            "pair": {**pair, "json_schema": layer_schema(ask["layer"]), "tools": PLANNING_TOOLS,
-                    **_deny_rules(ctx), "session": begun}}
+                    **_deny_rules(ctx), "session": begun,
+                    **({"read_whole": _read_whole(ctx)} if ask["layer"] == "plan" else {})}}
     say(choice_line(label, pair["split"], pair.get("preference")))
     result, tried = _tries(ctx, job)
     outside = [*tried["outside"], *result.denied]
@@ -71,6 +72,14 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
             "cache_read": result.cache_read, "cost": result.cost, "seconds": tried["seconds"],
             "outside": outside, "denied": result.denied, "session_id": session, "own_session": result.session_id,
             "folder": kept, **moved}
+
+
+def _read_whole(ctx):
+    """The documents a plan call reads in full, as absolute paths."""
+    args = getattr(ctx, "args", None)
+    named = [getattr(args, "spec", None), getattr(args, "design", None), os.path.join(ctx.top, "CONVENTIONS.md"),
+             os.path.join(ctx.plan_dir, "plan.json")]
+    return [os.path.abspath(path) for path in named if path]
 
 
 def _exchange(after):

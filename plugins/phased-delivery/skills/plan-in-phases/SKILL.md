@@ -161,8 +161,8 @@ shared-guidance files that `AGENTS` in `pd/data/agents.py` declares for it:
 [outline-reviewer.md](outline-reviewer.md) with the outline format,
 [outline-format.md](../../shared-guidance/outline-format.md), and [layer-brief.md](layer-brief.md), these three with the
 [keep reasons](../../shared-guidance/keep-reasons.md); each also gets the
-reading file, [reading.md](../../shared-guidance/reading.md), and the outline
-and brief agents the read limit,
+reading file, [reading.md](../../shared-guidance/reading.md), and the plan,
+outline and brief agents the read limit,
 [read-limit.md](../../shared-guidance/read-limit.md). A planning call
 may not read the call folders under the plan folder's `runs/` or of its own
 run, the layer sessions kept in `runs/sessions/` or its run's transcripts, nor
