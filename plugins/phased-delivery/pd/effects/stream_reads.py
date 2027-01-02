@@ -45,6 +45,9 @@ LOST = re.compile(r"""["'`$(){}]|(?<![&>])&(?![&>])|\d<|<[<&>]""")
 LIMIT = re.compile(r"(?:\d+\.?\d*|\.\d+)[smhd]?|[$`].*", re.DOTALL)
 # A here-document whose body the shell takes literally, as its delimiter is quoted.
 LITERAL = re.compile(r"""((?<!<)<<-?[ \t]*(['"\\])([\w.-]+)[^\n]*\n)(?:[^\n]*\n)*?\t*\3(?=\n|$)""")
+# The loops and plain variables a command not yet run may name its files with.
+LOOP = re.compile(r"\bfor (\w+) in ([^;\n$`]+)[;\n]\s*do\s(.*?)[;\n]\s*done\b", re.DOTALL)
+ASSIGNED = re.compile(r"(?:^|[;&\n])\s*(\w+)=([\w./-]+)(?=\s*(?:[;\n]|&&))")
 IN_QUOTES = re.compile(r'\\.|\$\(|"', re.DOTALL)
 OUTSIDE_QUOTES = re.compile(r"""\\.|\$'(?:\\.|[^'\\])*'|'[^']*'|(?<!\S)\#[^\n]*|\$\(|[()"]""", re.DOTALL)
 
@@ -117,7 +120,53 @@ def tool_reads(top, b):
 
 def asked_spans(top: str, event: dict) -> list[tuple[str, int, float]]:
     """[(absolute path, first, last)] of each line range the PreToolUse event's Read or Bash call would print."""
+    tool, given = event.get("tool_name"), event.get("tool_input")
+    try:
+        if tool == "Read":
+            return _file_spans(top, os.path.join(event["cwd"], given["file_path"]), {"input": given})
+        if tool == "Bash" and isinstance(given["command"], str):
+            return _printed_spans(top, parse_commands(_written_out(unwrapped(given["command"])), event["cwd"]))
+    except (KeyError, OSError, OverflowError, RuntimeError, TypeError, ValueError):
+        return []  # a call that cannot be judged
     return []
+
+
+def _written_out(script):
+    """script with its `for` loops written out and its plain variables filled in, as the parser leaves a path that holds
+    a variable unsettled."""
+    def passes(loop):
+        if re.match(r"\s*\|(?!\|)", loop.string[loop.end():]):
+            return "true"  # the pipe takes the whole loop's output
+        return "; ".join(_filled(loop[3], loop[1], word) for word in loop[2].split())
+
+    text = LOOP.sub(passes, script)
+    # last first, so that each use takes the nearest value before it
+    for found in reversed([*ASSIGNED.finditer(text)]):
+        text = text[:found.end()] + _filled(text[found.end():], *found.groups())
+    return text
+
+
+def _filled(script, name, value):
+    return re.sub(rf"\$(?:{name}\b|\{{{name}\}})", lambda _: value, script)
+
+
+def _printed_spans(top, commands):
+    """The spans that the readers at the ends of the commands' pipelines would print."""
+    found, shown = [], []
+    for command, after in zip(commands, [*commands[1:], None]):
+        shown = _passed_on(top, shown if command.before == "|" else [], _reader(command))
+        if after is None or after.before != "|":
+            found += shown
+    return found
+
+
+def _passed_on(top, shown, reader):
+    """The spans a pipeline prints once reader is added to it; shown are those of the commands before."""
+    if reader is None or reader.name in SEARCHES:
+        return []
+    if reader.paths != [None]:
+        return _reader_spans(top, reader)
+    return shown if reader.name in ("cat", "nl") else _selected(reader, shown)
 
 
 def _given(use, name):
@@ -288,9 +337,9 @@ def _reader_spans(top, reader):
     if reader.name in SEARCHES:
         return [(p, 1, 0) for p in (_tracked(top, files) if reader.name == "git grep" else files)]
     if reader.name == "sed":
-        return _sed_spans(reader, files)
+        return _selected(reader, [(p, 1, math.inf) for p in takewhile(files.__contains__, reader.paths)])
     if reader.name in ("head", "tail"):
-        return _end_spans(reader, files)
+        return [*chain.from_iterable(_selected(reader, [(p, 1, math.inf)]) for p in files)]
     return [(p, 1, math.inf) for p in files]
 
 
@@ -309,35 +358,50 @@ def _numbered_spans(top, readers, output):
     return [(path, n, n) for n in shown if excerpted(os.path.relpath(path, top), n, selected)]
 
 
-def _sed_spans(reader, files):
-    """The spans `sed -n` prints by line ranges of the paths up to the first that is not in files or has no length, as
-    sed counts the lines of all its paths as one text's."""
-    parts = [re.fullmatch(r"\s*(\d+)(?:,(\d+|\$))?p\s*", x) for x in reader.script.split(";")]
-    if not reader.options or not all(parts):
-        return []
-    ranges = [(int(m[1]), math.inf if m[2] == "$" else max(int(m[1]), int(m[2] or 0))) for m in parts]
-    found, before = [], 0
-    for path in takewhile(files.__contains__, reader.paths):
+def _selected(reader, spans):
+    """The spans that sed, head or tail prints of the text that spans make up in their order; of a count of bytes, only
+    a whole file's is worked out."""
+    by_bytes, count = _count(reader)
+    if by_bytes:
+        return [(p, *_byte_lines(p, reader.name, int(count))) if (first, last) == (1, math.inf) else (p, first, last)
+                for p, first, last in spans if int(count)]
+    pieces = []
+    for path, first, last in spans:
         size = length(path)
         if size is None:
             break
-        found += [(path, max(1, first - before), last - before) for first, last in ranges]
-        before += size
-    return found
+        pieces.append((path, first, max(first - 1, min(last, size))))
+    ranges = _picked(reader, sum(last - first + 1 for _, first, last in pieces))
+    found, before = [], 0
+    for path, first, last in pieces:
+        found += [(path, first + max(1, low - before) - 1, min(last, first + high - before - 1)) for low, high in ranges]
+        before += last - first + 1
+    return [x for x in found if x[1] <= x[2]]
 
 
-def _end_spans(reader, files):
+def _picked(reader, size):
+    """The (first, last) line ranges that sed -n, head or tail prints of a text of size lines."""
+    if reader.name == "sed":
+        parts = [re.fullmatch(r"\s*(\d+)(?:,(\d+|\$))?p\s*", x) for x in reader.script.split(";")]
+        if not reader.options or not all(parts):
+            return []
+        return [(int(m[1]), math.inf if m[2] == "$" else max(int(m[1]), int(m[2] or 0))) for m in parts]
+    count = _count(reader)[1]
+    n = int(count)
+    if not n:
+        return []
+    if reader.name == "head":
+        return [(1, n)]
+    return [(n if count.startswith("+") else size - n + 1, math.inf)]
+
+
+def _count(reader):
+    """(whether bytes are counted, the count as written) of head or tail; "0" for a count that is not valid."""
     digits = "".join(key[1:] for key, _ in reader.options if key[1:].isdigit())
     counts = [(key in ("-c", "--bytes"), value) for key, value in reader.options if value]
     by_bytes, count = counts[-1] if counts else (False, digits or "10")
-    if not re.fullmatch(r"\d+" if by_bytes else r"\+?\d+", count) or int(count) == 0:
-        return []
-    n = int(count)
-    if by_bytes:
-        return [(p, *_byte_lines(p, reader.name, n)) for p in files]
-    if reader.name == "head":
-        return [(p, 1, n) for p in files]
-    return [(p, n if count.startswith("+") else max(1, (length(p) or math.inf) - n + 1), math.inf) for p in files]
+    pattern = r"\d+" if by_bytes else r"\+?\d+"
+    return by_bytes, count if re.fullmatch(pattern, count) else "0"
 
 
 def _byte_lines(path, name, n):
