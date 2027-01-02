@@ -102,7 +102,6 @@ def _shown(blocks):
 
 
 def claude_hooks() -> dict:
-    """The `hooks` value of Claude's settings."""
     return {"PreToolUse": [{"matcher": "Read", "hooks": [{"type": "command", "command": HOOK_COMMAND}]}]}
 
 

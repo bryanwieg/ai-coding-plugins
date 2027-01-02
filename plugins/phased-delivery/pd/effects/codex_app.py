@@ -10,8 +10,8 @@ CODEX_TIMEOUT = 20  # seconds; the app server answers at once
 
 
 def app_server_answer(method: str, params: dict | None = None, flags: Sequence[str] = ()) -> dict | None:
-    """The result of one request to Codex's app server, started with the options flags, which answers only while its
-    stdin stays open; None on any failure."""
+    """The result of one request to Codex's app server, which answers only while its stdin stays open; None on any
+    failure."""
     requests = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "pd", "version": "1"}}},
                 {"method": "initialized"},
                 {"id": 2, "method": method, **({} if params is None else {"params": params})}]

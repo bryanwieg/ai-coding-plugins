@@ -45,7 +45,6 @@ LOST = re.compile(r"""["'`$(){}]|(?<![&>])&(?![&>])|\d<|<[<&>]""")
 LIMIT = re.compile(r"(?:\d+\.?\d*|\.\d+)[smhd]?|[$`].*", re.DOTALL)
 # A here-document whose body the shell takes literally, as its delimiter is quoted.
 LITERAL = re.compile(r"""((?<!<)<<-?[ \t]*(['"\\])([\w.-]+)[^\n]*\n)(?:[^\n]*\n)*?\t*\3(?=\n|$)""")
-# The loops and plain variables a command not yet run may name its files with.
 LOOP = re.compile(r"\bfor (\w+) in ([^;\n$`]+)[;\n]\s*do\s(.*?)[;\n]\s*done\b", re.DOTALL)
 ASSIGNED = re.compile(r"(?:^|[;&\n])\s*(\w+)=([\w./-]+)(?=\s*(?:[;\n]|&&))")
 IN_QUOTES = re.compile(r'\\.|\$\(|"', re.DOTALL)
