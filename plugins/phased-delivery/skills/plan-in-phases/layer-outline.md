@@ -7,8 +7,8 @@ its stages, each with kind, files, provides, uses, load facts, the outcome
 tests and the answers to plan-check's needs lines. Level 1 settled the phase's
 contracts and files in plan.json; level 3 writes each stage's goal, context,
 behaviour, checks and the rest of its brief later, against the code as it is
-then. Write none of those here. Read the code the phase's files and contracts name, since the
-load facts you record are checked against it.
+then. Write none of those here. The load facts you record are checked against the code as it is
+now; read it as Research for this layer says.
 
 The phase's name, kind, contracts and files come from plan.json and are not
 changed here; a stage uses them as given. When the outline needs one changed,
@@ -55,9 +55,9 @@ with no unanswered candidate gets no items step and is gated as it stands.
 
 ## Research for this layer
 
-Research before you split the phase into stages. This layer reads one phase
-to the unit: each function, class or block the phase changes, whole, and the
-code it relies on.
+Research before you split the phase into stages. This layer settles one phase
+to the unit: each function, class or block the phase changes, and the code it
+relies on.
 
 Every turn re-reads the whole conversation, so each costs as much as
 everything above it. Send the tool calls that do not need each other's output
@@ -65,12 +65,10 @@ in one message: every file the inputs already name, and every search whose
 term you already know. Start a new turn only for a call whose input depends on
 output you have not seen yet.
 
-1. Open every path in the phase's `files`, list what it defines, and read whole
-   each unit the phase changes.
-2. For each of those units, find its references and read its call sites
-   outside the phase's files: at most 10 per unit, one from each calling
-   file before a second from any. What you find there is the stage's
-   `relies_on` and the `semantics` it touches.
+1. Find in the phase's `files` each unit the phase changes.
+2. For each of those units, find its references outside the phase's files.
+   What its callers expect of it is the stage's `relies_on` and the
+   `semantics` it touches.
 3. For `pattern`, look for code that does the same kind of work with the same
    called names: in the same file, then the same directory, then the
    repository. Write `null` only after all three.
@@ -81,9 +79,9 @@ A stage's kind sets what its load facts need read:
 | --- | --- |
 | `skeleton` | the entry point that will reach the new files, and how an existing file of the same role is wired in (its imports and where it is registered) |
 | `interfaces` | each caller of each contract: what it passes and what it does with the result |
-| `internals` | the whole body the stage replaces or extends, and what each caller expects of it: return values, errors and order |
+| `internals` | the body the stage replaces or extends, and what each caller expects of it: return values, errors and order |
 | `integration` | every reference to the path, option or format the stage retires, and the code that selects between old and new |
-| `docs` | each documentation file beside the built code it describes |
+| `docs` | each documentation passage beside the built code it describes |
 
 What each field takes from the research:
 
