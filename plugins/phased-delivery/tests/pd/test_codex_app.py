@@ -9,7 +9,7 @@ def test_sketch_warns_of_hooks_codex_skips(tmp_path, monkeypatch, capsys):
 
     def warned(hooks):
         result = {"data": [{"hooks": [{"pluginId": "phased-delivery@m", **h} for h in hooks]}]}
-        monkeypatch.setattr("pd.effects.codex_app.app_server_answer", lambda method, params: result)
+        monkeypatch.setattr("pd.effects.codex_app.app_server_answer", lambda method, params, **_: result)
         plan_mode.main(["sketch", str(sketch)])
         return capsys.readouterr().err
 
@@ -19,7 +19,7 @@ def test_sketch_warns_of_hooks_codex_skips(tmp_path, monkeypatch, capsys):
     assert "separate Codex app server: postToolUse trust=modified" in warned([trusted, changed])
     assert "stop disabled" in warned([{**trusted, "enabled": False}])
     assert "no phased-delivery hooks listed" in warned([])
-    monkeypatch.setattr("pd.effects.codex_app.app_server_answer", lambda method, params: None)
+    monkeypatch.setattr("pd.effects.codex_app.app_server_answer", lambda method, params, **_: None)
     plan_mode.main(["sketch", str(sketch)])
     assert "could not check" in capsys.readouterr().err
     monkeypatch.setattr("shutil.which", lambda name: None)

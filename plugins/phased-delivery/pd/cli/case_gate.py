@@ -29,7 +29,8 @@ edit    PostToolUse: the high findings in the files just changed.
 stop    Stop: sends the turn back once for the high findings of the whole
         change, else tells the user what is left.
 
-start   SessionStart: how to start planned work, and the unfinished plans.
+start   SessionStart: how to start planned work, and the unfinished plans. It also
+        renews the Codex approvals of the plugin's hooks that an update voided.
 remind  UserPromptSubmit: the planning reminder for a prompt asking for a change.
 
 All but check and hook exit 0, or 1 with one line on stderr on an error.
@@ -39,6 +40,7 @@ import argparse
 import json
 import sys
 
+from pd.effects.codex_app import renew_hook_trust
 from pd.effects.system import Git, Runner
 from pd.services.commit_preview import NOT_JUDGED, hook_decision
 from pd.services.direct_work import change_refusals, edit_answer, mark_prompt, stop_answer
@@ -115,8 +117,13 @@ def cmd_answer(a: argparse.Namespace) -> int:
     return 0
 
 
+def _start(event: dict, git: Git) -> dict | None:
+    renew_hook_trust(timeout=5)  # the hook is stopped after 10 seconds
+    return start_answer(event, git)
+
+
 ANSWERS = {"prompt": lambda event, _: mark_prompt(event), "edit": edit_answer, "stop": stop_answer,
-           "start": start_answer, "remind": lambda event, _: prompt_answer(event)}
+           "start": _start, "remind": lambda event, _: prompt_answer(event)}
 COMMANDS = {"check": cmd_check, "hook": cmd_hook, **dict.fromkeys(ANSWERS, cmd_answer)}
 
 
