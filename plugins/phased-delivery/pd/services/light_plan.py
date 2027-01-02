@@ -137,29 +137,27 @@ def _written(folder, form, stage):
     try:
         problems = _saved(folder, form, stage)
     except BaseException:
-        _discard(folder.path, generated)
+        _discard(folder, generated)
         raise
     if problems:
-        _discard(folder.path, generated)
+        _discard(folder, generated)
     return problems
 
 
 def _saved(folder, form, stage):
     test_limit = 1 if form.get("test") else 0
     docs = {"plan.json": _plan(form), f"{PHASE_DIR}/phase.json": _phase(form, test_limit),
-            f"{PHASE_DIR}/01.1.json": stage}
+            f"{PHASE_DIR}/01.1.json": stage, "build.json": {**folder.build, "test_limit": test_limit}}
     for name, data in docs.items():
         save_json(os.path.join(folder.path, name), data)
     found = check(folder.path, folder.repo, {"spec": None, "design": None}, False, None).problems
-    problems = _by_field([x for x in found if x["level"] == "error"], form)
-    if not problems:
-        save_json(os.path.join(folder.path, "build.json"), {**folder.build, "test_limit": test_limit})
-    return problems
+    return _by_field([x for x in found if x["level"] == "error"], form)
 
 
-def _discard(plan_dir, generated):
-    shutil.rmtree(os.path.join(plan_dir, PHASE_DIR))
-    for path in [os.path.join(plan_dir, n) for n in generated]:
+def _discard(folder, generated):
+    save_json(os.path.join(folder.path, "build.json"), folder.build)
+    shutil.rmtree(os.path.join(folder.path, PHASE_DIR))
+    for path in [os.path.join(folder.path, n) for n in generated]:
         if os.path.exists(path):
             os.remove(path)
 
