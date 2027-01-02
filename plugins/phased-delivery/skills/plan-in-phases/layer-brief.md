@@ -54,7 +54,7 @@ answers in it by `id`.
 
 ## Research for this layer
 
-Research before you write the brief. This layer reads one stage to the line,
+Research before you write the brief. This layer settles one stage to the line,
 as the code is now. Earlier phases may have been built since the outline was
 written, so nothing the outline says about the code counts as read here.
 
@@ -70,8 +70,8 @@ in one message: every file the inputs already name, and every search whose
 term you already know. Start a new turn only for a call whose input depends on
 output you have not seen yet.
 
-1. Open every path in the stage's `files` and read whole each unit the stage
-   changes. A file a `Not built yet` stage creates has nothing to read yet.
+1. Find in the stage's `files` each unit the stage changes. A file a
+   `Not built yet` stage creates has nothing to read yet.
 2. Open each `load` citation and the definition of each contract in `uses`;
    for one a `Not built yet` stage provides, its `provides` entry is the
    definition.
@@ -81,13 +81,12 @@ output you have not seen yet.
    Where the code no longer says what the outline recorded, correct `load`.
 3. Read what the stage's own `kind` and `load` in the `- Stage outline:` line
    name: each `pattern`, `relies_on` and `retires` citation. For each unit
-   the stage changes, find its references and read the call sites in files
-   its `relies_on` does not already cite, at most 10 per unit.
+   the stage changes, find its references, for what callers in files its
+   `relies_on` does not already cite expect of it.
 4. Search the test files for each output text, stored value and rule the stage
    changes. A test whose expected value the change makes wrong belongs in the
    stage's `files`: request it with `files_request` when it is not there.
-5. For `checks`, open the test file and find each test by name before you
-   name it in a command.
+5. For `checks`, read each existing test before you name it in a command.
 
 What each field takes from the research:
 
@@ -105,8 +104,7 @@ what the items or the Plan-check problems name.
 
 ## What to settle
 
-The stage file holds the outline's brief. Read the code its `files`, `uses`
-and `load` name as it is now, then write
+The stage file holds the outline's brief. After the research above, write
 the whole brief in this field order: `revision`, `title`, `kind`, `order`,
 `provides`, `uses`, `goal`, `context`, `behaviour`,
 `external_inputs`, `tests`, `done_when`, `checks`, `out_of_scope`, `load`;
