@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Stands in for `codex exec` on PATH in the driver's tests: takes the next step of FAKE_CLAUDE_PLAN as
-fake-claude.sh does, and prints its structured answer as codex's events."""
+fake-claude.sh does, and prints its structured answer as codex's events. As `codex app-server` it gives no answer."""
 import json
 import os
 import subprocess
 import sys
 import uuid
 
+if sys.argv[1:2] == ["app-server"]:
+    sys.exit()
 FAKE_CLAUDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake-claude.sh")
 done = subprocess.run(["sh", FAKE_CLAUDE], input=sys.stdin.read(), capture_output=True, text=True,
                       check=False)

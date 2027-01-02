@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pd.data.agents import AGENTS
 from pd.data.files import json_object, save_json
-from pd.effects import codex, stream_reads
+from pd.effects import codex, read_gate, stream_reads
 from pd.effects.commands import Watch, blocks, failure, short, stop_commands, write
 from pd.effects.system import ENTRYPOINT, Clock, Proc, Runner
 from pd.rules.watchdog import WATCHDOG
@@ -23,6 +23,7 @@ USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache
 BUILD_TOOLS = ("Bash", "Read", "Edit", "Write")
 SESSION_TOTALS = ("tokens", "output_tokens", "cache_read", "cache_write", "cost", "model_seconds")
 LONG_CACHE_AGENTS = ("plan", "outline", "architecture", "outline-review")
+READ_LIMITED_AGENTS = ("outline", "brief")
 UUID_FORM = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
@@ -87,12 +88,13 @@ class Models:
         write(system, directions)
         write(os.path.join(folder, "prompt.md"), directions + given)  # the whole call, for reading
         if pair.get("tool") == "codex":
-            return self._codex(pair, folder, limits)
+            return self._codex(self._with_read_limit(agent, pair), folder, limits)
         settings, think = self._fixed_flags()
+        hooks = {"hooks": read_gate.claude_hooks()} if agent in READ_LIMITED_AGENTS else {}
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
                "--max-budget-usd", step.budget, "--settings",
-               _settings_json(settings, pair.get("deny_reads", ()), pair.get("deny_files", ())),
+               _settings_json({**settings, **hooks}, pair.get("deny_reads", ()), pair.get("deny_files", ())),
                *schema,
                "--tools", ",".join(pair.get("tools", BUILD_TOOLS)), "--strict-mcp-config", "--disable-slash-commands",
                *think,
@@ -110,6 +112,14 @@ class Models:
             save_json(os.path.join(folder, "session.json"), record)
         cache = env["CLAUDE_CODE_PROMPT_CACHE_TTL"]
         return outcome._replace(cache=cache, **stream_reads.measures(self.repo, folder))
+
+    def _with_read_limit(self, agent: str, pair: dict) -> dict:
+        """pair with the codex options of the read limit as hook_flags, which only agent decides."""
+        flags = read_gate.codex_flags(self.repo) if agent in READ_LIMITED_AGENTS else []
+        if flags is None:
+            self.say(f"pd.effects.models: codex's hooks/list gave no usable answer; this {agent} call runs without the "
+                     "read limit")
+        return {**pair, "hook_flags": flags or []}
 
     def _codex(self, pair: dict, folder: str, limits: dict) -> CallResult:
         """A call Codex refuses exits codex.REFUSED."""

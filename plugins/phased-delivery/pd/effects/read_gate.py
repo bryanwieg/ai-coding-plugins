@@ -1,9 +1,12 @@
 """The rule on how much of a file one Read or shell call may print, and the hook that applies it."""
 
+import json
 import math
 import os
+import shlex
 from itertools import chain
 
+from pd.effects.codex_app import app_server_answer
 from pd.effects.stream_reads import asked_spans, span
 from pd.rules.citations import headings
 
@@ -11,6 +14,9 @@ FEW = 35  # lines one read may ask for anywhere
 MOST = 150  # lines of the largest block one read may ask for
 ROWS = 60  # blocks a refusal lists of one file
 CLOSERS = (")", "]", "}", "{")
+SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                      "scripts", "read-gate.py")
+HOOK_COMMAND = shlex.join(["python3", SCRIPT])
 
 
 def refusal(top: str, event: dict) -> str | None:
@@ -97,9 +103,19 @@ def _shown(blocks):
 
 def claude_hooks() -> dict:
     """The `hooks` value of Claude's settings."""
-    return {}
+    return {"PreToolUse": [{"matcher": "Read", "hooks": [{"type": "command", "command": HOOK_COMMAND}]}]}
 
 
 def codex_flags(repo: str) -> list[str] | None:
     """The `-c` options giving codex the hook and trust in it alone; None without a usable `hooks/list` answer."""
-    return None
+    # a JSON string is also a TOML string, as long as it keeps non-ASCII characters unescaped
+    command = json.dumps(HOOK_COMMAND, ensure_ascii=False)
+    hook = ["-c", f'hooks.PreToolUse=[{{matcher="Bash",hooks=[{{type="command",command={command}}}]}}]']
+    answer = app_server_answer("hooks/list", {"cwds": [repo]}, hook)
+    try:
+        hooks = chain.from_iterable(entry["hooks"] for entry in answer["data"])
+        listed = next(h for h in hooks if h["source"] == "sessionFlags")
+        key, trusted = (json.dumps(listed[name], ensure_ascii=False) for name in ("key", "currentHash"))
+    except (KeyError, TypeError, StopIteration):
+        return None
+    return [*hook, "-c", f"hooks.state={{{key}={{trusted_hash={trusted}}}}}"]

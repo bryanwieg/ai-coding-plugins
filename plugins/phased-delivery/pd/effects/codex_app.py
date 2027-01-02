@@ -4,18 +4,19 @@ import select
 import shutil
 import subprocess
 import time
+from collections.abc import Sequence
 
 CODEX_TIMEOUT = 20  # seconds; the app server answers at once
 
 
-def app_server_answer(method: str, params: dict | None = None) -> dict | None:
-    """The result of one request to Codex's app server, which answers only while its stdin stays open; None on any
-    failure."""
+def app_server_answer(method: str, params: dict | None = None, flags: Sequence[str] = ()) -> dict | None:
+    """The result of one request to Codex's app server, started with the options flags, which answers only while its
+    stdin stays open; None on any failure."""
     requests = [{"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "pd", "version": "1"}}},
                 {"method": "initialized"},
                 {"id": 2, "method": method, **({} if params is None else {"params": params})}]
     try:
-        proc = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        proc = subprocess.Popen(["codex", "app-server", *flags], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, text=True)
     except OSError:
         return None
