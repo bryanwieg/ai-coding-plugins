@@ -17,6 +17,8 @@ ROWS = 60  # blocks a refusal lists of one file
 CLOSERS = (")", "]", "}", "{")
 SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                       "scripts", "read-gate.py")
+
+
 def refusal(top: str, event: dict, exempt: Sequence[str] = ()) -> str | None:
     """Why the PreToolUse event's call is refused, with each refused file's blocks as `first-last: line`; None when it
     may run. top is the repository; a read of a file in exempt, absolute paths, runs at any length."""
