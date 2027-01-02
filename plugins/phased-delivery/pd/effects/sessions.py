@@ -26,9 +26,9 @@ def _warn(text: str) -> None:
     print(f"[driver-script] {text}", file=sys.stderr)
 
 
-def _try_lock(folder: str):
+def try_lock(path: str):
     """None when another open file holds the lock."""
-    lock = open(os.path.join(folder, ".lock"), "a")  # noqa: SIM115 - stays open while the lock is held (see _held)
+    lock = open(path, "a")  # noqa: SIM115 - stays open while the lock is held (see _held)
     try:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -48,7 +48,7 @@ def open_config(work: str) -> str:
         if os.path.exists(source) and not os.path.lexists(link):
             os.symlink(source, link)
     if folder not in _held:
-        lock = _try_lock(folder)
+        lock = try_lock(os.path.join(folder, ".lock"))
         if lock is None:
             raise RuntimeError(f"pd.effects.sessions: {folder} is held by another live run")
         _held[folder] = lock
@@ -123,7 +123,7 @@ def sweep_configs(runs_dir: str) -> list[str]:
             found.append(os.path.join(parent, FOLDER))
     closed = []
     for folder in found:
-        lock = _try_lock(folder)
+        lock = try_lock(os.path.join(folder, ".lock"))
         if lock is not None:
             _held[folder] = lock
             close_config(folder)

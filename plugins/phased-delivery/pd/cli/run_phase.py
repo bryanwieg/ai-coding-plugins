@@ -8,7 +8,8 @@ folder defaults to runs/<phase>/<UTC time> in the plan folder, which git ignores
 phased-delivery plugin, the run is the repository's own pd as of the phase's start commit, extracted under
 runs/<phase>/plugin-<commit>; a snapshot without pd re-runs its old driver.
 
-Exit codes: 0 built; 10 halted (the halt is in phase.json's record); 2 usage.
+Exit codes: 0 built; 10 halted (the halt is in phase.json's record); 2 usage, or another build is running on the
+working tree.
 """
 import argparse
 from functools import partial
@@ -25,6 +26,7 @@ from pd.data.plan import stage_names
 from pd.data.records import pinned_start
 from pd.data.settings import load_settings
 from pd.effects.codex_app import hooks_warning
+from pd.effects.sessions import try_lock
 from pd.effects.system import Clock, Runner, Tee
 from pd.rules.split import TOOLS
 from pd.services import run_phase
@@ -151,6 +153,18 @@ def _reexec_repo_plugin(runner, args, argv):
 
 def main(argv):
     args = parse_args(argv)
+    runner = Runner()
+    # --absolute-git-dir differs per linked worktree; exec closes the file, so the repository's pd locks again
+    git_dir = _git(runner, args.repo, "rev-parse", "--absolute-git-dir").out.strip()
+    lock = try_lock(os.path.join(git_dir, "phased-delivery.lock"))
+    if lock is None:
+        print(f"{PROG}: another build is running on the working tree {_toplevel(runner, args.repo)}", file=sys.stderr)
+        return 2
+    with lock:
+        return _run(args, argv)
+
+
+def _run(args, argv):
     snapshot = os.environ.pop(SNAPSHOT, None)  # popped so no check, suite or builder sees it
     runner = Runner(Clock())
     if not snapshot:

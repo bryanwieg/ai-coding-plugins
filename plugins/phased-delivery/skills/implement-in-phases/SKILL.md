@@ -81,7 +81,9 @@ needs a second stage is planned again as quick with plan-in-phases.
    The project's instruction files, commit subject annotation and trailers
    come from the plan's `build.json`, which plan-in-phases writes. It prints
    a report and exits 0 (built), 10 (halted) or 2 (bad usage or a missing
-   or invalid `build.json`: fix what it names). Run it as a background
+   or invalid `build.json`: fix what it names). Exit 2 also means another
+   build is running on this working tree: wait for that build's exit, then
+   run the command again. Run it as a background
    shell, its output neither redirected nor piped: a phase outlasts a
    foreground command's time limit, and the user watches the live feed on
    its stderr (each call's thinking, messages and tool calls as
