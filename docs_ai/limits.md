@@ -5,8 +5,9 @@
 - The commit hook misses a Git subcommand held in a variable (`git $verb`, `$GIT commit`) and does not see what the
   repository's own Git hooks change. The check in CI is the final one.
 - Codex voids a hook's approval when any file of the plugin changes (`trusted_content_hash`, seen in 0.180.0). The
-  plugin renews it at the start of a Claude or Codex session and in the estimate and the drivers, when the hook's
-  definition is unchanged. A Codex session whose hooks are not yet renewed runs without them.
+  plugin renews it, when the hook's definition is unchanged, at the start of a Claude session and in an estimate or
+  driver run inside a Codex session. A Codex session start cannot renew it, as its hook is voided too; until one of
+  those runs, Codex sessions run without the hooks.
 - The count trusts the commit trailers, which the commit's author writes.
 - A change to the gate itself shows only in the pull request's diff.
 

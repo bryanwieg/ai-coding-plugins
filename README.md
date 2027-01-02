@@ -61,9 +61,10 @@ tool has quota.
 
 Codex lists each skill as `phased-delivery:<skill>`. It runs a hook only after
 you approve it, so approve the plugin's hooks when Codex asks; until
-then the skills work, but the reminders and the checks are missing. You
-approve each hook once: after an update the plugin renews the approval itself,
-and a new or changed hook asks again. To
+then the skills work, but the reminders and the checks are missing. An update
+voids the approval. The plugin renews it for an unchanged hook when a Claude
+Code session starts, or when you plan or build with it in Codex; a new or
+changed hook asks again. To
 update, refresh the marketplace and add the plugin again, then start a new
 session:
 

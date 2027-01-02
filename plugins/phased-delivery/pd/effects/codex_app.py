@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import time
 from collections.abc import Sequence
+from itertools import chain
 
 CODEX_TIMEOUT = 20  # seconds; the app server answers at once
 
@@ -41,10 +42,8 @@ def app_server_answer(method: str, params: dict | None = None, flags: Sequence[s
 
 
 def _plugin_hooks(listed: dict) -> list[dict]:
-    hooks = []
-    for entry in listed["data"]:
-        hooks += [h for h in entry["hooks"] if (h.get("pluginId") or "").startswith("phased-delivery@")]
-    return hooks
+    hooks = chain.from_iterable(entry["hooks"] for entry in listed["data"])
+    return [h for h in hooks if (h.get("pluginId") or "").startswith("phased-delivery@")]
 
 
 def renew_hook_trust(timeout: float = CODEX_TIMEOUT) -> None:
