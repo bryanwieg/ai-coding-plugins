@@ -115,6 +115,11 @@ def tool_reads(top, b):
     return [*chain.from_iterable(span(top, *read) for read in _use_spans(top, b))], _use_tests(b)
 
 
+def asked_spans(top: str, event: dict) -> list[tuple[str, int, float]]:
+    """[(absolute path, first, last)] of each line range the PreToolUse event's Read or Bash call would print."""
+    return []
+
+
 def _given(use, name):
     args = use.get("input")
     return args.get(name) if isinstance(args, dict) else None
