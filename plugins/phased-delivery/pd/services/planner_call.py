@@ -76,8 +76,7 @@ def planner_call(ctx, ask: dict, pair: dict) -> dict:
 
 def _read_whole(ctx):
     """The documents a plan call reads in full, as absolute paths."""
-    args = getattr(ctx, "args", None)
-    named = [getattr(args, "spec", None), getattr(args, "design", None), os.path.join(ctx.top, "CONVENTIONS.md"),
+    named = [ctx.args.spec, ctx.args.design, os.path.join(ctx.top, "CONVENTIONS.md"),
              os.path.join(ctx.plan_dir, "plan.json")]
     return [os.path.abspath(path) for path in named if path]
 
