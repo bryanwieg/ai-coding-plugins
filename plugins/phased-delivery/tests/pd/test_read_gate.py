@@ -1,7 +1,7 @@
 import json
-import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 from pd.effects.fakes import FakeClock, FakeRunner, Spawn
@@ -55,5 +55,4 @@ def test_a_codex_outline_call_trusts_only_the_hook_of_its_own_options(tmp_path, 
     Models(runner, clock, str(tmp_path)).call("outline", [], None, PAIR, str(tmp_path), LIMITS)
 
     options = [value for flag, value in zip(commands[0], commands[0][1:]) if flag == "-c"]
-    trust = [value for value in options if value.startswith("hooks.state=")]
-    assert trust == ['hooks.state={"ours"={trusted_hash="sha256:2"}}']
+    assert tomllib.loads("\n".join(options))["hooks"]["state"] == {"ours": {"trusted_hash": "sha256:2"}}
