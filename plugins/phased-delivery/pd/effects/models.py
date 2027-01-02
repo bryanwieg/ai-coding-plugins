@@ -23,7 +23,7 @@ USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache
 BUILD_TOOLS = ("Bash", "Read", "Edit", "Write")
 SESSION_TOTALS = ("tokens", "output_tokens", "cache_read", "cache_write", "cost", "model_seconds")
 LONG_CACHE_AGENTS = ("plan", "outline", "architecture", "outline-review")
-READ_LIMITED_AGENTS = ("outline", "brief")
+READ_LIMITED_AGENTS = ("plan", "outline", "brief")
 UUID_FORM = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 
 
@@ -68,6 +68,7 @@ class Models:
              limits: dict) -> CallResult:
         """agent is a key of AGENTS. pair holds model, effort and cap_usd, and may hold:
         - json_schema, the output's, and tools, the call's;
+        - read_whole, the absolute paths of the documents exempt from the read limit of a READ_LIMITED_AGENTS call;
         - deny_reads and deny_files, the absolute folder and file paths, glob characters allowed, that the call may not
           read; a codex call is told them in its prompt, and its result names those it reached;
         - session, {"mode": "new"} or {"mode": "resume"|"fork", "after": an earlier call folder}; the result's usage is
@@ -90,7 +91,7 @@ class Models:
         if pair.get("tool") == "codex":
             return self._codex(self._with_read_limit(agent, pair), folder, limits)
         settings, think = self._fixed_flags()
-        hooks = {"hooks": read_gate.claude_hooks()} if agent in READ_LIMITED_AGENTS else {}
+        hooks = {"hooks": read_gate.claude_hooks(pair.get("read_whole", ()))} if agent in READ_LIMITED_AGENTS else {}
         schema = ["--json-schema", json.dumps(pair["json_schema"])] if "json_schema" in pair else []
         cmd = ["claude", "-p", "--model", pair["model"], "--effort", pair["effort"],
                "--max-budget-usd", step.budget, "--settings",
@@ -115,7 +116,7 @@ class Models:
 
     def _with_read_limit(self, agent: str, pair: dict) -> dict:
         """pair with the codex options of the read limit as hook_flags, which only agent decides."""
-        flags = read_gate.codex_flags(self.repo) if agent in READ_LIMITED_AGENTS else []
+        flags = read_gate.codex_flags(self.repo, pair.get("read_whole", ())) if agent in READ_LIMITED_AGENTS else []
         if flags is None:
             self.say(f"pd.effects.models: codex's hooks/list gave no usable answer; this {agent} call runs without the "
                      "read limit")

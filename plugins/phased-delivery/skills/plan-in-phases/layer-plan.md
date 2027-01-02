@@ -63,7 +63,8 @@ in one message: every file the inputs already name, and every search whose
 term you already know. Start a new turn only for a call whose input depends on
 output you have not seen yet.
 
-1. Read the spec and the design in full.
+1. Read the spec and the design in full. The read limit does not hold for the
+   spec, the design, CONVENTIONS.md and plan.json.
 2. For each component, command, file or name they mention, find where it is
    defined by search and list what that file defines.
 3. For each interface the change alters or relies on, open its definition,

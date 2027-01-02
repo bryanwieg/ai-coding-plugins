@@ -39,6 +39,7 @@ def ctx(tmp_path, monkeypatch):
     work = str(tmp_path / "work")
     tools = RunTools(str(top / "plan" / "models-available.json"), str(TABLE), work, clock)
     return SimpleNamespace(plan_dir=plan, top=str(top), work=work, git=Git(str(top), runner),
+                           args=SimpleNamespace(spec=None, design=None),
                            models=Models(runner, clock, str(top)), clock=clock, tools=tools,
                            routing=Routing(plan, plan, str(TABLE), False, work, tools))
 
