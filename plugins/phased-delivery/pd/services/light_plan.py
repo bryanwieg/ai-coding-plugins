@@ -1,9 +1,11 @@
 import os
 import re
+import shlex
 import shutil
 from typing import NamedTuple
 
 from pd.data.files import load_json, save_json
+from pd.data.plan import is_test
 from pd.data.settings import load_settings
 from pd.effects.system import Git, Runner
 from pd.rules.small_brief import driver_brief
@@ -14,6 +16,9 @@ from pd.services.plan_check import LAYERED, check, listed_items
 PHASE_DIR = "01-light"
 NO_LOAD = {"pattern": None, "choices": [], "relies_on": [], "semantics": [], "after_run": False, "retires": []}
 KEEP = {"verdict": "keep", "reason": "atomic change", "command": "", "file": ""}
+COVERS = {"verdict": "covers", "reason": "the test's behaviour is the approved one", "command": "", "file": ""}
+# the items the driver brief cannot answer, each with the answer a light plan gives
+FIXED_ANSWERS = {"candidate": KEEP, "proves": COVERS}
 UNLISTED_KEY = re.compile(r"(?:missing|unknown field) '(.+)'")
 # the form field that fills each generated brief field, which plan-check names in its problems
 FORM_FIELDS = {"title": "/change", "goal": "/change", "role": "/change", "after": "/done_when"}
@@ -58,7 +63,23 @@ def _form_problems(form):
     if not _title(form).strip():
         return [{"where": "/change", "kind": "schema", "msg": "the first line is empty; it is the commit subject",
                  "level": "error"}]
-    return []
+    wrong = _wrong_test_name(form)
+    return [{"where": "/test_name", "kind": "schema", "msg": wrong, "level": "error"}] if wrong else []
+
+
+def _test_only(form):
+    return bool(form.get("test")) and all(is_test(f["path"]) for f in form["files"])
+
+
+def _wrong_test_name(form):
+    name = form.get("test_name")
+    if not _test_only(form):
+        return "allowed only when test is set and every file is a test file" if name is not None else None
+    if name is None:
+        return "required when test is set and every file is a test file"
+    if name.partition("::")[0] not in [f["path"] for f in form["files"]]:
+        return "its path is none of the form's files"
+    return None
 
 
 def _schema_field(found):
@@ -72,17 +93,21 @@ def _title(form):
 
 def _stage(form, folder):
     """None when a check rule matches and build.json has no test_command."""
-    outline = {"revision": 1, "title": _title(form), "kind": "internals", "order": "first", "files": form["files"],
-               "provides": [], "uses": [], "tests": [], "load": NO_LOAD}
+    tests = [{"test": form["test_name"], "kind": "outcome", "action": "writes", "proves": form["test"],
+              "outcome": "O1"}] if _test_only(form) else []
+    outline = {"revision": 1, "title": _title(form), "kind": "tests" if tests else "internals", "order": "first",
+               "files": form["files"], "provides": [], "uses": [], "tests": tests, "load": NO_LOAD}
     dims = dimensions(outline, Git(folder.repo, Runner()), "HEAD")
     items = listed_items(folder.path, outline, dims, folder.rules)
-    answerable = [i for i in items if i["kind"] != "candidate"]
-    brief = driver_brief(outline, answerable, folder.rules, folder.build.get("test_command"))
+    answerable = [i for i in items if i["kind"] not in FIXED_ANSWERS]
+    command = folder.build.get("test_command")
+    brief = driver_brief(outline, answerable, folder.rules, command)
     if brief is None:
         return None
-    kept = [{"id": i["id"], **KEEP} for i in items if i["kind"] == "candidate"]
+    fixed = [{"id": i["id"], **FIXED_ANSWERS[i["kind"]]} for i in items if i["kind"] in FIXED_ANSWERS]
+    own_checks = [f"{command} {shlex.quote(t['test'])}" for t in tests if command]
     return {"brief": {**brief, "goal": form["change"], "done_when": form["done_when"],
-                      "item_answers": brief["item_answers"] + kept},
+                      "checks": brief["checks"] + own_checks, "item_answers": brief["item_answers"] + fixed},
             "record": {"items": items, "brief_by": "driver"}}
 
 
@@ -112,29 +137,27 @@ def _written(folder, form, stage):
     try:
         problems = _saved(folder, form, stage)
     except BaseException:
-        _discard(folder.path, generated)
+        _discard(folder, generated)
         raise
     if problems:
-        _discard(folder.path, generated)
+        _discard(folder, generated)
     return problems
 
 
 def _saved(folder, form, stage):
     test_limit = 1 if form.get("test") else 0
     docs = {"plan.json": _plan(form), f"{PHASE_DIR}/phase.json": _phase(form, test_limit),
-            f"{PHASE_DIR}/01.1.json": stage}
+            f"{PHASE_DIR}/01.1.json": stage, "build.json": {**folder.build, "test_limit": test_limit}}
     for name, data in docs.items():
         save_json(os.path.join(folder.path, name), data)
     found = check(folder.path, folder.repo, {"spec": None, "design": None}, False, None).problems
-    problems = _by_field([x for x in found if x["level"] == "error"], form)
-    if not problems:
-        save_json(os.path.join(folder.path, "build.json"), {**folder.build, "test_limit": test_limit})
-    return problems
+    return _by_field([x for x in found if x["level"] == "error"], form)
 
 
-def _discard(plan_dir, generated):
-    shutil.rmtree(os.path.join(plan_dir, PHASE_DIR))
-    for path in [os.path.join(plan_dir, n) for n in generated]:
+def _discard(folder, generated):
+    save_json(os.path.join(folder.path, "build.json"), folder.build)
+    shutil.rmtree(os.path.join(folder.path, PHASE_DIR))
+    for path in [os.path.join(folder.path, n) for n in generated]:
         if os.path.exists(path):
             os.remove(path)
 
