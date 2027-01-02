@@ -11,6 +11,7 @@ import sys
 
 from pd.effects.read_gate import refusal
 from pd.effects.system import Git, Runner
+from pd.services.session_edits import denial
 
 
 def main(argv: list[str]) -> int:
@@ -22,6 +23,5 @@ def main(argv: list[str]) -> int:
         return 0
     why = top and refusal(top, event)
     if why:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": why}}))
+        print(json.dumps(denial(why)))
     return 0
